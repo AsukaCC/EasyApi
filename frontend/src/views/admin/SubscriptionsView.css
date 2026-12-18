@@ -1,0 +1,161 @@
+
+/* Keep queued entitlements below the controls and the last mobile card.
+   The outer page scrolls when both sections exceed the viewport. */
+.subscriptions-table-layout[data-s-7e332c212] {
+  flex-shrink: 0;
+  min-height: min-content;
+}
+.subscriptions-table-layout[data-s-7e332c212] .layout-section-scrollable {
+  flex: 1 0 auto;
+  min-height: 16rem;
+}
+@media (max-width: 767px) {
+.subscriptions-table-layout[data-s-7e332c212],
+  .subscriptions-table-layout[data-s-7e332c212] .layout-section-scrollable {
+    height: auto;
+    min-height: auto;
+    flex: none;
+}
+}
+[data-s-7e332c212] .data-table__mobile-row-selection + .data-table__mobile-field {
+  margin-right: 2rem;
+}
+.subscription-bulk-actions[data-s-7e332c212] {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.subscription-bulk-actions__count[data-s-7e332c212] {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+  white-space: nowrap;
+}
+.reset-card-summary[data-s-7e332c212] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+  padding-left: 3rem;
+  color: var(--color-text-tertiary);
+  font-size: var(--font-size-3xs);
+}
+.subscription-operation-result[data-s-7e332c212] {
+  display: grid;
+  gap: 0.75rem;
+  max-height: min(60vh, 32rem);
+  overflow-y: auto;
+}
+.subscription-operation-result__summary[data-s-7e332c212] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+}
+.subscription-operation-result__item[data-s-7e332c212] {
+  display: grid;
+  gap: 0.35rem;
+  padding: 0.75rem;
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-lg);
+  background: var(--glass-layer-inset-bg);
+}
+.subscription-operation-result__item-header[data-s-7e332c212] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+.subscription-operation-result__label[data-s-7e332c212] {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--color-text-primary);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.subscription-operation-result__detail[data-s-7e332c212] {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+}
+.subscription-operation-result__error[data-s-7e332c212] {
+  color: var(--color-danger, #dc2626);
+  font-size: var(--font-size-xs);
+  overflow-wrap: anywhere;
+}
+.admin-pending-list[data-s-7e332c212] {
+  flex-shrink: 0;
+  display: grid;
+  gap: 1rem;
+  margin-top: 1rem;
+  padding: 1rem;
+}
+.admin-pending-list__header[data-s-7e332c212],
+.admin-pending-item > div[data-s-7e332c212],
+.admin-pending-item dl > div[data-s-7e332c212] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+.admin-pending-list__header h2[data-s-7e332c212] {
+  color: var(--color-text-primary);
+  font-size: var(--type-section-title-size);
+}
+.admin-pending-list__header p[data-s-7e332c212],
+.admin-pending-item dt[data-s-7e332c212] {
+  color: var(--color-text-tertiary);
+  font-size: var(--type-caption-size);
+}
+.admin-pending-list__items[data-s-7e332c212] {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+  gap: 0.75rem;
+}
+.admin-pending-item[data-s-7e332c212] {
+  display: grid;
+  gap: 0.75rem;
+  padding: 0.875rem;
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-lg);
+  background: var(--glass-layer-inset-bg);
+  backdrop-filter: blur(var(--glass-layer-inset-blur)) saturate(var(--glass-saturate));
+}
+.admin-pending-item dl[data-s-7e332c212] {
+  display: grid;
+  gap: 0.375rem;
+}
+.admin-pending-item dd[data-s-7e332c212] {
+  color: var(--color-text-secondary);
+  text-align: right;
+}
+.usage-row[data-s-7e332c212] > * + * {
+  margin-top: 0.25rem;
+}
+.usage-label[data-s-7e332c212] {
+  flex-shrink: 0;
+  width: 2.5rem;
+  color: var(--color-text-tertiary);
+  font-size: var(--font-size-xs);
+  font-weight: 500;
+}
+.usage-amount[data-s-7e332c212] {
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.reset-info[data-s-7e332c212] {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding-left: 3rem;
+  color: #2563eb;
+  font-size: var(--font-size-3xs);
+}
+.dark .reset-info[data-s-7e332c212] {
+  color: #60a5fa;
+}

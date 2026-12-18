@@ -1,0 +1,53 @@
+
+.app-layout[data-s-48c563978] {
+  min-height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+}
+.app-layout__content[data-s-48c563978] {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+}
+.app-layout__main[data-s-48c563978] {
+  --app-page-padding-top: 1.25rem;
+  --app-page-padding-bottom: 2.5rem;
+
+  display: flex;
+  align-items: stretch;
+  gap: clamp(.75rem, 1.5vw, 1.5rem);
+  flex: 1 1 auto;
+  width: 100%;
+  min-height: 0;
+  padding-inline: clamp(.75rem, 2vw, 2rem);
+  overflow: hidden;
+}
+#admin-sidebar {
+  align-self: stretch;
+  min-height: 0;
+  margin-block: 1rem;
+}
+.app-layout__page[data-s-48c563978] {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  padding-block: var(--app-page-padding-top) var(--app-page-padding-bottom);
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  scroll-padding-block: var(--app-page-padding-top) var(--app-page-padding-bottom);
+  scrollbar-width: thin;
+}
+.app-layout__page[data-s-48c563978]::-webkit-scrollbar {
+  width: 0.5rem;
+}
+@media (max-width: 1023px) {
+#admin-sidebar {
+    margin-block: 0;
+}
+}
+

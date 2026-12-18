@@ -1,0 +1,18 @@
+
+.engine-settings[data-s-151d9f6bf] { padding: 16px 0; border-bottom: 1px solid var(--border-color);
+}
+.engine-settings h3[data-s-151d9f6bf] { font-size: 14px;
+}
+.engine-settings__tabs[data-s-151d9f6bf], .engine-settings__actions[data-s-151d9f6bf] { display: flex; gap: 8px; margin: 12px 0;
+}
+.engine-settings [aria-selected=true][data-s-151d9f6bf] { border-color: var(--color-primary);
+}
+.engine-settings__fields[data-s-151d9f6bf] { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px;
+}
+.engine-settings label[data-s-151d9f6bf] { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px;
+}
+.engine-settings .input[data-s-151d9f6bf],
+.engine-settings[data-s-151d9f6bf] .app-select { width: 100%; min-width: 0;
+}
+.engine-settings__thresholds[data-s-151d9f6bf] { grid-column: 1 / -1; font-size: 12px;
+}

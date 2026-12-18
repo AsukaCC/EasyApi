@@ -1,0 +1,13 @@
+
+.usage-page[data-s-d59ce9f55] {
+  width: 100%;
+  min-width: 0;
+}
+.views-admin-usage-view__icon-2[data-s-d59ce9f55] {
+  color: var(--color-text-brand);
+  flex-shrink: 0;
+}
+.views-admin-usage-view__panel-12[data-s-d59ce9f55] {
+  position: relative;
+  z-index: 1;
+}

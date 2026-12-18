@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>EasyApi 重构后精简评估表</title>
+<style>
+*{box-sizing:border-box}body{max-width:54rem;margin:auto;padding:1.3rem;font:16px/1.65 system-ui,sans-serif;color:#202724;background:#fff}h1{font-size:1.65rem}h2{font-size:1.2rem;border-bottom:2px solid #29674c;padding-bottom:.3rem}p,small{color:#48554e}fieldset{border:0;border-bottom:1px solid #d9dfdc;margin:0;padding:.25rem 0 .8rem}legend{font-weight:650;padding:1rem 0 .25rem}.choices{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr));gap:.15rem .8rem}label{display:flex;gap:.5rem;align-items:baseline;padding:.25rem;cursor:pointer}label:hover{background:#eef6f0}input{accent-color:#206544}button,textarea{font:inherit}button{padding:.35rem .8rem;cursor:pointer}textarea{display:block;width:100%;height:9rem;margin:.7rem 0}.actions{display:flex;flex-wrap:wrap;gap:.6rem;align-items:center}
+</style>
+<main><h1>EasyApi 重构后精简评估表</h1>
+<p>此表用于重构验收后的精简评估。本轮已移出 Anthropic 原生平台，其他供应商的 Messages 兼容接口仍在范围内。<a href="rewrite-plan.md#项目交付进度">查看当前重构范围</a></p>
+<form id="scope"><h2>一、精简阶段建议保留哪些子功能？</h2><small>未选表示尚无保留建议，不表示批准删除。</small><div id="features"></div>
+<h2>二、采用哪种方式？</h2><small>每组单选；不确定可留空，导出时标为待定。</small><div id="modes"></div></form>
+<h2>我的选择</h2><output id="count" aria-live="polite"></output><textarea id="result" readonly aria-label="当前范围摘要"></textarea><div class="actions"><button type="button" id="download">导出勾选结果（Markdown）</button><small id="saved" role="status"></small></div></main>
+<script>
+const features=[
+ ['01 登录与身份','管理员创建用户','开放注册','邮件验证与找回密码','第三方登录'],
+ ['02 用户与分组','用户查询、编辑与禁用','归档与恢复','分组权限','并发与频率限制','用户等级与积分','自定义属性'],
+ ['03 上游账号与代理','账号增删改查、启停','批量编辑','连通性测试','按选中项或筛选结果导出','代理管理与绑定','备用代理和到期提醒','专用会话文件导入','账号收益分析'],
+ ['04 网关协议','OpenAI Chat Completions','OpenAI Responses','Anthropic Messages','Gemini 原生接口','图像生成 API'],
+ ['05 密钥与调度','个人 API Key 创建与撤销','模型名称映射','账号池按优先级分配','失败后自动切换账号','同一会话优先使用同一账号'],
+ ['06 用量与运维','用户用量明细','管理员按用户、Key、模型查询','趋势图与排行榜','运维监控面板','高级风控','提示词审计'],
+ ['07 商业与运营','套餐与订阅额度','兑换码','优惠码','邀请返利与分销','公告','客服工单'],
+ ['08 展示与扩展','API 接入说明','模型广场','可用渠道','公开状态页','图像工作台','MCP 配置与授权','自定义页面']
+];
+const modes=[
+ ['旧用户数据来源','只读连接旧 PostgreSQL（推荐）','读取已有 CSV 或 JSON','两种都支持'],
+ ['旧用户的 API Key','保留旧 Key','切换时换发新 Key','过渡期后换发','无旧 Key'],
+ ['计费方式','只记用量，不扣费','只限制额度，不设钱包','余额扣费，管理员调账','余额扣费，支持自助充值与订单'],
+ ['历史记录','迁余额与有效权益，历史旧库只读','当前状态和历史明细都迁入','按数据类型分别决定','无历史数据'],
+ ['部署方式','单机程序 + SQLite','单机容器 + SQLite 持久卷','多实例写入，重新评估数据库'],
+ ['暂缓页面','隐藏菜单，旧地址提示未开放','保留菜单，标记未开放','移除菜单和旧路由']
+];
+const form=document.getElementById('scope'), result=document.getElementById('result'), saved=document.getElementById('saved'), key='easyapi:scope:v1';
+for(const [groups,target,type] of [[features,'features','checkbox'],[modes,'modes','radio']]){
+ for(const [title,...options] of groups){const field=document.createElement('fieldset'), legend=document.createElement('legend'), grid=document.createElement('div');legend.textContent=title;grid.className='choices';field.append(legend,grid);
+  for(const text of options){const label=document.createElement('label'),input=document.createElement('input');Object.assign(input,{type,name:title,value:text});label.append(input,text);grid.append(label)}document.getElementById(target).append(field)}
+}
+let previous=[];try{const data=JSON.parse(localStorage.getItem(key));if(Array.isArray(data))previous=data}catch{}
+for(const input of form.querySelectorAll('input'))input.checked=previous.includes(input.name+':'+input.value);
+function refresh(){const data=new FormData(form), checked=[...form.querySelectorAll('input:checked')];
+ const lines=['# EasyApi 重构后精简评估草稿','验收后的精简草稿。本轮已移出 Anthropic 原生平台，Messages 选项指其他供应商的兼容协议。','','## 建议保留的子功能'];for(const [title] of features)lines.push('- '+title+'：'+(data.getAll(title).join('、')||'未勾选'));
+ lines.push('','## 实施方式');for(const [title] of modes)lines.push('- '+title+'：'+(data.get(title)||'待定'));result.value=lines.join('\n');document.getElementById('count').textContent='已选 '+checked.filter(i=>i.type==='checkbox').length+' 项子功能，已决定 '+checked.filter(i=>i.type==='radio').length+' / '+modes.length+' 种实施方式。';
+ try{localStorage.setItem(key,JSON.stringify(checked.map(i=>i.name+':'+i.value)));saved.textContent='草稿已保存在当前浏览器'}catch{saved.textContent='当前浏览器不支持保存草稿，请导出结果'}
+}
+form.addEventListener('change',refresh);refresh();document.getElementById('download').onclick=()=>{const url=URL.createObjectURL(new Blob([result.value+'\n'],{type:'text/markdown;charset=utf-8'})),link=document.createElement('a');link.href=url;link.download='easyapi-scope.md';link.click();setTimeout(()=>URL.revokeObjectURL(url),3000)};
+</script></html>

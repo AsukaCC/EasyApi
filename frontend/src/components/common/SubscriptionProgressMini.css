@@ -1,0 +1,19 @@
+
+.subscription-progress__popover[data-s-aec7317f6] {
+  border-color: var(--glass-border-hover);
+  background-color: var(--glass-layer-floating-bg);
+  -webkit-backdrop-filter: blur(var(--glass-layer-floating-blur)) saturate(var(--glass-saturate));
+  backdrop-filter: blur(var(--glass-layer-floating-blur)) saturate(var(--glass-saturate));
+  box-shadow:
+    var(--glass-shadow-hover),
+    0 1px 0 var(--glass-highlight) inset;
+}
+.dropdown-enter-active[data-s-aec7317f6],
+.dropdown-leave-active[data-s-aec7317f6] {
+  transition: all 0.2s ease;
+}
+.dropdown-enter-from[data-s-aec7317f6],
+.dropdown-leave-to[data-s-aec7317f6] {
+  opacity: 0;
+  transform: scale(0.95) translateY(-4px);
+}

@@ -1,0 +1,203 @@
+
+/* dimension | success | ttft | cache | pulse */
+.matrix-row[data-s-46aeb96ca] {
+  display: grid;
+  grid-template-columns:
+    minmax(120px, 1.2fr)
+    minmax(52px, 0.34fr)
+    minmax(58px, 0.36fr)
+    minmax(52px, 0.34fr)
+    minmax(120px, 2.8fr);
+  align-items: center;
+  gap: 0.5rem clamp(0.25rem, 0.8vw, 0.625rem);
+  min-height: 2.25rem;
+}
+/* + tokens/s column when throughput visible */
+.matrix-row--with-tps[data-s-46aeb96ca] {
+  grid-template-columns:
+    minmax(110px, 1.15fr)
+    minmax(48px, 0.3fr)
+    minmax(54px, 0.32fr)
+    minmax(58px, 0.36fr)
+    minmax(48px, 0.3fr)
+    minmax(120px, 2.6fr);
+}
+.matrix-table[data-s-46aeb96ca],
+.pulse-track[data-s-46aeb96ca] {
+  min-width: 0;
+}
+.status-dot[data-s-46aeb96ca] {
+  display: inline-block;
+  height: 0.5rem;
+  width: 0.5rem;
+  flex: none;
+  border-radius: 9999px;
+}
+
+/* Error-rate scale: low error is green, neutral is white, high error is red. */
+.health-score10[data-s-46aeb96ca] { background: #16a34a;
+}
+.health-score9[data-s-46aeb96ca]  { background: #3cae59;
+}
+.health-score8[data-s-46aeb96ca]  { background: #63ba6b;
+}
+.health-score7[data-s-46aeb96ca]  { background: #8ac57c;
+}
+.health-score6[data-s-46aeb96ca]  { background: #b8d19a;
+}
+.health-score5[data-s-46aeb96ca]  { background: #f5f5f5;
+}
+.health-score4[data-s-46aeb96ca]  { background: #f3c3c1;
+}
+.health-score3[data-s-46aeb96ca]  { background: #ee9292;
+}
+.health-score2[data-s-46aeb96ca]  { background: #e96d6d;
+}
+.health-score1[data-s-46aeb96ca]  { background: #e34f4f;
+}
+.health-score0[data-s-46aeb96ca]  { background: #dc2626;
+}
+/* Coarse fallbacks (older payloads without score) */
+.health-healthy[data-s-46aeb96ca]  { background: #22c55e;
+}
+.health-warning[data-s-46aeb96ca]  { background: #f5f5f5;
+}
+.health-critical[data-s-46aeb96ca] { background: #ef4444;
+}
+.health-unknown[data-s-46aeb96ca]  { background: #9ca3af;
+}
+.score-legend[data-s-46aeb96ca] {
+  background: linear-gradient(
+    90deg,
+    #16a34a 0%,
+    #63ba6b 20%,
+    #f5f5f5 50%,
+    #e96d6d 80%,
+    #dc2626 100%
+  );
+}
+.pulse-cell[data-s-46aeb96ca] {
+  position: relative;
+  min-width: 0;
+}
+.pulse-cell.has-data[data-s-46aeb96ca] {
+  cursor: help;
+}
+.pulse-cell.is-empty[data-s-46aeb96ca] {
+  opacity: 0.55;
+  cursor: default;
+}
+.pulse-cell.has-data[data-s-46aeb96ca]:hover,
+.pulse-cell.has-data[data-s-46aeb96ca]:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--theme-accent) 55%, transparent);
+  outline-offset: 1px;
+  z-index: 5;
+}
+
+/* CSS-only hover tooltip — no click modal, no absolute request counts.
+   Native title is also provided so dense/scrolling layouts can always show the
+   full content even when a browser clips transformed children. */
+.pulse-tooltip[data-s-46aeb96ca] {
+  pointer-events: none;
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  z-index: 40;
+  min-width: 11.5rem;
+  max-width: 16rem;
+  transform: translateX(-50%) translateY(4px);
+  border-radius: 0.75rem;
+  border: 1px solid var(--glass-border-hover);
+  background: var(--glass-layer-floating-bg);
+  -webkit-backdrop-filter: blur(var(--glass-layer-floating-blur)) saturate(var(--glass-saturate));
+  backdrop-filter: blur(var(--glass-layer-floating-blur)) saturate(var(--glass-saturate));
+  padding: 0.5rem 0.625rem;
+  box-shadow: 0 10px 25px -5px rgb(0 0 0 / 0.15);
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.12s ease, transform 0.12s ease, visibility 0.12s;
+  white-space: nowrap;
+}
+.dark {
+  border-color: var(--glass-border-hover);
+  background: var(--glass-layer-floating-bg);
+  color: var(--color-text-secondary);
+}
+.pulse-tooltip-line[data-s-46aeb96ca] {
+  display: block;
+  font-size: var(--font-size-2xs);
+  line-height: 1.45;
+  color: var(--color-text-secondary);
+}
+.dark {
+  color: var(--color-text-secondary);
+}
+.pulse-tooltip-title[data-s-46aeb96ca] {
+  margin-bottom: 0.2rem;
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+.dark {
+  color: var(--color-text-primary);
+}
+.pulse-cell:hover .pulse-tooltip[data-s-46aeb96ca],
+.pulse-cell:focus-visible .pulse-tooltip[data-s-46aeb96ca] {
+  opacity: 1;
+  visibility: visible;
+  transform: translateX(-50%) translateY(0);
+}
+/* Keep semantic/test text in-cell, but render the visible tooltip through body
+   Teleport so it cannot be clipped by the matrix viewport. */
+.pulse-tooltip[data-s-46aeb96ca] {
+  display: none;
+}
+.matrix-floating-tooltip[data-s-46aeb96ca] {
+  pointer-events: none;
+  position: fixed;
+  z-index: var(--z-dropdown);
+  min-width: 11.5rem;
+  max-width: min(18rem, calc(100vw - 1.5rem));
+  transform: translate(-50%, -100%);
+  border-radius: 0.75rem;
+  border: 1px solid var(--glass-border-hover);
+  background: var(--glass-layer-floating-bg);
+  -webkit-backdrop-filter: blur(var(--glass-layer-floating-blur)) saturate(var(--glass-saturate));
+  backdrop-filter: blur(var(--glass-layer-floating-blur)) saturate(var(--glass-saturate));
+  padding: 0.5rem 0.625rem;
+  box-shadow: 0 18px 40px -12px rgb(0 0 0 / 0.28);
+  white-space: nowrap;
+}
+.dark {
+  border-color: var(--glass-border-hover);
+  background: var(--glass-layer-floating-bg);
+  color: var(--color-text-secondary);
+}
+.matrix-floating-tooltip-line[data-s-46aeb96ca] {
+  display: block;
+  font-size: var(--font-size-2xs);
+  line-height: 1.45;
+  color: var(--color-text-secondary);
+}
+.dark {
+  color: var(--color-text-secondary);
+}
+.matrix-floating-tooltip-title[data-s-46aeb96ca] {
+  margin-bottom: 0.2rem;
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+.dark {
+  color: var(--color-text-primary);
+}
+@media (max-width: 640px) {
+.matrix-row[data-s-46aeb96ca] {
+    grid-template-columns: minmax(88px, 1fr) minmax(48px, 0.45fr) minmax(54px, 0.5fr) minmax(96px, 2.6fr);
+    gap: 0.35rem;
+}
+.matrix-row[data-s-46aeb96ca] > :nth-child(2) {
+    left: 0;
+}
+.matrix-row[data-s-46aeb96ca] > :nth-child(3) {
+    left: 0;
+}
+}

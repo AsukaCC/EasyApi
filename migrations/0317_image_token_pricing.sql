@@ -1,0 +1,28 @@
+-- Both sync and stream reservations require an explicit HTTP mode.
+DROP TRIGGER message_call_price_insert;
+CREATE TRIGGER message_call_price_insert BEFORE INSERT ON message_calls
+WHEN (NEW.price_version IN ('images-count-v1','images-v2') AND
+    (NEW.tariff<>'responses-mini-v1' OR NEW.image_endpoint IS NULL OR NEW.image_quote IS NULL
+     OR NEW.responses_http_stream IS NULL OR NEW.state<>'sending' OR NEW.image_output IS NOT NULL))
+ OR (coalesce(NEW.price_version,'') NOT IN ('images-count-v1','images-v2') AND
+    (NEW.image_endpoint IS NOT NULL OR NEW.image_quote IS NOT NULL OR NEW.image_output IS NOT NULL OR
+     (NEW.tariff='responses-mini-v1' AND NOT EXISTS (
+       SELECT 1 FROM responses_text_price_models WHERE model=coalesce(NEW.billing_model,NEW.model)
+       AND version=coalesce(NEW.price_version,'')))))
+BEGIN SELECT RAISE(ABORT,'unknown receipt price or invalid Images reservation'); END;
+
+DROP VIEW native_usage_history;
+CREATE VIEW native_usage_history AS SELECT m.*,
+    coalesce(json_extract(image_output,'$.image_input_tokens'),image_input_tokens) AS effective_image_input,
+    CASE WHEN anthropic_stream=1 OR responses_http_stream=1 THEN 'stream'
+         WHEN tariff='messages-v1' OR responses_http_stream=0 THEN 'sync' ELSE 'ws_v2' END AS kind,
+    CASE WHEN anthropic_stream=1 OR responses_http_stream=1 THEN 2
+         WHEN tariff='messages-v1' OR responses_http_stream=0 THEN 1 ELSE 3 END AS raw_kind,
+    (anthropic_stream=1 OR (tariff<>'messages-v1' AND coalesce(responses_http_stream,1)=1)) AS raw_stream,
+    native_compaction_v2 AS compaction,(m.subscription_id IS NOT NULL) AS billing_type,CASE WHEN image_endpoint IS NOT NULL THEN coalesce(json_extract(image_output,'$.billing_mode'),'image') WHEN json_type(coalesce(response_price_quote, group_text_quote, haiku_text_quote),'$.per_request')='object' THEN coalesce(json_extract(coalesce(response_price_quote, haiku_text_quote),'$.per_request.media_mode'),'per_request') ELSE 'token' END AS mode,
+    haiku_create+responses_write AS cache_create,cached_input+haiku_read AS cache_read,
+    CASE WHEN image_endpoint IS NOT NULL THEN image_endpoint WHEN provider_messages=1 THEN '/v1/messages' WHEN chat_upstream IS NOT NULL THEN '/v1/chat/completions' WHEN compact_inbound=1 THEN '/v1/responses/compact'
+         WHEN tariff='messages-v1' THEN '/v1/messages' ELSE '/v1/responses' END AS endpoint,
+    CASE WHEN image_endpoint IS NOT NULL THEN image_endpoint WHEN chat_upstream IS NOT NULL THEN chat_upstream WHEN responses_upstream IS NOT NULL THEN responses_upstream WHEN compact_suffix IS NOT NULL THEN '/v1/responses'||compact_suffix
+         WHEN tariff='messages-v1' THEN '/v1/messages' ELSE '/v1/responses' END AS upstream_endpoint
+    FROM message_calls m WHERE state='settled';

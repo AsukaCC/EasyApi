@@ -1,0 +1,17 @@
+
+.usage-page[data-s-a1e56d500] {
+  width: 100%;
+  min-width: 0;
+}
+.views-user-usage-view__panel-8[data-s-a1e56d500] {
+  gap: 1.25rem;
+}
+.views-user-usage-view__panel-9[data-s-a1e56d500] {
+  padding: 1.25rem;
+}
+
+/* 列设置下拉挂在 panel-16.filter-toolbar 上,筛选卡本身与图表卡一样只做 .card 表面。 */
+.views-user-usage-view__icon[data-s-a1e56d500] {
+  color: var(--color-text-brand);
+  flex-shrink: 0;
+}

@@ -1,0 +1,406 @@
+:root {
+  /* ============================================================
+     1. 布局尺度 Tokens
+     ============================================================ */
+  --app-shell-height: 4rem;
+  --app-shell-sticky-offset: 4.75rem;
+  /* 层叠刻度：页面内浮层必须低于 modal，Toast/帮助层可压过对话框。 */
+  --z-sticky: 20;
+  --z-filter: 40;
+  --z-sidebar: 45;
+  --z-nav: 50;
+  --z-banner: 70;
+  --z-dropdown: 80;
+  --z-modal-base: 500;
+  --z-toast: 560;
+  --z-tooltip: 580;
+
+  /* ============================================================
+     2. 字体尺度与排版 Tokens (Typography Scale)
+     ============================================================ */
+  --font-size-3xs: 0.625rem;  /* 10px - 极小角标/图表微注 */
+  --font-size-2xs: 0.6875rem; /* 11px - 徽标、大写分类标签 */
+  --font-size-xs: 0.75rem;    /* 12px - 辅助提示、次级元数据 */
+  --font-size-sm: 0.875rem;   /* 14px - 核心控件(按钮/输入框/导航/表格) */
+  --font-size-base: 1rem;     /* 16px - 基础正文、标准标签、卡片次标题 */
+  --font-size-lg: 1.125rem;   /* 18px - 弹窗标题、模块子标题 */
+  --font-size-xl: 1.25rem;    /* 20px - 分区标题、卡片主标题 */
+  --font-size-2xl: 1.5rem;    /* 24px - 页面主标题、核心数据大字 */
+  --font-size-3xl: 1.875rem;  /* 30px - 大看板数值、突出大标题 */
+  --font-size-4xl: 2.25rem;   /* 36px - 展示页 Hero 标题 */
+
+  --line-height-none: 1;
+  --line-height-tight: 1.25;
+  --line-height-snug: 1.375;
+  --line-height-normal: 1.5;
+  --line-height-relaxed: 1.625;
+  --line-height-loose: 1.75;
+
+  --font-weight-normal: 400;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+  --font-weight-bold: 700;
+
+  /* 语义排版角色：组件应优先使用角色，而不是直接写数值字号。 */
+  --type-micro-size: var(--font-size-3xs);
+  --type-micro-line-height: var(--line-height-tight);
+  --type-caption-size: var(--font-size-xs);
+  --type-caption-line-height: var(--line-height-normal);
+  --type-control-size: var(--font-size-sm);
+  --type-control-line-height: var(--line-height-normal);
+  --type-body-size: var(--font-size-sm);
+  --type-body-line-height: var(--line-height-relaxed);
+  --type-card-size: var(--font-size-base);
+  --type-card-line-height: var(--line-height-normal);
+  --type-dialog-title-size: var(--font-size-lg);
+  --type-section-title-size: var(--font-size-xl);
+  --type-page-title-size: var(--font-size-2xl);
+  --type-display-size: var(--font-size-3xl);
+  --type-display-large-size: var(--font-size-4xl);
+
+  /* ============================================================
+     3. 核心语义色彩 Tokens (亮色)
+     ============================================================ */
+  /* 主题强调色单源:只改这个值,按钮/链接/焦点/品牌 tint 全部派生。
+     不改亮暗,也不改 --glass-layer-* 磨砂底色。 */
+  --theme-accent: #0a84ff;
+  /* 可访问的强调色前景由 themeAccent.ts 随自定义主题色同步计算。 */
+  --theme-accent-link-light: #006edc;
+  --theme-accent-link-light-hover: #005fbe;
+  --theme-accent-link-dark: #0a84ff;
+  --theme-accent-link-dark-hover: #63b0ff;
+  --theme-accent-on: #09090b;
+  --color-primary: var(--theme-accent);
+  --color-primary-hover: color-mix(in srgb, var(--theme-accent) 82%, black);
+  --color-primary-subtle: color-mix(in srgb, var(--theme-accent) 10%, transparent);
+  --color-primary-border: color-mix(in srgb, var(--theme-accent) 35%, transparent);
+
+  --color-success: #059669;
+  --color-success-hover: #047857;
+  --color-success-subtle: rgba(16, 185, 129, 0.12);
+
+  --color-warning: #d97706;
+  --color-warning-hover: #b45309;
+  --color-warning-subtle: rgba(245, 158, 11, 0.12);
+
+  --color-danger: #dc2626;
+  --color-danger-hover: #b91c1c;
+  --color-danger-subtle: rgba(239, 68, 68, 0.12);
+
+  --color-info: #0284c7;
+  --color-info-hover: #0369a1;
+  --color-info-subtle: rgba(14, 165, 233, 0.12);
+
+  /* ============================================================
+     4. 表面、边框与文本色彩分级 (亮色)
+     ============================================================ */
+  --color-page: #f5f5f7;
+  --color-surface: rgba(255, 255, 255, 0.70);
+  --color-surface-muted: rgba(250, 250, 250, 0.60);
+  --color-surface-hover: rgba(244, 244, 245, 0.75);
+  --color-surface-elevated: rgba(255, 255, 255, 0.88);
+
+  --color-border: rgba(228, 228, 231, 0.80);
+  --color-border-subtle: rgba(244, 244, 245, 0.60);
+  --color-border-strong: rgba(161, 161, 170, 0.75);
+
+  /*
+   * 文本五级分层。primary 到 muted 均可承载普通小字；真正的禁用态
+   * 单独使用 disabled，避免 placeholder / 元数据因复用禁用色而失去可读性。
+   */
+  --color-text-primary: #09090b;       /* Primary 一级:标题/主文本 */
+  --color-text-secondary: #3f3f46;     /* Secondary 二级:正文/主要控件 */
+  --color-text-tertiary: #62626b;      /* Tertiary 三级:次要说明/表头/副标题 */
+  --color-text-quaternary: #6b6b74;    /* Quaternary 四级:微注/弱元数据 */
+  --color-text-muted: #707079;         /* Muted 五级:占位符/空态补充 */
+  --color-text-placeholder: var(--color-text-muted);
+  --color-text-disabled: #a1a1aa;
+  --color-text-inverse: #ffffff;       /* Inverse 反色文字 */
+  --color-text-on-accent: var(--theme-accent-on);
+  --color-surface-inverse: #18181b;
+
+  --color-text-link: var(--theme-accent-link-light);
+  --color-text-link-hover: var(--theme-accent-link-light-hover);
+  --color-icon-primary: var(--color-text-primary);
+  --color-icon-secondary: var(--color-text-tertiary);
+  --color-icon-muted: var(--color-text-quaternary);
+
+  /* 语义状态文本色彩 */
+  --color-text-success: #047857;
+  --color-text-warning: #92400e;
+  --color-text-danger: #b91c1c;
+  --color-text-info: #0369a1;
+  --color-text-brand: var(--color-text-link);
+
+  --color-success-border: rgba(4, 120, 87, 0.32);
+  --color-warning-border: rgba(146, 64, 14, 0.32);
+  --color-danger-border: rgba(185, 28, 28, 0.32);
+  --color-info-border: rgba(3, 105, 161, 0.32);
+
+  /* 自定义背景图上的主题遮罩，保证透明玻璃上的文字仍有稳定底色。 */
+  --custom-background-scrim: rgba(245, 245, 247, 0.62);
+
+  --color-skeleton: rgba(228, 228, 231, 0.65);
+  --color-skeleton-highlight: rgba(255, 255, 255, 0.75);
+
+  /* ============================================================
+     5. 圆角与标准投影 Tokens
+     ============================================================ */
+  --radius-xs: 0.25rem;
+  --radius-sm: 0.375rem;
+  --radius-md: 0.5rem;
+  --radius-lg: 0.75rem;
+  --radius-xl: 1.25rem;
+  --radius-2xl: 1.5rem;
+  --radius-full: 9999px;
+
+  --shadow-sm: 0 1px 3px rgba(9, 9, 11, 0.07);
+  --shadow-md: 0 8px 24px rgba(9, 9, 11, 0.07);
+  --shadow-lg: 0 16px 40px rgba(9, 9, 11, 0.11);
+
+  /* ============================================================
+     6. 拟态玻璃核心系统 Tokens (亮色 - Liquid Glass)
+     ============================================================ */
+  /* 高斯模糊阶梯 (常规态 & 加深 Hover 态) */
+  --glass-blur-xs: 12px;
+  --glass-blur-xs-hover: 20px;
+  --glass-blur-thin: 28px;
+  --glass-blur-thin-hover: 44px;
+  --glass-blur: 48px;
+  --glass-blur-hover: 68px;
+  --glass-blur-thick: 64px;
+  --glass-blur-thick-hover: 84px;
+
+  /* 语义材质层级：组件按承载深度使用，禁止用透明度猜测层级。 */
+  --glass-layer-inset-bg: rgba(255, 255, 255, 0.12);
+  --glass-layer-inset-blur: var(--glass-blur-xs);
+  --glass-layer-inset-blur-hover: var(--glass-blur-xs-hover);
+  --glass-layer-content-bg: rgba(255, 255, 255, 0.28);
+  --glass-layer-content-blur: var(--glass-blur-thin);
+  --glass-layer-content-blur-hover: var(--glass-blur-thin-hover);
+  --glass-layer-shell-bg: rgba(255, 255, 255, 0.42);
+  --glass-layer-shell-blur: var(--glass-blur);
+  --glass-layer-shell-blur-hover: var(--glass-blur-hover);
+  --glass-layer-floating-bg: rgba(255, 255, 255, 0.72);
+  --glass-layer-floating-blur: var(--glass-blur-thick);
+  --glass-layer-modal-bg: rgba(255, 255, 255, 0.84);
+  --glass-layer-modal-blur: var(--glass-blur-thick-hover);
+  --glass-layer-scrim-bg: rgba(9, 9, 11, 0.28);
+  --glass-layer-scrim-blur: var(--glass-blur-xs-hover);
+
+  /* 玻璃半透明背景填充 (常规态 & 加深 Hover 态 - 通透微光且绝无不透明白底) */
+  --glass-bg-subtle: var(--glass-layer-inset-bg);
+  --glass-bg-subtle-hover: var(--glass-bg-subtle);
+
+  --glass-bg-thin: rgba(255, 255, 255, 0.20);
+  --glass-bg-thin-hover: var(--glass-bg-thin);
+
+  --glass-bg: var(--glass-layer-content-bg);
+  --glass-bg-hover: var(--glass-bg);
+
+  --glass-bg-thick: rgba(255, 255, 255, 0.38);
+  --glass-bg-thick-hover: var(--glass-bg-thick);
+
+  --glass-bg-interactive: var(--glass-layer-inset-bg);
+  --glass-bg-interactive-hover: var(--glass-bg-interactive);
+  --glass-bg-interactive-active: rgba(255, 255, 255, 0.24);
+
+  --glass-field-bg: var(--glass-layer-inset-bg);
+  --glass-field-bg-hover: var(--glass-field-bg);
+  --glass-field-bg-focus: rgba(255, 255, 255, 0.28);
+
+  --glass-overlay: var(--glass-layer-shell-bg);
+  --glass-bg-modal: var(--glass-layer-modal-bg);
+
+  /* 语义色只负责透明染色，绝不作为不透明控件底色。 */
+  --glass-tint-brand: color-mix(in srgb, var(--theme-accent) 12%, transparent);
+  --glass-tint-brand-active: color-mix(in srgb, var(--theme-accent) 18%, transparent);
+  --glass-tint-success: rgba(16, 185, 129, 0.11);
+  --glass-tint-warning: rgba(245, 158, 11, 0.12);
+  --glass-tint-danger: rgba(239, 68, 68, 0.11);
+  --glass-tint-info: rgba(14, 165, 233, 0.11);
+  --glass-tint-stripe: rgba(99, 91, 255, 0.16);
+  --glass-tint-alipay: rgba(0, 174, 239, 0.14);
+  --glass-tint-wxpay: rgba(43, 183, 65, 0.14);
+  --glass-tint-airwallex: rgba(20, 23, 26, 0.14);
+  --glass-legacy-fill-opacity: 0.18;
+
+  /* 玻璃高光、内环与边框 (复合光影) */
+  --glass-border: rgba(255, 255, 255, 0.55);
+  --glass-border-hover: rgba(255, 255, 255, 0.80);
+  --glass-border-active: color-mix(in srgb, var(--theme-accent) 45%, transparent);
+
+  --glass-highlight: rgba(255, 255, 255, 0.85);
+  --glass-highlight-hover: rgba(255, 255, 255, 0.98);
+
+  --glass-inner-ring: rgba(255, 255, 255, 0.30);
+  --glass-hover: rgba(255, 255, 255, 0.24);
+
+  --glass-shadow: 0 10px 30px rgba(9, 9, 11, 0.05);
+  --glass-shadow-hover: 0 14px 38px rgba(9, 9, 11, 0.09);
+  --glass-saturate: 1.8;
+  --glass-saturate-hover: 2.05;
+}
+
+/* ============================================================
+   7. 暗色模式配色 Tokens (.dark)
+   ============================================================ */
+.dark {
+  --color-page: #08080a;
+  --color-surface: rgba(20, 20, 26, 0.70);
+  --color-surface-muted: rgba(24, 24, 32, 0.60);
+  --color-surface-hover: rgba(30, 30, 40, 0.75);
+  --color-surface-elevated: rgba(24, 24, 32, 0.90);
+
+  --color-border: rgba(255, 255, 255, 0.08);
+  --color-border-subtle: rgba(255, 255, 255, 0.04);
+  --color-border-strong: rgba(255, 255, 255, 0.18);
+
+  /* 暗色文本五级分层；以较亮的交互玻璃面为最低对比度基准。 */
+  --color-text-primary: #fafafa;       /* Primary 一级:柔白高亮 */
+  --color-text-secondary: #d4d4d8;     /* Secondary 二级:清晰灰白 */
+  --color-text-tertiary: #a1a1aa;      /* Tertiary 三级:次级柔和灰 */
+  --color-text-quaternary: #898992;    /* Quaternary 四级:微注/弱元数据 */
+  --color-text-muted: #81818a;         /* Muted 五级:占位符/空态补充 */
+  --color-text-placeholder: var(--color-text-muted);
+  --color-text-disabled: #71717a;
+  --color-text-inverse: #09090b;       /* Inverse 反色文字 */
+  --color-text-on-accent: var(--theme-accent-on);
+  --color-surface-inverse: #fafafa;
+
+  --color-primary-hover: color-mix(in srgb, var(--theme-accent) 82%, white);
+  --color-text-link: var(--theme-accent-link-dark);
+  --color-text-link-hover: var(--theme-accent-link-dark-hover);
+  --color-icon-primary: var(--color-text-primary);
+  --color-icon-secondary: var(--color-text-tertiary);
+  --color-icon-muted: var(--color-text-quaternary);
+
+  /* 语义状态文本色彩 (暗色适度提亮) */
+  --color-text-success: #34d399;
+  --color-text-warning: #fbbf24;
+  --color-text-danger: #f87171;
+  --color-text-info: #38bdf8;
+  --color-text-brand: var(--color-text-link);
+
+  --color-success-border: rgba(52, 211, 153, 0.42);
+  --color-warning-border: rgba(251, 191, 36, 0.44);
+  --color-danger-border: rgba(248, 113, 113, 0.44);
+  --color-info-border: rgba(56, 189, 248, 0.42);
+  --custom-background-scrim: rgba(5, 5, 8, 0.68);
+
+  --color-skeleton: rgba(38, 38, 43, 0.7);
+  --color-skeleton-highlight: rgba(255, 255, 255, 0.1);
+  --color-primary-subtle: color-mix(in srgb, var(--theme-accent) 18%, transparent);
+  --color-primary-border: color-mix(in srgb, var(--theme-accent) 45%, transparent);
+
+  /* 拟态玻璃核心系统 Tokens (暗色) */
+  --glass-layer-inset-bg: rgba(255, 255, 255, 0.03);
+  --glass-layer-inset-blur: var(--glass-blur-xs);
+  --glass-layer-inset-blur-hover: var(--glass-blur-xs-hover);
+  --glass-layer-content-bg: rgba(20, 20, 28, 0.50);
+  --glass-layer-content-blur: var(--glass-blur-thin);
+  --glass-layer-content-blur-hover: var(--glass-blur-thin-hover);
+  --glass-layer-shell-bg: rgba(24, 24, 34, 0.65);
+  --glass-layer-shell-blur: var(--glass-blur);
+  --glass-layer-shell-blur-hover: var(--glass-blur-hover);
+  --glass-layer-floating-bg: rgba(18, 18, 24, 0.82);
+  --glass-layer-floating-blur: var(--glass-blur-thick);
+  --glass-layer-modal-bg: rgba(16, 16, 22, 0.90);
+  --glass-layer-modal-blur: var(--glass-blur-thick-hover);
+  --glass-layer-scrim-bg: rgba(0, 0, 0, 0.52);
+  --glass-layer-scrim-blur: var(--glass-blur-xs-hover);
+
+  --glass-bg-subtle: var(--glass-layer-inset-bg);
+  --glass-bg-subtle-hover: var(--glass-bg-subtle);
+
+  --glass-bg-thin: rgba(16, 16, 22, 0.38);
+  --glass-bg-thin-hover: var(--glass-bg-thin);
+
+  --glass-bg: var(--glass-layer-content-bg);
+  --glass-bg-hover: var(--glass-bg);
+
+  --glass-bg-thick: rgba(24, 24, 34, 0.65);
+  --glass-bg-thick-hover: var(--glass-bg-thick);
+
+  --glass-bg-interactive: var(--glass-layer-inset-bg);
+  --glass-bg-interactive-hover: var(--glass-bg-interactive);
+  --glass-bg-interactive-active: rgba(255, 255, 255, 0.10);
+
+  --glass-field-bg: var(--glass-layer-inset-bg);
+  --glass-field-bg-hover: var(--glass-field-bg);
+  --glass-field-bg-focus: rgba(20, 20, 28, 0.70);
+
+  --glass-overlay: var(--glass-layer-shell-bg);
+  --glass-bg-modal: var(--glass-layer-modal-bg);
+
+  --glass-tint-brand: color-mix(in srgb, var(--theme-accent) 18%, transparent);
+  --glass-tint-brand-active: color-mix(in srgb, var(--theme-accent) 25%, transparent);
+  --glass-tint-success: rgba(16, 185, 129, 0.16);
+  --glass-tint-warning: rgba(245, 158, 11, 0.17);
+  --glass-tint-danger: rgba(239, 68, 68, 0.16);
+  --glass-tint-info: rgba(14, 165, 233, 0.16);
+  --glass-tint-stripe: rgba(99, 91, 255, 0.22);
+  --glass-tint-alipay: rgba(0, 174, 239, 0.20);
+  --glass-tint-wxpay: rgba(43, 183, 65, 0.20);
+  --glass-tint-airwallex: rgba(122, 240, 196, 0.16);
+  --glass-legacy-fill-opacity: 0.22;
+
+  /* 玻璃暗色微光边框与内高光 */
+  --glass-border: rgba(255, 255, 255, 0.10);
+  --glass-border-hover: rgba(255, 255, 255, 0.22);
+  --glass-border-active: color-mix(in srgb, var(--theme-accent) 50%, transparent);
+
+  --glass-highlight: rgba(255, 255, 255, 0.08);
+  --glass-highlight-hover: rgba(255, 255, 255, 0.18);
+
+  --glass-inner-ring: rgba(255, 255, 255, 0.05);
+  --glass-hover: rgba(255, 255, 255, 0.07);
+
+  --glass-shadow: 0 14px 38px rgba(0, 0, 0, 0.40);
+  --glass-shadow-hover: 0 18px 46px rgba(0, 0, 0, 0.55);
+  --glass-saturate: 1.65;
+  --glass-saturate-hover: 1.9;
+}
+
+/* ============================================================
+   8. 不支持 backdrop-filter 浏览器的优雅降级
+   ============================================================ */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root {
+    --glass-layer-inset-bg: rgba(255, 255, 255, 0.76);
+    --glass-layer-content-bg: rgba(255, 255, 255, 0.82);
+    --glass-layer-shell-bg: rgba(255, 255, 255, 0.86);
+    --glass-layer-floating-bg: rgba(255, 255, 255, 0.90);
+    --glass-layer-modal-bg: rgba(255, 255, 255, 0.94);
+    --glass-bg-thin: rgba(255, 255, 255, 0.72);
+    --glass-bg-thin-hover: var(--glass-bg-thin);
+    --glass-bg: rgba(255, 255, 255, 0.78);
+    --glass-bg-hover: var(--glass-bg);
+    --glass-bg-thick: rgba(255, 255, 255, 0.84);
+    --glass-bg-thick-hover: var(--glass-bg-thick);
+    --glass-field-bg: rgba(255, 255, 255, 0.80);
+    --glass-field-bg-hover: var(--glass-field-bg);
+    --glass-field-bg-focus: rgba(255, 255, 255, 0.86);
+    --glass-overlay: rgba(255, 255, 255, 0.82);
+    --glass-bg-modal: rgba(255, 255, 255, 0.88);
+  }
+
+  .dark {
+    --glass-layer-inset-bg: rgba(18, 18, 22, 0.76);
+    --glass-layer-content-bg: rgba(20, 20, 26, 0.82);
+    --glass-layer-shell-bg: rgba(22, 22, 30, 0.86);
+    --glass-layer-floating-bg: rgba(16, 16, 22, 0.90);
+    --glass-layer-modal-bg: rgba(14, 14, 20, 0.94);
+    --glass-bg-thin: rgba(18, 18, 22, 0.76);
+    --glass-bg-thin-hover: var(--glass-bg-thin);
+    --glass-bg: rgba(20, 20, 26, 0.80);
+    --glass-bg-hover: var(--glass-bg);
+    --glass-bg-thick: rgba(24, 24, 32, 0.84);
+    --glass-bg-thick-hover: var(--glass-bg-thick);
+    --glass-field-bg: rgba(18, 18, 24, 0.80);
+    --glass-field-bg-hover: var(--glass-field-bg);
+    --glass-field-bg-focus: rgba(22, 22, 30, 0.86);
+    --glass-overlay: rgba(14, 14, 18, 0.84);
+    --glass-bg-modal: rgba(18, 18, 24, 0.88);
+  }
+}

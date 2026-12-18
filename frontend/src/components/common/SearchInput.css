@@ -1,0 +1,20 @@
+
+.search-input[data-s-d32dca15a] {
+  position: relative;
+  width: 100%;
+}
+.search-input__leading-icon[data-s-d32dca15a] {
+  position: absolute;
+  inset-block: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  padding-left: 0.75rem;
+  pointer-events: none;
+}
+.search-input__icon[data-s-d32dca15a] {
+  color: var(--color-text-tertiary);
+}
+.search-input__field[data-s-d32dca15a] {
+  padding-left: 2.5rem;
+}

@@ -1,0 +1,1 @@
+ALTER TABLE panel_settings ADD COLUMN openai_images_oauth_unavailable_cooldown_settings TEXT;

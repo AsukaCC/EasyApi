@@ -1,0 +1,23 @@
+
+.grok-base-url-presets[data-s-227c7df67] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.grok-base-url-presets__option[data-s-227c7df67] {
+  padding: 0.25rem 0.75rem;
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-md);
+  background: var(--glass-layer-inset-bg);
+  color: var(--color-text-primary);
+  font-size: var(--type-caption-size);
+  line-height: var(--type-caption-line-height);
+  backdrop-filter: blur(var(--glass-layer-inset-blur)) saturate(var(--glass-saturate));
+  transition: color 150ms ease, border-color 150ms ease, box-shadow 150ms ease, backdrop-filter 150ms ease;
+}
+.grok-base-url-presets__option[data-s-227c7df67]:hover {
+  border-color: var(--color-primary-border);
+  color: var(--color-text-brand);
+  backdrop-filter: blur(var(--glass-layer-inset-blur-hover)) saturate(var(--glass-saturate-hover));
+  box-shadow: 0 1px 0 var(--glass-highlight) inset;
+}

@@ -1,0 +1,21 @@
+
+.account-filters[data-s-1ad5edd21] {
+  width: 100%;
+}
+.account-filters__search-row[data-s-1ad5edd21] {
+  display: flex;
+  align-items: center;
+}
+.account-filters__search[data-s-1ad5edd21] {
+  width: min(100%, 26rem);
+}
+.account-filters__grid[data-s-1ad5edd21] {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(11.5rem, 100%), 1fr));
+  gap: 0.5rem;
+  width: 100%;
+}
+.account-filters__field[data-s-1ad5edd21] {
+  min-width: 0;
+  width: 100%;
+}

@@ -1,0 +1,33 @@
+
+/* 暗色覆盖放在非 scoped 块:Vue scoped 编译器在生产构建中会丢弃
+   `:global(.dark) ...` 规则(与 SettingsView 中的处理一致)。 */
+.dark .quick-actions__item:hover {
+  border-color: color-mix(in srgb, var(--theme-accent) 35%, transparent);
+  box-shadow:
+    0 12px 26px rgb(0 0 0 / 0.22),
+    0 1px 0 var(--glass-highlight) inset;
+}
+.dark .quick-actions__item--blue .quick-actions__icon-box {
+  border-color: color-mix(in srgb, var(--theme-accent) 22%, transparent);
+  background: color-mix(in srgb, var(--theme-accent) 12%, transparent);
+  color: color-mix(in srgb, var(--theme-accent) 78%, white);
+}
+.dark .quick-actions__item--green .quick-actions__icon-box {
+  border-color: rgb(52 211 153 / 0.22);
+  background: rgb(52 211 153 / 0.12);
+  color: rgb(52 211 153);
+}
+.dark .quick-actions__item--amber .quick-actions__icon-box {
+  border-color: rgb(251 191 36 / 0.22);
+  background: rgb(251 191 36 / 0.12);
+  color: rgb(251 191 36);
+}
+.dark .quick-actions__item--blue:hover .quick-actions__chevron {
+  color: color-mix(in srgb, var(--theme-accent) 78%, white);
+}
+.dark .quick-actions__item--green:hover .quick-actions__chevron {
+  color: rgb(52 211 153);
+}
+.dark .quick-actions__item--amber:hover .quick-actions__chevron {
+  color: rgb(251 191 36);
+}

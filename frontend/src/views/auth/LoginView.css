@@ -1,0 +1,10 @@
+
+.fade-enter-active[data-s-8d8cebf7c],
+.fade-leave-active[data-s-8d8cebf7c] {
+  transition: all 0.3s ease;
+}
+.fade-enter-from[data-s-8d8cebf7c],
+.fade-leave-to[data-s-8d8cebf7c] {
+  opacity: 0;
+  transform: translateY(-8px);
+}

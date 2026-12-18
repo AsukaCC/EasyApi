@@ -1,0 +1,10 @@
+
+.fade-enter-active[data-s-bd0003614],
+.fade-leave-active[data-s-bd0003614] {
+  transition: all 0.3s ease;
+}
+.fade-enter-from[data-s-bd0003614],
+.fade-leave-to[data-s-bd0003614] {
+  opacity: 0;
+  transform: translateY(-8px);
+}

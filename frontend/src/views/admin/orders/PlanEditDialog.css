@@ -1,0 +1,11 @@
+
+.plan-stock[data-s-3e9cdeb30] {
+  display: grid;
+  gap: 0.75rem;
+}
+.plan-stock__toggle-row[data-s-3e9cdeb30] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}

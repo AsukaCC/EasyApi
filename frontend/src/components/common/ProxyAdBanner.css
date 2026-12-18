@@ -1,0 +1,30 @@
+
+.proxy-ad-banner[data-s-7b849689c] {
+  display: inline-flex;
+  max-width: 100%;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 0.25rem;
+  overflow: hidden;
+  color: var(--color-text-brand);
+  font-size: var(--type-caption-size);
+  font-weight: var(--font-weight-normal);
+  line-height: var(--type-caption-line-height);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: color 150ms ease, backdrop-filter 150ms ease;
+}
+.proxy-ad-banner__label[data-s-7b849689c] {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.proxy-ad-banner[data-s-7b849689c]:hover {
+  text-decoration: underline;
+  backdrop-filter: blur(var(--glass-layer-inset-blur-hover)) saturate(var(--glass-saturate-hover));
+}
+.proxy-ad-banner[data-s-7b849689c]:focus-visible {
+  border-radius: var(--radius-sm);
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
+}

@@ -1,0 +1,36 @@
+
+.ops-feature-settings[data-s-c6f527828] { width: 100%; max-width: 68rem; margin: 0 auto;
+}
+.ops-feature-settings__actions .btn[data-s-c6f527828] { display: inline-flex; align-items: center; gap: 0.45rem;
+}
+.ops-feature-settings__card[data-s-c6f527828] {
+  padding: 1.5rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  background: var(--card);
+  box-shadow: var(--shadow-sm);
+}
+.ops-feature-settings__row[data-s-c6f527828] { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding-bottom: 1.25rem; border-bottom: 1px solid var(--border);
+}
+.ops-feature-settings__row h2[data-s-c6f527828] { margin: 0; font-size: var(--font-size-base);
+}
+.ops-feature-settings__row p[data-s-c6f527828] { margin: 0.35rem 0 0; color: var(--color-text-secondary); font-size: var(--font-size-sm);
+}
+.ops-feature-settings__field-grid[data-s-c6f527828] { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; padding: 1.25rem 0;
+}
+.ops-feature-settings__field-grid label[data-s-c6f527828] { display: grid; gap: 0.5rem; font-size: var(--font-size-sm); font-weight: 600;
+}
+.ops-feature-settings__actions[data-s-c6f527828] { display: flex; justify-content: flex-end; gap: 0.75rem;
+}
+.ops-feature-settings__nav[data-s-c6f527828] { display: flex; flex-wrap: wrap; gap: 0.375rem; border-bottom: 1px solid var(--border);
+}
+.ops-feature-settings__nav button[data-s-c6f527828] { display: inline-flex; align-items: center; gap: 0.45rem; padding: 0.625rem 0.875rem; font-size: var(--font-size-sm); border-bottom: 2px solid transparent; border-radius: var(--radius-md) var(--radius-md) 0 0;
+}
+.ops-feature-settings__nav button[aria-pressed=true][data-s-c6f527828] { font-weight: 600; color: var(--color-text-brand); border-color: var(--primary);
+}
+.ops-feature-settings__loading[data-s-c6f527828] { min-height: 18rem; display: grid; place-items: center; color: var(--color-text-secondary);
+}
+@media (max-width: 700px) {
+.ops-feature-settings__field-grid[data-s-c6f527828] { grid-template-columns: 1fr;
+}
+}

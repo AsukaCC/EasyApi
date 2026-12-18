@@ -1,0 +1,15 @@
+
+.model-forwarding[data-s-32e0e5a70] { display: grid; gap: 0.75rem; min-width: 0;
+}
+.model-forwarding__row[data-s-32e0e5a70] { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto; align-items: center; gap: 0.5rem;
+}
+.model-forwarding__row[data-s-32e0e5a70] > * { min-width: 0;
+}
+@media (max-width: 480px) {
+.model-forwarding__row[data-s-32e0e5a70] { grid-template-columns: minmax(0, 1fr) auto;
+}
+.model-forwarding__row > input[data-s-32e0e5a70] { grid-column: 1 / -1;
+}
+.model-forwarding__row > span[data-s-32e0e5a70] { display: none;
+}
+}

@@ -1,0 +1,16 @@
+
+.filter-menu summary[data-s-24c08df37]::-webkit-details-marker {
+  display: none;
+}
+.filter-dropdown[data-s-24c08df37] {
+  max-height: min(50vh, 360px);
+  overflow-y: auto;
+}
+.checkbox[data-s-24c08df37] {
+  flex: none;
+}
+@media (max-width: 640px) {
+.filter-menu[data-s-24c08df37] {
+    min-width: 100%;
+}
+}

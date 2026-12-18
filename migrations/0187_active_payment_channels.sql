@@ -1,0 +1,1 @@
+ALTER TABLE active_stripe_channels RENAME TO active_payment_channels;

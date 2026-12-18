@@ -1,0 +1,11 @@
+
+.fingerprint-label[data-s-3085e5499] { font-size: var(--font-size-sm); margin-bottom: -6px;
+}
+.fingerprint-window[data-s-3085e5499] { border: 0; padding: 0; margin: 0; min-width: 0;
+}
+.fingerprint-window legend[data-s-3085e5499] { margin-bottom: 8px; overflow-wrap: anywhere;
+}
+.fingerprint-window-fields[data-s-3085e5499] { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px;
+}
+.fingerprint-window-fields > div[data-s-3085e5499] { display: grid; gap: 8px; min-width: 0;
+}

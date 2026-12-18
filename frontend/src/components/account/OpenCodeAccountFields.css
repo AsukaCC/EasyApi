@@ -1,0 +1,19 @@
+
+.opencode-fields[data-s-c7cda4e12] { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px;
+}
+.opencode-rules[data-s-c7cda4e12] { grid-column: 1 / -1; display: grid; gap: 8px;
+}
+.opencode-rule-heading[data-s-c7cda4e12] { display: flex; justify-content: space-between; align-items: center; gap: 8px;
+}
+.opencode-rule[data-s-c7cda4e12] { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 36px; gap: 8px;
+}
+.opencode-rule button[data-s-c7cda4e12] { width: 36px; height: 36px; padding: 8px;
+}
+@media (max-width: 480px) {
+.opencode-fields[data-s-c7cda4e12] { grid-template-columns: minmax(0, 1fr);
+}
+.opencode-rule[data-s-c7cda4e12] { grid-template-columns: minmax(0, 1fr) 36px;
+}
+.opencode-rule input[data-s-c7cda4e12] { grid-column: 1 / -1;
+}
+}

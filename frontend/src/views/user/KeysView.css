@@ -1,0 +1,50 @@
+
+/* 工具条:筛选与操作合并为一行(与 /orders 筛选卡同标准) */
+.keys-toolbar[data-s-9da60254b] {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+.keys-toolbar__filters[data-s-9da60254b] {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  min-width: 0;
+  gap: 0.625rem;
+}
+.keys-toolbar__selection[data-s-9da60254b] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+.keys-toolbar__columns[data-s-9da60254b] {
+  position: relative;
+}
+.keys-toolbar__icon[data-s-9da60254b] {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+.keys-toolbar__search[data-s-9da60254b] {
+  flex: 1 1 14rem;
+  max-width: 24rem;
+  min-width: 12rem;
+}
+.keys-toolbar__field[data-s-9da60254b] {
+  flex: 0 1 11.5rem;
+  min-width: 10.5rem;
+}
+.key-groups[data-s-9da60254b] {
+  display: flex;
+  max-width: 32rem;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
+}
+

@@ -1,0 +1,181 @@
+
+.date-range-picker[data-s-85598e4c3] {
+  position: relative;
+}
+.date-range-picker__trigger[data-s-85598e4c3] {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--glass-field-bg);
+  color: var(--color-text-secondary);
+  font-size: var(--type-control-size);
+  cursor: pointer;
+  transition: border-color 200ms ease, box-shadow 200ms ease;
+}
+.date-range-picker__trigger[data-s-85598e4c3]:hover {
+  border-color: var(--glass-border-hover);
+  background: var(--glass-field-bg-hover);
+  -webkit-backdrop-filter: blur(var(--glass-blur-thin-hover)) saturate(var(--glass-saturate));
+  backdrop-filter: blur(var(--glass-blur-thin-hover)) saturate(var(--glass-saturate));
+}
+.date-range-picker__trigger[data-s-85598e4c3]:focus-visible {
+  border-color: var(--color-primary);
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(10, 132, 255, 0.2);
+}
+.date-range-picker__trigger--open[data-s-85598e4c3] {
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 3px rgba(10, 132, 255, 0.2);
+}
+.date-range-picker__calendar[data-s-85598e4c3] {
+  color: var(--color-text-tertiary);
+}
+.date-range-picker__value[data-s-85598e4c3] {
+  font-weight: 500;
+}
+.date-range-picker__chevron[data-s-85598e4c3] {
+  color: var(--color-text-tertiary);
+}
+.date-range-picker__chevron-icon[data-s-85598e4c3] {
+  transition: transform 200ms ease;
+}
+.date-range-picker__chevron-icon--open[data-s-85598e4c3] {
+  transform: rotate(180deg);
+}
+.date-range-dropdown[data-s-85598e4c3] {
+  position: absolute;
+  left: 0;
+  z-index: var(--z-dropdown);
+  min-width: 0;
+  margin-top: 0.5rem;
+  overflow: hidden;
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-lg);
+  background: var(--glass-layer-floating-bg);
+  -webkit-backdrop-filter: blur(var(--glass-layer-floating-blur)) saturate(var(--glass-saturate));
+  backdrop-filter: blur(var(--glass-layer-floating-blur)) saturate(var(--glass-saturate));
+  box-shadow: var(--glass-shadow-hover), 0 1px 0 var(--glass-highlight) inset;
+}
+.date-range-dropdown__presets[data-s-85598e4c3] {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.25rem;
+  padding: 0.5rem;
+}
+.date-range-dropdown__preset[data-s-85598e4c3] {
+  padding: 0.375rem 0.75rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid transparent;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-medium);
+  transition: color 150ms ease, background-color 150ms ease, border-color 150ms ease;
+}
+.date-range-dropdown__preset[data-s-85598e4c3]:hover {
+  color: var(--color-text-primary);
+  border-color: var(--glass-border);
+  background-color: var(--glass-bg-interactive-hover);
+  -webkit-backdrop-filter: blur(var(--glass-blur-xs-hover)) saturate(var(--glass-saturate));
+  backdrop-filter: blur(var(--glass-blur-xs-hover)) saturate(var(--glass-saturate));
+  box-shadow: 0 1px 0 var(--glass-highlight) inset;
+}
+.date-range-dropdown__preset--active[data-s-85598e4c3] {
+  border-color: var(--color-primary-border);
+  background-color: var(--glass-tint-brand);
+  color: var(--color-text-brand);
+  font-weight: var(--font-weight-semibold);
+}
+.dark {
+  border-color: var(--color-primary-border);
+  background-color: var(--glass-tint-brand);
+  color: var(--color-text-brand);
+}
+.date-range-dropdown__divider[data-s-85598e4c3] {
+  border-top: 1px solid var(--color-border-subtle);
+}
+.date-range-dropdown__custom[data-s-85598e4c3] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: flex-end;
+  gap: 0.5rem;
+  padding: 0.75rem;
+}
+.date-range-dropdown__field[data-s-85598e4c3] {
+  flex: 1;
+  min-width: 0;
+}
+.date-range-dropdown__label[data-s-85598e4c3] {
+  display: block;
+  margin-bottom: 0.25rem;
+  color: var(--color-text-tertiary);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-medium);
+}
+.date-range-dropdown__input[data-s-85598e4c3] {
+  width: 100%;
+  padding: 0.375rem 0.5rem;
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-sm);
+  background: var(--glass-field-bg);
+  color: var(--color-text-primary);
+  font-size: var(--font-size-sm);
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+.date-range-dropdown__input[data-s-85598e4c3]:focus {
+  border-color: var(--color-primary);
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(10, 132, 255, 0.22), 0 1px 0 var(--glass-highlight) inset;
+}
+.date-range-dropdown__input[data-s-85598e4c3]::-webkit-calendar-picker-indicator {
+  filter: invert(0.5);
+  cursor: pointer;
+  opacity: 0.6;
+}
+.date-range-dropdown__input[data-s-85598e4c3]::-webkit-calendar-picker-indicator:hover {
+  opacity: 1;
+}
+.dark {
+  filter: none;
+}
+.date-range-dropdown__separator[data-s-85598e4c3] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding-bottom: 0.25rem;
+}
+.date-range-dropdown__actions[data-s-85598e4c3] {
+  display: flex;
+  justify-content: flex-end;
+  padding: 0 0.5rem 0.5rem;
+}
+.date-range-dropdown__apply[data-s-85598e4c3] {
+  padding: 0.375rem 1rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-primary-border);
+  background: var(--glass-tint-brand);
+  -webkit-backdrop-filter: blur(var(--glass-blur-thin)) saturate(var(--glass-saturate));
+  backdrop-filter: blur(var(--glass-blur-thin)) saturate(var(--glass-saturate));
+  color: var(--color-text-brand);
+  font-size: var(--type-control-size);
+  font-weight: 500;
+  transition: background-color 150ms ease;
+}
+.date-range-dropdown__apply[data-s-85598e4c3]:hover {
+  background: var(--glass-tint-brand);
+  -webkit-backdrop-filter: blur(var(--glass-blur-thin-hover)) saturate(var(--glass-saturate));
+  backdrop-filter: blur(var(--glass-blur-thin-hover)) saturate(var(--glass-saturate));
+}
+
+/* Dropdown animation */
+.date-picker-dropdown-enter-active[data-s-85598e4c3],
+.date-picker-dropdown-leave-active[data-s-85598e4c3] {
+  transition: all 0.2s ease;
+}
+.date-picker-dropdown-enter-from[data-s-85598e4c3],
+.date-picker-dropdown-leave-to[data-s-85598e4c3] {
+  opacity: 0;
+  transform: translateY(-8px);
+}

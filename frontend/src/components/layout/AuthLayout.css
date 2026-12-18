@@ -1,0 +1,47 @@
+
+.auth-layout[data-s-5dc3bd480] {
+  min-height: 100dvh;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  padding: 2rem 1rem;
+}
+.auth-layout__content[data-s-5dc3bd480] {
+  width: min(100%, 27.5rem);
+  display: grid;
+  gap: 1.25rem;
+}
+.auth-layout__brand[data-s-5dc3bd480] {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 0.125rem 0.75rem;
+}
+.auth-layout__brand img[data-s-5dc3bd480] {
+  grid-row: span 2;
+  object-fit: contain;
+  border-radius: var(--radius-md);
+}
+.auth-layout__brand h1[data-s-5dc3bd480] {
+  font-size: var(--font-size-xl);
+  font-weight: var(--font-weight-semibold);
+  color: var(--foreground, var(--color-text-primary));
+  overflow-wrap: anywhere;
+}
+.auth-layout__brand p[data-s-5dc3bd480],
+footer[data-s-5dc3bd480] {
+  color: var(--muted-foreground, var(--color-text-tertiary));
+  font-size: var(--font-size-sm);
+}
+.auth-layout[data-s-5dc3bd480] [data-slot="card"] {
+  padding: clamp(1.25rem, 4vw, 2rem);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  background: var(--card);
+  box-shadow: var(--shadow-md);
+  overflow: visible;
+}
+.auth-layout__links[data-s-5dc3bd480],
+footer[data-s-5dc3bd480] {
+  text-align: center;
+}

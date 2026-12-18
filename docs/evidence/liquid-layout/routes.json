@@ -1,0 +1,1298 @@
+[
+  {
+    "route": "/setup",
+    "width": 1280,
+    "actual": "/setup",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/home",
+    "width": 1280,
+    "actual": "/home",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/login",
+    "width": 1280,
+    "actual": "/login",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/register",
+    "width": 1280,
+    "actual": "/register",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/email-verify",
+    "width": 1280,
+    "actual": "/email-verify",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/auth/callback",
+    "width": 1280,
+    "actual": "/auth/callback",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/auth/wechat/callback",
+    "width": 1280,
+    "actual": "/auth/wechat/callback",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/auth/wechat/payment/callback",
+    "width": 1280,
+    "actual": "/auth/wechat/payment/callback",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/auth/dingtalk/callback",
+    "width": 1280,
+    "actual": "/auth/dingtalk/callback",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/auth/dingtalk/email-completion",
+    "width": 1280,
+    "actual": "/auth/dingtalk/email-completion",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/auth/oidc/callback",
+    "width": 1280,
+    "actual": "/auth/oidc/callback",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/forgot-password",
+    "width": 1280,
+    "actual": "/forgot-password",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/reset-password",
+    "width": 1280,
+    "actual": "/reset-password",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/key-usage",
+    "width": 1280,
+    "actual": "/key-usage",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/legal/:documentId",
+    "width": 1280,
+    "actual": "/legal/terms",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/model-plaza",
+    "width": 1280,
+    "actual": "/model-plaza",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/admin/model-plaza/settings",
+    "width": 1280,
+    "actual": "/admin/model-plaza/settings",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/admin/usage-guide/settings",
+    "width": 1280,
+    "actual": "/admin/usage-guide/settings",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/dashboard",
+    "width": 1280,
+    "actual": "/dashboard",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/usage-guide",
+    "width": 1280,
+    "actual": "/usage-guide",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/keys",
+    "width": 1280,
+    "actual": "/keys",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/usage",
+    "width": 1280,
+    "actual": "/usage",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/image-workbench",
+    "width": 1280,
+    "actual": "/image-workbench",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/redeem",
+    "width": 1280,
+    "actual": "/redeem",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/affiliate",
+    "width": 1280,
+    "actual": "/affiliate",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/available-channels",
+    "width": 1280,
+    "actual": "/available-channels",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/settings/mcp",
+    "width": 1280,
+    "actual": "/settings/mcp",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/oauth/mcp/authorize",
+    "width": 1280,
+    "actual": "/oauth/mcp/authorize",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/profile",
+    "width": 1280,
+    "actual": "/profile",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/subscriptions",
+    "width": 1280,
+    "actual": "/subscriptions",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/purchase",
+    "width": 1280,
+    "actual": "/purchase",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/orders",
+    "width": 1280,
+    "actual": "/orders",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/tickets",
+    "width": 1280,
+    "actual": "/tickets",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/payment/qrcode",
+    "width": 1280,
+    "actual": "/payment/qrcode",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/payment/result",
+    "width": 1280,
+    "actual": "/payment/result",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/payment/stripe",
+    "width": 1280,
+    "actual": "/payment/stripe",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/payment/airwallex",
+    "width": 1280,
+    "actual": "/payment/airwallex",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/payment/stripe-popup",
+    "width": 1280,
+    "actual": "/payment/stripe-popup",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/custom/:id",
+    "width": 1280,
+    "actual": "/custom/layout",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/admin/dashboard",
+    "width": 1280,
+    "actual": "/admin/dashboard",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/admin/ops",
+    "width": 1280,
+    "actual": "/admin/ops",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/admin/ops/settings",
+    "width": 1280,
+    "actual": "/admin/ops/settings",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/admin/audit-logs",
+    "width": 1280,
+    "actual": "/admin/audit-logs",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/admin/users",
+    "width": 1280,
+    "actual": "/admin/users",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/admin/users/levels",
+    "width": 1280,
+    "actual": "/admin/users/levels",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/admin/users/point-changes",
+    "width": 1280,
+    "actual": "/admin/users/point-changes",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/admin/groups",
+    "width": 1280,
+    "actual": "/admin/groups",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/admin/channels/pricing",
+    "width": 1280,
+    "actual": "/admin/channels/pricing",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/admin/channels/monitor",
+    "width": 1280,
+    "actual": "/admin/channels/monitor",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/admin/channels/monitor/settings",
+    "width": 1280,
+    "actual": "/admin/channels/monitor/settings",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/monitor",
+    "width": 1280,
+    "actual": "/monitor",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/admin/subscriptions",
+    "width": 1280,
+    "actual": "/admin/subscriptions",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/admin/accounts",
+    "width": 1280,
+    "actual": "/admin/accounts",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/admin/accounts/profit",
+    "width": 1280,
+    "actual": "/admin/accounts/profit",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/admin/announcements",
+    "width": 1280,
+    "actual": "/admin/announcements",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/admin/proxies",
+    "width": 1280,
+    "actual": "/admin/proxies",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/admin/redeem",
+    "width": 1280,
+    "actual": "/admin/redeem",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/admin/promo-codes",
+    "width": 1280,
+    "actual": "/admin/promo-codes",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/admin/settings/features",
+    "width": 1280,
+    "actual": "/admin/settings/features",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/admin/settings/updates",
+    "width": 1280,
+    "actual": "/admin/settings/updates",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/admin/settings/platform",
+    "width": 1280,
+    "actual": "/admin/settings/platform",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/admin/settings/compliance",
+    "width": 1280,
+    "actual": "/admin/settings/compliance",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/admin/settings/access",
+    "width": 1280,
+    "actual": "/admin/settings/access",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/admin/settings/gateway",
+    "width": 1280,
+    "actual": "/admin/settings/gateway",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/admin/settings/operations",
+    "width": 1280,
+    "actual": "/admin/settings/operations",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/admin/risk-control",
+    "width": 1280,
+    "actual": "/admin/risk-control",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/admin/prompt-audit",
+    "width": 1280,
+    "actual": "/admin/prompt-audit",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/admin/usage",
+    "width": 1280,
+    "actual": "/admin/usage",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/admin/usage/users",
+    "width": 1280,
+    "actual": "/admin/usage/users",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/admin/usage/admin",
+    "width": 1280,
+    "actual": "/admin/usage/admin",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/admin/affiliates/invites",
+    "width": 1280,
+    "actual": "/admin/affiliates/invites",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/admin/affiliates/rebates",
+    "width": 1280,
+    "actual": "/admin/affiliates/rebates",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/admin/affiliates/transfers",
+    "width": 1280,
+    "actual": "/admin/affiliates/transfers",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/admin/affiliates/settings",
+    "width": 1280,
+    "actual": "/admin/affiliates/settings",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/admin/orders/dashboard",
+    "width": 1280,
+    "actual": "/admin/orders/dashboard",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/admin/orders",
+    "width": 1280,
+    "actual": "/admin/orders",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/admin/tickets",
+    "width": 1280,
+    "actual": "/admin/tickets",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/admin/orders/plans",
+    "width": 1280,
+    "actual": "/admin/orders/plans",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/admin/orders/settings",
+    "width": 1280,
+    "actual": "/admin/orders/settings",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/feature-unavailable",
+    "width": 1280,
+    "actual": "/feature-unavailable",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/:pathMatch(.*)*",
+    "width": 1280,
+    "actual": "/layout-missing",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/setup",
+    "width": 390,
+    "actual": "/setup",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/home",
+    "width": 390,
+    "actual": "/home",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/login",
+    "width": 390,
+    "actual": "/login",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/register",
+    "width": 390,
+    "actual": "/register",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/email-verify",
+    "width": 390,
+    "actual": "/email-verify",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/auth/callback",
+    "width": 390,
+    "actual": "/auth/callback",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/auth/wechat/callback",
+    "width": 390,
+    "actual": "/auth/wechat/callback",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/auth/wechat/payment/callback",
+    "width": 390,
+    "actual": "/auth/wechat/payment/callback",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/auth/dingtalk/callback",
+    "width": 390,
+    "actual": "/auth/dingtalk/callback",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/auth/dingtalk/email-completion",
+    "width": 390,
+    "actual": "/auth/dingtalk/email-completion",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/auth/oidc/callback",
+    "width": 390,
+    "actual": "/auth/oidc/callback",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/forgot-password",
+    "width": 390,
+    "actual": "/forgot-password",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/reset-password",
+    "width": 390,
+    "actual": "/reset-password",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/key-usage",
+    "width": 390,
+    "actual": "/key-usage",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/legal/:documentId",
+    "width": 390,
+    "actual": "/legal/terms",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/model-plaza",
+    "width": 390,
+    "actual": "/model-plaza",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/admin/model-plaza/settings",
+    "width": 390,
+    "actual": "/admin/model-plaza/settings",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/admin/usage-guide/settings",
+    "width": 390,
+    "actual": "/admin/usage-guide/settings",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/dashboard",
+    "width": 390,
+    "actual": "/dashboard",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/usage-guide",
+    "width": 390,
+    "actual": "/usage-guide",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/keys",
+    "width": 390,
+    "actual": "/keys",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/usage",
+    "width": 390,
+    "actual": "/usage",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/image-workbench",
+    "width": 390,
+    "actual": "/image-workbench",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/redeem",
+    "width": 390,
+    "actual": "/redeem",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/affiliate",
+    "width": 390,
+    "actual": "/affiliate",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/available-channels",
+    "width": 390,
+    "actual": "/available-channels",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/settings/mcp",
+    "width": 390,
+    "actual": "/settings/mcp",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/oauth/mcp/authorize",
+    "width": 390,
+    "actual": "/oauth/mcp/authorize",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/profile",
+    "width": 390,
+    "actual": "/profile",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/subscriptions",
+    "width": 390,
+    "actual": "/subscriptions",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/purchase",
+    "width": 390,
+    "actual": "/purchase",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/orders",
+    "width": 390,
+    "actual": "/orders",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/tickets",
+    "width": 390,
+    "actual": "/tickets",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/payment/qrcode",
+    "width": 390,
+    "actual": "/payment/qrcode",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/payment/result",
+    "width": 390,
+    "actual": "/payment/result",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/payment/stripe",
+    "width": 390,
+    "actual": "/payment/stripe",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/payment/airwallex",
+    "width": 390,
+    "actual": "/payment/airwallex",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/payment/stripe-popup",
+    "width": 390,
+    "actual": "/payment/stripe-popup",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/custom/:id",
+    "width": 390,
+    "actual": "/custom/layout",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/admin/dashboard",
+    "width": 390,
+    "actual": "/admin/dashboard",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/admin/ops",
+    "width": 390,
+    "actual": "/admin/ops",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/admin/ops/settings",
+    "width": 390,
+    "actual": "/admin/ops/settings",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/admin/audit-logs",
+    "width": 390,
+    "actual": "/admin/audit-logs",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/admin/users",
+    "width": 390,
+    "actual": "/admin/users",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/admin/users/levels",
+    "width": 390,
+    "actual": "/admin/users/levels",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/admin/users/point-changes",
+    "width": 390,
+    "actual": "/admin/users/point-changes",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/admin/groups",
+    "width": 390,
+    "actual": "/admin/groups",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/admin/channels/pricing",
+    "width": 390,
+    "actual": "/admin/channels/pricing",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/admin/channels/monitor",
+    "width": 390,
+    "actual": "/admin/channels/monitor",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/admin/channels/monitor/settings",
+    "width": 390,
+    "actual": "/admin/channels/monitor/settings",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/monitor",
+    "width": 390,
+    "actual": "/monitor",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/admin/subscriptions",
+    "width": 390,
+    "actual": "/admin/subscriptions",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/admin/accounts",
+    "width": 390,
+    "actual": "/admin/accounts",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/admin/accounts/profit",
+    "width": 390,
+    "actual": "/admin/accounts/profit",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/admin/announcements",
+    "width": 390,
+    "actual": "/admin/announcements",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/admin/proxies",
+    "width": 390,
+    "actual": "/admin/proxies",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/admin/redeem",
+    "width": 390,
+    "actual": "/admin/redeem",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/admin/promo-codes",
+    "width": 390,
+    "actual": "/admin/promo-codes",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/admin/settings/features",
+    "width": 390,
+    "actual": "/admin/settings/features",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/admin/settings/updates",
+    "width": 390,
+    "actual": "/admin/settings/updates",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/admin/settings/platform",
+    "width": 390,
+    "actual": "/admin/settings/platform",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/admin/settings/compliance",
+    "width": 390,
+    "actual": "/admin/settings/compliance",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/admin/settings/access",
+    "width": 390,
+    "actual": "/admin/settings/access",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/admin/settings/gateway",
+    "width": 390,
+    "actual": "/admin/settings/gateway",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/admin/settings/operations",
+    "width": 390,
+    "actual": "/admin/settings/operations",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/admin/risk-control",
+    "width": 390,
+    "actual": "/admin/risk-control",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/admin/prompt-audit",
+    "width": 390,
+    "actual": "/admin/prompt-audit",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/admin/usage",
+    "width": 390,
+    "actual": "/admin/usage",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/admin/usage/users",
+    "width": 390,
+    "actual": "/admin/usage/users",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/admin/usage/admin",
+    "width": 390,
+    "actual": "/admin/usage/admin",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/admin/affiliates/invites",
+    "width": 390,
+    "actual": "/admin/affiliates/invites",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/admin/affiliates/rebates",
+    "width": 390,
+    "actual": "/admin/affiliates/rebates",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/admin/affiliates/transfers",
+    "width": 390,
+    "actual": "/admin/affiliates/transfers",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/admin/affiliates/settings",
+    "width": 390,
+    "actual": "/admin/affiliates/settings",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/admin/orders/dashboard",
+    "width": 390,
+    "actual": "/admin/orders/dashboard",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/admin/orders",
+    "width": 390,
+    "actual": "/admin/orders",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/admin/tickets",
+    "width": 390,
+    "actual": "/admin/tickets",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/admin/orders/plans",
+    "width": 390,
+    "actual": "/admin/orders/plans",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/admin/orders/settings",
+    "width": 390,
+    "actual": "/admin/orders/settings",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/feature-unavailable",
+    "width": 390,
+    "actual": "/feature-unavailable",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  },
+  {
+    "route": "/:pathMatch(.*)*",
+    "width": 390,
+    "actual": "/layout-missing",
+    "status": "rendered",
+    "overflow": 0,
+    "errors": []
+  }
+]

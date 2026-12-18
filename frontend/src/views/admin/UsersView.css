@@ -1,0 +1,18 @@
+
+.users-search-box[data-s-81a0a36aa] {
+  flex: 1 1 16rem;
+  max-width: 26rem;
+}
+
+/* Let the row grow around its open menu, including inside the scrollable table. */
+.views-admin-users-view__text-8[data-s-81a0a36aa]:has(.views-admin-users-view__panel-20) {
+  flex-wrap: wrap;
+}
+.views-admin-users-view__panel-20[data-s-81a0a36aa] {
+  position: static;
+  flex-basis: 100%;
+}
+/* The row selector sits at the top right of each mobile card. */
+.views-admin-users-view__table[data-s-81a0a36aa] .data-table__mobile-row-selection + .data-table__mobile-field {
+  margin-right: 1.75rem;
+}

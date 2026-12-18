@@ -1,0 +1,22 @@
+
+.recharge-summary[data-s-353545cb3] {
+  display: grid;
+  gap: 0.5rem;
+}
+.recharge-summary__row[data-s-353545cb3] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.25rem 0.75rem;
+}
+.recharge-summary__amount[data-s-353545cb3] {
+  max-width: 100%;
+  margin-left: auto;
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+.recharge-summary__validity[data-s-353545cb3] {
+  display: block;
+  font-size: 0.75rem;
+}

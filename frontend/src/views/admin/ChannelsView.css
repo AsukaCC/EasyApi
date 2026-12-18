@@ -1,0 +1,29 @@
+
+.channel-dialog-body[data-s-249e13dbd] {
+  display: flex;
+  flex-direction: column;
+  height: 70vh;
+  min-height: 400px;
+}
+.channel-tab[data-s-249e13dbd] {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.625rem 0.75rem;
+  border-bottom: 2px solid transparent;
+  font-size: var(--font-size-sm);
+  font-weight: 500;
+  white-space: nowrap;
+  transition: color 150ms ease, border-color 150ms ease;
+}
+.channel-tab-active[data-s-249e13dbd] {
+  border-bottom-color: var(--color-primary);
+  color: var(--color-text-brand);
+}
+.channel-tab-inactive[data-s-249e13dbd] {
+  color: var(--color-text-tertiary);
+}
+.channel-tab-inactive[data-s-249e13dbd]:hover {
+  border-bottom-color: var(--color-border-strong);
+  color: var(--color-text-secondary);
+}

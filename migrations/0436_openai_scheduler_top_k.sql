@@ -1,0 +1,1 @@
+ALTER TABLE panel_settings ADD COLUMN openai_advanced_scheduler_lb_top_k TEXT;

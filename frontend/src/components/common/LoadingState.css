@@ -1,0 +1,41 @@
+
+.loading-state[data-s-6c6e1b908] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-text-secondary);
+}
+.loading-state--page[data-s-6c6e1b908] {
+  min-height: min(28rem, 60vh);
+  flex-direction: column;
+  gap: 0.875rem;
+  padding: 3rem 1.5rem;
+}
+.loading-state__skeleton[data-s-6c6e1b908] {
+  display: grid;
+  width: 100%;
+  min-width: 0;
+  gap: 1rem;
+}
+.loading-state__summary[data-s-6c6e1b908] {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1rem;
+  margin-block: 0.5rem;
+}
+.loading-state--section[data-s-6c6e1b908] {
+  min-height: 8rem;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 1.5rem;
+}
+.loading-state--inline[data-s-6c6e1b908] {
+  display: inline-flex;
+  min-height: 0;
+  gap: 0.5rem;
+  padding: 0;
+}
+.loading-state__label[data-s-6c6e1b908] {
+  font-size: var(--font-size-sm);
+  line-height: var(--line-height-normal);
+}

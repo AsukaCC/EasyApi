@@ -1,0 +1,10 @@
+
+.app-select[data-s-5b45ba745] {
+  position: relative;
+}
+.app-select__chevron[data-s-5b45ba745] {
+  transition: transform 200ms ease;
+}
+.app-select__chevron--open[data-s-5b45ba745] {
+  transform: rotate(180deg);
+}

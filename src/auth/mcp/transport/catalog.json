@@ -1,0 +1,1809 @@
+[
+  {
+    "Name": "user_get_profile",
+    "Description": "Get your profile, balance and account limits. Always uses the authenticated user.",
+    "Method": "GET",
+    "Path": "/api/v1/user/profile",
+    "Admin": false,
+    "ReadOnly": true,
+    "Destructive": false,
+    "RevealCreatedKey": false,
+    "InputSchema": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    }
+  },
+  {
+    "Name": "user_get_platform_quotas",
+    "Description": "Get your spending quota and usage windows for each platform.",
+    "Method": "GET",
+    "Path": "/api/v1/user/platform-quotas",
+    "Admin": false,
+    "ReadOnly": true,
+    "Destructive": false,
+    "RevealCreatedKey": false,
+    "InputSchema": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    }
+  },
+  {
+    "Name": "user_list_groups",
+    "Description": "List the groups available to your API keys, including platform and pricing information.",
+    "Method": "GET",
+    "Path": "/api/v1/groups/available",
+    "Admin": false,
+    "ReadOnly": true,
+    "Destructive": false,
+    "RevealCreatedKey": false,
+    "InputSchema": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    }
+  },
+  {
+    "Name": "user_list_channels",
+    "Description": "List channels and supported models visible to you. Returns an empty list when channel discovery is disabled.",
+    "Method": "GET",
+    "Path": "/api/v1/channels/available",
+    "Admin": false,
+    "ReadOnly": true,
+    "Destructive": false,
+    "RevealCreatedKey": false,
+    "InputSchema": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    }
+  },
+  {
+    "Name": "user_list_api_keys",
+    "Description": "List your API key metadata and limits with pagination. Existing key secrets are omitted.",
+    "Method": "GET",
+    "Path": "/api/v1/keys",
+    "Admin": false,
+    "ReadOnly": true,
+    "Destructive": false,
+    "RevealCreatedKey": false,
+    "InputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "query": {
+          "additionalProperties": false,
+          "properties": {
+            "group_id": {
+              "description": "Group ID",
+              "format": "uuid",
+              "maxLength": 36,
+              "minLength": 36,
+              "type": "string"
+            },
+            "page": {
+              "description": "Page number, starting at 1",
+              "maximum": 1000000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "page_size": {
+              "description": "Results per page; at most 100",
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "search": {
+              "description": "Search API key names",
+              "maxLength": 100,
+              "type": "string"
+            },
+            "status": {
+              "description": "Key status",
+              "enum": [
+                "active",
+                "inactive",
+                "quota_exhausted",
+                "expired"
+              ],
+              "type": "string"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "type": "object"
+    }
+  },
+  {
+    "Name": "user_get_api_key",
+    "Description": "Get one of your API keys by ID, including status and limits. The key secret is omitted.",
+    "Method": "GET",
+    "Path": "/api/v1/keys/:id",
+    "Admin": false,
+    "ReadOnly": true,
+    "Destructive": false,
+    "RevealCreatedKey": false,
+    "InputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "description": "Resource ID",
+          "format": "uuid",
+          "maxLength": 36,
+          "minLength": 36,
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "Name": "user_create_api_key",
+    "Description": "Create an API key owned by you. Returns the newly created secret once in this tool result; store it securely.",
+    "Method": "POST",
+    "Path": "/api/v1/keys",
+    "Admin": false,
+    "ReadOnly": false,
+    "Destructive": false,
+    "RevealCreatedKey": true,
+    "InputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "body": {
+          "additionalProperties": false,
+          "properties": {
+            "expires_in_days": {
+              "description": "Lifetime in days",
+              "maximum": 36500,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "group_id": {
+              "description": "Accessible group ID; use user_list_groups to find one",
+              "format": "uuid",
+              "maxLength": 36,
+              "minLength": 36,
+              "type": "string"
+            },
+            "ip_blacklist": {
+              "description": "Blocked IP addresses or CIDR ranges",
+              "items": {
+                "description": "Value",
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 100,
+              "type": "array"
+            },
+            "ip_whitelist": {
+              "description": "Allowed IP addresses or CIDR ranges; empty means no allowlist",
+              "items": {
+                "description": "Value",
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 100,
+              "type": "array"
+            },
+            "name": {
+              "description": "Name for the new API key",
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string"
+            },
+            "quota": {
+              "description": "Lifetime spending limit in platform points; 0 means unlimited",
+              "minimum": 0,
+              "type": "number"
+            },
+            "rate_limit_1d": {
+              "description": "Rolling 1-day spending limit in platform points; 0 means unlimited",
+              "minimum": 0,
+              "type": "number"
+            },
+            "rate_limit_5h": {
+              "description": "Rolling 5-hour spending limit in platform points; 0 means unlimited",
+              "minimum": 0,
+              "type": "number"
+            },
+            "rate_limit_7d": {
+              "description": "Rolling 7-day spending limit in platform points; 0 means unlimited",
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          "required": [
+            "name"
+          ],
+          "type": "object"
+        },
+        "idempotency_key": {
+          "description": "Unique operation ID (for example a UUID). Reuse the same value and arguments when retrying this operation; use a new value for a new intended operation.",
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[!-~]+$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "body",
+        "idempotency_key"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "Name": "user_update_api_key",
+    "Description": "Update one of your API keys. Only supplied fields change; disabling a key immediately blocks its use. Returns metadata without its secret.",
+    "Method": "PUT",
+    "Path": "/api/v1/keys/:id",
+    "Admin": false,
+    "ReadOnly": false,
+    "Destructive": true,
+    "RevealCreatedKey": false,
+    "InputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "body": {
+          "additionalProperties": false,
+          "minProperties": 1,
+          "properties": {
+            "expires_at": {
+              "description": "Expiry in RFC3339 format; empty string removes expiry",
+              "maxLength": 64,
+              "type": "string"
+            },
+            "group_id": {
+              "description": "Accessible destination group ID",
+              "format": "uuid",
+              "maxLength": 36,
+              "minLength": 36,
+              "type": "string"
+            },
+            "ip_blacklist": {
+              "description": "Replace blocked IP addresses/CIDRs; empty clears the list",
+              "items": {
+                "description": "Value",
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 100,
+              "type": "array"
+            },
+            "ip_whitelist": {
+              "description": "Replace allowed IP addresses/CIDRs; empty clears the list",
+              "items": {
+                "description": "Value",
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 100,
+              "type": "array"
+            },
+            "name": {
+              "description": "New API key name",
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string"
+            },
+            "quota": {
+              "description": "Lifetime spending limit in platform points; 0 means unlimited",
+              "minimum": 0,
+              "type": "number"
+            },
+            "rate_limit_1d": {
+              "description": "Rolling 1-day spending limit in platform points; 0 means unlimited",
+              "minimum": 0,
+              "type": "number"
+            },
+            "rate_limit_5h": {
+              "description": "Rolling 5-hour spending limit in platform points; 0 means unlimited",
+              "minimum": 0,
+              "type": "number"
+            },
+            "rate_limit_7d": {
+              "description": "Rolling 7-day spending limit in platform points; 0 means unlimited",
+              "minimum": 0,
+              "type": "number"
+            },
+            "status": {
+              "description": "Enable or disable this key",
+              "enum": [
+                "active",
+                "inactive"
+              ],
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "id": {
+          "description": "Resource ID",
+          "format": "uuid",
+          "maxLength": 36,
+          "minLength": 36,
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "body"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "Name": "user_delete_api_key",
+    "Description": "Permanently delete one of your API keys. Applications using it will lose access. Returns the deletion result.",
+    "Method": "DELETE",
+    "Path": "/api/v1/keys/:id",
+    "Admin": false,
+    "ReadOnly": false,
+    "Destructive": true,
+    "RevealCreatedKey": false,
+    "InputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "description": "Resource ID",
+          "format": "uuid",
+          "maxLength": 36,
+          "minLength": 36,
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "Name": "user_list_usage",
+    "Description": "List your request usage, tokens and costs with pagination and optional date, model and key filters.",
+    "Method": "GET",
+    "Path": "/api/v1/usage",
+    "Admin": false,
+    "ReadOnly": true,
+    "Destructive": false,
+    "RevealCreatedKey": false,
+    "InputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "query": {
+          "additionalProperties": false,
+          "properties": {
+            "api_key_id": {
+              "description": "Filter by API key ID",
+              "format": "uuid",
+              "maxLength": 36,
+              "minLength": 36,
+              "type": "string"
+            },
+            "end_date": {
+              "description": "Inclusive end date (YYYY-MM-DD)",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+              "type": "string"
+            },
+            "group_id": {
+              "description": "Filter by group ID",
+              "format": "uuid",
+              "maxLength": 36,
+              "minLength": 36,
+              "type": "string"
+            },
+            "model": {
+              "description": "Filter by requested model",
+              "maxLength": 200,
+              "type": "string"
+            },
+            "page": {
+              "description": "Page number, starting at 1",
+              "maximum": 1000000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "page_size": {
+              "description": "Results per page; at most 100",
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "period": {
+              "description": "Stats date range when explicit dates are omitted",
+              "enum": [
+                "today",
+                "week",
+                "month"
+              ],
+              "type": "string"
+            },
+            "start_date": {
+              "description": "Inclusive start date (YYYY-MM-DD)",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+              "type": "string"
+            },
+            "stream": {
+              "description": "Filter streaming or non-streaming requests",
+              "type": "boolean"
+            },
+            "timezone": {
+              "description": "IANA time zone, for example Asia/Shanghai or UTC",
+              "maxLength": 100,
+              "type": "string"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "type": "object"
+    }
+  },
+  {
+    "Name": "user_get_usage_stats",
+    "Description": "Get aggregate request counts, token usage and costs for your account; defaults to the last seven days. Dates are inclusive YYYY-MM-DD.",
+    "Method": "GET",
+    "Path": "/api/v1/usage/stats",
+    "Admin": false,
+    "ReadOnly": true,
+    "Destructive": false,
+    "RevealCreatedKey": false,
+    "InputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "query": {
+          "additionalProperties": false,
+          "properties": {
+            "api_key_id": {
+              "description": "Filter by API key ID",
+              "format": "uuid",
+              "maxLength": 36,
+              "minLength": 36,
+              "type": "string"
+            },
+            "end_date": {
+              "description": "Inclusive end date (YYYY-MM-DD)",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+              "type": "string"
+            },
+            "group_id": {
+              "description": "Filter by group ID",
+              "format": "uuid",
+              "maxLength": 36,
+              "minLength": 36,
+              "type": "string"
+            },
+            "model": {
+              "description": "Filter by requested model",
+              "maxLength": 200,
+              "type": "string"
+            },
+            "period": {
+              "description": "Stats date range when explicit dates are omitted",
+              "enum": [
+                "today",
+                "week",
+                "month"
+              ],
+              "type": "string"
+            },
+            "start_date": {
+              "description": "Inclusive start date (YYYY-MM-DD)",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+              "type": "string"
+            },
+            "stream": {
+              "description": "Filter streaming or non-streaming requests",
+              "type": "boolean"
+            },
+            "timezone": {
+              "description": "IANA time zone, for example Asia/Shanghai or UTC",
+              "maxLength": 100,
+              "type": "string"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "type": "object"
+    }
+  },
+  {
+    "Name": "user_get_dashboard",
+    "Description": "Get your dashboard totals, request counts and spending summary.",
+    "Method": "GET",
+    "Path": "/api/v1/usage/dashboard/stats",
+    "Admin": false,
+    "ReadOnly": true,
+    "Destructive": false,
+    "RevealCreatedKey": false,
+    "InputSchema": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    }
+  },
+  {
+    "Name": "user_list_subscriptions",
+    "Description": "List your subscriptions, associated groups, validity and current usage.",
+    "Method": "GET",
+    "Path": "/api/v1/subscriptions",
+    "Admin": false,
+    "ReadOnly": true,
+    "Destructive": false,
+    "RevealCreatedKey": false,
+    "InputSchema": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    }
+  },
+  {
+    "Name": "user_get_subscription_summary",
+    "Description": "Get a summary of your active subscription limits and remaining allowance.",
+    "Method": "GET",
+    "Path": "/api/v1/subscriptions/summary",
+    "Admin": false,
+    "ReadOnly": true,
+    "Destructive": false,
+    "RevealCreatedKey": false,
+    "InputSchema": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    }
+  },
+  {
+    "Name": "admin_get_dashboard",
+    "Description": "Get platform-wide user/account counts, usage, spending and service uptime.",
+    "Method": "GET",
+    "Path": "/api/v1/admin/dashboard/stats",
+    "Admin": true,
+    "ReadOnly": true,
+    "Destructive": false,
+    "RevealCreatedKey": false,
+    "InputSchema": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    }
+  },
+  {
+    "Name": "admin_list_users",
+    "Description": "List platform users and account limits with pagination. May include contact information and administrator notes.",
+    "Method": "GET",
+    "Path": "/api/v1/admin/users",
+    "Admin": true,
+    "ReadOnly": true,
+    "Destructive": false,
+    "RevealCreatedKey": false,
+    "InputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "query": {
+          "additionalProperties": false,
+          "properties": {
+            "group_name": {
+              "description": "Search allowed group name",
+              "maxLength": 100,
+              "type": "string"
+            },
+            "page": {
+              "description": "Page number, starting at 1",
+              "maximum": 1000000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "page_size": {
+              "description": "Results per page; at most 100",
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "role": {
+              "description": "User role",
+              "enum": [
+                "admin",
+                "user"
+              ],
+              "type": "string"
+            },
+            "search": {
+              "description": "Search email or display name",
+              "maxLength": 100,
+              "type": "string"
+            },
+            "status": {
+              "description": "User status",
+              "enum": [
+                "active",
+                "disabled"
+              ],
+              "type": "string"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "type": "object"
+    }
+  },
+  {
+    "Name": "admin_get_user",
+    "Description": "Get a platform user's profile, balance and limits by ID. Existing API key secrets are omitted.",
+    "Method": "GET",
+    "Path": "/api/v1/admin/users/:id",
+    "Admin": true,
+    "ReadOnly": true,
+    "Destructive": false,
+    "RevealCreatedKey": false,
+    "InputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "description": "Resource ID",
+          "format": "uuid",
+          "maxLength": 36,
+          "minLength": 36,
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "Name": "admin_update_user",
+    "Description": "Update a user's display name, notes, limits, status or group access. Does not change passwords, roles or identity bindings. Returns the updated user.",
+    "Method": "PUT",
+    "Path": "/api/v1/admin/users/:id",
+    "Admin": true,
+    "ReadOnly": false,
+    "Destructive": true,
+    "RevealCreatedKey": false,
+    "InputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "body": {
+          "additionalProperties": false,
+          "minProperties": 1,
+          "properties": {
+            "allowed_groups": {
+              "description": "Replace the user's allowed group IDs",
+              "items": {
+                "description": "Resource ID",
+                "format": "uuid",
+                "maxLength": 36,
+                "minLength": 36,
+                "type": "string"
+              },
+              "maxItems": 100,
+              "type": "array",
+              "uniqueItems": true
+            },
+            "concurrency": {
+              "description": "Maximum concurrent requests",
+              "maximum": 100000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "notes": {
+              "description": "Administrator notes",
+              "maxLength": 2000,
+              "type": "string"
+            },
+            "restrict_public_groups": {
+              "description": "Restrict public groups to allowed_groups",
+              "type": "boolean"
+            },
+            "rpm_limit": {
+              "description": "Requests per minute; 0 means unlimited",
+              "maximum": 1000000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "status": {
+              "description": "User status; disabling blocks access",
+              "enum": [
+                "active",
+                "disabled"
+              ],
+              "type": "string"
+            },
+            "username": {
+              "description": "Display name",
+              "maxLength": 100,
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "id": {
+          "description": "Resource ID",
+          "format": "uuid",
+          "maxLength": 36,
+          "minLength": 36,
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "body"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "Name": "admin_update_user_balance",
+    "Description": "Set, add to or subtract from a user's balance in platform points. This changes real billing credit; verify the user, amount and operation before calling. Returns the updated result.",
+    "Method": "POST",
+    "Path": "/api/v1/admin/users/:id/balance",
+    "Admin": true,
+    "ReadOnly": false,
+    "Destructive": true,
+    "RevealCreatedKey": false,
+    "InputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "body": {
+          "additionalProperties": false,
+          "properties": {
+            "balance": {
+              "description": "Positive amount in platform points",
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            "notes": {
+              "description": "Reason for the balance adjustment",
+              "maxLength": 2000,
+              "type": "string"
+            },
+            "operation": {
+              "description": "How to apply the amount",
+              "enum": [
+                "set",
+                "add",
+                "subtract"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "balance",
+            "operation",
+            "notes"
+          ],
+          "type": "object"
+        },
+        "id": {
+          "description": "Resource ID",
+          "format": "uuid",
+          "maxLength": 36,
+          "minLength": 36,
+          "type": "string"
+        },
+        "idempotency_key": {
+          "description": "Unique operation ID (for example a UUID). Reuse the same value and arguments when retrying this operation; use a new value for a new intended operation.",
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[!-~]+$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "body",
+        "idempotency_key"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "Name": "admin_list_groups",
+    "Description": "List platform groups, pricing multipliers and status with pagination.",
+    "Method": "GET",
+    "Path": "/api/v1/admin/groups",
+    "Admin": true,
+    "ReadOnly": true,
+    "Destructive": false,
+    "RevealCreatedKey": false,
+    "InputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "query": {
+          "additionalProperties": false,
+          "properties": {
+            "is_exclusive": {
+              "description": "Filter exclusive groups",
+              "type": "boolean"
+            },
+            "page": {
+              "description": "Page number, starting at 1",
+              "maximum": 1000000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "page_size": {
+              "description": "Results per page; at most 100",
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "platform": {
+              "description": "Platform identifier",
+              "maxLength": 64,
+              "type": "string"
+            },
+            "search": {
+              "description": "Search group name",
+              "maxLength": 100,
+              "type": "string"
+            },
+            "status": {
+              "description": "Group status",
+              "enum": [
+                "active",
+                "inactive"
+              ],
+              "type": "string"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "type": "object"
+    }
+  },
+  {
+    "Name": "admin_get_group",
+    "Description": "Get one group's configuration and model allowlist by ID.",
+    "Method": "GET",
+    "Path": "/api/v1/admin/groups/:id",
+    "Admin": true,
+    "ReadOnly": true,
+    "Destructive": false,
+    "RevealCreatedKey": false,
+    "InputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "description": "Resource ID",
+          "format": "uuid",
+          "maxLength": 36,
+          "minLength": 36,
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "Name": "admin_create_group",
+    "Description": "Create a platform group with explicit platform and price multiplier. Returns the group; attach upstream accounts in the web console before serving traffic.",
+    "Method": "POST",
+    "Path": "/api/v1/admin/groups",
+    "Admin": true,
+    "ReadOnly": false,
+    "Destructive": false,
+    "RevealCreatedKey": false,
+    "InputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "body": {
+          "additionalProperties": false,
+          "properties": {
+            "daily_limit_usd": {
+              "description": "Daily subscription spending limit in platform points; -1 means unlimited",
+              "minimum": -1,
+              "type": "number"
+            },
+            "description": {
+              "description": "Group description",
+              "maxLength": 2000,
+              "type": "string"
+            },
+            "is_exclusive": {
+              "description": "Limit access to users explicitly assigned this group",
+              "type": "boolean"
+            },
+            "model_allowlist": {
+              "additionalProperties": false,
+              "properties": {
+                "enabled": {
+                  "description": "Enable the model allowlist; an enabled list must contain at least one model",
+                  "type": "boolean"
+                },
+                "models": {
+                  "description": "Allowed upstream model IDs or patterns containing *",
+                  "items": {
+                    "description": "Value",
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "maxItems": 1000,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "enabled",
+                "models"
+              ],
+              "type": "object"
+            },
+            "monthly_limit_usd": {
+              "description": "Monthly subscription spending limit in platform points; -1 means unlimited",
+              "minimum": -1,
+              "type": "number"
+            },
+            "name": {
+              "description": "Group name",
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string"
+            },
+            "platform": {
+              "description": "Platform identifier (openai)",
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            "rate_multiplier": {
+              "description": "Positive user billing multiplier; 1 is standard pricing",
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            "rpm_limit": {
+              "description": "Requests per minute; 0 means unlimited",
+              "maximum": 1000000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "subscription_type": {
+              "description": "Group billing mode",
+              "enum": [
+                "standard",
+                "subscription"
+              ],
+              "type": "string"
+            },
+            "weekly_limit_usd": {
+              "description": "Weekly subscription spending limit in platform points; -1 means unlimited",
+              "minimum": -1,
+              "type": "number"
+            }
+          },
+          "required": [
+            "name",
+            "platform",
+            "rate_multiplier"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "body"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "Name": "admin_update_group",
+    "Description": "Update group name, pricing, spending limits, availability or model allowlist. Changes affect every user of this group. Only supplied fields change.",
+    "Method": "PUT",
+    "Path": "/api/v1/admin/groups/:id",
+    "Admin": true,
+    "ReadOnly": false,
+    "Destructive": true,
+    "RevealCreatedKey": false,
+    "InputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "body": {
+          "additionalProperties": false,
+          "minProperties": 1,
+          "properties": {
+            "daily_limit_usd": {
+              "description": "Daily subscription spending limit in platform points; -1 means unlimited",
+              "minimum": -1,
+              "type": "number"
+            },
+            "description": {
+              "description": "Group description",
+              "maxLength": 2000,
+              "type": "string"
+            },
+            "is_exclusive": {
+              "description": "Limit access to users explicitly assigned this group",
+              "type": "boolean"
+            },
+            "model_allowlist": {
+              "additionalProperties": false,
+              "properties": {
+                "enabled": {
+                  "description": "Enable the model allowlist; an enabled list must contain at least one model",
+                  "type": "boolean"
+                },
+                "models": {
+                  "description": "Allowed upstream model IDs or patterns containing *",
+                  "items": {
+                    "description": "Value",
+                    "maxLength": 200,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "maxItems": 1000,
+                  "type": "array"
+                }
+              },
+              "required": [
+                "enabled",
+                "models"
+              ],
+              "type": "object"
+            },
+            "monthly_limit_usd": {
+              "description": "Monthly subscription spending limit in platform points; -1 means unlimited",
+              "minimum": -1,
+              "type": "number"
+            },
+            "name": {
+              "description": "Group name",
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string"
+            },
+            "rate_multiplier": {
+              "description": "Positive user billing multiplier; 1 is standard pricing",
+              "exclusiveMinimum": 0,
+              "type": "number"
+            },
+            "rpm_limit": {
+              "description": "Requests per minute; 0 means unlimited",
+              "maximum": 1000000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "status": {
+              "description": "Group availability",
+              "enum": [
+                "active",
+                "inactive"
+              ],
+              "type": "string"
+            },
+            "subscription_type": {
+              "description": "Group billing mode",
+              "enum": [
+                "standard",
+                "subscription"
+              ],
+              "type": "string"
+            },
+            "weekly_limit_usd": {
+              "description": "Weekly subscription spending limit in platform points; -1 means unlimited",
+              "minimum": -1,
+              "type": "number"
+            }
+          },
+          "type": "object"
+        },
+        "id": {
+          "description": "Resource ID",
+          "format": "uuid",
+          "maxLength": 36,
+          "minLength": 36,
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "body"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "Name": "admin_delete_group",
+    "Description": "Delete a platform group. This can disrupt API keys and subscriptions associated with it. Returns the deletion result or a dependency error.",
+    "Method": "DELETE",
+    "Path": "/api/v1/admin/groups/:id",
+    "Admin": true,
+    "ReadOnly": false,
+    "Destructive": true,
+    "RevealCreatedKey": false,
+    "InputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "description": "Resource ID",
+          "format": "uuid",
+          "maxLength": 36,
+          "minLength": 36,
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "Name": "admin_list_accounts",
+    "Description": "List upstream account metadata, status and scheduling settings with pagination. Credentials are omitted.",
+    "Method": "GET",
+    "Path": "/api/v1/admin/accounts",
+    "Admin": true,
+    "ReadOnly": true,
+    "Destructive": false,
+    "RevealCreatedKey": false,
+    "InputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "query": {
+          "additionalProperties": false,
+          "properties": {
+            "group": {
+              "description": "Group ID",
+              "format": "uuid",
+              "maxLength": 36,
+              "minLength": 36,
+              "type": "string"
+            },
+            "lite": {
+              "description": "Request a lightweight account list",
+              "type": "boolean"
+            },
+            "page": {
+              "description": "Page number, starting at 1",
+              "maximum": 1000000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "page_size": {
+              "description": "Results per page; at most 100",
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "platform": {
+              "description": "Platform identifier",
+              "maxLength": 64,
+              "type": "string"
+            },
+            "search": {
+              "description": "Search account name",
+              "maxLength": 100,
+              "type": "string"
+            },
+            "status": {
+              "description": "Account status",
+              "enum": [
+                "active",
+                "inactive",
+                "error",
+                "rate_limited",
+                "temp_unschedulable",
+                "unschedulable"
+              ],
+              "type": "string"
+            },
+            "type": {
+              "description": "Upstream authentication type",
+              "enum": [
+                "oauth",
+                "setup-token",
+                "apikey",
+                "upstream",
+                "bedrock",
+                "service_account"
+              ],
+              "type": "string"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "type": "object"
+    }
+  },
+  {
+    "Name": "admin_get_account",
+    "Description": "Get one upstream account's metadata and runtime status. Credentials are omitted.",
+    "Method": "GET",
+    "Path": "/api/v1/admin/accounts/:id",
+    "Admin": true,
+    "ReadOnly": true,
+    "Destructive": false,
+    "RevealCreatedKey": false,
+    "InputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "description": "Resource ID",
+          "format": "uuid",
+          "maxLength": 36,
+          "minLength": 36,
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "Name": "admin_update_account",
+    "Description": "Update upstream account name, notes, concurrency, priority, cost multiplier, status or expiry. Does not accept credentials or network settings.",
+    "Method": "PUT",
+    "Path": "/api/v1/admin/accounts/:id",
+    "Admin": true,
+    "ReadOnly": false,
+    "Destructive": true,
+    "RevealCreatedKey": false,
+    "InputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "body": {
+          "additionalProperties": false,
+          "minProperties": 1,
+          "properties": {
+            "auto_pause_on_expired": {
+              "description": "Stop scheduling after expiry",
+              "type": "boolean"
+            },
+            "concurrency": {
+              "description": "Maximum concurrent requests",
+              "maximum": 100000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "expires_at": {
+              "description": "Unix expiry timestamp in seconds; 0 removes expiry",
+              "maximum": 253402300799,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "name": {
+              "description": "Upstream account name",
+              "maxLength": 100,
+              "minLength": 1,
+              "type": "string"
+            },
+            "notes": {
+              "description": "Administrator notes",
+              "maxLength": 2000,
+              "type": "string"
+            },
+            "priority": {
+              "description": "Scheduling priority; lower values are preferred",
+              "maximum": 100000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "rate_multiplier": {
+              "description": "Account cost multiplier; 0 means free",
+              "minimum": 0,
+              "type": "number"
+            },
+            "status": {
+              "description": "Account availability",
+              "enum": [
+                "active",
+                "inactive",
+                "error"
+              ],
+              "type": "string"
+            }
+          },
+          "type": "object"
+        },
+        "id": {
+          "description": "Resource ID",
+          "format": "uuid",
+          "maxLength": 36,
+          "minLength": 36,
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "body"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "Name": "admin_set_account_schedulable",
+    "Description": "Enable or disable scheduling for an upstream account. Disabling prevents selection for new requests. Returns updated account metadata.",
+    "Method": "POST",
+    "Path": "/api/v1/admin/accounts/:id/schedulable",
+    "Admin": true,
+    "ReadOnly": false,
+    "Destructive": true,
+    "RevealCreatedKey": false,
+    "InputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "body": {
+          "additionalProperties": false,
+          "properties": {
+            "schedulable": {
+              "description": "Whether the scheduler may select this account",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "schedulable"
+          ],
+          "type": "object"
+        },
+        "id": {
+          "description": "Resource ID",
+          "format": "uuid",
+          "maxLength": 36,
+          "minLength": 36,
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "body"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "Name": "admin_clear_account_error",
+    "Description": "Clear an upstream account's error state so it can recover. Investigate and fix the cause first. Returns the recovery result.",
+    "Method": "POST",
+    "Path": "/api/v1/admin/accounts/:id/clear-error",
+    "Admin": true,
+    "ReadOnly": false,
+    "Destructive": true,
+    "RevealCreatedKey": false,
+    "InputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "description": "Resource ID",
+          "format": "uuid",
+          "maxLength": 36,
+          "minLength": 36,
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "Name": "admin_list_usage",
+    "Description": "List platform-wide request usage, tokens and costs with pagination. Filter by user, account, group, model or inclusive date range.",
+    "Method": "GET",
+    "Path": "/api/v1/admin/usage",
+    "Admin": true,
+    "ReadOnly": true,
+    "Destructive": false,
+    "RevealCreatedKey": false,
+    "InputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "query": {
+          "additionalProperties": false,
+          "properties": {
+            "account_id": {
+              "description": "Filter by upstream account ID",
+              "format": "uuid",
+              "maxLength": 36,
+              "minLength": 36,
+              "type": "string"
+            },
+            "api_key_id": {
+              "description": "Filter by API key ID",
+              "format": "uuid",
+              "maxLength": 36,
+              "minLength": 36,
+              "type": "string"
+            },
+            "end_date": {
+              "description": "Inclusive end date (YYYY-MM-DD)",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+              "type": "string"
+            },
+            "group_id": {
+              "description": "Filter by group ID",
+              "format": "uuid",
+              "maxLength": 36,
+              "minLength": 36,
+              "type": "string"
+            },
+            "model": {
+              "description": "Filter by requested model",
+              "maxLength": 200,
+              "type": "string"
+            },
+            "page": {
+              "description": "Page number, starting at 1",
+              "maximum": 1000000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "page_size": {
+              "description": "Results per page; at most 100",
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "period": {
+              "description": "Stats date range when explicit dates are omitted",
+              "enum": [
+                "today",
+                "week",
+                "month"
+              ],
+              "type": "string"
+            },
+            "start_date": {
+              "description": "Inclusive start date (YYYY-MM-DD)",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+              "type": "string"
+            },
+            "stream": {
+              "description": "Filter streaming or non-streaming requests",
+              "type": "boolean"
+            },
+            "timezone": {
+              "description": "IANA time zone, for example Asia/Shanghai or UTC",
+              "maxLength": 100,
+              "type": "string"
+            },
+            "user_id": {
+              "description": "Filter by user ID",
+              "format": "uuid",
+              "maxLength": 36,
+              "minLength": 36,
+              "type": "string"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "type": "object"
+    }
+  },
+  {
+    "Name": "admin_get_usage_stats",
+    "Description": "Get platform-wide aggregate usage and costs; defaults to today. Both start_date and end_date should be supplied for a custom range.",
+    "Method": "GET",
+    "Path": "/api/v1/admin/usage/stats",
+    "Admin": true,
+    "ReadOnly": true,
+    "Destructive": false,
+    "RevealCreatedKey": false,
+    "InputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "query": {
+          "additionalProperties": false,
+          "properties": {
+            "account_id": {
+              "description": "Filter by upstream account ID",
+              "format": "uuid",
+              "maxLength": 36,
+              "minLength": 36,
+              "type": "string"
+            },
+            "api_key_id": {
+              "description": "Filter by API key ID",
+              "format": "uuid",
+              "maxLength": 36,
+              "minLength": 36,
+              "type": "string"
+            },
+            "end_date": {
+              "description": "Inclusive end date (YYYY-MM-DD)",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+              "type": "string"
+            },
+            "group_id": {
+              "description": "Filter by group ID",
+              "format": "uuid",
+              "maxLength": 36,
+              "minLength": 36,
+              "type": "string"
+            },
+            "model": {
+              "description": "Filter by requested model",
+              "maxLength": 200,
+              "type": "string"
+            },
+            "period": {
+              "description": "Stats date range when explicit dates are omitted",
+              "enum": [
+                "today",
+                "week",
+                "month"
+              ],
+              "type": "string"
+            },
+            "start_date": {
+              "description": "Inclusive start date (YYYY-MM-DD)",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+              "type": "string"
+            },
+            "stream": {
+              "description": "Filter streaming or non-streaming requests",
+              "type": "boolean"
+            },
+            "timezone": {
+              "description": "IANA time zone, for example Asia/Shanghai or UTC",
+              "maxLength": 100,
+              "type": "string"
+            },
+            "user_id": {
+              "description": "Filter by user ID",
+              "format": "uuid",
+              "maxLength": 36,
+              "minLength": 36,
+              "type": "string"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "type": "object"
+    }
+  },
+  {
+    "Name": "admin_list_subscriptions",
+    "Description": "List platform subscriptions and their user/group associations, expiry and quota usage with pagination.",
+    "Method": "GET",
+    "Path": "/api/v1/admin/subscriptions",
+    "Admin": true,
+    "ReadOnly": true,
+    "Destructive": false,
+    "RevealCreatedKey": false,
+    "InputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "query": {
+          "additionalProperties": false,
+          "properties": {
+            "group_id": {
+              "description": "Group ID",
+              "format": "uuid",
+              "maxLength": 36,
+              "minLength": 36,
+              "type": "string"
+            },
+            "page": {
+              "description": "Page number, starting at 1",
+              "maximum": 1000000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "page_size": {
+              "description": "Results per page; at most 100",
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "platform": {
+              "description": "Platform identifier",
+              "maxLength": 64,
+              "type": "string"
+            },
+            "status": {
+              "description": "Subscription status",
+              "enum": [
+                "active",
+                "expired",
+                "revoked"
+              ],
+              "type": "string"
+            },
+            "user_id": {
+              "description": "User ID",
+              "format": "uuid",
+              "maxLength": 36,
+              "minLength": 36,
+              "type": "string"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "type": "object"
+    }
+  },
+  {
+    "Name": "admin_get_subscription",
+    "Description": "Get one platform subscription and its user/group association by ID.",
+    "Method": "GET",
+    "Path": "/api/v1/admin/subscriptions/:id",
+    "Admin": true,
+    "ReadOnly": true,
+    "Destructive": false,
+    "RevealCreatedKey": false,
+    "InputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "description": "Resource ID",
+          "format": "uuid",
+          "maxLength": 36,
+          "minLength": 36,
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "Name": "admin_assign_subscription",
+    "Description": "Assign a subscription group to a user for the specified number of days. An existing subscription may be extended; do not retry blindly. Returns the resulting subscription.",
+    "Method": "POST",
+    "Path": "/api/v1/admin/subscriptions/assign",
+    "Admin": true,
+    "ReadOnly": false,
+    "Destructive": true,
+    "RevealCreatedKey": false,
+    "InputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "body": {
+          "additionalProperties": false,
+          "properties": {
+            "group_id": {
+              "description": "Subscription group ID",
+              "format": "uuid",
+              "maxLength": 36,
+              "minLength": 36,
+              "type": "string"
+            },
+            "notes": {
+              "description": "Assignment notes",
+              "maxLength": 2000,
+              "type": "string"
+            },
+            "user_id": {
+              "description": "Recipient user ID",
+              "format": "uuid",
+              "maxLength": 36,
+              "minLength": 36,
+              "type": "string"
+            },
+            "validity_days": {
+              "description": "Validity in days",
+              "maximum": 36500,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "user_id",
+            "group_id",
+            "validity_days"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "body"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "Name": "admin_extend_subscription",
+    "Description": "Extend a subscription by the specified positive number of days. Changes billing entitlement; returns the updated subscription.",
+    "Method": "POST",
+    "Path": "/api/v1/admin/subscriptions/:id/extend",
+    "Admin": true,
+    "ReadOnly": false,
+    "Destructive": true,
+    "RevealCreatedKey": false,
+    "InputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "body": {
+          "additionalProperties": false,
+          "properties": {
+            "days": {
+              "description": "Additional validity in days",
+              "maximum": 36500,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "days"
+          ],
+          "type": "object"
+        },
+        "id": {
+          "description": "Resource ID",
+          "format": "uuid",
+          "maxLength": 36,
+          "minLength": 36,
+          "type": "string"
+        },
+        "idempotency_key": {
+          "description": "Unique operation ID (for example a UUID). Reuse the same value and arguments when retrying this operation; use a new value for a new intended operation.",
+          "maxLength": 128,
+          "minLength": 1,
+          "pattern": "^[!-~]+$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "body",
+        "idempotency_key"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "Name": "admin_revoke_subscription",
+    "Description": "Revoke a subscription immediately. The user loses the associated entitlement. Returns the revocation result.",
+    "Method": "POST",
+    "Path": "/api/v1/admin/subscriptions/:id/revoke",
+    "Admin": true,
+    "ReadOnly": false,
+    "Destructive": true,
+    "RevealCreatedKey": false,
+    "InputSchema": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "description": "Resource ID",
+          "format": "uuid",
+          "maxLength": 36,
+          "minLength": 36,
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "Name": "admin_get_ops_overview",
+    "Description": "Get platform operational health, traffic, latency and error overview for troubleshooting.",
+    "Method": "GET",
+    "Path": "/api/v1/admin/ops/dashboard/overview",
+    "Admin": true,
+    "ReadOnly": true,
+    "Destructive": false,
+    "RevealCreatedKey": false,
+    "InputSchema": {
+      "additionalProperties": false,
+      "properties": {},
+      "type": "object"
+    }
+  }
+]

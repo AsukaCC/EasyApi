@@ -1,0 +1,26 @@
+
+.plaza-nav[data-s-47fcf9e0f] {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-nav);
+  padding: calc(0.75rem + env(safe-area-inset-top, 0px)) clamp(0.75rem, 2vw, 2rem) 0;
+}
+.plaza-nav__bar[data-s-47fcf9e0f] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  width: min(100%, 90rem);
+  min-height: 3.75rem;
+  margin-inline: auto;
+  padding: 0.5rem 1rem;
+  border-radius: var(--radius-xl);
+}
+.plaza-nav__brand[data-s-47fcf9e0f] {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.625rem;
+  min-width: 0;
+  color: var(--foreground, var(--color-text-primary));
+  text-decoration: none;
+}

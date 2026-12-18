@@ -1,0 +1,11 @@
+
+.feature-unavailable[data-s-1f79267bc] { min-height: min(70vh, 620px); display: grid; place-content: center; justify-items: center; padding: 2rem; text-align: center;
+}
+.feature-unavailable__icon[data-s-1f79267bc] { display: grid; place-items: center; width: 3.5rem; height: 3.5rem; border-radius: 8px; background: var(--color-surface-muted); color: var(--color-text-secondary);
+}
+.feature-unavailable h1[data-s-1f79267bc] { margin: 1rem 0 .5rem; font-size: var(--font-size-2xl);
+}
+.feature-unavailable p[data-s-1f79267bc] { max-width: 32rem; margin: 0 0 1.25rem; color: var(--color-text-secondary);
+}
+.feature-unavailable .btn[data-s-1f79267bc] { display: inline-flex; align-items: center; gap: .45rem;
+}

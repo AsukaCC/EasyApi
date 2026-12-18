@@ -1,0 +1,14 @@
+/target/
+/.cache/
+/data/
+/.env
+*.sqlite*
+*.db-wal
+*.db-shm
+node_modules/
+/frontend/dist/
+*.tsbuildinfo
+__pycache__/
+/frontend/vite.config.js
+/frontend/vite.config.d.ts
+.DS_Store

@@ -1,0 +1,17 @@
+
+button.account-probe-submit[data-slot='button'] {
+  /* Override the glass button's translucent surface in the connection dialog. */
+  background: var(--color-text-primary) !important;
+  color: var(--color-text-inverse) !important;
+}
+button.account-probe-submit[data-slot='button']::before {
+  display: none;
+}
+.fade-enter-active,
+.fade-leave-active {
+  transition: opacity 0.2s ease;
+}
+.fade-enter-from,
+.fade-leave-to {
+  opacity: 0;
+}

@@ -1,0 +1,19 @@
+
+.help-tooltip[data-s-aa9c20162] {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  margin-left: 0.25rem;
+  vertical-align: middle;
+}
+.help-tooltip__icon[data-s-aa9c20162] {
+  width: 1rem;
+  height: 1rem;
+  color: var(--color-text-tertiary);
+  cursor: help;
+  transition: color 150ms ease, backdrop-filter 150ms ease;
+}
+.help-tooltip__icon[data-s-aa9c20162]:hover {
+  color: var(--color-text-brand);
+  backdrop-filter: blur(var(--glass-layer-inset-blur-hover)) saturate(var(--glass-saturate-hover));
+}

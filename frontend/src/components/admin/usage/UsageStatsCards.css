@@ -1,0 +1,18 @@
+
+.components-admin-usage-usage-stats-cards__panel[data-s-95ac0940c] {
+  gap: 1.25rem;
+}
+.components-admin-usage-usage-stats-cards__panel-2[data-s-95ac0940c] {
+  padding: 1.25rem;
+  border-radius: var(--radius-xl);
+}
+.usage-cache-popover[data-s-95ac0940c] {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.admin-usage-hint[data-s-95ac0940c] {
+  margin: 0.2rem 0 0;
+  color: var(--text-muted, #8b98aa);
+  font-size: 0.7rem;
+}

@@ -1,0 +1,17 @@
+
+.model-plaza-page[data-s-4ab86717e] {
+  min-height: 100vh;
+}
+.model-plaza-page__content[data-s-4ab86717e] {
+  width: min(100%, 90rem);
+  margin-inline: auto;
+  padding: 1.25rem max(.75rem, env(safe-area-inset-left));
+}
+@media (min-width: 640px) {
+.model-plaza-page__content[data-s-4ab86717e] { padding-inline: 1.5rem;
+}
+}
+@media (min-width: 1024px) {
+.model-plaza-page__content[data-s-4ab86717e] { padding: 2rem;
+}
+}

@@ -1,0 +1,19 @@
+
+.account-login-fields[data-s-7578b9763] { display: grid; gap: 12px; min-width: 0; border-top: 1px solid var(--color-border); padding-top: 16px;
+}
+.account-login-fields h3[data-s-7578b9763] { margin: 0; font-size: var(--font-size-sm); font-weight: 600;
+}
+.account-login-field[data-s-7578b9763], .account-login-field label[data-s-7578b9763] { min-width: 0;
+}
+.account-login-input[data-s-7578b9763] { display: flex; gap: 8px; align-items: center;
+}
+.account-login-input input[data-s-7578b9763] { flex: 1; min-width: 0;
+}
+.account-login-input button[data-s-7578b9763], .account-login-code button[data-s-7578b9763] { flex-shrink: 0; width: 36px; height: 36px; padding: 8px;
+}
+.account-login-error[data-s-7578b9763] { color: var(--color-text-danger); font-size: var(--font-size-sm);
+}
+.account-login-code[data-s-7578b9763] { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; font-size: var(--font-size-sm);
+}
+.account-login-code output[data-s-7578b9763] { font: 600 22px monospace; font-variant-numeric: tabular-nums; min-width: 8ch;
+}

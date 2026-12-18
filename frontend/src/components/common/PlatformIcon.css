@@ -1,0 +1,11 @@
+
+.platform-icon[data-s-225473030] { display: inline-block; flex: none; vertical-align: middle;
+}
+.platform-icon--xs[data-s-225473030] { width: 0.75rem; height: 0.75rem;
+}
+.platform-icon--sm[data-s-225473030] { width: 0.875rem; height: 0.875rem;
+}
+.platform-icon--md[data-s-225473030] { width: 1rem; height: 1rem;
+}
+.platform-icon--lg[data-s-225473030] { width: 1.25rem; height: 1.25rem;
+}

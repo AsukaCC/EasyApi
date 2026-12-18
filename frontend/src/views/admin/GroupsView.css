@@ -1,0 +1,45 @@
+.groups-toolbar[data-s-cf547b76d] {
+  min-width: 0;
+}
+.groups-toolbar__filters[data-s-cf547b76d] {
+  min-width: 0;
+}
+.groups-toolbar__actions[data-s-cf547b76d] {
+  max-width: 100%;
+}
+.views-admin-groups-view__panel-14[data-s-cf547b76d] {
+  max-width: 100%;
+  min-width: 0;
+  overflow: visible;
+}
+.group-form[data-s-cf547b76d] {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+.group-form__section[data-s-cf547b76d] {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--glass-border);
+}
+.group-form__label-row[data-s-cf547b76d] {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+.group-form__label-row .input-label[data-s-cf547b76d] {
+  margin-bottom: 0;
+}
+.group-form__tip-title[data-s-cf547b76d] {
+  margin: 0 0 0.375rem;
+  font-weight: var(--font-weight-semibold);
+}
+.group-form__tip-example[data-s-cf547b76d] {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.25rem;
+  margin: 0.5rem 0 0;
+  color: var(--color-text-secondary);
+}

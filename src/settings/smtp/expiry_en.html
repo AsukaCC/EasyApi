@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <style>
+    body { margin: 0; padding: 24px; background: #f4f4f5; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #18181b; }
+    .container { max-width: 640px; margin: 0 auto; background: #ffffff; border-radius: 12px; overflow: hidden; box-shadow: 0 8px 30px rgba(15, 23, 42, 0.10); }
+    .header { background: #f97316; color: #ffffff; padding: 28px 32px; }
+    .header h1 { margin: 0; font-size: 24px; line-height: 1.25; }
+    .content { padding: 32px; font-size: 15px; line-height: 1.7; }
+    .button { display: inline-block; margin-top: 12px; padding: 11px 18px; border-radius: 8px; background: #f97316; color: #ffffff; text-decoration: none; font-weight: 600; }
+    .muted { color: #71717a; font-size: 13px; }
+    .footer { padding: 18px 32px; background: #fafafa; color: #a1a1aa; font-size: 12px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header"><h1>Subscription expiry reminder</h1></div>
+    <div class="content">
+<p>Hello {{recipient_name}},</p>
+<p>Your <strong>{{subscription_group}}</strong> subscription will expire in <strong>{{days_remaining}}</strong> day(s).</p>
+<p>Expiry time: <strong>{{expiry_time}}</strong></p>
+<p class="muted"><a href="{{unsubscribe_url}}">Unsubscribe from optional subscription reminders</a></p></div>
+    <div class="footer">This email was sent by {{site_name}}. Please do not reply directly.</div>
+  </div>
+</body>
+</html>

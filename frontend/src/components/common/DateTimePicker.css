@@ -1,0 +1,61 @@
+
+.date-time-picker[data-s-2341e664b] { position: relative; display: flex; min-width: 0; width: 100%; padding: 0 !important; border: 0 !important; background: transparent !important; box-shadow: none !important;
+}
+.date-time-picker__input[data-s-2341e664b] { width: 100%; min-width: 0; height: 2.5rem; padding: 0.5rem 4.25rem 0.5rem 0.75rem; border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--glass-field-bg); color: var(--color-text-primary); font-size: var(--type-control-size); font-variant-numeric: tabular-nums;
+}
+.date-time-picker__input[data-s-2341e664b]:focus { outline: 2px solid var(--color-primary-border); outline-offset: 1px; border-color: var(--color-primary);
+}
+.date-time-picker__input[aria-invalid='true'][data-s-2341e664b] { border-color: var(--color-text-danger);
+}
+.date-time-picker__input[data-s-2341e664b]:disabled { opacity: 0.5; cursor: not-allowed;
+}
+.date-time-picker__tools[data-s-2341e664b] { position: absolute; right: 0.375rem; inset-block: 0; display: flex; align-items: center;
+}
+.date-time-picker button[data-s-2341e664b], .date-time-panel button[data-s-2341e664b] { display: inline-flex; align-items: center; justify-content: center; color: var(--color-text-secondary); border-radius: var(--radius-sm); cursor: pointer;
+}
+.date-time-picker__tools button[data-s-2341e664b] { width: 1.75rem; height: 1.75rem;
+}
+.date-time-picker button[data-s-2341e664b]:hover, .date-time-panel button[data-s-2341e664b]:hover:not(:disabled) { background: var(--glass-bg-interactive-hover); color: var(--color-text-primary);
+}
+.date-time-picker button[data-s-2341e664b]:focus-visible, .date-time-panel button[data-s-2341e664b]:focus-visible { outline: 2px solid var(--color-primary); outline-offset: -2px;
+}
+.date-time-panel[data-s-2341e664b] { overflow: auto; padding: 0.75rem; border: 1px solid var(--color-border); border-radius: var(--radius-lg); background: var(--glass-layer-floating-bg); backdrop-filter: blur(var(--glass-layer-floating-blur)); box-shadow: var(--glass-shadow-hover); color: var(--color-text-primary); font-size: var(--font-size-sm);
+}
+.date-time-panel__header[data-s-2341e664b] { display: grid; grid-template-columns: 2rem minmax(0, 1fr) minmax(0, 1fr) 2rem; align-items: center; gap: 0.5rem; margin-bottom: 0.75rem;
+}
+.date-time-panel__header button[data-s-2341e664b] { width: 2rem; height: 2rem;
+}
+.date-time-panel input[data-s-2341e664b], .date-time-panel select[data-s-2341e664b] { min-width: 0; width: 100%; height: 2rem; padding: 0.25rem; border: 1px solid var(--color-border); border-radius: var(--radius-sm); color: var(--color-text-primary); background: var(--glass-field-bg); font-size: var(--font-size-sm);
+}
+.date-time-panel input[data-s-2341e664b]:focus, .date-time-panel select[data-s-2341e664b]:focus { outline: 2px solid var(--color-primary-border); outline-offset: 1px; border-color: var(--color-primary);
+}
+.date-time-panel__week[data-s-2341e664b], .date-time-panel__calendar > div[data-s-2341e664b] { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 0.125rem;
+}
+.date-time-panel__week[data-s-2341e664b] { text-align: center; color: var(--color-text-tertiary); font-size: var(--font-size-xs); margin-bottom: 0.25rem;
+}
+.date-time-panel__calendar button[data-s-2341e664b] { width: 100%; height: 2rem; font-variant-numeric: tabular-nums;
+}
+.date-time-panel__calendar .is-outside[data-s-2341e664b] { color: var(--color-text-tertiary);
+}
+.date-time-panel__calendar .is-today[data-s-2341e664b] { box-shadow: inset 0 0 0 1px var(--color-primary-border);
+}
+.date-time-panel__calendar .is-selected[data-s-2341e664b] { color: var(--color-text-brand); background: var(--glass-tint-brand); font-weight: 600;
+}
+.date-time-panel button[data-s-2341e664b]:disabled { opacity: 0.35; cursor: not-allowed;
+}
+.date-time-panel__time[data-s-2341e664b] { display: flex; align-items: flex-end; justify-content: center; gap: 0.5rem; padding-top: 0.75rem;
+}
+.date-time-panel__time > .app-icon[data-s-2341e664b] { align-self: center;
+}
+.date-time-panel__time label[data-s-2341e664b] { width: 3.5rem;
+}
+.date-time-panel__time label span[data-s-2341e664b] { display: block; margin-bottom: 0.25rem; color: var(--color-text-tertiary); font-size: var(--font-size-xs);
+}
+.date-time-panel__time input[data-s-2341e664b] { text-align: center;
+}
+.date-time-panel__footer[data-s-2341e664b] { display: flex; justify-content: space-between; margin-top: 0.75rem; padding-top: 0.5rem; border-top: 1px solid var(--color-border-subtle);
+}
+.date-time-panel__footer button[data-s-2341e664b] { min-height: 2rem; padding: 0.25rem 0.75rem;
+}
+.date-time-panel__footer .date-time-panel__apply[data-s-2341e664b] { background: var(--glass-tint-brand); color: var(--color-text-brand);
+}

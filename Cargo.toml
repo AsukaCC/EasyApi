@@ -1,0 +1,103 @@
+[package]
+name = "easyapi"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.91"
+publish = false
+default-run = "easyapi"
+
+[features]
+setup-diagnostics = ["sqlx/postgres", "sqlx/tls-rustls-ring-webpki", "dep:redis"]
+legacy-postgres = ["sqlx/postgres", "sqlx/tls-rustls-ring-webpki", "dep:redis"]
+
+[[bin]]
+name = "easyapi-users"
+path = "src/bin/easyapi-users/main.rs"
+required-features = ["legacy-postgres"]
+
+[dependencies]
+rand = "0.8"
+redis = { version = "0.27.6", default-features = false, features = ["tokio-rustls-comp","streams"], optional = true }
+anyhow = "1"
+axum = { version = "0.8", features = ["ws"] }
+bcrypt = "0.17"
+base64 = "0.22"
+data-encoding = "2"
+image = { version = "0.25", default-features = false, features = ["gif","jpeg","png"] }
+ring = "0.17"
+zeroize = "1"
+chacha20poly1305 = "0.10"
+crc32fast = "1.5"
+chrono = { version = "0.4", default-features = false, features = ["std", "serde"] }
+chrono-tz = "0.10"
+bigdecimal = { version = "0.4", features = ["serde"] }
+futures-util = { version = "0.3", default-features = false, features = ["std", "sink"] }
+form_urlencoded = "1"
+percent-encoding = "2"
+ipnet = "2"
+lettre = { version = "0.11.23", default-features = false, features = ["builder","smtp-transport","tokio1-rustls-tls"] }
+rustls = { version = "0.23", default-features = false }
+subtle = "2"
+regex = "1"
+regex-syntax = "0.8"
+reqwest = { version = "0.12.28", default-features = false, features = ["rustls-tls-webpki-roots", "socks", "multipart", "http2", "json"] }
+hkdf = "0.12"
+hmac = "0.12"
+http-body = "1"
+http-body-util = "0.1"
+h2 = "0.4"
+hyper-util = { version = "0.1", features = ["client-legacy", "client-proxy", "http1", "tokio"] }
+hyper-rustls = { version = "0.27", default-features = false, features = ["http1", "ring", "webpki-tokio", "tls12"] }
+httpdate = "1"
+totp-rs = { version = "5.7", features = ["otpauth", "zeroize"] }
+getrandom = { version = "0.3", features = ["std"] }
+hex = "0.4"
+hashlink = "0.10"
+jsonwebtoken = { version = "12", default-features = false, features = ["rust_crypto"] }
+num-bigint-dig = { version = "0.8.6", default-features = false }
+num-traits = "0.2"
+sysinfo = { version = "0.37.2", default-features = false, features = ["system"] }
+sha2 = "0.10"
+rsa = { version = "0.9", features = ["sha2"] }
+md-5 = "0.10"
+rusqlite = { version = "0.32.1", default-features = false, features = ["backup"] }
+tempfile = "3"
+flate2 = "1"
+tar = { version = "0.4", default-features = false }
+tokio-util = { version = "0.7", features = ["io"] }
+email_address = { version = "0.2", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["arbitrary_precision", "raw_value"] }
+serde_yaml_ng = "0.10"
+serde_cbor_2 = "0.13"
+sqlx = { version = "0.8.6", default-features = false, features = ["runtime-tokio", "sqlite", "migrate", "macros", "regexp"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "net", "sync", "fs", "io-util"] }
+tokio-tungstenite = { version = "0.29", features = ["rustls-tls-webpki-roots"] }
+tower = { version = "0.5", features = ["util"] }
+tower-http = { version = "0.6", features = ["fs"] }
+uuid = { version = "1", features = ["v4", "v5", "v7", "serde"] }
+ryu-js = "1"
+webauthn-rs-core = "0.5.4"
+aws-sigv4 = "1"
+aws-credential-types = "1"
+tracing-core = "0.1"
+scraper = { version = "0.25", default-features = false }
+ego-tree = "0.10"
+xxhash-rust = { version = "0.8", features = ["xxh64"] }
+tiktoken-rs = "0.12.0"
+multer = "3.1.0"
+mime = "0.3"
+quoted_printable = "0.5.2"
+gjson = "0.8.1"
+p521 = { version = "0.13.3", default-features = false, features = ["ecdsa"] }
+zstd = { version = "0.13.3", default-features = false }
+rquickjs = "=0.11.0"
+
+[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
+rustix = { version = "1", features = ["fs"] }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["test-util"] }
+
+[target.'cfg(all(target_os = "macos", target_arch = "aarch64"))'.dependencies]
+tokio = { version = "1", features = ["process", "fs"] }

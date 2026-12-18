@@ -1,0 +1,356 @@
+
+.account-profit-modal[data-s-cfa157364] {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+  color: var(--color-text-secondary);
+}
+.account-profit-modal__header[data-s-cfa157364],
+.account-profit-modal__history-head[data-s-cfa157364] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.account-profit-modal__header[data-s-cfa157364] {
+  padding-bottom: 0.875rem;
+  border-bottom: 1px solid var(--color-border-subtle);
+}
+.account-profit-modal__header > div[data-s-cfa157364]:first-child {
+  min-width: 0;
+}
+.account-profit-modal h4[data-s-cfa157364] {
+  margin: 0;
+  color: var(--color-text-primary);
+  font-size: var(--font-size-md);
+  font-weight: 650;
+  line-height: 1.25;
+}
+.account-profit-modal__header span[data-s-cfa157364],
+.account-profit-modal__header small[data-s-cfa157364],
+.account-profit-modal__history-head span[data-s-cfa157364],
+.account-profit-modal__unit[data-s-cfa157364] {
+  display: block;
+  color: var(--color-text-tertiary);
+  font-size: var(--font-size-xs);
+  line-height: 1.4;
+}
+.account-profit-modal__header span[data-s-cfa157364] {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.account-profit-modal__header small[data-s-cfa157364] {
+  margin-top: 0.25rem;
+  color: var(--color-text-quaternary);
+  font-size: var(--font-size-2xs);
+}
+.account-profit-modal__unit[data-s-cfa157364] {
+  max-width: 18rem;
+  flex: 0 1 18rem;
+  color: var(--color-text-quaternary);
+  font-size: var(--font-size-2xs);
+  text-align: right;
+}
+.account-profit-modal__unit .account-profit-modal__subscription-cost[data-s-cfa157364] {
+  margin-top: 0.25rem;
+  color: var(--color-text-warning);
+}
+.account-profit-modal__periods[data-s-cfa157364] {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+.account-profit-modal__period[data-s-cfa157364] {
+  position: relative;
+  min-width: 0;
+  padding: 0.75rem;
+  overflow: hidden;
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-md);
+  background: var(--glass-layer-inset-bg);
+  box-shadow: 0 1px 0 var(--glass-highlight) inset;
+}
+.account-profit-modal__period[data-s-cfa157364]::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 0.1875rem;
+  background: var(--period-accent, var(--theme-accent));
+}
+.account-profit-modal__period.is-period_7d[data-s-cfa157364] { --period-accent: var(--color-success);
+}
+.account-profit-modal__period.is-period_30d[data-s-cfa157364] { --period-accent: var(--color-warning);
+}
+.account-profit-modal__period.is-lifetime[data-s-cfa157364] { --period-accent: var(--theme-accent);
+}
+.account-profit-modal__period-title[data-s-cfa157364] {
+  margin-bottom: 0.75rem;
+  color: var(--color-text-primary);
+  font-size: var(--font-size-sm);
+  font-weight: 650;
+}
+.account-profit-modal__metrics[data-s-cfa157364] {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.625rem;
+}
+.account-profit-modal__metrics div[data-s-cfa157364] {
+  display: grid;
+  min-width: 0;
+  gap: 0.125rem;
+}
+.account-profit-modal__metrics span[data-s-cfa157364] {
+  overflow: hidden;
+  color: var(--color-text-quaternary);
+  font-size: var(--font-size-2xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.account-profit-modal__metrics strong[data-s-cfa157364] {
+  overflow: hidden;
+  color: var(--color-text-primary);
+  font-size: var(--font-size-sm);
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.account-profit-modal__formula[data-s-cfa157364] {
+  margin: 0.625rem 0 0;
+  color: var(--color-text-tertiary);
+  font-size: var(--font-size-2xs);
+  line-height: 1.45;
+}
+.account-profit-modal__range-tabs[data-s-cfa157364] {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.125rem;
+  padding: 0.1875rem;
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-md);
+  background: var(--glass-bg-subtle);
+}
+.account-profit-modal__range-tab[data-s-cfa157364] {
+  min-height: 1.875rem;
+  padding: 0.25rem 0.625rem;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-tertiary);
+  font-size: var(--font-size-2xs);
+  font-weight: 600;
+  cursor: pointer;
+  transition: color 150ms ease, background-color 150ms ease, border-color 150ms ease;
+}
+.account-profit-modal__range-tab[data-s-cfa157364]:hover:not(:disabled) {
+  color: var(--color-text-primary);
+  background: var(--glass-bg-interactive-hover);
+}
+.account-profit-modal__range-tab.is-active[data-s-cfa157364] {
+  border-color: var(--color-primary-border);
+  background: var(--glass-tint-brand);
+  color: var(--color-text-brand);
+}
+.account-profit-modal__range-tab[data-s-cfa157364]:focus-visible,
+.account-profit-modal__load-more[data-s-cfa157364]:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--theme-accent) 20%, transparent);
+}
+.account-profit-modal__range-tab[data-s-cfa157364]:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+.account-profit-modal__custom-range[data-s-cfa157364] {
+  display: flex;
+  align-items: end;
+  flex-wrap: wrap;
+  gap: 0.625rem;
+  padding: 0.625rem 0.75rem;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--glass-bg-subtle);
+}
+.account-profit-modal__custom-range label[data-s-cfa157364] {
+  display: grid;
+  gap: 0.25rem;
+  color: var(--color-text-tertiary);
+  font-size: var(--font-size-2xs);
+  font-weight: 600;
+}
+.account-profit-modal__custom-range input[data-s-cfa157364] {
+  min-height: 2rem;
+  padding: 0.25rem 0.5rem;
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-sm);
+  background: var(--glass-field-bg);
+  color: var(--color-text-primary);
+  font-size: var(--font-size-xs);
+}
+.account-profit-modal__custom-range input[data-s-cfa157364]:focus {
+  border-color: var(--color-primary);
+  outline: none;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--theme-accent) 18%, transparent);
+}
+.account-profit-modal__range-error[data-s-cfa157364] {
+  color: var(--color-text-danger);
+  font-size: var(--font-size-2xs);
+}
+.account-profit-modal__charts[data-s-cfa157364] {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+.account-profit-modal__chart-panel[data-s-cfa157364] {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  min-width: 0;
+  padding: 0.75rem 0.875rem 0.5rem;
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-md);
+  background: var(--glass-bg-subtle);
+  box-shadow: 0 1px 0 var(--glass-highlight) inset;
+}
+.account-profit-modal__chart-panel[data-s-cfa157364] .d3-line-chart {
+  height: 16rem;
+  min-height: 0;
+  max-height: 16rem;
+  flex: 0 0 16rem;
+}
+.account-profit-modal__chart-panel h5[data-s-cfa157364] {
+  margin: 0 0 0.25rem;
+  color: var(--color-text-primary);
+  font-size: var(--font-size-xs);
+  font-weight: 650;
+}
+.account-profit-modal__chart-panel[data-s-cfa157364] .d3-line-chart__frame {
+  height: 0;
+  min-height: 0;
+  flex: 1 1 0;
+  overflow: hidden;
+}
+.account-profit-modal__chart-panel[data-s-cfa157364] .d3-line-chart__svg {
+  height: 100%;
+  max-height: 100%;
+}
+.account-profit-modal__chart-empty[data-s-cfa157364] {
+  display: grid;
+  min-height: 15rem;
+  place-items: center;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+}
+.account-profit-modal__table-wrap[data-s-cfa157364] {
+  max-height: 20rem;
+  overflow: auto;
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-md);
+  scrollbar-width: thin;
+}
+.account-profit-modal__table[data-s-cfa157364] {
+  width: 100%;
+  border-collapse: collapse;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+}
+.account-profit-modal__table th[data-s-cfa157364],
+.account-profit-modal__table td[data-s-cfa157364] {
+  padding: 0.5625rem 0.625rem;
+  border-bottom: 1px solid var(--color-border-subtle);
+  text-align: right;
+  white-space: nowrap;
+}
+.account-profit-modal__table th[data-s-cfa157364]:first-child,
+.account-profit-modal__table td[data-s-cfa157364]:first-child {
+  text-align: left;
+}
+.account-profit-modal__table th[data-s-cfa157364] {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--color-surface-elevated);
+  color: var(--color-text-tertiary);
+  font-size: var(--font-size-2xs);
+  font-weight: 650;
+}
+.account-profit-modal__table tbody tr:hover td[data-s-cfa157364] {
+  background: color-mix(in srgb, var(--theme-accent) 5%, transparent);
+}
+.account-profit-modal__table tr:last-child td[data-s-cfa157364] {
+  border-bottom: 0;
+}
+.account-profit-modal__load-more[data-s-cfa157364] {
+  justify-self: center;
+  min-height: 2rem;
+  padding: 0.25rem 0.875rem;
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-md);
+  background: var(--glass-bg-interactive);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  cursor: pointer;
+}
+.account-profit-modal__load-more[data-s-cfa157364]:hover:not(:disabled) {
+  border-color: var(--glass-border-hover);
+  background: var(--glass-bg-interactive-hover);
+  color: var(--color-text-primary);
+}
+.account-profit-modal__load-more[data-s-cfa157364]:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+.account-profit-modal__empty[data-s-cfa157364],
+.account-profit-modal__error[data-s-cfa157364] {
+  padding: 2rem 1rem;
+  border: 1px dashed var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--glass-bg-subtle);
+  color: var(--color-text-muted);
+  text-align: center;
+  font-size: var(--font-size-xs);
+}
+.account-profit-modal__error[data-s-cfa157364] {
+  border-color: var(--color-danger-border);
+  background: var(--glass-tint-danger);
+  color: var(--color-text-danger);
+}
+.is-revenue[data-s-cfa157364] { color: var(--color-text-success) !important;
+}
+.is-cost[data-s-cfa157364] { color: var(--color-text-warning) !important;
+}
+.is-subscription-cost[data-s-cfa157364] { color: #c2410c !important;
+}
+.is-profit[data-s-cfa157364] { color: var(--color-text-brand) !important;
+}
+.is-tokens[data-s-cfa157364] { color: #7c3aed !important;
+}
+@media (max-width: 960px) {
+.account-profit-modal__periods[data-s-cfa157364],
+  .account-profit-modal__charts[data-s-cfa157364] {
+    grid-template-columns: 1fr;
+}
+}
+@media (max-width: 760px) {
+.account-profit-modal__header[data-s-cfa157364],
+  .account-profit-modal__history-head[data-s-cfa157364] {
+    align-items: flex-start;
+    flex-direction: column;
+}
+.account-profit-modal__unit[data-s-cfa157364] {
+    max-width: none;
+    text-align: left;
+}
+.account-profit-modal__range-tabs[data-s-cfa157364] {
+    width: 100%;
+}
+.account-profit-modal__range-tab[data-s-cfa157364] {
+    flex: 1 1 auto;
+}
+}
+@media (max-width: 480px) {
+.account-profit-modal__metrics[data-s-cfa157364] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+}

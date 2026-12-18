@@ -1,0 +1,60 @@
+
+.aliyun-captcha-wrapper[data-s-d64729868] {
+  width: 100%;
+}
+.aliyun-captcha-button[data-s-d64729868] {
+  display: flex;
+  width: 100%;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  border-radius: 0.5rem;
+  border: 1px solid var(--glass-border);
+  background-color: var(--glass-bg-interactive);
+  padding: 0.5rem 0.75rem;
+  font-size: var(--font-size-sm);
+  font-weight: 500;
+  color: var(--color-text-primary);
+  box-shadow: var(--glass-shadow);
+  -webkit-backdrop-filter: blur(var(--glass-blur-xs)) saturate(var(--glass-saturate));
+  backdrop-filter: blur(var(--glass-blur-xs)) saturate(var(--glass-saturate));
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+.aliyun-captcha-button[data-s-d64729868]:hover:not(:disabled) {
+  border-color: var(--glass-border-hover);
+  background-color: var(--glass-bg-interactive);
+  box-shadow: var(--glass-shadow-hover);
+  -webkit-backdrop-filter: blur(var(--glass-blur-xs-hover)) saturate(var(--glass-saturate-hover));
+  backdrop-filter: blur(var(--glass-blur-xs-hover)) saturate(var(--glass-saturate-hover));
+}
+.aliyun-captcha-button--verified[data-s-d64729868] {
+  border-color: color-mix(in srgb, var(--color-success) 45%, transparent);
+  background-color: var(--glass-tint-success);
+  color: var(--color-text-success);
+}
+:root.dark .aliyun-captcha-button[data-s-d64729868],
+.dark .aliyun-captcha-button[data-s-d64729868] {
+  border-color: var(--glass-border);
+  background-color: var(--glass-bg-interactive);
+  color: var(--color-text-primary);
+}
+:root.dark .aliyun-captcha-button[data-s-d64729868]:hover:not(:disabled),
+.dark .aliyun-captcha-button[data-s-d64729868]:hover:not(:disabled) {
+  border-color: var(--glass-border-hover);
+  background-color: var(--glass-bg-interactive);
+}
+:root.dark .aliyun-captcha-button--verified[data-s-d64729868],
+.dark .aliyun-captcha-button--verified[data-s-d64729868] {
+  border-color: color-mix(in srgb, var(--color-success) 45%, transparent);
+  background-color: var(--glass-tint-success);
+  color: var(--color-text-success);
+}
+.aliyun-captcha-icon[data-s-d64729868] {
+  height: 1rem;
+  width: 1rem;
+  flex-shrink: 0;
+}

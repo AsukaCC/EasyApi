@@ -1,0 +1,32 @@
+
+.order-delete-dialog__actions[data-s-b09d4341d] {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.75rem;
+}
+.admin-orders-workspace-tabs[data-s-b09d4341d] {
+  display: inline-grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.25rem;
+  margin-bottom: 1rem;
+  padding: 0.25rem;
+  border: 1px solid var(--color-border);
+  border-radius: 0.5rem;
+  background: var(--color-surface);
+}
+.admin-orders-workspace-tabs button[data-s-b09d4341d] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  min-height: 2.25rem;
+  padding: 0.375rem 0.75rem;
+  border-radius: 0.375rem;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  font-weight: 500;
+}
+.admin-orders-workspace-tabs button.active[data-s-b09d4341d] {
+  background: var(--color-primary, #2563eb);
+  color: #fff;
+}

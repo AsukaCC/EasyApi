@@ -1,0 +1,11 @@
+
+.priority-cell[data-s-868c48869] { display: inline-grid; grid-template-columns: 1.5rem 3.5rem 1.5rem; height: 1.875rem; border: 1px solid transparent; border-radius: 6px; color: var(--color-text-secondary);
+}
+.priority-cell[data-s-868c48869]:hover, .priority-cell[data-s-868c48869]:focus-within, .priority-cell--dirty[data-s-868c48869] { border-color: var(--color-border-default); background: var(--color-bg-secondary);
+}
+.priority-cell button[data-s-868c48869], .priority-cell input[data-s-868c48869] { min-width: 0; width: 100%; padding: 0; display: flex; align-items: center; justify-content: center; gap: 2px; border: 0; background: transparent; color: inherit; font-size: var(--type-control-size); text-align: center; font-variant-numeric: tabular-nums;
+}
+.priority-cell button[data-s-868c48869]:disabled { opacity: 0.5; cursor: not-allowed;
+}
+.priority-cell--dirty[data-s-868c48869] { color: var(--color-text-brand);
+}

@@ -1,0 +1,108 @@
+{
+  "strategies": [
+    {
+      "id": "native_baseline",
+      "name": "原生基线",
+      "description": "不改写身份与传输策略，仅使用账号当前配置。",
+      "category": "常用",
+      "identity_mode": "off",
+      "tls_profile": "account",
+      "max_concurrency": 0,
+      "risk": "低",
+      "apply_supported": false,
+      "requires_openai_oauth": false,
+      "diagnostic_only": true
+    },
+    {
+      "id": "minimal_compat",
+      "name": "最小兼容",
+      "description": "仅固定账号设备身份，保留独立会话和线程。",
+      "category": "常用",
+      "identity_mode": "device",
+      "tls_profile": "standard",
+      "max_concurrency": 8,
+      "risk": "低",
+      "apply_supported": true,
+      "requires_openai_oauth": true,
+      "diagnostic_only": false
+    },
+    {
+      "id": "session_standard",
+      "name": "会话兼容",
+      "description": "固定设备与账号会话，按客户端会话派生线程。",
+      "category": "诊断",
+      "identity_mode": "session",
+      "tls_profile": "standard",
+      "max_concurrency": 8,
+      "risk": "中",
+      "apply_supported": true,
+      "requires_openai_oauth": true,
+      "diagnostic_only": true
+    },
+    {
+      "id": "legacy",
+      "name": "初代兼容",
+      "description": "默认策略，复用 sub2 初代的 session 身份和 Node.js 24 传输。",
+      "category": "常用",
+      "identity_mode": "session",
+      "tls_profile": "nodejs24",
+      "max_concurrency": 16,
+      "risk": "中",
+      "apply_supported": true,
+      "requires_openai_oauth": false,
+      "diagnostic_only": false
+    },
+    {
+      "id": "mode1",
+      "name": "兼容架构 v3",
+      "description": "稳定设备身份、独立会话、标准传输和并发上限。",
+      "category": "常用",
+      "identity_mode": "device",
+      "tls_profile": "standard",
+      "max_concurrency": 16,
+      "risk": "中",
+      "apply_supported": true,
+      "requires_openai_oauth": true,
+      "diagnostic_only": false
+    },
+    {
+      "id": "mode2",
+      "name": "完整收敛",
+      "description": "设备、会话和线程全部收敛，仅用于强对照实验。",
+      "category": "诊断",
+      "identity_mode": "full",
+      "tls_profile": "nodejs22",
+      "max_concurrency": 8,
+      "risk": "高",
+      "apply_supported": true,
+      "requires_openai_oauth": true,
+      "diagnostic_only": true
+    },
+    {
+      "id": "tls_node24",
+      "name": "Node.js 24 对照",
+      "description": "保持设备身份，单独对照 Node.js 24 TLS。",
+      "category": "诊断",
+      "identity_mode": "device",
+      "tls_profile": "nodejs24",
+      "max_concurrency": 8,
+      "risk": "中",
+      "apply_supported": true,
+      "requires_openai_oauth": true,
+      "diagnostic_only": true
+    },
+    {
+      "id": "low_concurrency",
+      "name": "低并发稳定",
+      "description": "会话兼容配合低并发，用于排查限流和连接复用。",
+      "category": "诊断",
+      "identity_mode": "session",
+      "tls_profile": "standard",
+      "max_concurrency": 4,
+      "risk": "低",
+      "apply_supported": true,
+      "requires_openai_oauth": true,
+      "diagnostic_only": true
+    }
+  ]
+}

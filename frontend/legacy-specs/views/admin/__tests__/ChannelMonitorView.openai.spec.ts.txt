@@ -1,0 +1,114 @@
+import { defineComponent } from 'vue'
+import { flushPromises, mount } from '@vue/test-utils'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+import MonitorFormDialog from '@/components/admin/monitor/MonitorFormDialog.vue'
+import { PROVIDERS } from '@/constants/channelMonitor'
+
+const { listTemplates, accountsList, accountsGetById } = vi.hoisted(() => ({
+  listTemplates: vi.fn(),
+  accountsList: vi.fn(),
+  accountsGetById: vi.fn(),
+}))
+
+
+vi.mock('@/utils/featureFlags', () => ({
+  isChannelMonitorV1Mode: () => true,
+  isChannelMonitorV2Mode: () => false,
+  getChannelMonitorMode: () => 'v1' as const,
+}))
+
+vi.mock('@/features/channel-monitor-v2/MonitorSettingsPanel.vue', () => ({
+  default: { name: 'MonitorSettingsPanel', template: '<div data-testid="v2-settings" />' },
+}))
+
+vi.mock('@/api/admin', () => ({
+  adminAPI: {
+    channelMonitor: {
+      create: vi.fn(),
+      update: vi.fn(),
+    },
+    channelMonitorTemplate: {
+      list: listTemplates,
+    },
+    accounts: {
+      list: (...args: unknown[]) => accountsList(...args),
+      getById: (...args: unknown[]) => accountsGetById(...args),
+    },
+  },
+}))
+
+vi.mock('@/api/keys', () => ({
+  keysAPI: { list: vi.fn() },
+}))
+
+vi.mock('@/api/groups', () => ({
+  userGroupsAPI: { getUserGroupRates: vi.fn() },
+}))
+
+vi.mock('@/stores/app', () => ({
+  useAppStore: () => ({
+    cachedPublicSettings: null,
+    showError: vi.fn(),
+    showSuccess: vi.fn(),
+  }),
+}))
+
+vi.mock('vue-i18n', async () => {
+  const actual = await vi.importActual<typeof import('vue-i18n')>('vue-i18n')
+  return {
+    ...actual,
+    useI18n: () => ({ t: (key: string) => key }),
+  }
+})
+
+const BaseDialogStub = defineComponent({
+  props: { show: { type: Boolean, default: false } },
+  template: '<div v-if="show"><slot /><slot name="footer" /></div>',
+})
+
+function mountDialog() {
+  return mount(MonitorFormDialog, {
+    props: { show: true, monitor: null },
+    global: {
+      stubs: {
+        BaseDialog: BaseDialogStub,
+        Toggle: true,
+        Select: true,
+        ModelTagInput: true,
+        MonitorKeyPickerDialog: true,
+        MonitorAdvancedRequestConfig: true,
+      },
+    },
+  })
+}
+
+describe('channel monitor OpenAI provider', () => {
+  beforeEach(() => {
+    listTemplates.mockReset().mockResolvedValue({ items: [] })
+    accountsList.mockReset().mockResolvedValue({ items: [] })
+    accountsGetById.mockReset()
+  })
+
+  it('offers OpenAI as the only and initially selected provider', async () => {
+    const wrapper = mountDialog()
+    await flushPromises()
+    expect(PROVIDERS).toEqual(['openai'])
+    expect(wrapper.findAll('[data-testid^="monitor-provider-"]')).toHaveLength(1)
+    expect(wrapper.get('[data-testid="monitor-provider-openai"]').attributes('aria-pressed')).toBe('true')
+    wrapper.unmount()
+  })
+
+  it('preserves custom endpoints and model aliases on reselection', async () => {
+    const wrapper = mountDialog()
+    await flushPromises()
+    const endpoint = wrapper.get<HTMLInputElement>('[data-testid="monitor-endpoint"]')
+    const model = wrapper.get<HTMLInputElement>('[data-testid="monitor-primary-model"]')
+    await endpoint.setValue('https://gateway.example.com/v1')
+    await model.setValue('local-alias')
+    await wrapper.get('[data-testid="monitor-provider-openai"]').trigger('click')
+    expect(endpoint.element.value).toBe('https://gateway.example.com/v1')
+    expect(model.element.value).toBe('local-alias')
+    wrapper.unmount()
+  })
+})

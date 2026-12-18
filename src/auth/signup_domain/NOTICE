@@ -1,0 +1,9 @@
+rules.txt is the ASCII public suffix rule list from golang.org/x/net v0.62.0
+publicsuffix/table_test.go (the generated rules array). The source PSL revision
+is d6c92f1bbb7433e5db7b8405c25d4035fb8ff376, dated 2026-02-06.
+
+The PSL data is subject to the Mozilla Public License, v. 2.0.
+https://mozilla.org/MPL/2.0/
+https://github.com/publicsuffix/list/blob/d6c92f1bbb7433e5db7b8405c25d4035fb8ff376/public_suffix_list.dat
+
+The Go distribution's license is included in LICENSE-Go.

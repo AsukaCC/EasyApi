@@ -1,0 +1,41 @@
+
+.navigation-progress[data-s-377f11213] {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  z-index: var(--z-toast);
+  pointer-events: none;
+  overflow: hidden;
+  background: transparent;
+}
+.navigation-progress-bar[data-s-377f11213] {
+  height: 100%;
+  width: 100%;
+  background: var(--color-primary);
+  box-shadow: 0 0 8px var(--color-primary-border);
+  transform-origin: left;
+  transition: transform 200ms ease-out;
+}
+
+/* 淡入淡出过渡 */
+.progress-fade-enter-active[data-s-377f11213] {
+  transition: opacity 0.15s ease-out;
+}
+.progress-fade-leave-active[data-s-377f11213] {
+  transition: opacity 0.3s ease-out;
+}
+.progress-fade-enter-from[data-s-377f11213],
+.progress-fade-leave-to[data-s-377f11213] {
+  opacity: 0;
+}
+
+/* 减少动画模式 */
+@media (prefers-reduced-motion: reduce) {
+.navigation-progress-bar[data-s-377f11213],
+  .progress-fade-enter-active[data-s-377f11213],
+  .progress-fade-leave-active[data-s-377f11213] {
+    transition: none;
+}
+}

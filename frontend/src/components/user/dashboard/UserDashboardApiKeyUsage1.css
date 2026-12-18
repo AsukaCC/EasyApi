@@ -1,0 +1,12 @@
+
+/* 暗色覆盖放在非 scoped 块:Vue scoped 编译器在生产构建中会丢弃
+   `:global(.dark) ...` 规则(与 SettingsView 中的处理一致)。 */
+.dark .dashboard-key-usage__segments {
+  background: rgba(118, 118, 128, 0.24);
+}
+.dark .dashboard-key-usage__segment--active {
+  background: rgba(38, 38, 43, 0.9);
+  box-shadow:
+    0 1px 4px rgba(0, 0, 0, 0.3),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}

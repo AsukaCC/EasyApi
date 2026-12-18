@@ -1,0 +1,38 @@
+
+.group-rate[data-s-44adc007e] {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  white-space: nowrap;
+}
+.group-rate__original[data-s-44adc007e] {
+  color: var(--color-text-quaternary);
+  font-size: var(--type-micro-size);
+  text-decoration: line-through;
+  text-decoration-thickness: 1px;
+}
+.group-rate__arrow[data-s-44adc007e] {
+  color: var(--color-text-quaternary);
+}
+.group-rate__effective[data-s-44adc007e] {
+  font-weight: var(--font-weight-semibold);
+}
+.group-rate--compared .group-rate__effective[data-s-44adc007e] {
+  padding: 0.0625rem 0.25rem;
+  border-radius: var(--radius-sm);
+  box-shadow: 0 1px 0 var(--glass-highlight) inset;
+}
+.group-rate--discount .group-rate__effective[data-s-44adc007e] {
+  border: 1px solid color-mix(in srgb, var(--color-success) 32%, transparent);
+  background: var(--glass-tint-success);
+  color: var(--color-text-success);
+}
+.group-rate--surcharge .group-rate__effective[data-s-44adc007e] {
+  border: 1px solid color-mix(in srgb, var(--color-warning) 36%, transparent);
+  background: var(--glass-tint-warning);
+  color: var(--color-text-warning);
+}
+.group-rate__label[data-s-44adc007e] {
+  color: currentColor;
+  font-weight: var(--font-weight-medium);
+}

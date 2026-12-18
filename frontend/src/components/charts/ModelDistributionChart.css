@@ -1,0 +1,22 @@
+
+.components-charts-model-distribution-chart__panel[data-s-3f54e5f47] {
+  padding: 1.25rem;
+}
+.components-charts-model-distribution-chart__panel-2[data-s-3f54e5f47] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.625rem 1rem;
+}
+.components-charts-model-distribution-chart__heading[data-s-3f54e5f47] {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+.components-charts-model-distribution-chart__panel-3[data-s-3f54e5f47] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+}

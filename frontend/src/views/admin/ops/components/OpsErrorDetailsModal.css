@@ -1,0 +1,6 @@
+
+.compact-select .select-trigger {
+  padding: 0.375rem 0.75rem;
+  border-radius: var(--radius-md);
+  font-size: var(--font-size-xs);
+}

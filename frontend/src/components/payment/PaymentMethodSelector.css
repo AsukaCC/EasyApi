@@ -1,0 +1,101 @@
+
+.payment-method-selector-root[data-s-d4213aaaa] {
+  display: grid;
+  gap: 0.5rem;
+}
+.payment-method-selector-label[data-s-d4213aaaa] {
+  display: block;
+  font-size: var(--font-size-sm);
+  font-weight: 500;
+  color: var(--color-text-secondary);
+  margin-bottom: 0.375rem;
+}
+.payment-method-grid[data-s-d4213aaaa] {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(135px, 1fr)) !important;
+  gap: 0.625rem;
+}
+.payment-method-btn[data-s-d4213aaaa] {
+  display: flex;
+  align-items: center;
+  padding: 0.625rem 0.75rem;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-muted);
+  cursor: pointer;
+  text-align: left;
+  transition: all 0.15s ease-in-out;
+  min-height: 3.25rem;
+}
+.payment-method-btn[data-s-d4213aaaa]:hover:not(:disabled) {
+  background: var(--color-surface-hover);
+  border-color: var(--color-border-strong);
+}
+.payment-method-btn-content[data-s-d4213aaaa] {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  width: 100%;
+  min-width: 0;
+}
+.payment-method-icon[data-s-d4213aaaa] {
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  object-fit: contain;
+}
+.payment-method-info[data-s-d4213aaaa] {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  line-height: 1.25;
+}
+.payment-method-name[data-s-d4213aaaa] {
+  font-size: var(--font-size-sm);
+  font-weight: 500;
+  color: var(--color-text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.payment-method-fee[data-s-d4213aaaa] {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-tertiary);
+  margin-top: 0.125rem;
+  white-space: nowrap;
+}
+.payment-method-btn--disabled[data-s-d4213aaaa] {
+  opacity: 0.45;
+  cursor: not-allowed;
+  background: var(--color-surface-muted);
+}
+.payment-method-btn--selected[data-s-d4213aaaa] {
+  font-weight: 600;
+  border-width: 1.5px;
+}
+.method-btn--alipay[data-s-d4213aaaa] {
+  border-color: #1677ff !important;
+  background: rgba(22, 119, 255, 0.08) !important;
+  box-shadow: 0 0 0 1px #1677ff;
+}
+.method-btn--wxpay[data-s-d4213aaaa] {
+  border-color: #07c160 !important;
+  background: rgba(7, 193, 96, 0.08) !important;
+  box-shadow: 0 0 0 1px #07c160;
+}
+.method-btn--stripe[data-s-d4213aaaa] {
+  border-color: #635bff !important;
+  background: rgba(99, 91, 255, 0.08) !important;
+  box-shadow: 0 0 0 1px #635bff;
+}
+.method-btn--airwallex[data-s-d4213aaaa] {
+  border-color: #612fff !important;
+  background: rgba(97, 47, 255, 0.08) !important;
+  box-shadow: 0 0 0 1px #612fff;
+}
+.method-btn--default[data-s-d4213aaaa] {
+  border-color: var(--color-primary) !important;
+  background: var(--color-primary-subtle, rgba(99, 102, 241, 0.08)) !important;
+  box-shadow: 0 0 0 1px var(--color-primary);
+}

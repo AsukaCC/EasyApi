@@ -1,0 +1,1469 @@
+import { shallowRef as handleRef } from '@/ui/state'
+import { LiquidButton } from '@/components/liquid'
+import { formatDateValue } from '@/utils/datetime'
+import { ref, reactive, computed, onMounted, onUnmounted, watch } from '@/ui/state'
+import { useI18n } from '@/i18n'
+import { saveAs } from 'file-saver'
+import { useRoute } from '@/router/navigation'
+import { useAppStore } from '@/stores/app'
+import { adminAPI } from '@/api/admin'
+import { adminUsageAPI } from '@/api/admin/usage'
+import { getPersistedPageSize } from '@/composables/usePersistedPageSize'
+import { formatReasoningEffortMapping } from '@/utils/format'
+import { getUsageServiceTierLabel } from '@/utils/usageServiceTier'
+import { resolveUsageRequestType, requestTypeToLegacyStream } from '@/utils/usageRequestType'
+import AppLayout from '@/components/layout/AppLayout'
+import Pagination from '@/components/common/Pagination'
+import Select from '@/components/common/Select'
+import DateRangePicker from '@/components/common/DateRangePicker'
+import UsageStatsCards from '@/components/admin/usage/UsageStatsCards'
+import UsageFilters from '@/components/admin/usage/UsageFilters'
+import UsageTable from '@/components/admin/usage/UsageTable'
+import UsageExportProgress from '@/components/admin/usage/UsageExportProgress'
+import UserTokenRanking from '@/components/admin/usage/UserTokenRanking'
+import UsageCleanupDialog from '@/components/admin/usage/UsageCleanupDialog'
+import ReceiptReview from '@/components/admin/usage/ReceiptReview'
+import UserBalanceHistoryModal from '@/components/admin/user/UserBalanceHistoryModal'
+import OpsErrorLogTable from '@/views/admin/ops/components/OpsErrorLogTable'
+import OpsErrorDetailModal from '@/views/admin/ops/components/OpsErrorDetailModal'
+import { listErrorLogs } from '@/api/admin/ops'
+import type { OpsErrorLog } from '@/api/admin/ops'
+import ModelDistributionChart from '@/components/charts/ModelDistributionChart'
+import GroupDistributionChart from '@/components/charts/GroupDistributionChart'
+import TokenUsageTrend from '@/components/charts/TokenUsageTrend'
+import EndpointDistributionChart from '@/components/charts/EndpointDistributionChart'
+import Icon from '@/components/icons/Icon'
+import type { AdminUsageLog, TrendDataPoint, ModelStat, GroupStat, EndpointStat, AdminUser } from '@/types'
+import type { AdminUsageStatsResponse, AdminUsageQueryParams } from '@/api/admin/usage'
+import './UsageView.css'
+
+import * as ui from '@/ui/view'
+
+export default ui.view('UsageView', [], [], [], (ctx) => {
+  const { t } = useI18n()
+  const appStore = useAppStore()
+  type DistributionMetric = 'tokens' | 'actual_cost'
+  type EndpointSource = 'inbound' | 'upstream' | 'path'
+  type ModelDistributionSource = 'requested' | 'upstream' | 'mapping'
+  const route = useRoute()
+  const isAdminUsagePage = computed(() => route.path === '/admin/usage/admin')
+  const isMergedUsagePage = computed(() => route.path === '/admin/usage')
+  const selectedRoleScope = ref<'all' | 'regular' | 'admin'>('all')
+  const adminUsageRoleScope = computed(() => {
+    if (isAdminUsagePage.value) return 'admin' as const
+    if (isMergedUsagePage.value) return selectedRoleScope.value
+    return 'regular' as const
+  })
+  const usageApiBasePath = computed(() =>
+    adminUsageRoleScope.value === 'admin' ? '/admin/accounts/admin-usage' : '/admin/usage',
+  )
+  const usageStats = ref<AdminUsageStatsResponse | null>(null)
+  const adminUsageStats = ref<AdminUsageStatsResponse | null>(null)
+  const usageLogs = ref<AdminUsageLog[]>([])
+  const loading = ref(true)
+  const exporting = ref(false)
+  const trendData = ref<TrendDataPoint[]>([])
+  const requestedModelStats = ref<ModelStat[]>([])
+  const upstreamModelStats = ref<ModelStat[]>([])
+  const mappingModelStats = ref<ModelStat[]>([])
+  const groupStats = ref<GroupStat[]>([])
+  const chartsLoading = ref(false)
+  const modelStatsLoading = ref(false)
+  const granularity = ref<'day' | 'hour'>('hour')
+  const modelDistributionMetric = ref<DistributionMetric>('tokens')
+  const modelDistributionSource = ref<ModelDistributionSource>('requested')
+  const loadedModelSources = reactive<Record<ModelDistributionSource, boolean>>({
+    requested: false,
+    upstream: false,
+    mapping: false,
+  })
+  const groupDistributionMetric = ref<DistributionMetric>('tokens')
+  const endpointDistributionMetric = ref<DistributionMetric>('tokens')
+  const endpointDistributionSource = ref<EndpointSource>('inbound')
+  const inboundEndpointStats = ref<EndpointStat[]>([])
+  const upstreamEndpointStats = ref<EndpointStat[]>([])
+  const endpointPathStats = ref<EndpointStat[]>([])
+  const endpointStatsLoading = ref(false)
+  let abortController: AbortController | null = null
+  let exportAbortController: AbortController | null = null
+  let chartReqSeq = 0
+  let statsReqSeq = 0
+  let modelStatsReqSeq = 0
+  const exportProgress = reactive({ show: false, progress: 0, current: 0, total: 0, estimatedTime: '' })
+  const cleanupDialogVisible = ref(false)
+  // Balance history modal state
+  const showBalanceHistoryModal = ref(false)
+  const balanceHistoryUser = ref<AdminUser | null>(null)
+
+  const breakdownFilters = computed(() => {
+    const f: Record<string, any> = {}
+    if (filters.value.user_id) f.user_id = filters.value.user_id
+    if (filters.value.api_key_id) f.api_key_id = filters.value.api_key_id
+    if (filters.value.account_id) f.account_id = filters.value.account_id
+    if (filters.value.group_id) f.group_id = filters.value.group_id
+    if (filters.value.request_type != null) f.request_type = filters.value.request_type
+    if (filters.value.native_compaction_v2 != null)
+      f.native_compaction_v2 = filters.value.native_compaction_v2
+    if (filters.value.billing_type != null) f.billing_type = filters.value.billing_type
+    if (filters.value.billing_mode) f.billing_mode = filters.value.billing_mode
+    f.scope = adminUsageRoleScope.value
+    return f
+  })
+
+  const modelNameOptions = computed(() =>
+    Array.from(new Set(requestedModelStats.value.map((m) => m.model).filter(Boolean))).sort(),
+  )
+
+  const handleUserClick = async (userId: string) => {
+    try {
+      const user = await adminAPI.users.getById(userId, true)
+      balanceHistoryUser.value = user
+      showBalanceHistoryModal.value = true
+    } catch {
+      appStore.showError(t('admin.usage.failedToLoadUser'))
+    }
+  }
+
+  // Drill down from the per-user token ranking: scope the whole usage view to
+  // that user and jump to the usage-detail tab so the drill-down is visible.
+  const handleRankingSelectUser = (userId: string, email: string) => {
+    filters.value = { ...filters.value, user_id: userId }
+    usageFiltersRef.value?.setUserKeyword?.(email || '')
+    activeTab.value = 'usage'
+    applyFilters()
+  }
+
+  const granularityOptions = computed(() => [
+    { value: 'day', label: t('admin.dashboard.day') },
+    { value: 'hour', label: t('admin.dashboard.hour') },
+  ])
+  // Use local timezone to avoid UTC timezone issues
+  const formatLD = (d: Date) => {
+    return formatDateValue(d, 'YYYY-MM-DD')
+  }
+  const getLast24HoursRangeDates = (): { start: string; end: string } => {
+    const end = new Date()
+    const start = new Date(end.getTime() - 24 * 60 * 60 * 1000)
+    return {
+      start: formatLD(start),
+      end: formatLD(end),
+    }
+  }
+  const getGranularityForRange = (start: string, end: string): 'day' | 'hour' => {
+    const startTime = new Date(`${start}T00:00:00`).getTime()
+    const endTime = new Date(`${end}T00:00:00`).getTime()
+    const daysDiff = Math.ceil((endTime - startTime) / (1000 * 60 * 60 * 24))
+    return daysDiff <= 1 ? 'hour' : 'day'
+  }
+  const defaultRange = getLast24HoursRangeDates()
+  const startDate = ref(defaultRange.start)
+  const endDate = ref(defaultRange.end)
+  const filters = ref<AdminUsageQueryParams>({
+    user_id: undefined,
+    model: undefined,
+    group_id: undefined,
+    request_type: undefined,
+    native_compaction_v2: null,
+    billing_type: null,
+    start_date: startDate.value,
+    end_date: endDate.value,
+  })
+  const pagination = reactive({ page: 1, page_size: getPersistedPageSize(), total: 0 })
+  const sortState = reactive({
+    sort_by: 'created_at',
+    sort_order: 'desc' as 'asc' | 'desc',
+  })
+
+  const getSingleQueryValue = (
+    value: string | null | Array<string | null> | undefined,
+  ): string | undefined => {
+    if (Array.isArray(value))
+      return value.find((item): item is string => typeof item === 'string' && item.length > 0)
+    return typeof value === 'string' && value.length > 0 ? value : undefined
+  }
+
+  const applyRouteQueryFilters = () => {
+    const queryStartDate = getSingleQueryValue(route.query.start_date)
+    const queryEndDate = getSingleQueryValue(route.query.end_date)
+    const queryUserId = getSingleQueryValue(route.query.user_id)
+    const queryAccountId = getSingleQueryValue(route.query.account_id)
+    const queryRequestType = getSingleQueryValue(route.query.request_type)
+
+    if (queryStartDate) {
+      startDate.value = queryStartDate
+    }
+    if (queryEndDate) {
+      endDate.value = queryEndDate
+    }
+
+    filters.value = {
+      ...filters.value,
+      user_id: queryUserId,
+      account_id: queryAccountId,
+      ...(queryRequestType === 'test' ? { request_type: 'test' as const } : {}),
+      start_date: startDate.value,
+      end_date: endDate.value,
+    }
+    granularity.value = getGranularityForRange(startDate.value, endDate.value)
+  }
+
+  const loadRouteUserFilterLabel = async () => {
+    const requestedUserId = filters.value.user_id
+    if (!requestedUserId) return
+    const userSearchRevision = usageFiltersRef.value?.getUserSearchRevision?.()
+
+    const routeUserFilterIsCurrent = () =>
+      filters.value.user_id === requestedUserId &&
+      usageFiltersRef.value?.getUserSearchRevision?.() === userSearchRevision
+
+    try {
+      const user = await adminAPI.users.getById(requestedUserId, true)
+      if (!routeUserFilterIsCurrent()) return
+      usageFiltersRef.value?.setUserKeyword?.(user.email || String(requestedUserId))
+    } catch {
+      if (!routeUserFilterIsCurrent()) return
+      usageFiltersRef.value?.setUserKeyword?.(String(requestedUserId))
+    }
+  }
+
+  const onDateRangeChange = (range: { startDate: string; endDate: string; preset: string | null }) => {
+    startDate.value = range.startDate
+    endDate.value = range.endDate
+    filters.value = {
+      ...filters.value,
+      start_date: range.startDate,
+      end_date: range.endDate,
+    }
+    granularity.value = getGranularityForRange(range.startDate, range.endDate)
+    applyFilters()
+  }
+
+  const buildUsageListParams = (
+    page: number,
+    pageSize: number,
+    exactTotal: boolean,
+  ): AdminUsageQueryParams => {
+    const requestType = filters.value.request_type
+    const legacyStream = requestType ? requestTypeToLegacyStream(requestType) : filters.value.stream
+    return {
+      page,
+      page_size: pageSize,
+      exact_total: exactTotal,
+      ...filters.value,
+      scope: adminUsageRoleScope.value,
+      stream: legacyStream === null ? undefined : legacyStream,
+      sort_by: sortState.sort_by,
+      sort_order: sortState.sort_order,
+    }
+  }
+
+  const loadLogs = async () => {
+    abortController?.abort()
+    const c = new AbortController()
+    abortController = c
+    loading.value = true
+    try {
+      const res = await adminAPI.usage.list(
+        buildUsageListParams(pagination.page, pagination.page_size, false),
+        { signal: c.signal, basePath: usageApiBasePath.value },
+      )
+      if (!c.signal.aborted) {
+        usageLogs.value = res.items
+        pagination.total = res.total
+      }
+    } catch (error: any) {
+      if (error?.name !== 'AbortError' && error?.code !== 'ERR_CANCELED') {
+        console.error('Failed to load usage logs:', error)
+      }
+    } finally {
+      if (abortController === c) loading.value = false
+    }
+  }
+  const loadStats = async (force = false) => {
+    const seq = ++statsReqSeq
+    endpointStatsLoading.value = true
+    try {
+      const requestType = filters.value.request_type
+      const legacyStream = requestType ? requestTypeToLegacyStream(requestType) : filters.value.stream
+      const statsRequest = {
+        ...filters.value,
+        stream: legacyStream === null ? undefined : legacyStream,
+        scope: adminUsageRoleScope.value,
+        base_path: `${usageApiBasePath.value}/stats`,
+        ...(force ? { nocache: 1 } : {}),
+      }
+      const [s, adminS] = await Promise.all([
+        adminAPI.usage.getStats(statsRequest),
+        isMergedUsagePage.value
+          ? adminAPI.usage.getStats({
+              ...filters.value,
+              scope: 'admin',
+              base_path: '/admin/accounts/admin-usage/stats',
+              ...(force ? { nocache: 1 } : {}),
+            })
+          : Promise.resolve(null),
+      ])
+      if (seq !== statsReqSeq) return
+      usageStats.value = s
+      if (adminS) {
+        adminUsageStats.value = adminS
+      }
+      inboundEndpointStats.value = s.endpoints || []
+      upstreamEndpointStats.value = s.upstream_endpoints || []
+      endpointPathStats.value = s.endpoint_paths || []
+    } catch (error) {
+      if (seq !== statsReqSeq) return
+      console.error('Failed to load usage stats:', error)
+      inboundEndpointStats.value = []
+      upstreamEndpointStats.value = []
+      endpointPathStats.value = []
+    } finally {
+      if (seq === statsReqSeq) endpointStatsLoading.value = false
+    }
+  }
+
+  // 失效模型统计缓存:仅标记需要重取,保留旧数据直到新数据到达(避免刷新时图表闪空)。
+  const invalidateModelStatsCache = () => {
+    loadedModelSources.requested = false
+    loadedModelSources.upstream = false
+    loadedModelSources.mapping = false
+  }
+
+  const loadModelStats = async (source: ModelDistributionSource, force = false) => {
+    if (!force && loadedModelSources[source]) {
+      return
+    }
+
+    const seq = ++modelStatsReqSeq
+    modelStatsLoading.value = true
+    try {
+      const requestType = filters.value.request_type
+      const legacyStream = requestType ? requestTypeToLegacyStream(requestType) : filters.value.stream
+      const baseParams = {
+        start_date: filters.value.start_date || startDate.value,
+        end_date: filters.value.end_date || endDate.value,
+        user_id: filters.value.user_id,
+        model: filters.value.model,
+        api_key_id: filters.value.api_key_id,
+        account_id: filters.value.account_id,
+        group_id: filters.value.group_id,
+        request_type: requestType,
+        stream: legacyStream === null ? undefined : legacyStream,
+        native_compaction_v2: filters.value.native_compaction_v2,
+        billing_type: filters.value.billing_type,
+        billing_mode: filters.value.billing_mode,
+        upstream_model_mismatch: filters.value.upstream_model_mismatch,
+        scope: adminUsageRoleScope.value,
+      }
+
+      const response = await adminAPI.dashboard.getModelStats({ ...baseParams, model_source: source })
+
+      if (seq !== modelStatsReqSeq) return
+
+      const models = response.models || []
+      if (source === 'requested') {
+        requestedModelStats.value = models
+      } else if (source === 'upstream') {
+        upstreamModelStats.value = models
+      } else {
+        mappingModelStats.value = models
+      }
+      loadedModelSources[source] = true
+    } catch (error) {
+      if (seq !== modelStatsReqSeq) return
+      console.error('Failed to load model stats:', error)
+      if (source === 'requested') {
+        requestedModelStats.value = []
+      } else if (source === 'upstream') {
+        upstreamModelStats.value = []
+      } else {
+        mappingModelStats.value = []
+      }
+      loadedModelSources[source] = false
+    } finally {
+      if (seq === modelStatsReqSeq) modelStatsLoading.value = false
+    }
+  }
+
+  const loadChartData = async () => {
+    const seq = ++chartReqSeq
+    chartsLoading.value = true
+    try {
+      const requestType = filters.value.request_type
+      const legacyStream = requestType ? requestTypeToLegacyStream(requestType) : filters.value.stream
+      const snapshot = await adminAPI.dashboard.getSnapshotV2({
+        start_date: filters.value.start_date || startDate.value,
+        end_date: filters.value.end_date || endDate.value,
+        granularity: granularity.value,
+        user_id: filters.value.user_id,
+        model: filters.value.model,
+        api_key_id: filters.value.api_key_id,
+        account_id: filters.value.account_id,
+        group_id: filters.value.group_id,
+        request_type: requestType,
+        stream: legacyStream === null ? undefined : legacyStream,
+        native_compaction_v2: filters.value.native_compaction_v2,
+        billing_type: filters.value.billing_type,
+        billing_mode: filters.value.billing_mode,
+        upstream_model_mismatch: filters.value.upstream_model_mismatch,
+        scope: adminUsageRoleScope.value,
+        include_stats: false,
+        include_trend: true,
+        include_model_stats: false,
+        include_group_stats: true,
+        include_users_trend: false,
+      })
+      if (seq !== chartReqSeq) return
+      trendData.value = snapshot.trend || []
+      groupStats.value = snapshot.groups || []
+    } catch (error) {
+      console.error('Failed to load chart data:', error)
+    } finally {
+      if (seq === chartReqSeq) chartsLoading.value = false
+    }
+  }
+  const applyFilters = () => {
+    pagination.page = 1
+    invalidateModelStatsCache()
+    loadLogs()
+    loadStats()
+    loadModelStats(modelDistributionSource.value, true)
+    loadChartData()
+    errPage.value = 1
+    if (activeTab.value === 'errors') {
+      loadAdminErrors()
+    } else {
+      errRows.value = []
+    }
+  }
+  const refreshData = () => {
+    invalidateModelStatsCache()
+    loadLogs()
+    loadStats(true)
+    loadModelStats(modelDistributionSource.value, true)
+    loadChartData()
+    if (activeTab.value === 'errors') loadAdminErrors()
+    if (rankingMounted.value) rankingRef.value?.reload()
+  }
+  const resetFilters = () => {
+    const range = getLast24HoursRangeDates()
+    startDate.value = range.start
+    endDate.value = range.end
+    filters.value = {
+      start_date: startDate.value,
+      end_date: endDate.value,
+      request_type: undefined,
+      native_compaction_v2: null,
+      billing_type: null,
+      billing_mode: undefined,
+    }
+    granularity.value = getGranularityForRange(startDate.value, endDate.value)
+    applyFilters()
+  }
+  const handlePageChange = (p: number) => {
+    pagination.page = p
+    loadLogs()
+  }
+  const handlePageSizeChange = (s: number) => {
+    pagination.page_size = s
+    pagination.page = 1
+    loadLogs()
+  }
+  const handleSort = (key: string, order: 'asc' | 'desc') => {
+    sortState.sort_by = key
+    sortState.sort_order = order
+    pagination.page = 1
+    loadLogs()
+  }
+
+  const handleIpGeoBatchFailed = () => {
+    appStore.showError(t('usage.ipGeo.batchFailed'))
+  }
+  const cancelExport = () => exportAbortController?.abort()
+  const openCleanupDialog = () => {
+    cleanupDialogVisible.value = true
+  }
+  const getRequestTypeLabel = (log: AdminUsageLog): string => {
+    const requestType = resolveUsageRequestType(log)
+    if (requestType === 'test') return t('usage.testRequest')
+    if (requestType === 'cyber') return t('usage.cyber')
+    if (requestType === 'live') return t('usage.live')
+    if (requestType === 'ws_v2') return t('usage.ws')
+    if (requestType === 'stream') return t('usage.stream')
+    if (requestType === 'sync') return t('usage.sync')
+    return t('usage.unknown')
+  }
+
+  const exportToExcel = async () => {
+    if (exporting.value) return
+    exporting.value = true
+    exportProgress.show = true
+    const c = new AbortController()
+    exportAbortController = c
+    try {
+      let p = 1
+      let total = pagination.total
+      let exportedCount = 0
+      const XLSX = await import('xlsx')
+      const headers = [
+        t('usage.time'),
+        t('admin.usage.user'),
+        t('profile.username'),
+        t('usage.apiKeyFilter'),
+        t('admin.usage.account'),
+        t('usage.requestedModel'),
+        t('usage.sentUpstreamModel'),
+        t('usage.upstreamResponseModel'),
+        t('usage.upstreamModelMismatch'),
+        t('usage.reasoningEffort'),
+        t('admin.usage.group'),
+        t('usage.inboundEndpoint'),
+        t('usage.upstreamEndpoint'),
+        t('usage.type'),
+        t('usage.serviceTier'),
+        t('usage.nativeCompactionV2'),
+        t('admin.usage.inputTokens'),
+        t('admin.usage.outputTokens'),
+        t('admin.usage.cacheReadTokens'),
+        t('admin.usage.cacheCreationTokens'),
+        t('admin.usage.inputCost'),
+        t('admin.usage.outputCost'),
+        t('usage.imageInputCost'),
+        t('usage.imageOutputCost'),
+        t('admin.usage.cacheReadCost'),
+        t('admin.usage.cacheCreationCost'),
+        t('usage.rate'),
+        t('usage.accountMultiplier'),
+        t('usage.standardCost'),
+        t('usage.billedPoints'),
+        t('usage.accountBilled'),
+        t('usage.firstToken'),
+        t('usage.duration'),
+        t('admin.usage.requestId'),
+        t('admin.usage.upstreamRequestId'),
+        t('usage.userAgent'),
+        t('admin.usage.ipAddress'),
+      ]
+      const ws = XLSX.utils.aoa_to_sheet([headers])
+      while (true) {
+        const res = await adminUsageAPI.list(buildUsageListParams(p, 100, true), {
+          signal: c.signal,
+          basePath: usageApiBasePath.value,
+        })
+        if (c.signal.aborted) break
+        if (p === 1) {
+          total = res.total
+          exportProgress.total = total
+        }
+        const rows = (res.items || []).map((log: AdminUsageLog) => [
+          log.created_at,
+          log.user?.email || '',
+          log.user?.username || '',
+          log.request_type === 'test' ? t('usage.testRequest') : log.api_key?.name || '',
+          log.account?.name || '',
+          log.model,
+          log.upstream_model || log.model,
+          log.upstream_response_model || '',
+          log.upstream_model_mismatch == null
+            ? ''
+            : t(log.upstream_model_mismatch ? 'common.yes' : 'common.no'),
+          formatReasoningEffortMapping(log.requested_reasoning_effort, log.reasoning_effort),
+          log.group?.name || '',
+          log.inbound_endpoint || '',
+          log.upstream_endpoint || '',
+          getRequestTypeLabel(log),
+          getUsageServiceTierLabel(log.service_tier, t),
+          t(log.native_compaction_v2 ? 'common.yes' : 'common.no'),
+          log.input_tokens,
+          log.output_tokens,
+          log.cache_read_tokens,
+          log.cache_creation_tokens,
+          log.input_cost?.toFixed(6) || '0.000000',
+          log.output_cost?.toFixed(6) || '0.000000',
+          log.image_input_cost ?? 0,
+          log.image_output_cost ?? 0,
+          log.cache_read_cost?.toFixed(6) || '0.000000',
+          log.cache_creation_cost?.toFixed(6) || '0.000000',
+          log.rate_multiplier?.toPrecision(4) || '1.00',
+          (log.account_rate_multiplier ?? 1).toPrecision(4),
+          log.total_cost?.toFixed(6) || '0.000000',
+          log.actual_cost?.toFixed(6) || '0.000000',
+          ((log.account_stats_cost ?? log.total_cost) * (log.account_rate_multiplier ?? 1)).toFixed(6),
+          log.first_token_ms ?? '',
+          log.duration_ms,
+          log.request_id || '',
+          log.upstream_request_id || '',
+          log.user_agent || '',
+          log.ip_address || '',
+        ])
+        if (rows.length) {
+          XLSX.utils.sheet_add_aoa(ws, rows, { origin: -1 })
+        }
+        exportedCount += rows.length
+        exportProgress.current = exportedCount
+        exportProgress.progress = total > 0 ? Math.min(100, Math.round((exportedCount / total) * 100)) : 0
+        if (exportedCount >= total || res.items.length < 100) break
+        p++
+      }
+      if (!c.signal.aborted) {
+        const wb = XLSX.utils.book_new()
+        XLSX.utils.book_append_sheet(wb, ws, 'Usage')
+        saveAs(
+          new Blob([XLSX.write(wb, { bookType: 'xlsx', type: 'array' })], {
+            type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+          }),
+          `usage_${filters.value.start_date}_to_${filters.value.end_date}.xlsx`,
+        )
+        appStore.showSuccess(t('usage.exportSuccess'))
+      }
+    } catch (error) {
+      console.error('Failed to export:', error)
+      appStore.showError('Export Failed')
+    } finally {
+      if (exportAbortController === c) {
+        exportAbortController = null
+        exporting.value = false
+        exportProgress.show = false
+      }
+    }
+  }
+
+  // Column visibility
+  const ALWAYS_VISIBLE = ['user', 'created_at']
+  const DEFAULT_HIDDEN_COLUMNS = ['reasoning_effort', 'request_id', 'upstream_request_id', 'user_agent']
+  const HIDDEN_COLUMNS_KEY = 'usage-hidden-columns'
+  const HIDDEN_COLUMNS_VERSION_KEY = 'usage-hidden-columns-version'
+  // 隐藏列版本链：每级只把当级新增列加入隐藏集，不重置用户已显式打开的列。
+  const HIDDEN_COLUMNS_PREV_VERSION = 'request-id-hidden-by-default'
+  const HIDDEN_COLUMNS_CURRENT_VERSION = 'upstream-request-id-hidden-by-default'
+
+  const allColumns = computed(() => [
+    { key: 'user', label: t('admin.usage.user'), sortable: false },
+    { key: 'username', label: t('profile.username'), sortable: false },
+    { key: 'api_key', label: t('usage.apiKeyFilter'), sortable: false },
+    { key: 'account', label: t('admin.usage.account'), sortable: false },
+    { key: 'model', label: t('usage.model'), sortable: true },
+    { key: 'reasoning_effort', label: t('usage.reasoningEffort'), sortable: false },
+    { key: 'endpoint', label: t('usage.endpoint'), sortable: false },
+    { key: 'group', label: t('admin.usage.group'), sortable: false },
+    { key: 'stream', label: t('usage.type'), sortable: false },
+    { key: 'billing_mode', label: t('admin.usage.billingMode'), sortable: false },
+    { key: 'tokens', label: t('usage.tokens'), sortable: false },
+    { key: 'cost', label: t('usage.cost'), sortable: false },
+    { key: 'latency', label: t('usage.latency'), sortable: false },
+    { key: 'created_at', label: t('usage.time'), sortable: true },
+    { key: 'request_id', label: t('admin.usage.requestId'), sortable: false },
+    { key: 'upstream_request_id', label: t('admin.usage.upstreamRequestId'), sortable: false },
+    { key: 'user_agent', label: t('usage.userAgent'), sortable: false },
+    { key: 'ip_address', label: t('admin.usage.ipAddress'), sortable: false },
+  ])
+
+  const hiddenColumns = reactive<Set<string>>(new Set())
+
+  const toggleableColumns = computed(() =>
+    allColumns.value.filter((col) => !ALWAYS_VISIBLE.includes(col.key)),
+  )
+
+  const visibleColumns = computed(() =>
+    allColumns.value.filter((col) => ALWAYS_VISIBLE.includes(col.key) || !hiddenColumns.has(col.key)),
+  )
+
+  const isColumnVisible = (key: string) => !hiddenColumns.has(key)
+
+  const toggleColumn = (key: string) => {
+    if (hiddenColumns.has(key)) {
+      hiddenColumns.delete(key)
+    } else {
+      hiddenColumns.add(key)
+    }
+    try {
+      localStorage.setItem(HIDDEN_COLUMNS_KEY, JSON.stringify([...hiddenColumns]))
+      localStorage.setItem(HIDDEN_COLUMNS_VERSION_KEY, HIDDEN_COLUMNS_CURRENT_VERSION)
+    } catch (e) {
+      console.error('Failed to save columns:', e)
+    }
+  }
+
+  // ---- 错误请求 tab 列设置(与用量明细同机制,独立存储) ----
+  const ERR_ALWAYS_VISIBLE = ['user', 'status', 'created_at', 'actions']
+  const ERR_DEFAULT_HIDDEN_COLUMNS = ['user_agent']
+  const ERR_HIDDEN_COLUMNS_KEY = 'usage-error-hidden-columns'
+
+  // key 集合须与 OpsErrorLogTable 内部 allColumns 一致
+  const errAllColumns = computed(() => [
+    { key: 'user', label: t('admin.ops.errorLog.user') },
+    { key: 'api_key', label: t('admin.ops.errorLog.apiKey') },
+    { key: 'account', label: t('admin.ops.errorLog.account') },
+    { key: 'platform', label: t('admin.ops.errorLog.platform') },
+    { key: 'model', label: t('admin.ops.errorLog.model') },
+    { key: 'endpoint', label: t('admin.ops.errorLog.endpoint') },
+    { key: 'group', label: t('admin.ops.errorLog.group') },
+    { key: 'type', label: t('admin.ops.errorLog.type') },
+    { key: 'category', label: t('usage.errors.category') },
+    { key: 'status', label: t('admin.ops.errorLog.status') },
+    { key: 'message', label: t('admin.ops.errorLog.message') },
+    { key: 'created_at', label: t('admin.ops.errorLog.time') },
+    { key: 'user_agent', label: t('usage.userAgent') },
+    { key: 'client_ip', label: t('admin.ops.errorLog.ip') },
+    { key: 'actions', label: t('admin.ops.errorLog.action') },
+  ])
+
+  const errHiddenColumns = reactive<Set<string>>(new Set())
+
+  const errToggleableColumns = computed(() =>
+    errAllColumns.value.filter((col) => !ERR_ALWAYS_VISIBLE.includes(col.key)),
+  )
+
+  const errVisibleColumnKeys = computed(() =>
+    errAllColumns.value
+      .filter((col) => ERR_ALWAYS_VISIBLE.includes(col.key) || !errHiddenColumns.has(col.key))
+      .map((col) => col.key),
+  )
+
+  const toggleErrColumn = (key: string) => {
+    if (errHiddenColumns.has(key)) {
+      errHiddenColumns.delete(key)
+    } else {
+      errHiddenColumns.add(key)
+    }
+    try {
+      localStorage.setItem(ERR_HIDDEN_COLUMNS_KEY, JSON.stringify([...errHiddenColumns]))
+    } catch (e) {
+      console.error('Failed to save error columns:', e)
+    }
+  }
+
+  const loadSavedErrColumns = () => {
+    try {
+      const saved = localStorage.getItem(ERR_HIDDEN_COLUMNS_KEY)
+      const keys = saved ? (JSON.parse(saved) as string[]) : ERR_DEFAULT_HIDDEN_COLUMNS
+      keys.forEach((key) => errHiddenColumns.add(key))
+    } catch {
+      ERR_DEFAULT_HIDDEN_COLUMNS.forEach((key) => errHiddenColumns.add(key))
+    }
+  }
+
+  // 列设置下拉按当前 tab 分发
+  const currentToggleableColumns = computed(() =>
+    activeTab.value === 'errors' ? errToggleableColumns.value : toggleableColumns.value,
+  )
+  const isCurrentColumnVisible = (key: string) =>
+    activeTab.value === 'errors' ? !errHiddenColumns.has(key) : isColumnVisible(key)
+  const toggleCurrentColumn = (key: string) =>
+    activeTab.value === 'errors' ? toggleErrColumn(key) : toggleColumn(key)
+
+  const loadSavedColumns = () => {
+    try {
+      const saved = localStorage.getItem(HIDDEN_COLUMNS_KEY)
+      if (saved) {
+        ;(JSON.parse(saved) as string[]).forEach((key) => {
+          hiddenColumns.add(key)
+        })
+        const savedVersion = localStorage.getItem(HIDDEN_COLUMNS_VERSION_KEY)
+        if (savedVersion !== HIDDEN_COLUMNS_CURRENT_VERSION) {
+          if (savedVersion !== HIDDEN_COLUMNS_PREV_VERSION) {
+            hiddenColumns.add('request_id')
+          }
+          hiddenColumns.add('upstream_request_id')
+          localStorage.setItem(HIDDEN_COLUMNS_KEY, JSON.stringify([...hiddenColumns]))
+          localStorage.setItem(HIDDEN_COLUMNS_VERSION_KEY, HIDDEN_COLUMNS_CURRENT_VERSION)
+        }
+      } else {
+        DEFAULT_HIDDEN_COLUMNS.forEach((key) => {
+          hiddenColumns.add(key)
+        })
+        localStorage.setItem(HIDDEN_COLUMNS_VERSION_KEY, HIDDEN_COLUMNS_CURRENT_VERSION)
+      }
+    } catch {
+      DEFAULT_HIDDEN_COLUMNS.forEach((key) => {
+        hiddenColumns.add(key)
+      })
+    }
+  }
+
+  // Detail tabs
+  type DetailTab = 'usage' | 'errors' | 'ranking'
+  const activeTab = ref<DetailTab>('usage')
+  const detailTabs = computed(() =>
+    [
+      { key: 'usage' as const, label: t('usage.tabs.usage'), icon: 'document' as const },
+      { key: 'errors' as const, label: t('usage.tabs.errors'), icon: 'exclamationTriangle' as const },
+      { key: 'ranking' as const, label: t('usage.tabs.ranking'), icon: 'chart' as const },
+    ].filter((tab) => !isAdminUsagePage.value || tab.key !== 'errors'),
+  )
+  const usageFiltersRef = handleRef<React.ComponentRef<typeof UsageFilters> | null>(null)
+  const rankingMounted = ref(false)
+  const rankingRef = handleRef<React.ComponentRef<typeof UserTokenRanking> | null>(null)
+
+  const switchTab = (tab: DetailTab) => {
+    activeTab.value = tab
+    if (tab === 'errors' && errRows.value.length === 0) loadAdminErrors()
+    if (tab === 'ranking') rankingMounted.value = true
+  }
+
+  // Error tab state
+  const errRows = ref<OpsErrorLog[]>([])
+  const errLoading = ref(true)
+  const errPage = ref(1)
+  const errPageSize = ref(20)
+  const errTotal = ref(0)
+  const errSortBy = ref('created_at')
+  const errSortOrder = ref<'asc' | 'desc'>('desc')
+  const showErrorModal = ref(false)
+  const selectedErrorId = ref<string | null>(null)
+
+  // 注意：'YYYY-MM-DDT00:00:00' 无时区后缀，按本地时区解析后再转 UTC——与页面其它日期处理语义一致，刻意如此，勿改成 'T00:00:00Z'
+  const toRFC3339 = (d: string | undefined, endOfDay = false): string | undefined =>
+    d ? new Date(d + (endOfDay ? 'T23:59:59.999' : 'T00:00:00')).toISOString() : undefined
+
+  const loadAdminErrors = async () => {
+    errLoading.value = true
+    try {
+      const resp = await listErrorLogs({
+        page: errPage.value,
+        page_size: errPageSize.value,
+        view: 'all',
+        start_time: toRFC3339(filters.value.start_date),
+        end_time: toRFC3339(filters.value.end_date, true),
+        user_id: filters.value.user_id ?? undefined,
+        api_key_id: filters.value.api_key_id ?? undefined,
+        scope: adminUsageRoleScope.value,
+        account_id: filters.value.account_id ?? undefined,
+        group_id: filters.value.group_id ?? undefined,
+        model: filters.value.model || undefined,
+        phase: filters.value.error_phase || undefined,
+        category: filters.value.error_category || undefined,
+        status_codes: filters.value.status_code != null ? String(filters.value.status_code) : undefined,
+        sort_by: errSortBy.value,
+        sort_order: errSortOrder.value,
+      })
+      errRows.value = resp.items
+      errTotal.value = resp.total
+    } catch (error) {
+      console.error('Failed to load admin errors:', error)
+      appStore.showError(t('usage.errors.failedToLoad'))
+    } finally {
+      errLoading.value = false
+    }
+  }
+
+  const onErrSort = (sortBy: string, sortOrder: 'asc' | 'desc') => {
+    errSortBy.value = sortBy
+    errSortOrder.value = sortOrder
+    errPage.value = 1
+    loadAdminErrors()
+  }
+  const onErrPage = (p: number) => {
+    errPage.value = p
+    loadAdminErrors()
+  }
+  const onErrPageSize = (s: number) => {
+    errPageSize.value = s
+    errPage.value = 1
+    loadAdminErrors()
+  }
+  const openError = (id: string) => {
+    selectedErrorId.value = id
+    showErrorModal.value = true
+  }
+
+  const showColumnDropdown = ref(false)
+  const columnDropdownRef = ref<HTMLElement | null>(null)
+
+  const handleColumnClickOutside = (event: MouseEvent) => {
+    if (columnDropdownRef.value && !columnDropdownRef.value.contains(event.target as HTMLElement)) {
+      showColumnDropdown.value = false
+    }
+  }
+
+  onMounted(() => {
+    applyRouteQueryFilters()
+    void loadRouteUserFilterLabel()
+    loadLogs()
+    loadStats()
+    loadModelStats(modelDistributionSource.value, true)
+    window.setTimeout(() => {
+      void loadChartData()
+    }, 120)
+    loadSavedColumns()
+    loadSavedErrColumns()
+    document.addEventListener('click', handleColumnClickOutside)
+  })
+  onUnmounted(() => {
+    abortController?.abort()
+    exportAbortController?.abort()
+    document.removeEventListener('click', handleColumnClickOutside)
+  })
+
+  watch(modelDistributionSource, (source) => {
+    void loadModelStats(source)
+  })
+
+  // The users/admin routes intentionally reuse this component. Reload all
+  // scoped data when React Router reuses the instance for a path change.
+  watch(
+    () => route.path,
+    (path, previousPath) => {
+      if (!previousPath || path === previousPath) return
+      if (isAdminUsagePage.value && activeTab.value === 'errors') {
+        activeTab.value = 'usage'
+      }
+      if (isMergedUsagePage.value) selectedRoleScope.value = 'all'
+      errPage.value = 1
+      errRows.value = []
+      applyRouteQueryFilters()
+      void loadRouteUserFilterLabel()
+      pagination.page = 1
+      invalidateModelStatsCache()
+      loadLogs()
+      loadStats()
+      loadModelStats(modelDistributionSource.value, true)
+      window.setTimeout(() => {
+        void loadChartData()
+      }, 120)
+      if (activeTab.value === 'errors') {
+        loadAdminErrors()
+      }
+    },
+  )
+
+  const exposedHandle = ctx.expose({ requestedModelStats, refreshData })
+
+  const $ = ui.bindings({
+    usageStats,
+    adminUsageStats,
+    t,
+    onDateRangeChange,
+    startDate,
+    endDate,
+    granularityOptions,
+    loadChartData,
+    granularity,
+    isMergedUsagePage,
+    requestedModelStats,
+    upstreamModelStats,
+    mappingModelStats,
+    modelStatsLoading,
+    breakdownFilters,
+    modelDistributionSource,
+    modelDistributionMetric,
+    groupStats,
+    chartsLoading,
+    groupDistributionMetric,
+    inboundEndpointStats,
+    upstreamEndpointStats,
+    endpointPathStats,
+    endpointStatsLoading,
+    endpointDistributionSource,
+    endpointDistributionMetric,
+    trendData,
+    detailTabs,
+    activeTab,
+    switchTab,
+    exporting,
+    modelNameOptions,
+    usageApiBasePath,
+    applyFilters,
+    refreshData,
+    resetFilters,
+    openCleanupDialog,
+    exportToExcel,
+    filters,
+    showColumnDropdown,
+    currentToggleableColumns,
+    toggleCurrentColumn,
+    isCurrentColumnVisible,
+    usageLogs,
+    loading,
+    visibleColumns,
+    handleSort,
+    handleUserClick,
+    handleIpGeoBatchFailed,
+    pagination,
+    handlePageChange,
+    handlePageSizeChange,
+    errRows,
+    errTotal,
+    errLoading,
+    errPage,
+    errPageSize,
+    errVisibleColumnKeys,
+    openError,
+    onErrSort,
+    onErrPage,
+    onErrPageSize,
+    handleRankingSelectUser,
+    rankingMounted,
+    selectedErrorId,
+    showErrorModal,
+    exportProgress,
+    cancelExport,
+    cleanupDialogVisible,
+    showBalanceHistoryModal,
+    balanceHistoryUser,
+  })
+  return Object.assign(
+    () => (
+      <>
+        {
+          <AppLayout {...ui.props({ 'data-s-d59ce9f55': '' })}>
+            {
+              <div data-s-d59ce9f55="" className="views-admin-usage-view__panel page-shell--wide usage-page">
+                {
+                  <UsageStatsCards
+                    {...ui.props({
+                      'data-s-d59ce9f55': '',
+                      stats: $.usageStats,
+                      adminStats: $.adminUsageStats,
+                    })}
+                  />
+                }
+                {
+                  <div data-s-d59ce9f55="" className="views-admin-usage-view__panel-2">
+                    {
+                      <div data-s-d59ce9f55="" className="views-admin-usage-view__panel-3 card">
+                        {
+                          <div data-s-d59ce9f55="" className="views-admin-usage-view__panel-4">
+                            {
+                              <div data-s-d59ce9f55="" className="views-admin-usage-view__panel-5">
+                                {
+                                  <span data-s-d59ce9f55="" className="views-admin-usage-view__text">
+                                    {ui.text($.t('admin.dashboard.timeRange'))}
+                                    {':'}
+                                  </span>
+                                }
+                                {
+                                  <DateRangePicker
+                                    {...ui.props({
+                                      'data-s-d59ce9f55': '',
+                                      onChange: $.onDateRangeChange,
+                                      startDate: $.startDate,
+                                      onUpdateStartDate: ($next: any) => {
+                                        $.startDate = $next
+                                      },
+                                      endDate: $.endDate,
+                                      onUpdateEndDate: ($next: any) => {
+                                        $.endDate = $next
+                                      },
+                                    })}
+                                  />
+                                }
+                              </div>
+                            }
+                            {
+                              <div data-s-d59ce9f55="" className="views-admin-usage-view__panel-6">
+                                {
+                                  <span data-s-d59ce9f55="" className="views-admin-usage-view__text">
+                                    {ui.text($.t('admin.dashboard.granularity'))}
+                                    {':'}
+                                  </span>
+                                }
+                                {
+                                  <div data-s-d59ce9f55="" className="views-admin-usage-view__panel-7">
+                                    {
+                                      <Select
+                                        {...ui.props({
+                                          'data-s-d59ce9f55': '',
+                                          options: $.granularityOptions,
+                                          onChange: $.loadChartData,
+                                          modelValue: $.granularity,
+                                          onUpdateModelValue: ($next: any) => {
+                                            $.granularity = $next
+                                          },
+                                        })}
+                                      />
+                                    }
+                                  </div>
+                                }
+                              </div>
+                            }
+                            {$.isMergedUsagePage ? (
+                              <ReceiptReview {...ui.props({ 'data-s-d59ce9f55': '' })} />
+                            ) : null}
+                          </div>
+                        }
+                      </div>
+                    }
+                    {
+                      <div data-s-d59ce9f55="" className="views-admin-usage-view__panel-8">
+                        {
+                          <ModelDistributionChart
+                            {...ui.props({
+                              'data-s-d59ce9f55': '',
+                              modelStats: $.requestedModelStats,
+                              upstreamModelStats: $.upstreamModelStats,
+                              mappingModelStats: $.mappingModelStats,
+                              loading: $.modelStatsLoading,
+                              showSourceToggle: true,
+                              showMetricToggle: true,
+                              startDate: $.startDate,
+                              endDate: $.endDate,
+                              filters: $.breakdownFilters,
+                              source: $.modelDistributionSource,
+                              onUpdateSource: ($next: any) => {
+                                $.modelDistributionSource = $next
+                              },
+                              metric: $.modelDistributionMetric,
+                              onUpdateMetric: ($next: any) => {
+                                $.modelDistributionMetric = $next
+                              },
+                            })}
+                          />
+                        }
+                        {
+                          <GroupDistributionChart
+                            {...ui.props({
+                              'data-s-d59ce9f55': '',
+                              groupStats: $.groupStats,
+                              loading: $.chartsLoading,
+                              showMetricToggle: true,
+                              startDate: $.startDate,
+                              endDate: $.endDate,
+                              filters: $.breakdownFilters,
+                              metric: $.groupDistributionMetric,
+                              onUpdateMetric: ($next: any) => {
+                                $.groupDistributionMetric = $next
+                              },
+                            })}
+                          />
+                        }
+                      </div>
+                    }
+                    {
+                      <div data-s-d59ce9f55="" className="views-admin-usage-view__panel-8">
+                        {
+                          <EndpointDistributionChart
+                            {...ui.props({
+                              'data-s-d59ce9f55': '',
+                              endpointStats: $.inboundEndpointStats,
+                              upstreamEndpointStats: $.upstreamEndpointStats,
+                              endpointPathStats: $.endpointPathStats,
+                              loading: $.endpointStatsLoading,
+                              showSourceToggle: true,
+                              showMetricToggle: true,
+                              title: $.t('usage.endpointDistribution'),
+                              startDate: $.startDate,
+                              endDate: $.endDate,
+                              filters: $.breakdownFilters,
+                              source: $.endpointDistributionSource,
+                              onUpdateSource: ($next: any) => {
+                                $.endpointDistributionSource = $next
+                              },
+                              metric: $.endpointDistributionMetric,
+                              onUpdateMetric: ($next: any) => {
+                                $.endpointDistributionMetric = $next
+                              },
+                            })}
+                          />
+                        }
+                        {
+                          <TokenUsageTrend
+                            {...ui.props({
+                              'data-s-d59ce9f55': '',
+                              trendData: $.trendData,
+                              loading: $.chartsLoading,
+                            })}
+                          />
+                        }
+                      </div>
+                    }
+                  </div>
+                }
+                {
+                  <div data-s-d59ce9f55="" className="card">
+                    {
+                      <div data-s-d59ce9f55="" className="views-admin-usage-view__panel-9">
+                        {ui.list($.detailTabs, (tab) => (
+                          <LiquidButton
+                            key={tab.key}
+                            {...ui.props({
+                              'data-s-d59ce9f55': '',
+                              variant: 'ghost',
+                              type: 'button',
+                              'data-testid': 'usage-detail-tab',
+                              className: [
+                                'views-admin-usage-view__action',
+                                $.activeTab === tab.key
+                                  ? 'views-admin-usage-view__action-4'
+                                  : 'views-admin-usage-view__action-5',
+                              ],
+                              onClick: () => {
+                                $.switchTab(tab.key)
+                              },
+                            })}
+                          >
+                            {<Icon {...ui.props({ 'data-s-d59ce9f55': '', name: tab.icon, size: 'sm' })} />}{' '}
+                            {ui.text(tab.label)}
+                          </LiquidButton>
+                        ))}
+                      </div>
+                    }
+                    {
+                      <UsageFilters
+                        {...ui.props({
+                          'data-s-d59ce9f55': '',
+                          ref: ctx.attach('usageFiltersRef', usageFiltersRef),
+                          flat: true,
+                          mode: $.activeTab,
+                          className: 'views-admin-usage-view__usage-filters',
+                          startDate: $.startDate,
+                          endDate: $.endDate,
+                          exporting: $.exporting,
+                          modelOptions: $.modelNameOptions,
+                          apiBasePath: $.usageApiBasePath,
+                          onChange: $.applyFilters,
+                          onRefresh: $.refreshData,
+                          onReset: $.resetFilters,
+                          onCleanup: $.openCleanupDialog,
+                          onExport: $.exportToExcel,
+                          modelValue: $.filters,
+                          onUpdateModelValue: ($next: any) => {
+                            $.filters = $next
+                          },
+                          slots: {
+                            'after-reset': () =>
+                              $.activeTab !== 'ranking' ? (
+                                <div
+                                  {...ui.dom({
+                                    'data-s-d59ce9f55': '',
+                                    className: 'views-admin-usage-view__panel-10 filter-toolbar',
+                                    ref: ctx.attach('columnDropdownRef', columnDropdownRef),
+                                  })}
+                                >
+                                  {
+                                    <LiquidButton
+                                      {...ui.props({
+                                        'data-s-d59ce9f55': '',
+                                        variant: 'outline',
+                                        onClick: () => {
+                                          $.showColumnDropdown = !$.showColumnDropdown
+                                        },
+                                        className: 'views-admin-usage-view__action-2 btn btn-secondary',
+                                        title: $.t('admin.users.columnSettings'),
+                                      })}
+                                    >
+                                      {
+                                        <svg
+                                          {...ui.dom({
+                                            'data-s-d59ce9f55': '',
+                                            className: 'views-admin-usage-view__icon',
+                                            fill: 'none',
+                                            stroke: 'currentColor',
+                                            viewBox: '0 0 24 24',
+                                            strokeWidth: '1.5',
+                                          })}
+                                        >
+                                          {
+                                            <path
+                                              data-s-d59ce9f55=""
+                                              strokeLinecap="round"
+                                              strokeLinejoin="round"
+                                              d="M9 4.5v15m6-15v15m-10.875 0h15.75c.621 0 1.125-.504 1.125-1.125V5.625c0-.621-.504-1.125-1.125-1.125H4.125C3.504 4.5 3 5.004 3 5.625v12.75c0 .621.504 1.125 1.125 1.125z"
+                                            />
+                                          }
+                                        </svg>
+                                      }
+                                      {
+                                        <span data-s-d59ce9f55="" className="views-admin-usage-view__text-2">
+                                          {ui.text($.t('admin.users.columnSettings'))}
+                                        </span>
+                                      }
+                                    </LiquidButton>
+                                  }
+                                  {$.showColumnDropdown ? (
+                                    <div
+                                      data-s-d59ce9f55=""
+                                      className="views-admin-usage-view__panel-11 dropdown dropdown--menu"
+                                    >
+                                      {ui.list($.currentToggleableColumns, (col) => (
+                                        <LiquidButton
+                                          key={col.key}
+                                          {...ui.props({
+                                            'data-s-d59ce9f55': '',
+                                            variant: 'ghost',
+                                            onClick: () => {
+                                              $.toggleCurrentColumn(col.key)
+                                            },
+                                            className: 'views-admin-usage-view__action-3 dropdown-item',
+                                          })}
+                                        >
+                                          {<span data-s-d59ce9f55="">{ui.text(col.label)}</span>}
+                                          {$.isCurrentColumnVisible(col.key) ? (
+                                            <Icon
+                                              {...ui.props({
+                                                'data-s-d59ce9f55': '',
+                                                name: 'check',
+                                                size: 'sm',
+                                                className: 'views-admin-usage-view__icon-2',
+                                                strokeWidth: 2,
+                                              })}
+                                            />
+                                          ) : null}
+                                        </LiquidButton>
+                                      ))}
+                                    </div>
+                                  ) : null}
+                                </div>
+                              ) : null,
+                          },
+                        })}
+                      />
+                    }
+                    {
+                      <div
+                        {...ui.dom({
+                          'data-s-d59ce9f55': '',
+                          hidden: !($.activeTab === 'usage'),
+                          className: 'views-admin-usage-view__panel-12',
+                        })}
+                      >
+                        {
+                          <UsageTable
+                            {...ui.props({
+                              'data-s-d59ce9f55': '',
+                              flat: true,
+                              data: $.usageLogs,
+                              loading: $.loading,
+                              columns: $.visibleColumns,
+                              serverSideSort: true,
+                              defaultSortKey: 'created_at',
+                              defaultSortOrder: 'desc',
+                              onSort: $.handleSort,
+                              onUserClick: $.handleUserClick,
+                              onIpGeoBatchFailed: $.handleIpGeoBatchFailed,
+                            })}
+                          />
+                        }
+                        {$.pagination.total > 0 ? (
+                          <Pagination
+                            {...ui.props({
+                              'data-s-d59ce9f55': '',
+                              page: $.pagination.page,
+                              total: $.pagination.total,
+                              pageSize: $.pagination.page_size,
+                              onUpdatePage: $.handlePageChange,
+                              onUpdatePageSize: $.handlePageSizeChange,
+                            })}
+                          />
+                        ) : null}
+                      </div>
+                    }
+                    {
+                      <div
+                        {...ui.dom({
+                          'data-s-d59ce9f55': '',
+                          hidden: !($.activeTab === 'errors'),
+                          className: 'views-admin-usage-view__panel-12',
+                        })}
+                      >
+                        {
+                          <OpsErrorLogTable
+                            {...ui.props({
+                              'data-s-d59ce9f55': '',
+                              flat: true,
+                              rows: $.errRows,
+                              total: $.errTotal,
+                              loading: $.errLoading,
+                              page: $.errPage,
+                              pageSize: $.errPageSize,
+                              visibleColumnKeys: $.errVisibleColumnKeys,
+                              userClickable: true,
+                              onUserClick: $.handleUserClick,
+                              onOpenErrorDetail: $.openError,
+                              onSort: $.onErrSort,
+                              onUpdatePage: $.onErrPage,
+                              onUpdatePageSize: $.onErrPageSize,
+                              onIpGeoBatchFailed: $.handleIpGeoBatchFailed,
+                            })}
+                          />
+                        }
+                      </div>
+                    }
+                    {$.rankingMounted ? (
+                      <div
+                        {...ui.dom({
+                          'data-s-d59ce9f55': '',
+                          hidden: !($.activeTab === 'ranking'),
+                          className: 'views-admin-usage-view__panel-12',
+                        })}
+                      >
+                        {
+                          <UserTokenRanking
+                            {...ui.props({
+                              'data-s-d59ce9f55': '',
+                              ref: ctx.attach('rankingRef', rankingRef),
+                              startDate: $.startDate,
+                              endDate: $.endDate,
+                              filters: $.breakdownFilters,
+                              model: $.filters.model,
+                              onSelectUser: $.handleRankingSelectUser,
+                            })}
+                          />
+                        }
+                      </div>
+                    ) : null}
+                  </div>
+                }
+                {
+                  <OpsErrorDetailModal
+                    {...ui.props({
+                      'data-s-d59ce9f55': '',
+                      errorId: $.selectedErrorId,
+                      errorType: 'request',
+                      show: $.showErrorModal,
+                      onUpdateShow: ($next: any) => {
+                        $.showErrorModal = $next
+                      },
+                    })}
+                  />
+                }
+              </div>
+            }
+          </AppLayout>
+        }
+        {
+          <UsageExportProgress
+            {...ui.props({
+              'data-s-d59ce9f55': '',
+              show: $.exportProgress.show,
+              progress: $.exportProgress.progress,
+              current: $.exportProgress.current,
+              total: $.exportProgress.total,
+              estimatedTime: $.exportProgress.estimatedTime,
+              onCancel: $.cancelExport,
+            })}
+          />
+        }
+        {
+          <UsageCleanupDialog
+            {...ui.props({
+              'data-s-d59ce9f55': '',
+              show: $.cleanupDialogVisible,
+              filters: $.filters,
+              startDate: $.startDate,
+              endDate: $.endDate,
+              onClose: () => {
+                $.cleanupDialogVisible = false
+              },
+            })}
+          />
+        }
+        {
+          <UserBalanceHistoryModal
+            {...ui.props({
+              'data-s-d59ce9f55': '',
+              show: $.showBalanceHistoryModal,
+              user: $.balanceHistoryUser,
+              hideActions: true,
+              onClose: () => {
+                $.showBalanceHistoryModal = false
+                $.balanceHistoryUser = null
+              },
+            })}
+          />
+        }
+      </>
+    ),
+    { handle: exposedHandle },
+  )
+})

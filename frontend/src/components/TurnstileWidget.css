@@ -1,0 +1,13 @@
+
+.turnstile-wrapper[data-s-4ff9ea8f3] {
+  width: 100%;
+}
+.turnstile-container[data-s-4ff9ea8f3] {
+  width: 100%;
+  min-height: 65px;
+}
+
+/* Make the Turnstile iframe fill the container width */
+.turnstile-container[data-s-4ff9ea8f3] iframe {
+  width: 100% !important;
+}

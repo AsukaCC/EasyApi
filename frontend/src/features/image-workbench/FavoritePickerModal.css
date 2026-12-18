@@ -1,0 +1,27 @@
+
+.input-hint[data-s-11a837f9a] {
+  margin: 0 0 0.85rem;
+}
+.collection-list[data-s-11a837f9a] {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0 0 1rem;
+  padding: 0;
+  list-style: none;
+}
+.collection-check[data-s-11a837f9a] {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.5rem 0.6rem;
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-lg);
+  background: var(--glass-bg-subtle);
+  color: var(--color-text-primary);
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+}
+.collection-create[data-s-11a837f9a] {
+  display: flex;
+  gap: 0.5rem;
+}

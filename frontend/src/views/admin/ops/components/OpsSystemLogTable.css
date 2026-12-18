@@ -1,0 +1,11 @@
+
+.ops-log-hint[data-s-9874f9f58] {
+  margin-top: 0.5rem;
+  font-size: var(--font-size-xs);
+  line-height: 1rem;
+  color: var(--color-text-secondary);
+}
+.ops-log-hint--inline[data-s-9874f9f58] {
+  display: block;
+  margin-top: 0.25rem;
+}

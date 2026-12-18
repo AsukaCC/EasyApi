@@ -1,0 +1,18 @@
+
+.tencent-captcha-gate[data-s-7a3894371] {
+  display: flex;
+  width: 100%;
+  min-height: 60px;
+  justify-content: center;
+}
+.tencent-captcha-gate--hidden[data-s-7a3894371] {
+  position: fixed;
+  top: 0;
+  left: 50%;
+  width: 302px;
+  height: 60px;
+  min-height: 0;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateX(-50%) scale(0.01);
+}

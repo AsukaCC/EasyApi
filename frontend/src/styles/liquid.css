@@ -1,0 +1,5 @@
+@import "tailwindcss" source(none);
+@import "@asukacc/liquid-sc/styles.css";
+@source "../components";
+@source "../views";
+@source "../features";

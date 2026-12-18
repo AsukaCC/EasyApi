@@ -1,0 +1,82 @@
+
+.affiliate-bind[data-s-e66f84f34] {
+  display: grid;
+  gap: 1rem;
+}
+.affiliate-bind__intro[data-s-e66f84f34],
+.affiliate-bind__form[data-s-e66f84f34],
+.affiliate-bind__notice[data-s-e66f84f34],
+.affiliate-bound[data-s-e66f84f34] {
+  display: flex;
+  align-items: center;
+}
+.affiliate-bind__intro[data-s-e66f84f34] {
+  justify-content: space-between;
+  gap: 1rem;
+}
+.affiliate-bind__title[data-s-e66f84f34] {
+  color: var(--color-text-primary);
+  font-size: var(--type-section-title-size);
+  line-height: var(--line-height-tight);
+  font-weight: var(--font-weight-semibold);
+}
+.affiliate-bind__description[data-s-e66f84f34] {
+  margin-top: 0.25rem;
+  color: var(--color-text-secondary);
+  font-size: var(--type-caption-size);
+  line-height: var(--type-caption-line-height);
+}
+.affiliate-bind__status[data-s-e66f84f34] {
+  flex: 0 0 auto;
+  color: var(--color-text-brand);
+  font-size: var(--type-caption-size);
+}
+.affiliate-bind__form[data-s-e66f84f34] {
+  align-items: flex-end;
+  gap: 0.75rem;
+}
+.affiliate-bind__field[data-s-e66f84f34] {
+  flex: 1 1 auto;
+}
+.affiliate-bind__input[data-s-e66f84f34] {
+  text-transform: uppercase;
+}
+.affiliate-bind__action[data-s-e66f84f34] {
+  flex: 0 0 auto;
+}
+.affiliate-bind__notice[data-s-e66f84f34],
+.affiliate-bound[data-s-e66f84f34] {
+  gap: 0.5rem;
+  color: var(--color-text-secondary);
+  font-size: var(--type-caption-size);
+  line-height: var(--type-caption-line-height);
+}
+.affiliate-bind__notice[data-s-e66f84f34] {
+  padding: 0.75rem;
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-md);
+  background: var(--glass-layer-inset-bg);
+  backdrop-filter: blur(var(--glass-layer-inset-blur)) saturate(var(--glass-saturate));
+}
+.affiliate-bound[data-s-e66f84f34] {
+  color: var(--color-text-success);
+}
+.affiliate-bind__spinner[data-s-e66f84f34] {
+  animation: affiliate-bind-spin-e66f84f34 0.8s linear infinite;
+}
+@keyframes affiliate-bind-spin-e66f84f34 {
+to { transform: rotate(360deg);
+}
+}
+@media (max-width: 640px) {
+.affiliate-bind__intro[data-s-e66f84f34],
+  .affiliate-bind__form[data-s-e66f84f34] {
+    align-items: stretch;
+    flex-direction: column;
+}
+}
+@media (prefers-reduced-motion: reduce) {
+.affiliate-bind__spinner[data-s-e66f84f34] {
+    animation: none;
+}
+}

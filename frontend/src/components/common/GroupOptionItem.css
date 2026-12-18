@@ -1,0 +1,5 @@
+
+/* Bold the group name inside GroupBadge when used in dropdown option */
+.groupOptionItemBadge[data-s-189d9000a] span.truncate {
+  font-weight: 600;
+}

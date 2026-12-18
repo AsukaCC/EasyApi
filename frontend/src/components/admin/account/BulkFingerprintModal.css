@@ -1,0 +1,15 @@
+
+.bulk-fingerprint[data-s-5565bf56c] { display: grid; gap: 10px; min-width: 0;
+}
+.bulk-fingerprint .input-label[data-s-5565bf56c] { margin-bottom: -4px;
+}
+.modes[data-s-5565bf56c] { display: flex; flex-wrap: wrap; gap: 8px 20px;
+}
+.modes label[data-s-5565bf56c] { display: flex; align-items: center; gap: 6px;
+}
+.results[data-s-5565bf56c] { max-height: 45vh; overflow: auto; overflow-wrap: anywhere; font-size: var(--font-size-sm);
+}
+.results li[data-s-5565bf56c] { padding: 6px 0;
+}
+.failed[data-s-5565bf56c], [role="alert"][data-s-5565bf56c] { color: var(--color-text-danger);
+}

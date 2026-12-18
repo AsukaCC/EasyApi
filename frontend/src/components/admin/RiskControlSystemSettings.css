@@ -1,0 +1,13 @@
+
+.risk-system-settings[data-s-eb354caad] { margin-bottom: 1.5rem; padding: 1.25rem;
+}
+.risk-system-settings__heading[data-s-eb354caad] { display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem;
+}
+.risk-system-settings__heading h2[data-s-eb354caad] { margin: 0; font-size: var(--font-size-base);
+}
+.risk-system-settings__heading p[data-s-eb354caad] { margin: .4rem 0 0; color: var(--color-text-secondary); font-size: var(--font-size-sm); line-height: 1.5;
+}
+.risk-system-settings__field[data-s-eb354caad] { display: grid; gap: .5rem; max-width: 320px; margin-top: 1.25rem; font-size: var(--font-size-sm); font-weight: 600;
+}
+.risk-system-settings__actions[data-s-eb354caad] { display: flex; justify-content: flex-end; margin-top: 1rem;
+}

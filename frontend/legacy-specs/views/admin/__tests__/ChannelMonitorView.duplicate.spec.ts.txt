@@ -1,0 +1,75 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { mount } from '@vue/test-utils'
+import { duplicate, type ChannelMonitor } from '@/api/admin/channelMonitor'
+import MonitorActionsCell from '@/components/admin/monitor/MonitorActionsCell.vue'
+
+const { post } = vi.hoisted(() => ({ post: vi.fn() }))
+vi.mock('@/api/client', () => ({ apiClient: { post } }))
+vi.mock('vue-i18n', async original => ({
+  ...await original<typeof import('vue-i18n')>(), useI18n: () => ({ t: (key: string) => key }),
+}))
+
+function actions(duplicating = false, failed = false) {
+  const row = { id: '42', api_key_decrypt_failed: failed } as ChannelMonitor
+  return mount(MonitorActionsCell, {
+    props: { row, duplicating, running: false },
+    global: { stubs: { LiquidButton: { template: '<button><slot /></button>' }, Icon: true } },
+  })
+}
+
+// v0.0.103 has no duplicate handler in the V2 page. Exercise the actual cell and API separately.
+describe('Channel monitor duplicate action', () => {
+  afterEach(() => {
+    post.mockReset()
+    localStorage.removeItem('auth_user')
+  })
+
+  it('emits the selected row', async () => {
+    const wrapper = actions()
+    await wrapper.get('[data-testid="monitor-duplicate"]').trigger('click')
+    expect(wrapper.emitted('duplicate')).toEqual([[wrapper.props('row')]])
+  })
+
+  it('disables duplicate while the request is in flight', async () => {
+    const wrapper = actions(true)
+    const button = wrapper.get('[data-testid="monitor-duplicate"]')
+    expect(button.attributes('disabled')).toBeDefined()
+    await button.trigger('click')
+    expect(wrapper.emitted('duplicate')).toBeUndefined()
+  })
+
+  it('blocks duplication of an unreadable key', async () => {
+    const wrapper = actions(false, true)
+    const button = wrapper.get('[data-testid="monitor-duplicate"]')
+    expect(button.attributes('title')).toContain('duplicateKeyUnavailable')
+    await button.trigger('click')
+    expect(wrapper.emitted('duplicate')).toBeUndefined()
+  })
+
+  it('propagates failure and reuses the operation key until success', async () => {
+    localStorage.setItem('auth_user', JSON.stringify({ id: 'admin' }))
+    post.mockRejectedValueOnce(new Error('lost response')).mockResolvedValue({ data: { id: '43' } })
+    await expect(duplicate('42')).rejects.toThrow('lost response')
+    await expect(duplicate('42')).resolves.toEqual({ id: '43' })
+    expect(post).toHaveBeenCalledWith('/admin/channel-monitors/42/duplicate', undefined, {
+      headers: { 'Idempotency-Key': expect.stringMatching(/^channel-monitor-duplicate-/) },
+    })
+    expect(post.mock.calls[1]).toEqual(post.mock.calls[0])
+    await duplicate('42')
+    expect(post.mock.calls[2][2]).not.toEqual(post.mock.calls[0][2])
+  })
+
+  it('isolates retries by admin and monitor ID', async () => {
+    post.mockRejectedValueOnce(new Error('timeout')).mockResolvedValue({ data: {} })
+    localStorage.setItem('auth_user', JSON.stringify({ id: 'first' }))
+    await expect(duplicate('42')).rejects.toThrow('timeout')
+    await duplicate('44')
+    localStorage.setItem('auth_user', JSON.stringify({ id: 'second' }))
+    await duplicate('42')
+    localStorage.setItem('auth_user', JSON.stringify({ id: 'first' }))
+    await duplicate('42')
+    const keys = post.mock.calls.map(args => args[2].headers['Idempotency-Key'])
+    expect(new Set(keys).size).toBe(3)
+    expect(keys[0]).toBe(keys[3])
+  })
+})

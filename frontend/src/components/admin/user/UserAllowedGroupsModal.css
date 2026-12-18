@@ -1,0 +1,10 @@
+
+/* 隐藏数字输入框的箭头按钮 */
+.hide-spinner[data-s-c70830aa6]::-webkit-outer-spin-button,
+.hide-spinner[data-s-c70830aa6]::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+.hide-spinner[data-s-c70830aa6] {
+  -moz-appearance: textfield;
+}

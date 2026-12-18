@@ -1,0 +1,1 @@
+ALTER TABLE panel_settings ADD COLUMN openai_advanced_scheduler_subscription_priority_enabled TEXT;

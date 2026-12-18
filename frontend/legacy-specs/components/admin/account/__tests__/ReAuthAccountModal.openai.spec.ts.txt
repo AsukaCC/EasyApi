@@ -1,0 +1,68 @@
+import { defineComponent } from 'vue'
+import { flushPromises, mount } from '@vue/test-utils'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { Account } from '@/types'
+import ReAuthAccountModal from '../ReAuthAccountModal.vue'
+
+const accounts = vi.hoisted(() => ({
+  generateAuthUrl: vi.fn(), exchangeCode: vi.fn(),
+  refreshOpenAIToken: vi.fn(), applyOAuthCredentials: vi.fn()
+}))
+vi.mock('@/api/admin', () => ({ adminAPI: { accounts } }))
+vi.mock('@/stores/app', () => ({ useAppStore: () => ({ showSuccess: vi.fn(), showError: vi.fn() }) }))
+vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
+vi.mock('@/components/liquid', () => ({ LiquidButton: { template: '<button><slot /></button>' } }))
+vi.mock('@/components/account/OAuthAuthorizationFlow.vue', () => ({ default: defineComponent({
+  name: 'OAuthAuthorizationFlow', template: '<div />',
+  data: () => ({ authCode: 'sample', oauthState: 'state', inputMethod: 'manual' }),
+  methods: { reset() {} }
+}) }))
+const account = { id: 'one', type: 'oauth', platform: 'openai', proxy_id: 'proxy', credentials: { client_id: 'client' } } as Account
+const mountDialog = () => mount(ReAuthAccountModal, {
+  props: { account, show: true },
+  global: { stubs: {
+    BaseDialog: { template: '<div><slot/><slot name="footer"/></div>' },
+    Icon: true, LoadingButtonContent: true
+  } }
+})
+
+describe('OpenAI account reauthorization', () => {
+  beforeEach(() => {
+    vi.resetAllMocks()
+    accounts.applyOAuthCredentials.mockResolvedValue(account)
+  })
+  it('validates a single refresh token using the existing proxy and client', async () => {
+    const dialog = mountDialog()
+    accounts.refreshOpenAIToken.mockResolvedValue({ access_token: 'synthetic', expires_at: 99 })
+    dialog.getComponent({ name: 'OAuthAuthorizationFlow' }).vm.$emit('validate-refresh-token', ' sample ')
+    await flushPromises()
+    expect(accounts.refreshOpenAIToken).toHaveBeenCalledWith('sample', 'proxy', '/admin/openai/refresh-token', 'client')
+    expect(accounts.applyOAuthCredentials).toHaveBeenCalledWith('one', {
+      type: 'oauth', credentials: { access_token: 'synthetic', expires_at: 99 }, extra: undefined
+    })
+    expect(dialog.emitted('reauthorized')).toHaveLength(1)
+  })
+  it('exchanges a code with the OpenAI session and callback state', async () => {
+    accounts.generateAuthUrl.mockResolvedValue({ session_id: 'session', auth_url: 'https://example.invalid/?state=state' })
+    accounts.exchangeCode.mockResolvedValue({ access_token: 'synthetic' })
+    const dialog = mountDialog()
+    dialog.getComponent({ name: 'OAuthAuthorizationFlow' }).vm.$emit('generate-url')
+    await flushPromises()
+    await dialog.get('button.btn-primary').trigger('click')
+    await flushPromises()
+    expect(accounts.exchangeCode).toHaveBeenCalledWith('/admin/openai/exchange-code', {
+      session_id: 'session', code: 'sample', state: 'state', proxy_id: 'proxy'
+    })
+    expect(accounts.applyOAuthCredentials).toHaveBeenCalledTimes(1)
+  })
+  it('does not apply a pending refresh after switching accounts', async () => {
+    const dialog = mountDialog()
+    let resolve!: (value: object) => void
+    accounts.refreshOpenAIToken.mockReturnValue(new Promise(done => { resolve = done }))
+    dialog.getComponent({ name: 'OAuthAuthorizationFlow' }).vm.$emit('validate-refresh-token', 'sample')
+    await dialog.setProps({ account: { ...account, id: 'two' } })
+    resolve({ access_token: 'synthetic' })
+    await flushPromises()
+    expect(accounts.applyOAuthCredentials).not.toHaveBeenCalled()
+  })
+})

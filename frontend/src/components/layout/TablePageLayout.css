@@ -1,0 +1,74 @@
+
+/* 桌面端：Flexbox 布局 */
+.table-page-layout[data-s-374752b29] {
+  position: relative;
+  isolation: isolate;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+/* 层级只在当前页面布局内生效:工具栏下拉高于表格,但低于应用导航和浮层。 */
+.layout-section-fixed[data-s-374752b29] {
+  position: relative;
+  z-index: 2;
+  flex-shrink: 0;
+}
+.layout-section-actions[data-s-374752b29] {
+  z-index: 3;
+}
+.layout-section-filters[data-s-374752b29] {
+  z-index: 2;
+}
+.layout-section-pagination[data-s-374752b29] {
+  z-index: 2;
+}
+.layout-section-scrollable[data-s-374752b29] {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+}
+.layout-section-scrollable[data-s-374752b29] .table-scroll-container {
+  display: flex;
+  min-width: 0;
+  max-height: 100%;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl);
+  background: var(--card);
+}
+.table-scroll-container[data-s-374752b29] .table-wrapper {
+  flex: 1;
+  overflow-x: auto;
+  overflow-y: auto;
+}
+.table-scroll-container[data-s-374752b29] table {
+  width: 100%;
+  min-width: max-content; /* 关键：确保表格宽度根据内容撑开，从而触发横向滚动 */
+  display: table; /* 使用标准 table 布局以支持 sticky 列 */
+}
+.table-scroll-container[data-s-374752b29] th {
+  padding: .75rem 1rem;
+  border-bottom: 1px solid var(--color-border);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  font-weight: 500;
+  text-align: left;
+}
+.table-scroll-container[data-s-374752b29] td {
+  padding: .75rem 1rem;
+  border-bottom: 1px solid var(--color-border-subtle);
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+}
+@media (max-width: 767px) {
+.table-page-layout[data-s-374752b29] { height: auto; gap: .75rem;
+}
+.layout-section-scrollable[data-s-374752b29] { flex: none; min-width: 0;
+}
+.layout-section-scrollable[data-s-374752b29] .table-wrapper { max-width: 100%;
+}
+}

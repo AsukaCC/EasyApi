@@ -1,0 +1,81 @@
+
+.d3-donut-chart[data-s-cbcd5285d] {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  min-height: 140px;
+  flex-direction: column;
+}
+.d3-donut-chart__legend[data-s-cbcd5285d] {
+  display: flex;
+  min-height: 24px;
+  flex-wrap: wrap;
+  align-items: center;
+  padding: 0 8px 5px;
+}
+.d3-donut-chart__legend-item[data-s-cbcd5285d] {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+.d3-donut-chart__legend-mark[data-s-cbcd5285d],
+.d3-donut-chart__tooltip-swatch[data-s-cbcd5285d] {
+  width: 8px;
+  height: 8px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+}
+.d3-donut-chart__frame[data-s-cbcd5285d] {
+  position: relative;
+  min-height: 0;
+  flex: 1;
+}
+.d3-donut-chart__svg[data-s-cbcd5285d] {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.d3-donut-chart__arc[data-s-cbcd5285d] {
+  cursor: default;
+  transition: opacity 140ms ease;
+}
+.d3-donut-chart__arc[data-s-cbcd5285d]:hover {
+  opacity: 0.9;
+}
+.d3-donut-chart__tooltip[data-s-cbcd5285d] {
+  position: absolute;
+  z-index: 5;
+  max-width: 220px;
+  padding: 8px 10px;
+  border-style: solid;
+  border-radius: 6px;
+  background: var(--glass-layer-floating-bg);
+  -webkit-backdrop-filter: blur(var(--glass-layer-floating-blur)) saturate(var(--glass-saturate));
+  backdrop-filter: blur(var(--glass-layer-floating-blur)) saturate(var(--glass-saturate));
+  font-size: var(--font-size-2xs);
+  line-height: 1.45;
+  pointer-events: none;
+  box-shadow: 0 8px 20px rgb(12 12 14 / 16%);
+}
+.d3-donut-chart__tooltip-title[data-s-cbcd5285d] {
+  margin-bottom: 4px;
+  font-weight: 600;
+}
+.d3-donut-chart__tooltip-line[data-s-cbcd5285d] {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+.d3-donut-chart__tooltip-swatch[data-s-cbcd5285d] {
+  margin-top: 4px;
+}
+.d3-donut-chart__tooltip-text[data-s-cbcd5285d] {
+  display: block;
+}
+.d3-donut-chart__tooltip-footer[data-s-cbcd5285d] {
+  margin-top: 5px;
+  padding-top: 5px;
+  border-top: 1px solid rgb(148 163 184 / 28%);
+}

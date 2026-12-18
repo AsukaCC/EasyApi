@@ -1,0 +1,54 @@
+
+.user-edit-modal__level-rules[data-s-9ef8cb475] {
+  display: grid;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.user-edit-modal__rule-list[data-s-9ef8cb475] {
+  display: grid;
+  gap: 0.35rem;
+  max-height: 12.5rem;
+  min-width: 0;
+  overflow: auto;
+  padding: 0.4rem;
+  border: 1px solid var(--glass-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface-muted);
+}
+.user-edit-modal__rule[data-s-9ef8cb475] {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.55rem;
+  min-width: 0;
+  padding: 0.45rem 0.55rem;
+  border-radius: 6px;
+  color: var(--color-text-primary);
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+}
+.user-edit-modal__rule[data-s-9ef8cb475]:hover {
+  background: color-mix(in srgb, var(--color-primary) 8%, transparent);
+}
+.user-edit-modal__rule input[data-s-9ef8cb475] {
+  width: 1rem;
+  height: 1rem;
+  margin: 0;
+  accent-color: var(--color-primary);
+}
+.user-edit-modal__rule-name[data-s-9ef8cb475] {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.user-edit-modal__rule-window[data-s-9ef8cb475] {
+  color: var(--color-primary);
+  font-variant-numeric: tabular-nums;
+}
+.user-edit-modal__rule-empty[data-s-9ef8cb475] {
+  margin: 0;
+  padding: 1.25rem 0.5rem;
+  color: var(--color-text-secondary);
+  font-size: var(--font-size-sm);
+  text-align: center;
+}
