@@ -10,17 +10,12 @@ async fn batch_authorization_binding_and_legacy_storage() {
     let jwt = admin["access_token"].as_str();
     let first = json!({"PROTOCOL":" unknown ","Host":" 127.0.0.1 ","Port":null,"name":false});
     let input = json!({"PROXIES":[first,null,{"protocol":"http","host":"127.0.0.1"},{"protocol":"http","host":"127.0.0.1","password":" synthetic "}]});
-    for (token, status) in [
-        (None, 401),
-        (member["access_token"].as_str(), 403),
-        (jwt, 423),
-    ] {
+    for (token, status) in [(None, 401), (member["access_token"].as_str(), 403)] {
         assert_eq!(
             api(&app, "POST", PATH, Some(input.clone()), token).await.0,
             status
         );
     }
-    admin_compliance::acknowledge_fixture(&app, jwt).await;
     let post = |body| api(&app, "POST", PATH, Some(body), jwt);
     for body in [
         json!({}),
@@ -97,8 +92,8 @@ async fn batch_serializes_races_and_commits_each_success() {
         .await
         .unwrap();
     assert_eq!(ports, vec![1, 3, 4]);
-    sqlx::query("CREATE TRIGGER revoke AFTER INSERT ON upstream_proxies BEGIN DELETE FROM admin_compliance_receipts; END;").execute(&db).await.unwrap();
-    assert_eq!(post(vec![row(6), row(7)]).await.0, 423);
+    sqlx::query("CREATE TRIGGER revoke AFTER INSERT ON upstream_proxies BEGIN UPDATE users SET role='user' WHERE id='a'; END;").execute(&db).await.unwrap();
+    assert_eq!(post(vec![row(6), row(7)]).await.0, 403);
     assert_eq!(
         sqlx::query_scalar::<_, i64>("SELECT count(*) FROM upstream_proxies WHERE port IN (6,7)")
             .fetch_one(&db)

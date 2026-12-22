@@ -150,16 +150,10 @@ async fn save(
                     "target group is not active",
                 ));
             }
-            if kind == "subscription" {
-                let active:bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM user_subscriptions WHERE user_id=? AND group_id=? AND deleted_at IS NULL AND status='active' AND expires_at_us>?)").bind(&owner).bind(&gid).bind(now.timestamp_micros()).fetch_one(&mut *tx).await?;
-                if !active {
-                    return Err(Error::Contract(
-                        400,
-                        "SUBSCRIPTION_REQUIRED",
-                        "user does not have an active subscription for this group",
-                    ));
-                }
-            } else if exclusive {
+            if kind != "standard" {
+                return Err(Error::Contract(400, "GROUP_DISABLED", "group is unavailable for recharge billing"));
+            }
+            if exclusive {
                 sqlx::query("INSERT INTO user_allowed_groups(user_id,group_id) VALUES(?,?) ON CONFLICT DO NOTHING").bind(&owner).bind(&gid).execute(&mut *tx).await?;
                 grant.get_or_insert((gid.clone(), name));
             }

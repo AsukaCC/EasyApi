@@ -1,3 +1,4 @@
+@layer components {
 // ============ 下拉菜单(材质由 glass.scss 提供) ============
 .dropdown {
   position: absolute;
@@ -12,6 +13,18 @@
 .dropdown--portal {
   position: fixed;
   z-index: var(--z-dropdown);
+}
+
+.dropdown.action-menu-content button {
+  width: 100%;
+  justify-content: flex-start;
+  gap: 0.5rem;
+  padding-inline: 0.75rem;
+  text-align: left;
+
+  > svg {
+    flex: 0 0 1rem;
+  }
 }
 
 .dropdown--menu {
@@ -270,6 +283,7 @@ body.modal-open {
 
 .toast-info {
   border-left-color: var(--color-primary);
+}
 }
 
 @keyframes overlay-scale-in {

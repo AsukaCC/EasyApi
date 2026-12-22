@@ -4,7 +4,6 @@ import { useRoute, useRouter } from '@/router/navigation'
 import { useI18n } from '@/i18n'
 import { useAppStore, useAuthStore, useOnboardingStore } from '@/stores'
 import LocaleSwitcher from '@/components/common/LocaleSwitcher'
-import SubscriptionProgressMini from '@/components/common/SubscriptionProgressMini'
 import Icon from '@/components/icons/Icon'
 import { sanitizeUrl } from '@/utils/url'
 import { useFloatingPanel } from '@/composables/useFloatingPanel'
@@ -365,14 +364,6 @@ export default ui.view('AppNavUserModule', [], [], [], (ctx) => {
                               </span>
                             }
                           </div>
-                        }
-                        {
-                          <SubscriptionProgressMini
-                            {...ui.props({
-                              'data-s-e559dee4d': '',
-                              className: 'app-nav-user-balance-subscription',
-                            })}
-                          />
                         }
                       </div>
                     }

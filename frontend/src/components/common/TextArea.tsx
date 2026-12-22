@@ -80,9 +80,10 @@ export default ui.view(
                     placeholder: $.placeholderText,
                     readOnly: ctx.props.readonly,
                     rows: ctx.props.rows,
+                    'aria-invalid': Boolean(ctx.props.error) || undefined,
                     className: [
-                      'components-common-text-area__field input',
-                      ctx.props.error ? 'components-common-text-area__field-2 input-error' : '',
+                      'components-common-text-area__field',
+                      ctx.props.error ? 'components-common-text-area__field-2' : '',
                       ctx.props.disabled ? 'components-common-text-area__field-3' : '',
                     ],
                     onInput: $.onInput,

@@ -5,24 +5,12 @@ use futures_util::TryStreamExt;
 use sqlx::SqliteConnection;
 
 pub(crate) struct Profile {
-    pub(super) level: i64,
     pub(super) spend7: i128,
-    pub(super) spend: i128,
-    pub(super) rule: String,
-    pub(super) order: i64,
-    pub(super) days: i64,
 }
 #[cfg(test)]
 impl Profile {
     pub(crate) fn test_default() -> Self {
-        Self {
-            level: 10000,
-            spend7: 0,
-            spend: 0,
-            rule: String::new(),
-            order: 0,
-            days: 7,
-        }
+        Self { spend7: 0 }
     }
 }
 // Go AddDate keeps the local clock, including its resolution of DST gaps and folds.
@@ -31,77 +19,32 @@ pub(crate) fn spend_since(at: DateTime<chrono_tz::Tz>, days: u64) -> DateTime<ch
     crate::usage_history::wall_instant(local, at.timezone()).with_timezone(&at.timezone())
 }
 
-// With 14/30-day rules the top-level window_from remains a fixed 168 hours.
-pub(crate) fn profile_since(
-    at: DateTime<chrono_tz::Tz>,
-    rule_days: i64,
-) -> DateTime<chrono_tz::Tz> {
-    if rule_days == 7 {
-        spend_since(at, 7)
-    } else {
-        at - chrono::Duration::weeks(1)
-    }
-}
 pub(crate) async fn profile(
     db: &mut SqliteConnection,
     owner: &str,
     now: DateTime<chrono_tz::Tz>,
 ) -> Result<Profile> {
-    let (rule,days):(String,i64)=sqlx::query_as("SELECT r.id,r.window_days FROM user_level_rules r JOIN user_level_assignments a ON a.rule_id=r.id WHERE a.user_id=? AND r.enabled=1").bind(owner).fetch_optional(&mut *db).await?.ok_or(Error::Levels)?;
-    let (seven, total) = spend(db, owner, now, days).await?;
-    let tiers:Vec<(i64,String,Option<i64>)>=sqlx::query_as("SELECT sort_order,min_spend,multiplier_units FROM user_level_tiers WHERE rule_id=? ORDER BY sort_order").bind(&rule).fetch_all(db).await?;
-    let mut chosen = None;
-    for (order, minimum, rate) in tiers {
-        let min = units(&minimum, 8)?;
-        if (order == 0 || total >= min) && chosen.is_none_or(|(old, _, _)| min >= old) {
-            chosen = Some((min, rate.unwrap_or(10000), order));
-        }
-    }
-    let (_, level, order) = chosen.ok_or(Error::Levels)?;
-    Ok(Profile {
-        level,
-        rule,
-        order,
-        days,
-        spend: total,
-        spend7: seven,
-    })
-}
-
-pub(super) async fn spend(
-    db: &mut SqliteConnection,
-    owner: &str,
-    now: DateTime<chrono_tz::Tz>,
-    days: i64,
-) -> Result<(i128, i128)> {
-    let mut seven = 0i128;
-    let mut total = 0i128;
-    let week_start = spend_since(now, 7).timestamp_micros();
-    let mut events = sqlx::query_as::<_, (i64, String)>(
-        "SELECT at_us,actual_cost FROM usage_cost_events WHERE user_id=? AND at_us>=? AND at_us<?",
+    let mut events = sqlx::query_scalar::<_, String>(
+        "SELECT actual_cost FROM usage_cost_events WHERE user_id=? AND at_us>=? AND at_us<?",
     )
     .bind(owner)
-    .bind(spend_since(now, days as u64).timestamp_micros())
+    .bind(spend_since(now, 7).timestamp_micros())
     .bind(now.timestamp_micros())
-    .fetch(&mut *db);
-    while let Some((at, cost)) = events.try_next().await? {
+    .fetch(db);
+    let mut total = 0i128;
+    while let Some(cost) = events.try_next().await? {
         let cost = units(&cost, 10)?;
         if cost > 0 {
             total = total.checked_add(cost).ok_or(Error::Data)?;
-            if at >= week_start {
-                seven = seven.checked_add(cost).ok_or(Error::Data)?;
-            }
         }
     }
-    drop(events);
-    let round8 = |n: i128| n.checked_add(50).map(|v| v / 100).ok_or(Error::Data);
-    Ok((round8(seven)?, round8(total)?))
+    let spend7 = total.checked_add(50).ok_or(Error::Data)? / 100;
+    Ok(Profile { spend7 })
 }
 
 pub(super) struct ActiveDiscount {
     pub coefficient: i128,
     quota: i128,
-    stack: bool,
     quota_ceiling: i128,
     pub start: String,
     pub end: String,
@@ -121,12 +64,6 @@ pub(super) fn window_key(time: DateTime<Utc>) -> String {
         format!("{base}Z")
     } else {
         format!("{base}.{fraction}Z")
-    }
-}
-
-impl ActiveDiscount {
-    pub(super) fn factor_e8(&self, level: i64) -> i128 {
-        self.coefficient * i128::from(if self.stack { level } else { 10_000 })
     }
 }
 
@@ -167,7 +104,6 @@ impl Discount {
             None => (0, 0),
         };
         Ok(Some(ActiveDiscount {
-            stack: self.apply_user_multiplier,
             coefficient,
             quota,
             quota_ceiling,
@@ -195,7 +131,7 @@ impl ActiveDiscount {
 }
 
 impl Profile {
-    // Coefficient is represented at scale 8 (level scale 4 times discount scale 4).
+    // Scale the selected four-decimal discount to eight decimal places.
     pub(super) async fn coefficient(
         &self,
         db: &mut SqliteConnection,
@@ -207,14 +143,7 @@ impl Profile {
         let winner = self
             .selected_discount(db, owner, group, rules, now, "")
             .await?;
-        Ok(winner.map_or(i128::from(self.level) * 10000, |r| {
-            r.coefficient
-                * i128::from(if r.apply_user_multiplier {
-                    self.level
-                } else {
-                    10000
-                })
-        }))
+        Ok(winner.map_or(10_000, |r| r.coefficient) * 10_000)
     }
 
     pub(super) async fn selected_discount(
@@ -253,7 +182,7 @@ impl Profile {
             }
         }
         // Exhausted model-specific rules fall through to the group scope.
-        candidates.sort_by_key(|(model, id, active)| (*model, active.factor_e8(self.level), *id));
+        candidates.sort_by_key(|(model, id, active)| (*model, active.coefficient, *id));
         for (model, id, active) in candidates {
             if discounts.0.contains_key(model) {
                 continue;
@@ -272,7 +201,6 @@ impl Profile {
                     rule_id: id.to_owned(),
                     window_start: active.start,
                     coefficient: active.coefficient,
-                    apply_user_multiplier: active.stack,
                     dynamic_base_e8: None,
                     quota: FrozenQuota(
                         (active.quota_ceiling == 0 || active.quota > 0).then_some(active.quota),
@@ -294,18 +222,11 @@ impl Discounts {
     }
 }
 
-fn legacy_stack() -> bool {
-    true
-}
-
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub(crate) struct FrozenDiscount {
     pub rule_id: String,
     pub window_start: String,
     pub coefficient: i128,
-    // Missing in pre-101 receipts. Those always used the frozen fallback rate.
-    #[serde(default = "legacy_stack")]
-    pub apply_user_multiplier: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dynamic_base_e8: Option<i64>,
     pub quota: FrozenQuota,
@@ -399,10 +320,7 @@ mod model_tests {
     async fn dynamic_model_priority_and_quota_fallback_are_per_request() {
         let mut db = SqliteConnection::connect("sqlite::memory:").await.unwrap();
         sqlx::query("CREATE TABLE user_dynamic_rate_usage(user_id TEXT, group_id TEXT, rule_id TEXT, window_start TEXT, used_amount TEXT)").execute(&mut db).await.unwrap();
-        let profile = Profile {
-            level: 8000,
-            ..Profile::test_default()
-        };
+        let profile = Profile::test_default();
         let at = "2026-12-15T00:00:00Z".parse().unwrap();
         let rule = |id, model, coefficient, quota| {
             json!({"id":id,"enabled":true,"model":model,
@@ -461,19 +379,16 @@ mod model_tests {
             .execute(&mut db)
             .await
             .unwrap();
-        let rules = [("A",0.7,true),("B",0.4,false),("C",0.1,true)].map(|(model, coefficient, stack)| json!({
+        let rules = [("A",0.7),("B",0.4),("C",0.1)].map(|(model, coefficient)| json!({
             "id":model,"model":model,"enabled":true,"discount_coefficient":coefficient,
-            "start_at":"2026-01-01T00:00:00Z","end_at":"2027-01-01T00:00:00Z","apply_user_multiplier":stack
+            "start_at":"2026-01-01T00:00:00Z","end_at":"2027-01-01T00:00:00Z"
         }));
         sqlx::query("INSERT INTO groups VALUES('g',15000,?)")
             .bind(json!({"dynamic_rate_rules":rules}).to_string())
             .execute(&mut db)
             .await
             .unwrap();
-        let profile = Profile {
-            level: 8000,
-            ..Profile::test_default()
-        };
+        let profile = Profile::test_default();
         let plan = crate::groups::rate_plan_for_profile(
             &mut db,
             "u",
@@ -493,8 +408,8 @@ mod model_tests {
         let target = crate::groups::forwarded_model(&mapping, "A").unwrap();
         let discount = plan.eligible.select(target).unwrap();
         assert_eq!(discount.rule_id, "B");
-        assert_eq!(discount.dynamic_base_e8, Some(150_000_000));
-        assert_eq!(plan.base_e8, 120_000_000);
+        assert_eq!(discount.dynamic_base_e8, None);
+        assert_eq!(plan.base_e8, 150_000_000);
         assert_eq!(plan.eligible.select("C").unwrap().dynamic_base_e8, None);
         assert!(plan.eligible.select("unknown").is_none());
         assert_eq!(plan.discount.unwrap().rule_id, "A");

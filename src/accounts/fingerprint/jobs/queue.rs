@@ -58,8 +58,7 @@ async fn decision(
                 && snapshot["api_key_id"]
                     .as_str()
                     .unwrap_or_default()
-                    .is_empty()
-                && !account.protected() =>
+                    .is_empty() =>
             {
                 ("failed", "billing_failed")
             }
@@ -284,10 +283,8 @@ mod tests {
             .await
             .ok()
             .unwrap();
-        assert_eq!(count, 1);
-        let run = json!(runs);
-        assert_eq!(run[0]["error"], "queue_expired");
-        assert_eq!(run[0]["status"], "skipped");
+        assert_eq!(count, 0);
+        assert!(runs.is_empty());
         let (queued, blob): (Option<i64>, Vec<u8>) = sqlx::query_as(
             "SELECT fingerprint_queued_us,envelope FROM upstream_account_data WHERE account_id=?",
         )
@@ -298,6 +295,8 @@ mod tests {
         assert!(queued.is_none());
         let data: Value = crypto::open_json(&store.1, &ids[0], &blob).ok().unwrap();
         assert_eq!(data["future_export_field"], true);
+        assert_eq!(data["extra"]["model_fingerprint"]["status"], "skipped");
+        assert_eq!(data["extra"]["model_fingerprint"]["error"], "queue_expired");
         let latest = repo::latest(&mut db, &store, &ids[1], now)
             .await
             .ok()
@@ -327,8 +326,13 @@ mod tests {
                 .await
                 .ok()
                 .unwrap();
-            assert_eq!(count, 1);
-            assert_eq!(json!(rows)[0], saved);
+            if status == "skipped" {
+                assert_eq!(count, 0);
+                assert!(rows.is_empty());
+            } else {
+                assert_eq!(count, 1);
+                assert_eq!(json!(rows)[0], saved);
+            }
         }
     }
 }

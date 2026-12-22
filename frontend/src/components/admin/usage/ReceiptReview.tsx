@@ -1,4 +1,4 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidNativeSelect, LiquidNativeSelectOption, LiquidInput } from '@/components/liquid'
 import { onUnmounted, ref } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import BaseDialog from '@/components/common/BaseDialog'
@@ -104,7 +104,7 @@ export default ui.view('ReceiptReview', [], [], [], (_ctx) => {
             'data-s-f4ca38487': '',
             variant: 'outline',
             type: 'button',
-            className: 'btn btn-secondary',
+            className: '',
             onClick: $.open,
           })}
         >
@@ -136,7 +136,7 @@ export default ui.view('ReceiptReview', [], [], [], (_ctx) => {
                 <label data-s-f4ca38487="">
                   {ui.text($.t('admin.receipts.state'))}{' '}
                   {
-                    <select
+                    <LiquidNativeSelect
                       {...ui.dom(
                         {
                           'data-s-f4ca38487': '',
@@ -159,11 +159,11 @@ export default ui.view('ReceiptReview', [], [], [], (_ctx) => {
                       )}
                     >
                       {ui.list($.states, (s) => (
-                        <option key={s} {...ui.dom({ 'data-s-f4ca38487': '', value: s })}>
+                        <LiquidNativeSelectOption key={s} {...ui.dom({ 'data-s-f4ca38487': '', value: s })}>
                           {ui.text($.t(`admin.receipts.${s}`))}
-                        </option>
+                        </LiquidNativeSelectOption>
                       ))}
-                    </select>
+                    </LiquidNativeSelect>
                   }
                 </label>
               }
@@ -171,7 +171,7 @@ export default ui.view('ReceiptReview', [], [], [], (_ctx) => {
                 <label data-s-f4ca38487="">
                   {ui.text($.t('admin.receipts.request'))}
                   {
-                    <input
+                    <LiquidInput
                       {...ui.dom(
                         { 'data-s-f4ca38487': '', className: 'input', maxLength: '36', placeholder: 'UUID' },
                         ui.control(
@@ -195,7 +195,7 @@ export default ui.view('ReceiptReview', [], [], [], (_ctx) => {
                     'data-s-f4ca38487': '',
                     variant: 'outline',
                     type: 'submit',
-                    className: 'btn btn-secondary',
+                    className: '',
                   })}
                 >
                   {<Icon {...ui.props({ 'data-s-f4ca38487': '', name: 'search', size: 'sm' })} />}
@@ -268,7 +268,7 @@ export default ui.view('ReceiptReview', [], [], [], (_ctx) => {
               {...ui.props({
                 'data-s-f4ca38487': '',
                 variant: 'outline',
-                className: 'btn btn-secondary',
+                className: '',
                 onClick: () => {
                   if ($.next) $.load($.next)
                 },

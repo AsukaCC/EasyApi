@@ -73,6 +73,31 @@ const STATUS_BADGE_MAP: Record<string, string> = {
 
 const REFUNDABLE_STATUSES = ['COMPLETED', 'PARTIALLY_REFUNDED', 'REFUND_REQUESTED', 'REFUND_FAILED']
 
+const STATUS_BADGE_VARIANT_MAP: Record<
+  string,
+  'warning' | 'info' | 'success' | 'secondary' | 'destructive'
+> = {
+  PENDING: 'warning',
+  PAID: 'info',
+  RECHARGING: 'info',
+  COMPLETED: 'success',
+  EXPIRED: 'secondary',
+  CANCELLED: 'secondary',
+  FAILED: 'destructive',
+  REFUND_REQUESTED: 'warning',
+  REFUNDING: 'warning',
+  REFUND_PENDING: 'warning',
+  PARTIALLY_REFUNDED: 'warning',
+  REFUNDED: 'info',
+  REFUND_FAILED: 'destructive',
+}
+
+export function statusBadgeVariant(
+  status: string,
+): 'warning' | 'info' | 'success' | 'secondary' | 'destructive' {
+  return STATUS_BADGE_VARIANT_MAP[status] || 'secondary'
+}
+
 export function statusBadgeClass(status: string): string {
   return STATUS_BADGE_MAP[status] || 'badge-secondary'
 }

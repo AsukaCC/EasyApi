@@ -1,4 +1,5 @@
-import { LiquidButton } from '@/components/liquid'
+import { InputGroup, InputGroupAddon, InputGroupInput } from '@asukacc/liquid-sc/input-group'
+import { LiquidButton, LiquidInput, LiquidSelect, LiquidBadge } from '@/components/liquid'
 import DateTimePicker from '@/components/common/DateTimePicker'
 import { formatDateWithOptions, formatDateValue } from '@/utils/datetime'
 import { computed, onMounted, reactive, ref } from '@/ui/state'
@@ -6,7 +7,7 @@ import { useI18n } from '@/i18n'
 import { adminAPI, type AuditLog } from '@/api/admin'
 import { totpAPI } from '@/api'
 import AppLayout from '@/components/layout/AppLayout'
-import TablePageLayout from '@/components/layout/TablePageLayout'
+import AdminPageLayout from '@/components/layout/AdminPageLayout'
 import DataTable from '@/components/common/DataTable'
 import type { Column } from '@/components/common/types'
 import Pagination from '@/components/common/Pagination'
@@ -318,17 +319,8 @@ export default ui.view('AuditLogView', [], [], [], (_ctx) => {
     return status < 400 ? t('admin.audit.filters.resultSuccess') : t('admin.audit.filters.resultFailure')
   }
 
-  function statusBadgeClass(status: number): string {
-    const base = 'views-admin-audit-log-view__state'
-    if (status >= 500) return base + 'views-admin-audit-log-view__state-2'
-    if (status >= 400) return base + 'views-admin-audit-log-view__state-3'
-    return base + 'views-admin-audit-log-view__state-4'
-  }
-
-  function statusDotClass(status: number): string {
-    if (status >= 500) return 'status-fill--danger'
-    if (status >= 400) return 'status-fill--warning'
-    return 'status-fill--success'
+  function statusVariant(status: number) {
+    return status >= 500 ? 'destructive' : status >= 400 ? 'warning' : 'success'
   }
 
   onMounted(fetchLogs)
@@ -350,8 +342,7 @@ export default ui.view('AuditLogView', [], [], [], (_ctx) => {
     logs,
     formatTime,
     authMethodLabel,
-    statusBadgeClass,
-    statusDotClass,
+    statusVariant,
     openDetail,
     total,
     page,
@@ -377,290 +368,130 @@ export default ui.view('AuditLogView', [], [], [], (_ctx) => {
     submitClear,
   })
   return () => (
-    <AppLayout
-      {...ui.props({
-        slots: {
-          'header-actions': () => (
-            <LiquidButton
-              {...ui.props({
-                variant: 'destructive',
-                type: 'button',
-                className: 'btn btn-danger',
-                onClick: $.openClearDialog,
-              })}
-            >
-              {
-                <Icon
-                  {...ui.props({
-                    name: 'trash',
-                    size: 'sm',
-                    className: 'views-admin-audit-log-view__icon-2',
-                  })}
-                />
-              }{' '}
-              {ui.text($.t('admin.audit.clearAll'))}
-            </LiquidButton>
-          ),
-        },
-      })}
-    >
+    <AppLayout>
       {
-        <TablePageLayout
+        <AdminPageLayout
           {...ui.props({
             slots: {
-              filters: () => (
-                <div className="views-admin-audit-log-view__panel toolbar-surface">
+              actions: () => (
+                <>
                   {
-                    <div className="views-admin-audit-log-view__panel-2">
-                      {
-                        <div className="views-admin-audit-log-view__panel-3">
-                          {
-                            <div className="views-admin-audit-log-view__panel-4">
-                              {<label className="input-label">{ui.text($.t('admin.audit.filters.q'))}</label>}
-                              {
-                                <div className="views-admin-audit-log-view__panel-5">
-                                  {
-                                    <Icon
-                                      {...ui.props({
-                                        name: 'search',
-                                        size: 'md',
-                                        className: 'views-admin-audit-log-view__icon',
-                                      })}
-                                    />
-                                  }
-                                  {
-                                    <input
-                                      {...ui.dom(
-                                        {
-                                          type: 'text',
-                                          className: 'views-admin-audit-log-view__field input',
-                                          placeholder: $.t('admin.audit.filters.qPlaceholder'),
-                                          onKeyUp: ui.event(['enter'], $.search),
-                                        },
-                                        ui.control(
-                                          'input',
-                                          'text',
-                                          $.filters.q,
-                                          ($next: any) => {
-                                            $.filters.q = $next
-                                          },
-                                          ['trim'],
-                                          undefined,
-                                        ),
-                                      )}
-                                    />
-                                  }
-                                </div>
-                              }
-                            </div>
-                          }
-                          {
-                            <div className="views-admin-audit-log-view__panel-6">
-                              {
-                                <label className="input-label">
-                                  {ui.text($.t('admin.audit.filters.actorEmail'))}
-                                </label>
-                              }
-                              {
-                                <input
-                                  {...ui.dom(
-                                    {
-                                      type: 'text',
-                                      className: 'input',
-                                      onKeyUp: ui.event(['enter'], $.search),
-                                    },
-                                    ui.control(
-                                      'input',
-                                      'text',
-                                      $.filters.actor_email,
-                                      ($next: any) => {
-                                        $.filters.actor_email = $next
-                                      },
-                                      ['trim'],
-                                      undefined,
-                                    ),
-                                  )}
-                                />
-                              }
-                            </div>
-                          }
-                          {
-                            <div className="views-admin-audit-log-view__panel-7">
-                              {
-                                <label className="input-label">
-                                  {ui.text($.t('admin.audit.filters.action'))}
-                                </label>
-                              }
-                              {
-                                <input
-                                  {...ui.dom(
-                                    {
-                                      type: 'text',
-                                      className: 'input',
-                                      onKeyUp: ui.event(['enter'], $.search),
-                                    },
-                                    ui.control(
-                                      'input',
-                                      'text',
-                                      $.filters.action,
-                                      ($next: any) => {
-                                        $.filters.action = $next
-                                      },
-                                      ['trim'],
-                                      undefined,
-                                    ),
-                                  )}
-                                />
-                              }
-                            </div>
-                          }
-                          {
-                            <div className="views-admin-audit-log-view__panel-8">
-                              {
-                                <label className="input-label">
-                                  {ui.text($.t('admin.audit.filters.clientIp'))}
-                                </label>
-                              }
-                              {
-                                <input
-                                  {...ui.dom(
-                                    {
-                                      type: 'text',
-                                      className: 'input',
-                                      onKeyUp: ui.event(['enter'], $.search),
-                                    },
-                                    ui.control(
-                                      'input',
-                                      'text',
-                                      $.filters.client_ip,
-                                      ($next: any) => {
-                                        $.filters.client_ip = $next
-                                      },
-                                      ['trim'],
-                                      undefined,
-                                    ),
-                                  )}
-                                />
-                              }
-                            </div>
-                          }
-                          {
-                            <div className="views-admin-audit-log-view__panel-9">
-                              {
-                                <label className="input-label">
-                                  {ui.text($.t('admin.audit.filters.method'))}
-                                </label>
-                              }
-                              {
-                                <Select
-                                  {...ui.props({
-                                    options: $.methodOptions,
-                                    onChange: $.search,
-                                    modelValue: $.filters.method,
-                                    onUpdateModelValue: ($next: any) => {
-                                      $.filters.method = $next
-                                    },
-                                  })}
-                                />
-                              }
-                            </div>
-                          }
-                          {
-                            <div className="views-admin-audit-log-view__panel-10">
-                              {
-                                <label className="input-label">
-                                  {ui.text($.t('admin.audit.filters.authMethod'))}
-                                </label>
-                              }
-                              {
-                                <Select
-                                  {...ui.props({
-                                    options: $.authMethodOptions,
-                                    onChange: $.search,
-                                    modelValue: $.filters.auth_method,
-                                    onUpdateModelValue: ($next: any) => {
-                                      $.filters.auth_method = $next
-                                    },
-                                  })}
-                                />
-                              }
-                            </div>
-                          }
-                          {
-                            <div className="views-admin-audit-log-view__panel-9">
-                              {
-                                <label className="input-label">
-                                  {ui.text($.t('admin.audit.filters.result'))}
-                                </label>
-                              }
-                              {
-                                <Select
-                                  {...ui.props({
-                                    options: $.resultOptions,
-                                    onChange: $.search,
-                                    modelValue: $.filters.success,
-                                    onUpdateModelValue: ($next: any) => {
-                                      $.filters.success = $next
-                                    },
-                                  })}
-                                />
-                              }
-                            </div>
-                          }
-                          {
-                            <div className="views-admin-audit-log-view__panel-10">
-                              {
-                                <label className="input-label">
-                                  {ui.text($.t('admin.dashboard.timeRange'))}
-                                </label>
-                              }
-                              {
-                                <Select
-                                  {...ui.props({
-                                    modelValue: $.timeRange,
-                                    options: $.timeRangeOptions,
-                                    onUpdateModelValue: $.handleTimeRangeChange,
-                                  })}
-                                />
-                              }
-                            </div>
-                          }
-                        </div>
-                      }
-                      {
-                        <div className="views-admin-audit-log-view__panel-11">
-                          {
-                            <LiquidButton
-                              {...ui.props({
-                                type: 'button',
-                                className: 'btn btn-primary',
-                                disabled: $.loading,
-                                onClick: $.search,
-                              })}
-                            >
-                              {ui.text($.t('common.search'))}
-                            </LiquidButton>
-                          }
-                          {
-                            <LiquidButton
-                              {...ui.props({
-                                variant: 'outline',
-                                type: 'button',
-                                className: 'btn btn-secondary',
-                                disabled: $.loading,
-                                onClick: $.resetFilters,
-                              })}
-                            >
-                              {ui.text($.t('common.reset'))}
-                            </LiquidButton>
-                          }
-                        </div>
-                      }
-                    </div>
+                    <LiquidButton
+                      {...ui.props({
+                        type: 'button',
+                        disabled: $.loading,
+                        onClick: $.search,
+                      })}
+                    >
+                      {ui.text($.t('common.search'))}
+                    </LiquidButton>
                   }
+                  {
+                    <LiquidButton
+                      {...ui.props({
+                        variant: 'outline',
+                        type: 'button',
+                        disabled: $.loading,
+                        onClick: $.resetFilters,
+                      })}
+                    >
+                      {ui.text($.t('common.reset'))}
+                    </LiquidButton>
+                  }
+                  <LiquidButton
+                    {...ui.props({
+                      variant: 'destructive',
+                      type: 'button',
+                      onClick: $.openClearDialog,
+                    })}
+                  >
+                    {
+                      <Icon name="trash" size="sm" />
+                    }{' '}
+                    {ui.text($.t('admin.audit.clearAll'))}
+                  </LiquidButton>
+                </>
+              ),
+              filters: () => (
+                <div className="grid w-full min-w-0 grid-cols-2 items-end gap-3 md:grid-cols-4">
+                  <div className="col-span-full grid min-w-0 gap-1 md:col-span-1">
+                    <label className="text-sm font-medium" htmlFor="audit-query">{$.t('admin.audit.filters.q')}</label>
+                    <InputGroup className="w-full">
+                      <InputGroupAddon align="inline-start">
+                        <Icon name="search" size="sm" />
+                      </InputGroupAddon>
+                      <InputGroupInput
+                        id="audit-query" type="text"
+                        aria-label={$.t('admin.audit.filters.q')}
+                        placeholder={$.t('admin.audit.filters.qPlaceholder')}
+                        value={$.filters.q}
+                        onKeyUp={ui.event(['enter'], $.search)}
+                        onChange={(event) => { $.filters.q = event.currentTarget.value.trim() }}
+                      />
+                    </InputGroup>
+                  </div>
+                  {([
+                    ['actor_email', 'admin.audit.filters.actorEmail'],
+                    ['action', 'admin.audit.filters.action'],
+                    ['client_ip', 'admin.audit.filters.clientIp'],
+                  ] as const).map(([field, label]) => (
+                    <label key={field} className="grid min-w-0 gap-1 text-sm font-medium">
+                      {$.t(label)}
+                      <LiquidInput
+                        type="text" aria-label={$.t(label)} value={$.filters[field]}
+                        onKeyUp={ui.event(['enter'], $.search)}
+                        onChange={(event) => { $.filters[field] = event.currentTarget.value.trim() }}
+                      />
+                    </label>
+                  ))}
+                  <div className="grid min-w-0 gap-1">
+                    <span className="text-sm font-medium">{$.t('admin.audit.filters.method')}</span>
+                    <Select
+                      ariaLabel={$.t('admin.audit.filters.method')}
+                      options={$.methodOptions}
+                      modelValue={$.filters.method}
+                      onUpdateModelValue={(value: string) => { $.filters.method = value }}
+                      onChange={$.search}
+                    />
+                  </div>
+                  <div className="grid min-w-0 gap-1">
+                    <span className="text-sm font-medium">{$.t('admin.audit.filters.authMethod')}</span>
+                    <LiquidSelect
+                      className="w-full min-w-0"
+                      label={$.t('admin.audit.filters.authMethod')}
+                      options={$.authMethodOptions}
+                      value={$.filters.auth_method}
+                      onChange={(value) => {
+                        $.filters.auth_method = value
+                        $.search()
+                      }}
+                    />
+                  </div>
+                  <div className="grid min-w-0 gap-1">
+                    <span className="text-sm font-medium">{$.t('admin.audit.filters.result')}</span>
+                    <LiquidSelect
+                      className="w-full min-w-0"
+                      label={$.t('admin.audit.filters.result')}
+                      options={$.resultOptions}
+                      value={$.filters.success}
+                      onChange={(value) => {
+                        $.filters.success = value
+                        $.search()
+                      }}
+                    />
+                  </div>
+                  <div className="grid min-w-0 gap-1">
+                    <span className="text-sm font-medium">{$.t('admin.dashboard.timeRange')}</span>
+                    <Select
+                      ariaLabel={$.t('admin.dashboard.timeRange')}
+                      modelValue={$.timeRange}
+                      options={$.timeRangeOptions}
+                      onUpdateModelValue={$.handleTimeRangeChange}
+                    />
+                  </div>
                 </div>
               ),
-              table: () => (
+              default: () => (
                 <DataTable
                   {...ui.props({
                     columns: $.columns,
@@ -669,96 +500,35 @@ export default ui.view('AuditLogView', [], [], [], (_ctx) => {
                     rowKey: 'id',
                     slots: {
                       'cell-created_at': ({ value }: any) => (
-                        <span className="views-admin-audit-log-view__text">
-                          {ui.text($.formatTime(value))}
-                        </span>
+                        <span className="text-sm tabular-nums">{$.formatTime(value)}</span>
                       ),
                       'cell-actor': ({ row }: any) => (
-                        <div className="views-admin-audit-log-view__panel-12">
-                          {
-                            <div
-                              {...ui.dom({
-                                className: 'views-admin-audit-log-view__panel-13',
-                                title: row.actor_email,
-                              })}
-                            >
-                              {ui.text(row.actor_email || '—')}
-                            </div>
-                          }
-                          {
-                            <div className="views-admin-audit-log-view__panel-14">
-                              {ui.text(row.actor_role)}
-                              {row.auth_method ? (
-                                <span>
-                                  {' · '}
-                                  {ui.text($.authMethodLabel(row.auth_method))}
-                                </span>
-                              ) : null}
-                            </div>
-                          }
+                        <div className="max-w-56 space-y-1">
+                          <div className="truncate font-semibold" title={row.actor_email}>{row.actor_email || '—'}</div>
+                          <div className="truncate text-xs text-muted-foreground">
+                            {row.actor_role}{row.auth_method ? ` · ${$.authMethodLabel(row.auth_method)}` : null}
+                          </div>
                         </div>
                       ),
                       'cell-action': ({ row }: any) => (
-                        <div className="views-admin-audit-log-view__panel-15">
-                          {
-                            <div
-                              {...ui.dom({
-                                className: 'views-admin-audit-log-view__panel-16',
-                                title: row.action,
-                              })}
-                            >
-                              {ui.text(row.action)}
-                            </div>
-                          }
-                          {
-                            <div
-                              {...ui.dom({
-                                className: 'views-admin-audit-log-view__panel-17',
-                                title: `${row.method} ${row.path}`,
-                              })}
-                            >
-                              {ui.text(row.method)} {ui.text(row.path)}
-                            </div>
-                          }
+                        <div className="max-w-72 space-y-1">
+                          <div className="truncate font-semibold" title={row.action}>{row.action}</div>
+                          <div className="truncate text-xs text-muted-foreground" title={`${row.method} ${row.path}`}>
+                            {row.method} {row.path}
+                          </div>
                         </div>
                       ),
                       'cell-status_code': ({ row }: any) => (
-                        <span {...ui.dom({ className: $.statusBadgeClass(row.status_code) })}>
-                          {
-                            <span
-                              {...ui.dom({
-                                className: [
-                                  'views-admin-audit-log-view__text-2',
-                                  $.statusDotClass(row.status_code),
-                                ],
-                              })}
-                            />
-                          }{' '}
-                          {ui.text(row.status_code)}
-                        </span>
+                        <LiquidBadge size="sm" className="tabular-nums" variant={$.statusVariant(row.status_code)}>
+                          {row.status_code}
+                        </LiquidBadge>
                       ),
-                      'cell-latency_ms': ({ value }: any) => (
-                        <span className="views-admin-audit-log-view__text-3">
-                          {ui.text(value)}
-                          {' ms'}
-                        </span>
-                      ),
-                      'cell-client_ip': ({ value }: any) => (
-                        <span className="views-admin-audit-log-view__text-4">{ui.text(value || '—')}</span>
-                      ),
+                      'cell-latency_ms': ({ value }: any) => <span className="tabular-nums">{value} ms</span>,
+                      'cell-client_ip': ({ value }: any) => <span className="font-mono tabular-nums">{value || '—'}</span>,
                       'cell-actions': ({ row }: any) => (
-                        <LiquidButton
-                          {...ui.props({
-                            variant: 'ghost',
-                            type: 'button',
-                            className: 'views-admin-audit-log-view__action',
-                            onClick: () => {
-                              $.openDetail(row.id)
-                            },
-                          })}
-                        >
-                          {<Icon {...ui.props({ name: 'eye', size: 'sm' })} />}{' '}
-                          {ui.text($.t('admin.audit.columns.detail'))}
+                        <LiquidButton variant="ghost" size="sm" type="button" onClick={() => $.openDetail(row.id)}>
+                          <Icon name="eye" size="sm" />
+                          {$.t('admin.audit.columns.detail')}
                         </LiquidButton>
                       ),
                       empty: () => (
@@ -831,19 +601,9 @@ export default ui.view('AuditLogView', [], [], [], (_ctx) => {
                   {
                     <div className="views-admin-audit-log-view__panel-24">
                       {
-                        <span {...ui.dom({ className: $.statusBadgeClass($.detail.status_code) })}>
-                          {
-                            <span
-                              {...ui.dom({
-                                className: [
-                                  'views-admin-audit-log-view__text-2',
-                                  $.statusDotClass($.detail.status_code),
-                                ],
-                              })}
-                            />
-                          }{' '}
-                          {ui.text($.detail.status_code)} {ui.text($.statusText($.detail.status_code))}
-                        </span>
+                        <LiquidBadge size="sm" className="tabular-nums" variant={$.statusVariant($.detail.status_code)}>
+                          {$.detail.status_code} {$.statusText($.detail.status_code)}
+                        </LiquidBadge>
                       }
                       {<span className="views-admin-audit-log-view__text-5">{ui.text($.detail.action)}</span>}
                     </div>
@@ -999,7 +759,7 @@ export default ui.view('AuditLogView', [], [], [], (_ctx) => {
                       {...ui.props({
                         variant: 'outline',
                         type: 'button',
-                        className: 'btn btn-secondary',
+                        className: '',
                         onClick: $.handleCustomTimeRangeCancel,
                       })}
                     >
@@ -1010,7 +770,7 @@ export default ui.view('AuditLogView', [], [], [], (_ctx) => {
                     <LiquidButton
                       {...ui.props({
                         type: 'button',
-                        className: 'btn btn-primary',
+                        className: '',
                         disabled: !$.customStartTimeInput || !$.customEndTimeInput,
                         onClick: $.handleCustomTimeRangeConfirm,
                       })}
@@ -1099,7 +859,7 @@ export default ui.view('AuditLogView', [], [], [], (_ctx) => {
                       {...ui.props({
                         variant: 'outline',
                         type: 'button',
-                        className: 'btn btn-secondary',
+                        className: '',
                         disabled: $.clearing,
                         onClick: $.cancelClearTotp,
                       })}
@@ -1112,7 +872,7 @@ export default ui.view('AuditLogView', [], [], [], (_ctx) => {
                       {...ui.props({
                         variant: 'destructive',
                         type: 'button',
-                        className: 'btn btn-danger',
+                        className: '',
                         disabled: $.clearing || $.clearTotpCode.length !== 6,
                         onClick: $.submitClear,
                       })}
@@ -1133,7 +893,7 @@ export default ui.view('AuditLogView', [], [], [], (_ctx) => {
                 </p>
               }
               {
-                <input
+                <LiquidInput
                   {...ui.dom(
                     {
                       type: 'text',

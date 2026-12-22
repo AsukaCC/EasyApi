@@ -1,4 +1,4 @@
-use super::{AdminSettings, Changes, DEFAULT_GUIDE, Error, PublicResponse, PublicSettings};
+use super::{AdminSettings, Changes, Error, PublicResponse, PublicSettings};
 use crate::{Store, auth::Subject};
 use sqlx::SqliteConnection;
 
@@ -13,19 +13,17 @@ struct PublicRow {
     balance_low_notify_enabled: bool,
     balance_low_notify_threshold: String,
     balance_low_notify_recharge_url: String,
-    subscription_enabled: Option<bool>,
     payment_enabled: Option<bool>,
     allow_user_view_error_requests: bool,
     totp_enabled: bool,
     site_name: String,
     site_subtitle: String,
     backend_mode_enabled: bool,
-    usage_guide_enabled: bool,
 }
 impl PublicSettings {
     fn from_row(row: PublicRow, passkey_configured: bool) -> Self {
         Self {
-            support_tickets_enabled: false,
+            support_tickets_enabled: row.support_tickets_enabled,
             support_ticket_account_enabled: row.support_ticket_account_enabled,
             support_ticket_refund_enabled: row.support_ticket_refund_enabled,
             api_base_url: row.api_base_url,
@@ -39,14 +37,12 @@ impl PublicSettings {
                 .filter(|v| v.is_finite() && *v >= 0.0)
                 .unwrap_or_default(),
             balance_low_notify_recharge_url: row.balance_low_notify_recharge_url,
-            subscription_enabled: row.subscription_enabled,
             payment_enabled: row.payment_enabled,
             allow_user_view_error_requests: row.allow_user_view_error_requests,
             totp_enabled: row.totp_enabled,
             site_name: row.site_name,
             site_subtitle: row.site_subtitle,
             backend_mode_enabled: row.backend_mode_enabled,
-            usage_guide_enabled: false,
         }
     }
 }
@@ -69,7 +65,6 @@ struct SettingsRow {
     openai_fast_policy_settings: Option<String>,
     openai_ttft_mode: Option<String>,
     support_tickets_user_visible: bool,
-    subscription_expiry_notify_enabled: Option<bool>,
     account_quota_notify_emails: String,
     frontend_url: String,
     payment_user_visible: Option<bool>,
@@ -77,7 +72,6 @@ struct SettingsRow {
     step_up_enabled: bool,
     #[sqlx(flatten)]
     public: PublicRow,
-    usage_guide_content_md: Option<String>,
 }
 pub(crate) async fn read_semantic_ttft(store: &Store) -> Result<bool, sqlx::Error> {
     let mode: Option<String> =
@@ -93,7 +87,7 @@ pub(crate) fn semantic_ttft(mode: Option<&str>) -> bool {
 
 async fn settings_row(conn: &mut SqliteConnection, store: &Store) -> Result<AdminSettings, Error> {
     let deployment = store.5.as_deref();
-    let row: SettingsRow = sqlx::query_as("SELECT p.*,(SELECT enabled FROM subscription_read_policy) subscription_enabled,f.admin_enabled AS payment_enabled,f.public_enabled AS payment_user_visible FROM panel_settings p LEFT JOIN payment_feature_flags f ON true WHERE p.singleton=1")
+    let row: SettingsRow = sqlx::query_as("SELECT p.*,f.admin_enabled AS payment_enabled,f.public_enabled AS payment_user_visible FROM panel_settings p LEFT JOIN payment_feature_flags f ON true WHERE p.singleton=1")
         .fetch_one(&mut *conn)
         .await?;
     let affiliate = super::registration::affiliate(conn).await?;
@@ -116,8 +110,6 @@ async fn settings_row(conn: &mut SqliteConnection, store: &Store) -> Result<Admi
         risk_control_enabled: super::risk_control::enabled(conn).await?,
         monitor: super::channel_monitor::read(conn).await?,
         channels: super::available_channels::read(conn).await?,
-        plaza: super::model_plaza::read(conn).await?,
-        agreement: super::login_agreement::read(conn).await?,
         platform: super::platform::read(conn, true).await?,
         ops: super::ops::Panel::read(conn).await?,
         account_scheduling_thresholds: super::scheduling_thresholds::read(conn).await?,
@@ -173,7 +165,6 @@ async fn settings_row(conn: &mut SqliteConnection, store: &Store) -> Result<Admi
         wechat: super::wechat_connect::read(store, conn, true).await?,
         support_tickets_user_visible: row.public.support_tickets_enabled
             && row.support_tickets_user_visible,
-        subscription_expiry_notify_enabled: row.subscription_expiry_notify_enabled.unwrap_or(true),
         account_quota_notify_emails: serde_json::from_str(&row.account_quota_notify_emails)
             .map_err(|_| Error::Unavailable)?,
         email_oauth: super::email_oauth::read(conn, true).await?,
@@ -199,9 +190,6 @@ async fn settings_row(conn: &mut SqliteConnection, store: &Store) -> Result<Admi
         session_binding_enabled: Store::network_binding_enabled(conn).await?,
         step_up_enabled: row.step_up_enabled,
         public: PublicSettings::from_row(row.public, deployment.is_some()),
-        usage_guide_content_md: row
-            .usage_guide_content_md
-            .unwrap_or_else(|| DEFAULT_GUIDE.into()),
     })
 }
 
@@ -211,10 +199,9 @@ impl Store {
             .fetch_one(&self.0)
             .await
     }
-    pub(super) async fn public_settings(&self) -> Result<PublicResponse, Error> {
-        // This projection does not read the draft body (up to 1 MiB) or any secret settings.
+    pub(super) async fn public_settings(&self, mcp_enabled: bool) -> Result<PublicResponse, Error> {
         let row:PublicOidcRow=sqlx::query_as("SELECT (support_tickets_enabled AND support_tickets_user_visible) AS support_tickets_enabled,support_ticket_account_enabled,support_ticket_refund_enabled,
-            (SELECT enabled FROM subscription_read_policy) subscription_enabled,(SELECT public_enabled FROM payment_feature_flags) payment_enabled,api_base_url,site_name,site_subtitle,backend_mode_enabled,usage_guide_enabled,totp_enabled,passkey_enabled,allow_user_view_error_requests,balance_low_notify_enabled,balance_low_notify_threshold,balance_low_notify_recharge_url,account_quota_notify_enabled,oidc_connect_enabled,oidc_connect_provider_name FROM panel_settings WHERE singleton=1").fetch_one(&self.0).await?;
+            (SELECT public_enabled FROM payment_feature_flags) payment_enabled,api_base_url,site_name,site_subtitle,backend_mode_enabled,totp_enabled,passkey_enabled,allow_user_view_error_requests,balance_low_notify_enabled,balance_low_notify_threshold,balance_low_notify_recharge_url,account_quota_notify_enabled,oidc_connect_enabled,oidc_connect_provider_name FROM panel_settings WHERE singleton=1").fetch_one(&self.0).await?;
         let enabled = row.oidc_connect_enabled.unwrap_or_else(|| {
             std::env::var("OIDC_CONNECT_ENABLED")
                 .is_ok_and(|v| matches!(v.as_str(), "1" | "t" | "T" | "true" | "TRUE" | "True"))
@@ -236,25 +223,21 @@ impl Store {
         let dingtalk_oauth_enabled = super::dingtalk::public_enabled(self, &mut tx).await?;
         let wechat = super::wechat_connect::read(self, &mut tx, false).await?;
         let platform = super::platform::read(&mut tx, false).await?;
-        let agreement = super::login_agreement::read(&mut tx).await?;
         let mut monitor = super::channel_monitor::read(&mut tx).await?.public();
         monitor.channel_monitor_enabled = false;
-        let plaza = super::model_plaza::read(&mut tx).await?;
+        let channels = super::available_channels::read(&mut tx).await?;
         let risk_control_enabled = super::risk_control::enabled(&mut tx).await?;
         tx.commit().await?;
         Ok(PublicResponse {
             risk_control_enabled,
             monitor,
-            available_channels_enabled: false,
-            model_plaza_enabled: false,
-            model_plaza_require_auth: plaza.model_plaza_require_auth,
-            login_agreement_revision: agreement.revision()?,
-            agreement,
+            mcp_enabled,
+            available_channels_enabled: channels.available_channels_user_visible,
             platform,
             wechat,
             email_oauth,
             registration,
-            affiliate_enabled: false,
+            affiliate_enabled: affiliate.affiliate_user_visible,
             force_email_on_third_party_signup:sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM auth_source_default_settings WHERE name='force_email_on_third_party_signup' AND value='true')").fetch_one(&self.0).await?,
             captcha: super::captcha::Public::read(&mut *self.0.acquire().await?).await?,
             common: PublicSettings::from_row(row.common, self.5.is_some()),
@@ -381,17 +364,6 @@ impl Store {
                 .execute(&mut *tx)
                 .await?;
             fields.push("api_base_url");
-        }
-        if let Some(enabled) = changes.subscription_expiry_notify_enabled {
-            sqlx::query(
-                "UPDATE panel_settings SET subscription_expiry_notify_enabled=? WHERE singleton=1",
-            )
-            .bind(enabled)
-            .execute(&mut *tx)
-            .await?;
-            if enabled != before.subscription_expiry_notify_enabled {
-                fields.push("subscription_expiry_notify_enabled");
-            }
         }
         if let Some(enabled) = changes.enable_anthropic_cache_ttl_1h_injection {
             sqlx::query("INSERT INTO anthropic_gateway_settings(name,value) VALUES(?,?) ON CONFLICT(name) DO UPDATE SET value=excluded.value WHERE value<>excluded.value")
@@ -527,8 +499,6 @@ impl Store {
         }
         fields.extend(super::channel_monitor::save(&mut tx, &before.monitor, changes).await?);
         fields.extend(super::available_channels::save(&mut tx, &before.channels, changes).await?);
-        fields.extend(super::model_plaza::save(&mut tx, &before.plaza, changes).await?);
-        fields.extend(super::login_agreement::save(&mut tx, &before.agreement, changes).await?);
         fields.extend(super::platform::save(&mut tx, &before.platform, &changes.platform).await?);
         fields.extend(super::model_fallback::save(&mut tx, &before.model_fallback, changes).await?);
         fields
@@ -683,19 +653,6 @@ impl Store {
         {
             fields.push("backend_mode_enabled");
         }
-        if changes
-            .usage_guide_enabled
-            .is_some_and(|b| b != before.public.usage_guide_enabled)
-        {
-            fields.push("usage_guide_enabled");
-        }
-        if changes
-            .usage_guide_content_md
-            .as_ref()
-            .is_some_and(|s| s != &before.usage_guide_content_md)
-        {
-            fields.push("usage_guide_content_md");
-        }
         if !fields.is_empty() {
             sqlx::query("UPDATE panel_settings SET balance_low_notify_enabled=coalesce(?,balance_low_notify_enabled),balance_low_notify_threshold=coalesce(?,balance_low_notify_threshold),balance_low_notify_recharge_url=coalesce(?,balance_low_notify_recharge_url) WHERE singleton=1")
                 .bind(changes.balance_low_notify_enabled)
@@ -710,8 +667,16 @@ impl Store {
                         .await?;
                 }
             }
-            sqlx::query("UPDATE panel_settings SET site_name=coalesce(?,site_name),site_subtitle=coalesce(?,site_subtitle),backend_mode_enabled=coalesce(?,backend_mode_enabled), usage_guide_enabled=coalesce(?,usage_guide_enabled), guide_updated_at=CASE WHEN ? THEN strftime('%Y-%m-%dT%H:%M:%SZ','now') ELSE guide_updated_at END, usage_guide_content_md=coalesce(?,usage_guide_content_md) WHERE singleton=1")
-            .bind(&changes.site_name).bind(&changes.site_subtitle).bind(changes.backend_mode_enabled).bind(changes.usage_guide_enabled).bind(fields.contains(&"usage_guide_content_md")).bind(&changes.usage_guide_content_md).execute(&mut *tx).await?;
+            sqlx::query(
+                "UPDATE panel_settings SET site_name=coalesce(?,site_name),
+                 site_subtitle=coalesce(?,site_subtitle),
+                 backend_mode_enabled=coalesce(?,backend_mode_enabled) WHERE singleton=1",
+            )
+            .bind(&changes.site_name)
+            .bind(&changes.site_subtitle)
+            .bind(changes.backend_mode_enabled)
+            .execute(&mut *tx)
+            .await?;
             sqlx::query("INSERT INTO settings_changes(actor_user_id,changed_fields) VALUES(?,?)")
                 .bind(&who.id)
                 .bind(serde_json::to_string(&fields).map_err(|_| Error::Unavailable)?)
@@ -725,22 +690,5 @@ impl Store {
             self.13.notify_one();
         }
         Ok(result)
-    }
-    pub(super) async fn read_guide(&self, role: &str) -> Result<(String, String), Error> {
-        let (backend,enabled,content,updated):(bool,bool,Option<String>,Option<String>)=sqlx::query_as("SELECT backend_mode_enabled,usage_guide_enabled,CASE WHEN usage_guide_enabled THEN usage_guide_content_md END,guide_updated_at FROM panel_settings WHERE singleton=1").fetch_one(&self.0).await?;
-        if backend && role != "admin" {
-            return Err(Error::BackendOnly);
-        }
-        if !enabled {
-            return Err(if role == "admin" {
-                Error::GuideMissing
-            } else {
-                Error::FeatureDisabled
-            });
-        }
-        Ok((
-            content.unwrap_or_else(|| DEFAULT_GUIDE.into()),
-            updated.unwrap_or_default(),
-        ))
     }
 }

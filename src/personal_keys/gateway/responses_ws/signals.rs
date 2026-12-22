@@ -180,7 +180,7 @@ impl<'a> Signals<'a> {
             return Ok(false);
         }
         let advice =
-            super::super::recovery::Advice::read(status, self.json, self.capacity, headers);
+            super::super::recovery::read(status, self.json, self.capacity, headers);
         if account.platform == "openai" {
             let model_only = [
                 &self.json["error"],
@@ -203,14 +203,14 @@ impl<'a> Signals<'a> {
                 })
             });
             if model_only {
-                g.ws.transient.cool_model(
+                g.openai.ws.transient.cool_model(
                     &account.transient_key,
                     advice.after.map_or(60, |d| d.as_secs()),
                 );
                 return Ok(true);
             }
             if self.capacity {
-                g.ws.transient.capacity_failure(&account.id);
+                g.openai.ws.transient.capacity_failure(&account.id);
                 return Ok(false);
             }
             if advice.reason == super::super::recovery::Reason::Service {
@@ -241,7 +241,7 @@ impl<'a> Signals<'a> {
                 .and_then(|p| p.retries(status))
                 .is_none()
         {
-            g.ws.transient
+            g.openai.ws.transient
                 .fail(&account.transient_key, std::time::Instant::now());
         }
         Ok(disabled)

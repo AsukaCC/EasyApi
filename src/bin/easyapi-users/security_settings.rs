@@ -19,10 +19,9 @@ impl Stage {
         store: &Store,
         old: Option<&LessSafeKey>,
     ) -> Result<()> {
-        let [master, moderation, prompt] = Store::SECURITY_SETTINGS;
+        let [master, moderation] = Store::SECURITY_SETTINGS;
         let master = self.read_setting_value(master)?;
         let moderation = self.read_setting_value(moderation)?;
-        let prompt = self.read_setting_value(prompt)?;
         fn text(bytes: &[u8]) -> Result<Option<&str>> {
             match bytes {
                 b"\0" => Ok(None),
@@ -36,16 +35,12 @@ impl Stage {
         }
         let mut db = open_copy(path).await?;
         let audit = store
-            .import_security_settings(
-                &mut db,
-                [text(&master)?, text(&moderation)?, text(&prompt)?],
-                old,
-            )
+        .import_security_settings(&mut db, [text(&master)?, text(&moderation)?], old)
             .await?;
         anyhow::ensure!(
             !audit.pre_hash_check_enabled
                 || self
-                    .prompt_cache_audit
+                    .moderation_cache_audit
                     .as_ref()
                     .is_some_and(|a| a.redis_supplied),
             "configured moderation hash lookup requires the matching Redis snapshot (EASYAPI_LEGACY_REDIS_URL_FILE)"

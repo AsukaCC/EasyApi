@@ -1,4 +1,4 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidInput } from '@/components/liquid'
 import LoadingState from '@/components/common/LoadingState'
 import { ref, computed, watch, onUnmounted } from '@/ui/state'
 import { useI18n } from '@/i18n'
@@ -367,7 +367,7 @@ export default ui.view(
                         className="components-admin-group-group-rpmoverrides-modal__panel-5"
                       >
                         {
-                          <input
+                          <LiquidInput
                             {...ui.dom(
                               {
                                 'data-s-e695ee9e7': '',
@@ -448,7 +448,7 @@ export default ui.view(
                         className="components-admin-group-group-rpmoverrides-modal__panel-7"
                       >
                         {
-                          <input
+                          <LiquidInput
                             {...ui.dom(
                               {
                                 'data-s-e695ee9e7': '',
@@ -481,7 +481,7 @@ export default ui.view(
                           'data-s-e695ee9e7': '',
                           type: 'button',
                           className:
-                            'components-admin-group-group-rpmoverrides-modal__action-2 btn btn-primary',
+                            'components-admin-group-group-rpmoverrides-modal__action-2',
                           disabled:
                             !$.selectedUser ||
                             $.newRpm == null ||
@@ -721,7 +721,7 @@ export default ui.view(
                                             className="components-admin-group-group-rpmoverrides-modal__cell-5"
                                           >
                                             {
-                                              <input
+                                              <LiquidInput
                                                 {...ui.dom({
                                                   'data-s-e695ee9e7': '',
                                                   type: 'number',
@@ -839,7 +839,7 @@ export default ui.view(
                           'data-s-e695ee9e7': '',
                           variant: 'ghost',
                           type: 'button',
-                          className: 'components-admin-group-group-rpmoverrides-modal__action-6 btn btn-sm',
+                          size: 'sm', className: 'components-admin-group-group-rpmoverrides-modal__action-6',
                           onClick: $.handleClose,
                         })}
                       >
@@ -853,7 +853,7 @@ export default ui.view(
                           size: 'sm',
                           type: 'button',
                           className:
-                            'components-admin-group-group-rpmoverrides-modal__action-6 btn btn-primary btn-sm',
+                            'components-admin-group-group-rpmoverrides-modal__action-6',
                           disabled: $.saving,
                           onClick: $.handleSave,
                         })}

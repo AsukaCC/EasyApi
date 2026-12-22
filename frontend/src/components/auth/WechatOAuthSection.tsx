@@ -93,7 +93,7 @@ export default ui.view(
               variant: 'outline',
               type: 'button',
               disabled: $.buttonDisabled,
-              className: 'components-auth-wechat-oauth-section__action btn btn-secondary',
+              className: 'components-auth-wechat-oauth-section__action',
               onClick: $.startLogin,
             })}
           >

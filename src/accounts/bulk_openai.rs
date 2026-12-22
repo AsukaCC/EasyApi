@@ -1,7 +1,7 @@
 use super::{Error, Result, crypto, dto};
 use crate::auth::keys::Keys;
 use axum::http::StatusCode;
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 use sqlx::SqliteConnection;
 
 pub(super) const IGNORE_DEFAULT_TIER: &str = "openai_ignore_default_service_tier_downgrade";
@@ -67,78 +67,26 @@ pub(super) fn prepare_billing_flag(platform: &str, extra: &mut Option<dto::Objec
 
 #[derive(Default)]
 pub(super) struct Changes {
-    capabilities: Option<Value>,
-    mode: Option<Value>,
     long_context: Option<bool>,
-    integrity: Option<Value>,
-    ignore_default_tier: Option<bool>,
     reset: dto::Object,
 }
 impl Changes {
     pub fn decode(&mut self, field: &str, mut map: Map<String, Value>) -> Result<()> {
         if field == "credentials" {
-            if let Some(v) = map.remove(dto::OPENAI_CAPABILITIES) {
-                let invalid = || {
-                    Error::ProxyFailure(
-                        StatusCode::BAD_REQUEST,
-                        "OPENAI_ENDPOINT_CAPABILITIES_INVALID",
-                        "openai_capabilities must contain chat_completions, embeddings, or both",
-                    )
-                };
-                self.capabilities = Some(if v.is_null() {
-                    Value::Null
-                } else {
-                    let values = v.as_array().ok_or_else(invalid)?;
-                    let mut chat = false;
-                    let mut embeddings = false;
-                    for name in values {
-                        match name.as_str() {
-                            Some("chat_completions") => chat = true,
-                            Some("embeddings") => embeddings = true,
-                            _ => return Err(invalid()),
-                        }
-                    }
-                    match (chat, embeddings) {
-                        (true, true) => Value::Null,
-                        (true, false) => json!(["chat_completions"]),
-                        (false, true) => json!(["embeddings"]),
-                        (false, false) => return Err(invalid()),
-                    }
-                });
-            }
-        } else if let Some(v) = map.remove(MODE) {
-            self.mode = Some(match v.as_str() {
-                Some("auto") => Value::Null,
-                Some("force_responses" | "force_chat_completions") => v,
-                None if v.is_null() => Value::Null,
-                _ => {
-                    return Err(Error::ProxyFailure(
-                        StatusCode::BAD_REQUEST,
-                        "OPENAI_RESPONSES_MODE_INVALID",
-                        "openai_responses_mode must be auto, force_responses, force_chat_completions, or null",
-                    ));
-                }
-            });
+            map.remove(dto::OPENAI_CAPABILITIES);
+        } else {
+            map.remove(MODE);
+            map.remove(IGNORE_DEFAULT_TIER);
         }
         if field == "extra"
             && let Some(value) = map.remove(LONG_CONTEXT)
         {
             self.long_context = Some(billing_flag(&value)?);
         }
-        if field == "extra"
-            && let Some(value) = map.remove(IGNORE_DEFAULT_TIER)
-        {
-            self.ignore_default_tier = Some(
-                value
-                    .as_bool()
-                    .ok_or(Error::Bad("Invalid OpenAI tier setting"))?,
-            );
-        }
         if field == "extra" {
-            if map.contains_key(super::protection::INTEGRITY_MODE) {
-                super::protection::validate_integrity(Some(&map))
-                    .map_err(super::protection::invalid_integrity)?;
-                self.integrity = map.remove(super::protection::INTEGRITY_MODE);
+            super::retired_fields::discard(&mut map);
+            for key in super::openai_quota::options::RETIRED {
+                map.remove(key);
             }
             for key in super::openai_quota::options::KEYS {
                 if let Some(v) = map.remove(key) {
@@ -153,33 +101,7 @@ impl Changes {
     }
 
     pub fn requested(&self) -> bool {
-        self.integrity.is_some()
-            || self.capabilities.is_some()
-            || self.mode.is_some()
-            || self.long_context.is_some()
-            || self.ignore_default_tier.is_some()
-            || !self.reset.is_empty()
-    }
-
-    pub fn normalize(&mut self) -> Result<()> {
-        if self
-            .capabilities
-            .as_ref()
-            .and_then(Value::as_array)
-            .and_then(|v| v.first())
-            .and_then(Value::as_str)
-            == Some("embeddings")
-        {
-            if self.mode.as_ref().is_some_and(Value::is_string) {
-                return Err(Error::ProxyFailure(
-                    StatusCode::BAD_REQUEST,
-                    "OPENAI_RESPONSES_MODE_INVALID",
-                    "a forced Responses route requires the chat_completions endpoint capability",
-                ));
-            }
-            self.mode = Some(Value::Null);
-        }
-        Ok(())
+        self.long_context.is_some() || !self.reset.is_empty()
     }
 
     pub async fn apply(
@@ -197,31 +119,18 @@ impl Changes {
                 .ok_or_else(|| invalid("account does not exist"))?
                 .to_string();
             if let Some(&shadow) = seen.get(&id) {
-                inherited +=
-                    usize::from(shadow && self.long_context.is_some() && self.integrity.is_none());
+                inherited += usize::from(shadow && self.long_context.is_some());
                 continue;
             }
             let (platform,kind,shadow,envelope):(String,String,bool,Vec<u8>)=sqlx::query_as("SELECT a.platform,a.account_type,a.parent_account_id IS NOT NULL AND a.quota_dimension='spark',d.envelope FROM managed_upstream_accounts a JOIN upstream_account_data d ON a.id=d.account_id WHERE a.id=? AND a.deleted_at IS NULL")
                 .bind(&id).fetch_optional(&mut *db).await?.ok_or_else(||invalid("account does not exist"))?;
             seen.insert(id.clone(), shadow);
-            if self.integrity.is_some() && platform != "openai" {
-                return Err(invalid("request integrity requires an OpenAI account"));
-            }
             if self.long_context.is_some()
                 && (platform != "openai"
-                    || !matches!(kind.as_str(), "oauth" | "setup-token" | "apikey"))
+                    || !matches!(kind.as_str(), "oauth" | "setup-token"))
             {
                 return Err(invalid(
-                    "long-context billing requires an OpenAI OAuth, setup-token, or API-key account",
-                ));
-            }
-            if (self.capabilities.is_some()
-                || self.mode.is_some()
-                || self.ignore_default_tier.is_some())
-                && (platform != "openai" || kind != "apikey")
-            {
-                return Err(invalid(
-                    "endpoint capabilities and Responses routing require an OpenAI API-key account",
+                    "long-context billing requires an OpenAI OAuth or setup-token account",
                 ));
             }
             if shadow && !self.reset.is_empty() {
@@ -230,10 +139,8 @@ impl Changes {
                 ));
             }
             if shadow && self.long_context.is_some() {
-                if self.integrity.is_none() {
-                    inherited += 1;
-                    continue;
-                }
+                inherited += 1;
+                continue;
             }
             let mut private = crypto::open(keys, &id, &envelope)?;
             if !self.reset.is_empty() {
@@ -245,25 +152,6 @@ impl Changes {
                     &mut self.reset.clone(),
                 )?;
             }
-            if let Some(enabled) = self.ignore_default_tier {
-                if enabled && !custom_endpoint(&private.credentials) {
-                    return Err(invalid(
-                        "ignoring default tier requires a custom OpenAI API endpoint",
-                    ));
-                }
-                private
-                    .extra
-                    .get_or_insert_with(Map::new)
-                    .insert(IGNORE_DEFAULT_TIER.into(), enabled.into());
-            }
-            if let Some(mode) = &self.integrity {
-                let extra = private.extra.get_or_insert_with(Map::new);
-                if mode.is_null() {
-                    extra.remove(super::protection::INTEGRITY_MODE);
-                } else {
-                    extra.insert(super::protection::INTEGRITY_MODE.into(), mode.clone());
-                }
-            }
             if let Some(enabled) = self.long_context.filter(|_| !shadow) {
                 private
                     .extra
@@ -271,38 +159,16 @@ impl Changes {
                     .insert(LONG_CONTEXT.into(), enabled.into());
                 propagate(db, keys, &id, enabled).await?;
             }
-            let tag = if let Some(value) = &self.capabilities {
-                private
-                    .credentials
-                    .insert(dto::OPENAI_CAPABILITIES.into(), value.clone());
-                Some(crypto::credential_tag(
-                    keys,
-                    &platform,
-                    &kind,
-                    &private.credentials,
-                )?)
-            } else {
-                None
-            };
-            if let Some(value) = &self.mode {
-                if value.is_string() && !dto::supports_openai_text(&private.credentials) {
-                    return Err(invalid(
-                        "a forced Responses route requires the chat_completions endpoint capability",
-                    ));
-                }
-                private
-                    .extra
-                    .get_or_insert_with(Map::new)
-                    .insert(MODE.into(), value.clone());
-            }
             let sealed = crypto::seal(keys, &id, &private)?;
-            sqlx::query("UPDATE upstream_account_data SET envelope=?,credential_tag=coalesce(?,credential_tag) WHERE account_id=?").bind(sealed).bind(tag).bind(id).execute(&mut *db).await?;
+            sqlx::query("UPDATE upstream_account_data SET envelope=? WHERE account_id=?")
+                .bind(sealed)
+                .bind(id)
+                .execute(&mut *db)
+                .await?;
         }
         if inherited != 0
             && inherited == ids.len()
             && !other_fields
-            && self.mode.is_none()
-            && self.capabilities.is_none()
         {
             return Err(Error::ProxyFailure(
                 StatusCode::BAD_REQUEST,
@@ -347,7 +213,7 @@ fn tier_endpoint_must_be_custom_http() {
         ("https://relay.example/v1", true),
     ] {
         assert_eq!(
-            custom_endpoint(json!({"base_url":url}).as_object().unwrap()),
+            custom_endpoint(serde_json::json!({"base_url":url}).as_object().unwrap()),
             expected
         );
     }

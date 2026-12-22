@@ -1,4 +1,4 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidInput } from '@/components/liquid'
 import { ref, watch } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import { useAuthStore } from '@/stores/auth'
@@ -97,7 +97,7 @@ export default ui.view('ProfileEditForm', ['initialUsername', 'embedded'], [], [
                     </label>
                   }
                   {
-                    <input
+                    <LiquidInput
                       {...ui.dom(
                         {
                           id: 'username',
@@ -124,7 +124,7 @@ export default ui.view('ProfileEditForm', ['initialUsername', 'embedded'], [], [
                 <div className="components-user-profile-profile-edit-form__panel-2">
                   {
                     <LiquidButton
-                      {...ui.props({ type: 'submit', disabled: $.loading, className: 'btn btn-primary' })}
+                      {...ui.props({ type: 'submit', disabled: $.loading, className: '' })}
                     >
                       {ui.text($.loading ? $.t('profile.updating') : $.t('profile.updateProfile'))}
                     </LiquidButton>

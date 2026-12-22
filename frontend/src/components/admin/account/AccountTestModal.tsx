@@ -14,6 +14,15 @@ import './AccountTestModal.css'
 
 import * as ui from '@/ui/view'
 
+const TEXT_PROMPT_KEY = 'account-test:text-prompt'
+const IMAGE_PROMPT_KEY = 'account-test:image-prompt'
+const DEFAULT_TEXT_PROMPT = `在一个黑色的袋子里放有三种口味的糖果，每种糖果有两种不同的形状（圆形和五角星形，不同的形状靠手感可以分辨）。现已知不同口味的糖和不同形状的数量统计如下表。参赛者需要在活动前决定摸出的糖果数目，那么，最少取出多少个糖果才能保证手中同时拥有不同形状的苹果味和桃子味的糖？（同时手中有圆形苹果味匹配五角星桃子味糖果，或者有圆形桃子味匹配五角星苹果味糖果都满足要求）
+苹果味 桃子味 西瓜味
+圆形 7 9 8
+五角星形 7 6 4
+
+只输出最终结果的整数数值，不要附加单位、解释或标点。`
+
 export default ui.view('AccountTestModal', ['show', 'account'], ['onClose'], ['show'], (ctx) => {
   const { t } = useI18n()
   const { copyToClipboard } = useClipboard()
@@ -44,19 +53,21 @@ export default ui.view('AccountTestModal', ['show', 'account'], ['onClose'], ['s
   const errorMessage = ref('')
   const availableModels = ref<Awaited<ReturnType<typeof adminAPI.accounts.getAvailableModels>>>([])
   const selectedModelId = ref('')
-  const testPrompt = ref('')
-  const sharedPromptStorageKey = 'account-test:last-prompt'
-  function restoreTestPrompt() {
+  const textPrompt = ref(DEFAULT_TEXT_PROMPT)
+  const imagePrompt = ref('')
+  function restoreTestPrompt(key: string) {
     try {
-      return localStorage.getItem(sharedPromptStorageKey) || ''
+      return localStorage.getItem(key) || ''
     } catch {
       return ''
     }
   }
   function rememberTestPrompt() {
+    const key = supportsImageTest.value ? IMAGE_PROMPT_KEY : TEXT_PROMPT_KEY
+    const prompt = testPrompt.value.trim()
     try {
-      if (testPrompt.value.trim()) localStorage.setItem(sharedPromptStorageKey, testPrompt.value.trim())
-      else localStorage.removeItem(sharedPromptStorageKey)
+      if (prompt && prompt !== DEFAULT_TEXT_PROMPT) localStorage.setItem(key, prompt)
+      else localStorage.removeItem(key)
     } catch {
       /* Storage may be disabled by the browser. */
     }
@@ -74,13 +85,20 @@ export default ui.view('AccountTestModal', ['show', 'account'], ['onClose'], ['s
     { value: 'compact', label: t('admin.accounts.openai.testModeCompact') },
   ])
   const supportsImageTest = computed(() => selectedModelId.value.toLowerCase().startsWith('gpt-image-'))
+  const testPrompt = computed({
+    get: () => supportsImageTest.value ? imagePrompt.value : textPrompt.value,
+    set: (value: string) => {
+      if (supportsImageTest.value) imagePrompt.value = value
+      else textPrompt.value = value
+    },
+  })
   const promptInputLabel = computed(() =>
     supportsImageTest.value ? t('admin.accounts.imagePromptLabel') : t('admin.accounts.connectionTestPrompt'),
   )
   const promptInputPlaceholder = computed(() =>
     supportsImageTest.value
       ? t('admin.accounts.imagePromptPlaceholder')
-      : t('admin.accounts.connectionTestPromptPlaceholder'),
+      : DEFAULT_TEXT_PROMPT,
   )
   const promptInputHint = computed(() => (supportsImageTest.value ? t('admin.accounts.imageTestHint') : ''))
   const testModeSummary = computed(() =>
@@ -104,7 +122,8 @@ export default ui.view('AccountTestModal', ['show', 'account'], ['onClose'], ['s
       loadingModels.value = false
       resetState()
       if (!show || props.account?.platform !== 'openai') return
-      testPrompt.value = restoreTestPrompt()
+      textPrompt.value = restoreTestPrompt(TEXT_PROMPT_KEY) || DEFAULT_TEXT_PROMPT
+      imagePrompt.value = restoreTestPrompt(IMAGE_PROMPT_KEY)
       testMode.value = 'default'
       loadingModels.value = true
       try {
@@ -182,7 +201,7 @@ export default ui.view('AccountTestModal', ['show', 'account'], ['onClose'], ['s
     try {
       const requestBody = {
         model_id: selectedModelId.value,
-        prompt: testPrompt.value.trim(),
+        prompt: testPrompt.value.trim() || (supportsImageTest.value ? '' : DEFAULT_TEXT_PROMPT),
         mode: testMode.value,
       }
 
@@ -569,7 +588,7 @@ export default ui.view('AccountTestModal', ['show', 'account'], ['onClose'], ['s
                     placeholder: $.promptInputPlaceholder,
                     hint: $.promptInputHint,
                     disabled: $.status === 'connecting',
-                    rows: '3',
+                    rows: '7',
                     modelValue: $.testPrompt,
                     onUpdateModelValue: ($next: any) => {
                       $.testPrompt = $next

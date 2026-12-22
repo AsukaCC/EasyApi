@@ -1,4 +1,4 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidInput, LiquidTextarea } from '@/components/liquid'
 import { computed, onMounted, ref, watch } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import { adminAPI } from '@/api'
@@ -20,8 +20,6 @@ export default ui.view('EmailTemplateEditor', [], [], [], (_ctx) => {
     '{{verification_code}}',
     '{{expires_in_minutes}}',
     '{{reset_url}}',
-    '{{subscription_group}}',
-    '{{subscription_days}}',
     '{{expiry_time}}',
     '{{days_remaining}}',
     '{{current_balance}}',
@@ -125,16 +123,6 @@ export default ui.view('EmailTemplateEditor', [], [], [], (_ctx) => {
       timing: '用户添加并验证额外通知邮箱时发送。',
       categoryLabel: '认证安全',
     },
-    'subscription.purchase_success': {
-      label: '订阅开通成功',
-      timing: '订阅订单扣除平台积分并成功开通或续期后发送。',
-      categoryLabel: '订阅',
-    },
-    'subscription.expiry_reminder': {
-      label: '订阅到期提醒',
-      timing: '后台任务在订阅仍有效且距离到期剩余 7 天、3 天、1 天时各发送一次，可通过邮件设置中的开关关闭。',
-      categoryLabel: '订阅',
-    },
     'balance.low': {
       label: '积分不足提醒',
       timing: '用户平台积分低于全局或个人配置的提醒阈值时发送。',
@@ -189,17 +177,6 @@ export default ui.view('EmailTemplateEditor', [], [], [], (_ctx) => {
       label: 'Notification Email Verification',
       timing: 'Sent when a user adds and verifies an extra notification email address.',
       categoryLabel: 'Auth',
-    },
-    'subscription.purchase_success': {
-      label: 'Subscription Activated',
-      timing: 'Sent after platform points are deducted and the subscription is activated or extended.',
-      categoryLabel: 'Subscription',
-    },
-    'subscription.expiry_reminder': {
-      label: 'Subscription Expiry Reminder',
-      timing:
-        'Sent by the background job when an active subscription has 7, 3, or 1 day remaining. It can be disabled in Email settings.',
-      categoryLabel: 'Subscription',
     },
     'balance.low': {
       label: 'Low Points Alert',
@@ -277,7 +254,6 @@ export default ui.view('EmailTemplateEditor', [], [], [], (_ctx) => {
     if (!normalized) return localText('通知', 'Notification')
     const labels: Record<string, { zh: string; en: string }> = {
       auth: { zh: '认证安全', en: 'Auth' },
-      subscription: { zh: '订阅', en: 'Subscription' },
       billing: { zh: '计费', en: 'Billing' },
       admin: { zh: '管理告警', en: 'Admin' },
       risk_control: { zh: '风控', en: 'Risk Control' },
@@ -377,7 +353,7 @@ export default ui.view('EmailTemplateEditor', [], [], [], (_ctx) => {
     loadingList.value = true
     try {
       const response = await adminAPI.settings.getEmailTemplates()
-      eventOptions.value = response.events.map(normalizeEventOption)
+      eventOptions.value = response.events.map(normalizeEventOption).filter((option) => !option.value.startsWith('subscription.'))
       localeOptions.value = response.locales
       placeholders.value = response.placeholders || []
       initializingSelection.value = true
@@ -536,7 +512,7 @@ export default ui.view('EmailTemplateEditor', [], [], [], (_ctx) => {
                     variant: 'outline',
                     size: 'sm',
                     type: 'button',
-                    className: 'btn btn-secondary btn-sm',
+                    className: '',
                     disabled: $.loadingTemplate || $.previewing || !$.canPreview,
                     onClick: $.refreshPreview,
                   })}
@@ -554,7 +530,7 @@ export default ui.view('EmailTemplateEditor', [], [], [], (_ctx) => {
                     variant: 'outline',
                     size: 'sm',
                     type: 'button',
-                    className: 'btn btn-secondary btn-sm',
+                    className: '',
                     disabled: $.loadingTemplate || $.restoring || !$.selectedEvent || !$.selectedLocale,
                     onClick: $.restoreOfficial,
                   })}
@@ -571,7 +547,7 @@ export default ui.view('EmailTemplateEditor', [], [], [], (_ctx) => {
                   {...ui.props({
                     size: 'sm',
                     type: 'button',
-                    className: 'btn btn-primary btn-sm',
+                    className: '',
                     disabled: $.loadingTemplate || $.saving || !$.canSave,
                     onClick: $.saveTemplate,
                   })}
@@ -712,7 +688,7 @@ export default ui.view('EmailTemplateEditor', [], [], [], (_ctx) => {
                             </label>
                           }
                           {
-                            <input
+                            <LiquidInput
                               {...ui.dom(
                                 {
                                   id: 'email-template-subject',
@@ -744,7 +720,7 @@ export default ui.view('EmailTemplateEditor', [], [], [], (_ctx) => {
                             </label>
                           }
                           {
-                            <textarea
+                            <LiquidTextarea
                               {...ui.dom(
                                 {
                                   id: 'email-template-html',

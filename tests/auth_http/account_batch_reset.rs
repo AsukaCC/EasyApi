@@ -56,17 +56,12 @@ async fn batch_reset_requires_admin_and_decodes_the_original_array() {
     let token = admin["access_token"].as_str().unwrap();
     let member = login(&app, "b").await;
     let payload = Some(json!({"account_ids":["bad"]}));
-    for (jwt, status) in [
-        (None, 401),
-        (member["access_token"].as_str(), 403),
-        (Some(token), 423),
-    ] {
+    for (jwt, status) in [(None, 401), (member["access_token"].as_str(), 403)] {
         assert_eq!(
             api(&app, "POST", PATH, payload.clone(), jwt).await.0,
             status
         );
     }
-    admin_compliance::acknowledge_fixture(&app, Some(token)).await;
     for (body, message) in [
         ("", "Invalid request: EOF"),
         ("null", "account_ids is required"),
@@ -116,7 +111,7 @@ async fn batch_reset_requires_admin_and_decodes_the_original_array() {
     assert_eq!(events, 2);
     let conn = db.clone();
     let revoke = Body::from_stream(futures_util::stream::once(async move {
-        sqlx::query("DELETE FROM admin_compliance_receipts")
+        sqlx::query("UPDATE users SET role='user' WHERE id='a'")
             .execute(&conn)
             .await
             .unwrap();
@@ -124,7 +119,7 @@ async fn batch_reset_requires_admin_and_decodes_the_original_array() {
             br#"{"account_ids":["invalid"]}"#,
         ))
     }));
-    assert_eq!(raw(&app, token, revoke).await.0, 423);
+    assert_eq!(raw(&app, token, revoke).await.0, 401);
 }
 
 #[tokio::test]
@@ -223,7 +218,7 @@ async fn batch_reset_counts_each_input_and_rolls_back_only_the_failed_account() 
             .unwrap(),
         2
     );
-    sqlx::query("CREATE TRIGGER revoke_on_reset AFTER UPDATE OF status ON upstream_account_data BEGIN DELETE FROM admin_compliance_receipts; END").execute(&db).await.unwrap();
+    sqlx::query("CREATE TRIGGER revoke_on_reset AFTER UPDATE OF status ON upstream_account_data BEGIN UPDATE users SET role='user' WHERE id='a'; END").execute(&db).await.unwrap();
     assert_eq!(
         api(
             &app,
@@ -234,7 +229,7 @@ async fn batch_reset_counts_each_input_and_rolls_back_only_the_failed_account() 
         )
         .await
         .0,
-        423
+        401
     );
     assert_eq!(
         sqlx::query_scalar::<_, String>(

@@ -1,4 +1,5 @@
 import { LiquidButton } from '@/components/liquid'
+import { Dialog, DialogContent } from '@asukacc/liquid-sc/dialog'
 import { computed, onBeforeUnmount, watch } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import { marked } from 'marked'
@@ -79,27 +80,19 @@ export default ui.view('AnnouncementPopup', ['announcement', 'preview'], ['onClo
     renderedContent,
   })
   return () => (
-    <ui.Portal {...ui.props({ 'data-s-486b7f251': '', to: 'body' })}>
-      {
-        <ui.Transition {...ui.props({ 'data-s-486b7f251': '', name: 'popup-fade' })}>
-          {$.displayedAnnouncement ? (
-            <div
-              {...ui.dom({
-                'data-s-486b7f251': '',
-                className: 'announcement-popup modal-overlay',
-                role: 'dialog',
-                'aria-modal': 'true',
-                'aria-label': $.displayedAnnouncement.title,
-              })}
-            >
-              {
-                <div
-                  {...ui.dom({
-                    'data-s-486b7f251': '',
-                    className: 'announcement-popup__dialog modal-content modal-content--normal',
-                    onClick: ui.event(['stop'], () => {}),
-                  })}
-                >
+    <Dialog
+      open={Boolean($.displayedAnnouncement)}
+      onOpenChange={(open) => {
+        if (!open) $.handleDismiss()
+      }}
+    >
+      {$.displayedAnnouncement ? (
+        <DialogContent
+          data-s-486b7f251=""
+          showCloseButton={false}
+          aria-label={$.displayedAnnouncement.title}
+          className="announcement-popup__dialog p-0 overflow-hidden sm:max-w-xl"
+        >
                   {
                     <header data-s-486b7f251="" className="announcement-popup__header">
                       {
@@ -179,7 +172,7 @@ export default ui.view('AnnouncementPopup', ['announcement', 'preview'], ['onClo
                           {...ui.props({
                             'data-s-486b7f251': '',
                             'data-testid': 'announcement-popup-dismiss',
-                            className: 'btn btn-primary announcement-popup__confirm',
+                            className: 'announcement-popup__confirm',
                             onClick: $.handleDismiss,
                           })}
                         >
@@ -197,12 +190,8 @@ export default ui.view('AnnouncementPopup', ['announcement', 'preview'], ['onClo
                       }
                     </footer>
                   }
-                </div>
-              }
-            </div>
-          ) : null}
-        </ui.Transition>
-      }
-    </ui.Portal>
+        </DialogContent>
+      ) : null}
+    </Dialog>
   )
 })

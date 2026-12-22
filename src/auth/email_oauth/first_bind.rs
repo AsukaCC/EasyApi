@@ -1,6 +1,5 @@
 use crate::{
     Store,
-    subscription_defaults::{self, Source},
     wallet::Amount,
 };
 use chrono_tz::Tz;
@@ -32,7 +31,7 @@ pub(in crate::auth) async fn apply(
     tx: &mut Transaction<'_, Sqlite>,
     owner: &str,
     provider: &str,
-    zone: Tz,
+    _zone: Tz,
 ) -> Result<(), sqlx::Error> {
     let now =
         chrono::DateTime::<chrono::Utc>::from(std::time::SystemTime::now()).timestamp_micros();
@@ -62,22 +61,6 @@ pub(in crate::auth) async fn apply(
             .bind(owner)
             .execute(&mut **tx)
             .await?;
-    }
-    for item in plan.subscriptions.as_array().into_iter().flatten() {
-        let group = item["group_id"]
-            .as_str()
-            .ok_or_else(|| sqlx::Error::Protocol("missing default group".into()))?;
-        let days = item["validity_days"]
-            .as_i64()
-            .ok_or_else(|| sqlx::Error::Protocol("missing subscription validity".into()))?;
-        let result =
-            subscription_defaults::grant(tx, owner, group, days, zone, Source::FirstBind(provider))
-                .await?;
-        if !matches!(result, "direct" | "pending" | "reused") {
-            return Err(sqlx::Error::Protocol(
-                "first bind subscription rejected".into(),
-            ));
-        }
     }
     Ok(())
 }

@@ -1,3 +1,4 @@
+import { LiquidBadge } from '@/components/liquid'
 import LoadingState from '@/components/common/LoadingState'
 import { ref, watch } from '@/ui/state'
 import { useI18n } from '@/i18n'
@@ -57,13 +58,13 @@ export default ui.view('UserErrorDetailModal', ['show', 'errorId'], ['onUpdateSh
     }
   }
 
-  function statusClass(code: number) {
-    if (code >= 500) return 'badge-danger'
-    if (code === 429) return 'badge-warning'
-    return 'badge-gray'
+  function statusVariant(code: number): 'destructive' | 'warning' | 'secondary' {
+    if (code >= 500) return 'destructive'
+    if (code === 429) return 'warning'
+    return 'secondary'
   }
 
-  const $ = ui.bindings({ t, emit, loading, loadError, formatDateTime, detail, statusClass })
+  const $ = ui.bindings({ t, emit, loading, loadError, formatDateTime, detail, statusVariant })
   return () => (
     <BaseDialog
       {...ui.props({
@@ -143,9 +144,9 @@ export default ui.view('UserErrorDetailModal', ['show', 'errorId'], ['onUpdateSh
                   {
                     <p className="components-user-user-error-detail-modal__description-2">
                       {
-                        <span {...ui.dom({ className: ['badge', $.statusClass($.detail.status_code)] })}>
+                        <LiquidBadge size="sm" variant={$.statusVariant($.detail.status_code)}>
                           {ui.text($.detail.status_code || '-')}
-                        </span>
+                        </LiquidBadge>
                       }
                     </p>
                   }

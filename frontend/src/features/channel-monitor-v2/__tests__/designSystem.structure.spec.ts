@@ -15,10 +15,10 @@ describe('channel-monitor-v2 design system structure', () => {
     expect(src).toContain('page-header')
     expect(src).toContain('page-title')
     expect(src).toContain(' card')
-    expect(src).toContain('btn btn-secondary')
+    expect(src).toContain('LiquidButton')
     expect(src).toContain(' tab ')
     expect(src).toContain('tab-active')
-    expect(src).toContain('badge badge-warning')
+    expect(src).toContain('LiquidBadge')
     // Compact single-row toolbar
     expect(src).toContain('monitor-toolbar')
     expect(src).toContain('clearFilters')
@@ -82,7 +82,7 @@ describe('channel-monitor-v2 design system structure', () => {
   it('MonitorSettingsPanel uses page-header, card, btn-primary, tabs', () => {
     const src = read('features/channel-monitor-v2/MonitorSettingsPanel.tsx')
     expect(src).toContain('page-header')
-    expect(src).toContain('btn btn-primary')
+    expect(src).toContain('LiquidButton')
     expect(src).toContain(' card')
     expect(src).toContain('tab-active')
     expect(src).toContain('features-channel-monitor-v2-monitor-settings-panel__panel-12')

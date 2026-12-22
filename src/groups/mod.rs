@@ -1,9 +1,7 @@
 mod admin;
 mod admin_config;
 pub(crate) use admin_config::{DisplayPrice, matched as matched_price};
-mod plaza;
 pub(crate) use admin_config::{Dispatch as MessagesDispatch, Pricing as ModelPricing, UnitPrices};
-pub(crate) use plaza::plaza_groups;
 pub(crate) use repo::available_channel_groups;
 mod candidates;
 mod delete;
@@ -12,8 +10,35 @@ pub(crate) use dto::{video_family, video_resolution};
 mod discount_window;
 mod duplicate;
 mod dynamic_usage;
-/// A full form also sends disabled switches and default prices. Those are not
-/// new dispatch policies. Unknown or non-default fields still fail closed.
+const RETIRED_GROUP_FIELDS: &[&str] = &[
+    "max_reasoning_effort",
+    "max_reasoning_effort_over_limit",
+    "reasoning_effort_mappings",
+    "codex_models_manifest_config",
+    "long_context_pricing_enabled",
+    "require_oauth_only",
+    "require_privacy_set",
+    "image_count_billing",
+    "image_rate_independent",
+    "image_rate_multiplier",
+    "image_price_1k",
+    "image_price_2k",
+    "image_price_4k",
+    "web_search_price_per_call",
+    "model_pricing",
+    "profit_control_enabled",
+    "profit_min_margin",
+    "profit_safety_buffer",
+];
+
+fn remove_retired_fields(config: &mut Value) -> Result<()> {
+    let fields = config.as_object_mut().ok_or(Error::Data)?;
+    for key in RETIRED_GROUP_FIELDS {
+        fields.remove(*key);
+    }
+    Ok(())
+}
+
 pub(crate) fn basic_text_config(cfg: &serde_json::Map<String, Value>) -> bool {
     static DEFAULTS: std::sync::LazyLock<Value> = std::sync::LazyLock::new(|| {
         let defaults: dto::Config = serde_json::from_value(json!({})).expect("group defaults");
@@ -21,19 +46,15 @@ pub(crate) fn basic_text_config(cfg: &serde_json::Map<String, Value>) -> bool {
     });
     cfg.iter().all(|(k, v)| match k.as_str() {
         "dynamic_rate_rules" | "rpm_limit" | "daily_limit_usd" | "weekly_limit_usd"
-        | "monthly_limit_usd" => true,
+        | "monthly_limit_usd" | "color" => true,
+        // Older groups can still carry these keys until their next edit.
+        key if RETIRED_GROUP_FIELDS.contains(&key) => true,
         // Live admission and per-minute pricing apply only to realtime sessions.
         "allow_live" => v.is_boolean(),
         "audio_realtime_price_per_min" => {
             v.is_null()
                 || v.as_number()
                     .is_some_and(|n| fixed::units(n.as_str(), 8).is_ok_and(|price| price >= 0))
-        }
-        // Standalone Codex search is billed per successful call.
-        "web_search_price_per_call" => {
-            v.is_null()
-                || v.as_number()
-                    .is_some_and(|n| fixed::units(n.as_str(), 8).is_ok())
         }
         _ => DEFAULTS.get(k) == Some(v),
     })
@@ -79,28 +100,10 @@ mod live_capability;
 pub(crate) use live_capability::unavailable_reason as live_unavailable_reason;
 mod locale;
 mod reasoning;
-pub(crate) use locale::localized_name;
-pub(crate) use reasoning::Policy as ReasoningPolicy;
 pub(crate) use reasoning::effort as normalized_effort;
 mod overrides;
 mod rates;
-pub(crate) async fn current_tier(
-    db: &mut sqlx::SqliteConnection,
-    owner: &str,
-    now: chrono::DateTime<chrono_tz::Tz>,
-) -> Option<(String, i64)> {
-    let profile = rates::profile(db, owner, now).await.ok()?;
-    sqlx::query_as("SELECT id,sort_order+1 FROM user_level_tiers WHERE rule_id=? AND sort_order=?")
-        .bind(profile.rule)
-        .bind(profile.order)
-        .fetch_optional(db)
-        .await
-        .ok()
-        .flatten()
-}
-pub(crate) use rates::{
-    FrozenDiscount, Profile as RateProfile, profile as rate_profile, profile_since, spend_since,
-};
+pub(crate) use rates::{FrozenDiscount, Profile as RateProfile, profile as rate_profile};
 pub(crate) async fn message_rate(
     db: &mut sqlx::SqliteConnection,
     user: &str,
@@ -138,7 +141,6 @@ pub(crate) use rates::Discounts;
 pub(crate) struct RatePlan {
     pub eligible: std::sync::Arc<Discounts>,
     pub group_e4: i64,
-    pub level_e4: i64,
     pub base_e8: i64,
     pub discount: Option<FrozenDiscount>,
 }
@@ -203,23 +205,18 @@ pub(crate) async fn rate_plan_for_profile(
         "SELECT rate_units,coalesce(json_extract(config,'$.dynamic_rate_rules'),'[]') FROM groups WHERE id=?",
     ).bind(group).fetch_one(&mut *db).await?;
     let rules: Vec<dto::Discount> = serde_json::from_str(&raw)?;
-    let level_e4 = profile.level;
-    let base_e8 = group_e4.checked_mul(level_e4).ok_or(Error::Data)?;
-    let mut eligible = if base_e8 > 0 || inspect_free_group {
+    let base_e8 = group_e4.checked_mul(10_000).ok_or(Error::Data)?;
+    let eligible = if base_e8 > 0 || inspect_free_group {
         profile
             .eligible_discounts(db, user, group, &rules, now, scope)
             .await?
     } else {
         Discounts::default()
     };
-    for rule in eligible.0.values_mut().filter(|r| !r.apply_user_multiplier) {
-        rule.dynamic_base_e8 = Some(group_e4.checked_mul(10_000).ok_or(Error::Data)?);
-    }
     let discount = eligible.select(requested_model).cloned();
     Ok(RatePlan {
         eligible: std::sync::Arc::new(eligible),
         group_e4,
-        level_e4,
         base_e8,
         discount,
     })
@@ -258,32 +255,18 @@ pub fn legacy_group_display(row: &serde_json::Value) -> anyhow::Result<(i64, Str
     for d in &mut config.dynamic_rate_rules {
         d.project_legacy();
     }
-    let mut stored = serde_json::to_value(&config)?;
-    for (row, rule) in stored["dynamic_rate_rules"]
-        .as_array_mut()
-        .context("invalid dynamic rules")?
-        .iter_mut()
-        .zip(config.dynamic_rate_rules)
-    {
-        // Store even an empty list to distinguish a verified source from an older projection.
-        row["levels"] = json!(rule.levels.unwrap_or_default());
-    }
-    Ok((rate, serde_json::to_string(&stored)?))
+    Ok((rate, serde_json::to_string(&config)?))
 }
 
 #[cfg(feature = "legacy-postgres")]
 pub fn legacy_group_admin_config(row: &serde_json::Value) -> anyhow::Result<String> {
     use anyhow::Context;
-    // The two nullable fields must be present in the source schema, even if NULL.
     anyhow::ensure!(
-        row.get("model_routing").is_some() && row.get("model_pricing").is_some(),
+        row.get("model_routing").is_some(),
         "unsupported operator group schema"
     );
     let config: admin_config::Config =
         serde_json::from_value(row.clone()).context("unsupported operator group configuration")?;
-    config
-        .validate()
-        .map_err(|_| anyhow::anyhow!("invalid operator group pricing"))?;
     Ok(serde_json::to_string(&config)?)
 }
 
@@ -307,10 +290,6 @@ use serde_json::{Value, json};
 pub(crate) fn router(store: Store, zone: chrono_tz::Tz) -> Router {
     user_router(store.clone(), zone).merge(
         Router::new()
-            .route(
-                "/api/v1/user/level",
-                get(move |s, u| level_dashboard(s, u, zone)),
-            )
             .route(
                 "/api/v1/user/dynamic-rate-offers",
                 get(move |s, u| dynamic_offers(s, u, zone)),
@@ -365,7 +344,6 @@ pub(crate) fn user_router(store: Store, zone: chrono_tz::Tz) -> Router {
 }
 #[derive(Debug)]
 pub(crate) enum Error {
-    Levels,
     Data,
     BadSort,
     BadId,
@@ -376,7 +354,6 @@ pub(crate) enum Error {
     UpdateService,
     BadUpdate(&'static str),
     InvalidLocale(String),
-    ReasoningPolicy(&'static str, String),
     Policy(&'static str, &'static str),
     NameConflict,
     KeyConflict,
@@ -447,17 +424,9 @@ impl IntoResponse for Error {
                 StatusCode::BAD_REQUEST,
                 json!({"code":400,"message":message,"reason":"INVALID_GROUP_I18N"}),
             ),
-            Self::ReasoningPolicy(reason, message) => (
-                StatusCode::BAD_REQUEST,
-                json!({"code":400,"message":message,"reason":reason}),
-            ),
             Self::NameConflict => (
                 StatusCode::CONFLICT,
                 json!({"code":409,"reason":"GROUP_EXISTS","message":"group name already exists"}),
-            ),
-            Self::Levels => (
-                StatusCode::SERVICE_UNAVAILABLE,
-                json!({"code":503,"reason":"USER_LEVEL_RULES_UNAVAILABLE","message":"user level rule service unavailable"}),
             ),
             Self::RoutesIncomplete => (
                 StatusCode::SERVICE_UNAVAILABLE,
@@ -516,14 +485,6 @@ async fn user_rates(
     zone: chrono_tz::Tz,
 ) -> Result<Response> {
     Ok(success(repo::read(&store, &s.id, None, zone).await?))
-}
-
-async fn level_dashboard(
-    State(store): State<Store>,
-    s: Subject,
-    zone: chrono_tz::Tz,
-) -> Result<Response> {
-    Ok(success(repo::dashboard(&store, &s.id, zone).await?))
 }
 
 async fn dynamic_offers(

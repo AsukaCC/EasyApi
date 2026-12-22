@@ -7,6 +7,18 @@ export const EXPIRY_DANGER_DAYS = 3
 export const daysUntil = (iso: string): number =>
   Math.ceil((new Date(iso).getTime() - Date.now()) / 86400000)
 
+// 倒计时徽章的 LiquidBadge variant(无紧迫状态时返回 null,以普通中性文案展示)。
+export function proxyExpiryBadgeVariant(
+  expiresAt: string | null,
+  status?: string,
+): 'destructive' | 'warning' | null {
+  if (status === 'expired') return 'destructive'
+  const d = expiresAt ? daysUntil(expiresAt) : Infinity
+  if (d <= EXPIRY_DANGER_DAYS) return 'destructive'
+  if (d <= EXPIRY_WARN_DAYS) return 'warning'
+  return null
+}
+
 // 倒计时徽章的 CSS class(纯函数,无 i18n 依赖)。
 export function proxyExpiryBadgeClass(expiresAt: string | null, status?: string): string {
   if (status === 'expired') return 'badge badge-danger'

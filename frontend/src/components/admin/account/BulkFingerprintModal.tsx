@@ -11,6 +11,8 @@ import {
   getFingerprintModels,
   getFingerprintSchedule,
   setFingerprintSchedule,
+  startModelFingerprint,
+  type ModelFingerprintSnapshot,
   type FingerprintKey,
   type FingerprintModel,
   type FingerprintProtocol,
@@ -20,12 +22,18 @@ import './BulkFingerprintModal.css'
 
 import * as ui from '@/ui/view'
 
-export default ui.view('BulkFingerprintModal', ['targets'], ['onClose', 'onSaved'], [], (ctx) => {
+const scheduleModes = ['enable', 'disable'] as const
+
+export default ui.view('BulkFingerprintModal', ['targets', 'action'], ['onClose', 'onSaved', 'onUpdate'], [], (ctx) => {
   type Target = { id: string; name: string }
-  const props = ctx.inputs<{ targets: Target[] }>()
-  const emit = ctx.events<{ close: []; saved: [ids: string[]] }>()
+  const props = ctx.inputs<{ targets: Target[]; action: 'schedule' | 'run' }>()
+  const emit = ctx.events<{
+    close: []
+    saved: [ids: string[]]
+    update: [accountId: string, snapshot: ModelFingerprintSnapshot]
+  }>()
   const { t } = useI18n()
-  const mode = ref<'enable' | 'disable'>('enable')
+  const mode = ref<'run' | 'enable' | 'disable'>(props.action === 'run' ? 'run' : 'enable')
   const reference = ref(props.targets[0]?.id || '')
   const keys = ref<FingerprintKey[]>([])
   const keyId = ref('')
@@ -68,7 +76,7 @@ export default ui.view('BulkFingerprintModal', ['targets'], ['onClose', 'onSaved
       !results.value.length &&
       props.targets.length > 0 &&
       (mode.value === 'disable' ||
-        (validFrequency.value && keyId.value && modelId.value && !loadingKeys.value && !loadingModels.value)),
+        ((mode.value === 'run' || validFrequency.value) && keyId.value && modelId.value && !loadingKeys.value && !loadingModels.value)),
   )
   const errors = computed(() => ({
     UNSUPPORTED_FINGERPRINT_ACCOUNT: t('admin.accounts.fingerprint.unsupportedAccount'),
@@ -147,13 +155,18 @@ export default ui.view('BulkFingerprintModal', ['targets'], ['onClose', 'onSaved
         reasoning_effort: effort.value,
       },
     }
-    // The regular schedule endpoint validates the key, group, protocol and model for each account.
+    const immediate = mode.value === 'run'
+    const fallback = t(immediate ? 'admin.accounts.fingerprint.startFailed' : 'admin.accounts.fingerprint.scheduleFailed')
     const queue = props.targets.values()
     const saved: string[] = []
     async function worker() {
       for (const target of queue) {
         try {
-          if (schedule.enabled) {
+          if (immediate) {
+            const { model_id, ...options } = schedule.options
+            const snapshot = await startModelFingerprint(target.id, model_id, options)
+            emit('update', target.id, snapshot)
+          } else if (schedule.enabled) {
             await setFingerprintSchedule(target.id, schedule)
           } else {
             const current = await getFingerprintSchedule(target.id)
@@ -165,7 +178,7 @@ export default ui.view('BulkFingerprintModal', ['targets'], ['onClose', 'onSaved
           failures.value++
           results.value.push({
             ...target,
-            error: extractApiErrorMessage(err, t('admin.accounts.fingerprint.scheduleFailed'), errors.value),
+            error: extractApiErrorMessage(err, fallback, errors.value),
           })
         }
       }
@@ -214,7 +227,7 @@ export default ui.view('BulkFingerprintModal', ['targets'], ['onClose', 'onSaved
       {...ui.props({
         'data-s-5565bf56c': '',
         show: true,
-        title: $.t('admin.accounts.fingerprint.bulk.title'),
+        title: $.t($.mode === 'run' ? 'admin.accounts.fingerprint.bulk.title' : 'admin.accounts.fingerprint.bulk.settings'),
         width: 'normal',
         showCloseButton: !$.saving,
         closeOnEscape: !$.saving,
@@ -229,7 +242,7 @@ export default ui.view('BulkFingerprintModal', ['targets'], ['onClose', 'onSaved
                     'data-s-5565bf56c': '',
                     variant: 'outline',
                     type: 'button',
-                    className: 'btn btn-secondary',
+                    className: '',
                     disabled: $.saving,
                     onClick: $.close,
                   })}
@@ -242,7 +255,7 @@ export default ui.view('BulkFingerprintModal', ['targets'], ['onClose', 'onSaved
                   {...ui.props({
                     'data-s-5565bf56c': '',
                     type: 'button',
-                    className: 'btn btn-primary',
+                    className: '',
                     disabled: !$.canApply,
                     onClick: $.apply,
                   })}
@@ -250,7 +263,7 @@ export default ui.view('BulkFingerprintModal', ['targets'], ['onClose', 'onSaved
                   {ui.text(
                     $.saving
                       ? $.t('common.loading')
-                      : $.t('admin.accounts.fingerprint.bulk.apply', {
+                      : $.t($.mode === 'run' ? 'admin.accounts.fingerprint.bulk.submit' : 'admin.accounts.fingerprint.bulk.apply', {
                           count: ctx.props.targets.length,
                         }),
                   )}
@@ -274,65 +287,29 @@ export default ui.view('BulkFingerprintModal', ['targets'], ['onClose', 'onSaved
           }
           {!$.results.length && !$.saving ? (
             <>
-              {
-                <div data-s-5565bf56c="" className="modes">
-                  {
-                    <label data-s-5565bf56c="">
-                      {
-                        <input
-                          {...ui.dom(
-                            { 'data-s-5565bf56c': '', type: 'radio', value: 'enable' },
-                            ui.control(
-                              'input',
-                              'radio',
-                              $.mode,
-                              ($next: any) => {
-                                $.mode = $next
-                              },
-                              [],
-                              'enable',
-                            ),
-                          )}
-                        />
-                      }{' '}
-                      {ui.text($.t('admin.accounts.fingerprint.bulk.enable'))}
-                    </label>
-                  }
-                  {
-                    <label data-s-5565bf56c="">
-                      {
-                        <input
-                          {...ui.dom(
-                            { 'data-s-5565bf56c': '', type: 'radio', value: 'disable' },
-                            ui.control(
-                              'input',
-                              'radio',
-                              $.mode,
-                              ($next: any) => {
-                                $.mode = $next
-                              },
-                              [],
-                              'disable',
-                            ),
-                          )}
-                        />
-                      }{' '}
-                      {ui.text($.t('admin.accounts.fingerprint.bulk.disable'))}
-                    </label>
-                  }
+              {$.mode !== 'run' && (
+                <div className="flex flex-wrap gap-2">
+                  {scheduleModes.map(option => (
+                    <LiquidButton key={option} type="button" size="sm"
+                      variant={$.mode === option ? 'default' : 'outline'}
+                      aria-pressed={$.mode === option}
+                      onClick={() => { mode.value = option }}>
+                      {t('admin.accounts.fingerprint.bulk.' + option)}
+                    </LiquidButton>
+                  ))}
                 </div>
-              }
+              )}
               {$.mode === 'disable' ? (
                 <p data-s-5565bf56c="" className="input-hint">
                   {ui.text($.t('admin.accounts.fingerprint.bulk.keepOptions'))}
                 </p>
               ) : (
                 <>
-                  {
+                  {$.mode === 'enable' && (
                     <p data-s-5565bf56c="" className="input-hint">
                       {ui.text($.t('admin.accounts.fingerprint.bulk.hint'))}
                     </p>
-                  }
+                  )}
                   {
                     <label data-s-5565bf56c="" className="input-label">
                       {ui.text($.t('admin.accounts.fingerprint.bulk.reference'))}
@@ -438,7 +415,7 @@ export default ui.view('BulkFingerprintModal', ['targets'], ['onClose', 'onSaved
                       {...ui.props({
                         'data-s-5565bf56c': '',
                         type: 'button',
-                        className: 'btn btn-secondary btn-sm',
+                        variant: 'outline', size: 'sm', className: '',
                         onClick: () => {
                           $.keyError ? $.keyRetry++ : $.modelRetry++
                         },
@@ -465,7 +442,7 @@ export default ui.view('BulkFingerprintModal', ['targets'], ['onClose', 'onSaved
                       })}
                     />
                   }
-                  {
+                  {$.mode === 'enable' && (
                     <FingerprintScheduleWindow
                       {...ui.props({
                         'data-s-5565bf56c': '',
@@ -485,8 +462,8 @@ export default ui.view('BulkFingerprintModal', ['targets'], ['onClose', 'onSaved
                         },
                       })}
                     />
-                  }
-                  {!$.validFrequency ? (
+                  )}
+                  {$.mode === 'enable' && !$.validFrequency ? (
                     <p data-s-5565bf56c="" role="alert">
                       {ui.text(
                         $.t('admin.accounts.fingerprint.invalidFrequency', {
@@ -508,7 +485,7 @@ export default ui.view('BulkFingerprintModal', ['targets'], ['onClose', 'onSaved
               {
                 <p data-s-5565bf56c="" role="status">
                   {ui.text(
-                    $.t('admin.accounts.fingerprint.bulk.progress', {
+                    $.t($.mode === 'run' ? 'admin.accounts.fingerprint.bulk.submission' : 'admin.accounts.fingerprint.bulk.progress', {
                       success: $.results.length - $.failures,
                       failed: $.failures,
                       total: ctx.props.targets.length,
@@ -530,7 +507,7 @@ export default ui.view('BulkFingerprintModal', ['targets'], ['onClose', 'onSaved
                     >
                       {ui.text(row.name)}
                       {' · '}
-                      {ui.text(row.error || $.t('admin.accounts.fingerprint.bulk.done'))}
+                      {ui.text(row.error || $.t($.mode === 'run' ? 'admin.accounts.fingerprint.bulk.submitted' : 'admin.accounts.fingerprint.bulk.done'))}
                     </li>
                   ))}
                 </ul>

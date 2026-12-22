@@ -1,10 +1,11 @@
 @use 'mixins' as *;
 
+@layer components {
 /* ============================================================
-   1. 按钮基础与体系规范 (Button System)
+   1. 按钮基础与体系规范 (Button System - 仅作用于非 liquid-sc 遗留元素)
    ============================================================ */
-.button,
-.btn {
+.button:not([data-slot]),
+.btn:not([data-slot]) {
   @include glass-interactive;
   display: inline-flex;
   align-items: center;
@@ -40,8 +41,8 @@
   }
 }
 
-.button--primary,
-.btn-primary {
+.button--primary:not([data-slot]),
+.btn-primary:not([data-slot]) {
   @include glass-interactive(
     var(--glass-tint-brand),
     var(--glass-blur-thin),
@@ -75,8 +76,8 @@
   }
 }
 
-.button--danger,
-.btn-danger {
+.button--danger:not([data-slot]),
+.btn-danger:not([data-slot]) {
   @include glass-interactive(
     var(--glass-tint-danger),
     var(--glass-blur-thin),
@@ -97,7 +98,7 @@
   }
 }
 
-.btn-success {
+.btn-success:not([data-slot]) {
   @include glass-interactive(
     var(--glass-tint-success),
     var(--glass-blur-thin),
@@ -118,7 +119,7 @@
   }
 }
 
-.btn-warning {
+.btn-warning:not([data-slot]) {
   @include glass-interactive(
     var(--glass-tint-warning),
     var(--glass-blur-thin),
@@ -139,7 +140,7 @@
   }
 }
 
-.btn-outline-danger {
+.btn-outline-danger:not([data-slot]) {
   position: relative;
   isolation: isolate;
   border: 1px solid rgba(239, 68, 68, 0.45);
@@ -196,35 +197,35 @@
 .btn-airwallex { @include glass-interactive(var(--glass-tint-airwallex), var(--glass-blur-thin), var(--glass-tint-airwallex), var(--glass-blur-thin-hover)); }
 
 // 按钮尺寸阶梯
-.btn-xs {
+.btn-xs:not([data-slot]) {
   min-height: 1.75rem;
   padding: 0.25rem 0.625rem;
   border-radius: var(--radius-sm);
   font-size: var(--font-size-xs);
 }
 
-.btn-sm {
+.btn-sm:not([data-slot]) {
   min-height: 2rem;
   padding: 0.3125rem 0.75rem;
   border-radius: var(--radius-md);
   font-size: var(--font-size-xs);
 }
 
-.btn-md {
+.btn-md:not([data-slot]) {
   min-height: 2.5rem;
   padding: 0.5rem 1rem;
   border-radius: var(--radius-lg);
   font-size: var(--type-control-size);
 }
 
-.btn-lg {
+.btn-lg:not([data-slot]) {
   min-height: 3rem;
   padding: 0.75rem 1.5rem;
   border-radius: var(--radius-xl);
   font-size: var(--font-size-base);
 }
 
-.btn-icon {
+.btn-icon:not([data-slot]) {
   min-height: 2.5rem;
   width: 2.5rem;
   padding: 0;
@@ -234,8 +235,8 @@
 /* ============================================================
    2. 输入框与表单系统 (Form Controls & Inputs)
    ============================================================ */
-.form-control,
-.input {
+.form-control:not([data-slot]),
+.input:not([data-slot]) {
   width: 100%;
   min-height: 2.5rem;
   padding: 0.5rem 0.875rem;
@@ -370,7 +371,7 @@
 /* ============================================================
    4. 徽章系统 (Badges & Chips)
    ============================================================ */
-.badge {
+.badge:not([data-slot]) {
   display: inline-flex;
   align-items: center;
   gap: 0.25rem;
@@ -539,44 +540,6 @@
   transition: width 300ms ease;
 }
 
-.switch {
-  position: relative;
-  width: 2.75rem;
-  height: 1.5rem;
-  border-radius: 999px;
-  border: 1px solid var(--glass-border);
-  background: var(--glass-bg-interactive);
-  box-shadow: var(--glass-shadow);
-  -webkit-backdrop-filter: blur(var(--glass-blur-xs)) saturate(var(--glass-saturate));
-  backdrop-filter: blur(var(--glass-blur-xs)) saturate(var(--glass-saturate));
-  cursor: pointer;
-  transition: background-color 200ms ease;
-}
-
-.switch-active {
-  border-color: var(--glass-border-active);
-  background: var(--glass-tint-brand);
-}
-
-.switch-thumb {
-  position: absolute;
-  top: 0.125rem;
-  left: 0.125rem;
-  width: 1.25rem;
-  height: 1.25rem;
-  border-radius: 999px;
-  border: 1px solid var(--glass-border-hover);
-  background: var(--glass-bg-thick);
-  box-shadow: var(--shadow-sm);
-  -webkit-backdrop-filter: blur(var(--glass-blur-xs)) saturate(var(--glass-saturate));
-  backdrop-filter: blur(var(--glass-blur-xs)) saturate(var(--glass-saturate));
-  transition: transform 200ms ease;
-}
-
-.switch-active .switch-thumb {
-  transform: translateX(1.25rem);
-}
-
 // ============ 代码块 ============
 .code-block {
   overflow-x: auto;
@@ -661,19 +624,6 @@
 .status-text--accent { color: #8b5cf6; }
 .status-text--neutral { color: var(--color-text-tertiary); }
 
-.toggle-track--on {
-  border-color: var(--glass-border-active);
-  background-color: var(--glass-tint-brand);
-}
-
-.toggle-thumb--on {
-  transform: translateX(1.25rem);
-}
-
-.toggle-thumb--off {
-  transform: translateX(0);
-}
-
 .filter-multi-select__value--wide {
   max-width: 11rem;
 }
@@ -684,3 +634,4 @@
 
 .payment-logo--alipay { background-color: #00aeef; }
 .payment-logo--wechat { background-color: #2bb741; }
+}

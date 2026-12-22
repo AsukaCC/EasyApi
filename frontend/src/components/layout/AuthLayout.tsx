@@ -15,9 +15,6 @@ export default ui.view('AuthLayout', [], [], [], (ctx) => {
   const siteLogo = computed(() =>
     sanitizeUrl(appStore.siteLogo || '', { allowRelative: true, allowDataUrl: true }),
   )
-  const siteSubtitle = computed(
-    () => appStore.cachedPublicSettings?.site_subtitle || t('common.defaultSiteSubtitle'),
-  )
   const settingsLoaded = computed(() => appStore.publicSettingsLoaded)
 
   const currentYear = computed(() => new Date().getFullYear())
@@ -26,7 +23,7 @@ export default ui.view('AuthLayout', [], [], [], (ctx) => {
     appStore.fetchPublicSettings()
   })
 
-  const $ = ui.bindings({ siteLogo, siteName, siteSubtitle, settingsLoaded, currentYear, t })
+  const $ = ui.bindings({ siteLogo, siteName, settingsLoaded, currentYear, t })
   return () => (
     <main data-s-5dc3bd480="" className="auth-layout">
       {
@@ -47,7 +44,6 @@ export default ui.view('AuthLayout', [], [], [], (ctx) => {
                     />
                   }
                   {<h1 data-s-5dc3bd480="">{ui.text($.siteName)}</h1>}
-                  {<p data-s-5dc3bd480="">{ui.text($.siteSubtitle)}</p>}
                 </>
               ) : null}
             </header>

@@ -288,7 +288,7 @@ impl Job {
                         .await
                         .map_err(|_| Stop::Failed("preparation_failed"))?;
                 }
-                if !account.can_sample() || account.protected() || !self.same_account(&account) {
+                if !account.can_sample() || !self.same_account(&account) {
                     return Err(Stop::Failed("preparation_failed"));
                 }
                 let mut reason = account.reason(&self.store, &self.account, at);

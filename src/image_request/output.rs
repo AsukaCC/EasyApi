@@ -240,9 +240,9 @@ impl ImageOutput {
         .finish(input, 0)
     }
 
-    pub fn from_json(reply: &Value, requested: u64, input: &str, count_billing: bool) -> Self {
+    pub fn from_json(reply: &Value, requested: u64, input: &str) -> Self {
         let mut counter = ImageCounter::default();
         counter.json(reply);
-        counter.finish(input, if count_billing { 1 } else { requested })
+        counter.finish(input, requested)
     }
 }

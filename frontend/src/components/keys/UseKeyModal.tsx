@@ -697,7 +697,7 @@ ${codexOptions.value.subagentModel?.trim() ? `default_subagent_model = ${JSON.st
                       onClick: () => {
                         $.emit('close')
                       },
-                      className: 'btn btn-secondary',
+                      className: '',
                     })}
                   >
                     {ui.text($.t('common.close'))}
@@ -983,7 +983,7 @@ ${codexOptions.value.subagentModel?.trim() ? `default_subagent_model = ${JSON.st
                             {...ui.props({
                               variant: 'outline',
                               type: 'button',
-                              className: 'btn btn-secondary',
+                              className: '',
                               onClick: $.loadCatalog,
                             })}
                           >

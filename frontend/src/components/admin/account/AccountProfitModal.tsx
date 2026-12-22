@@ -7,6 +7,7 @@ import BaseDialog from '@/components/common/BaseDialog'
 import LoadingState from '@/components/common/LoadingState'
 import D3LineChart from '@/components/charts/d3/D3LineChart'
 import { adminAPI } from '@/api/admin'
+import type { AccountProfitRange } from '@/api/admin/accounts'
 import { extractApiErrorMessage } from '@/utils/apiError'
 import { formatDateTime, formatNumber, formatPoints, formatUSD } from '@/utils/format'
 import { useThemeColors } from '@/composables/useThemeColors'
@@ -22,10 +23,10 @@ import './AccountProfitModal.css'
 
 import * as ui from '@/ui/view'
 
-export default ui.view('AccountProfitModal', ['show', 'account'], ['onClose'], ['show'], (ctx) => {
-  type ProfitRange = '7d' | '30d' | '90d' | 'all' | 'custom'
+export default ui.view('AccountProfitModal', ['show', 'account', 'period'], ['onClose'], ['show'], (ctx) => {
+  type ProfitRange = AccountProfitRange | '7d' | '90d' | 'custom'
 
-  const props = ctx.inputs<{ show: boolean; account: AccountProfitListItem | null }>()
+  const props = ctx.inputs<{ show: boolean; account: AccountProfitListItem | null; period: AccountProfitRange }>()
   const emit = ctx.events<{ (e: 'close'): void }>()
   const { t } = useI18n()
   const themeColors = useThemeColors()
@@ -34,17 +35,18 @@ export default ui.view('AccountProfitModal', ['show', 'account'], ['onClose'], [
   const stats = ref<AccountProfitResponse | null>(null)
   const historyRows = ref<AccountProfitDailyRecord[]>([])
   const historyPage = ref(1)
-  const selectedRange = ref<ProfitRange>('30d')
+  const selectedRange = ref<ProfitRange>(props.period)
   const customFrom = ref('')
   const customTo = ref('')
   let loadRequestId = 0
   let activeController: AbortController | null = null
 
   const rangeOptions = computed(() => [
+    { value: 'week' as const, label: t('admin.accounts.profit.week') },
     { value: '7d' as const, label: t('admin.accounts.profit.range7d') },
-    { value: '30d' as const, label: t('admin.accounts.profit.range30d') },
+    { value: 'period_30d' as const, label: t('admin.accounts.profit.range30d') },
     { value: '90d' as const, label: t('admin.accounts.profit.range90d') },
-    { value: 'all' as const, label: t('admin.accounts.profit.rangeAll') },
+    { value: 'lifetime' as const, label: t('admin.accounts.profit.rangeAll') },
     { value: 'custom' as const, label: t('admin.accounts.profit.rangeCustom') },
   ])
 
@@ -56,10 +58,10 @@ export default ui.view('AccountProfitModal', ['show', 'account'], ['onClose'], [
     const current = stats.value
     if (!current) return []
     return [
-      { key: 'period_7d', label: t('admin.accounts.profit.period7d'), value: current.period_7d },
+      { key: 'week', label: t('admin.accounts.profit.week'), value: current.week },
       { key: 'period_30d', label: t('admin.accounts.profit.period30d'), value: current.period_30d },
       { key: 'lifetime', label: t('admin.accounts.profit.lifetime'), value: current.lifetime },
-    ]
+    ].filter(item => item.key === props.period)
   })
 
   const chartRows = computed(() => [...historyRows.value].sort((a, b) => a.date.localeCompare(b.date)))
@@ -80,15 +82,6 @@ export default ui.view('AccountProfitModal', ['show', 'account'], ['onClose'], [
         data: chartRows.value.map((row) => row.cost_usd),
         borderColor: '#b45309',
         backgroundColor: '#b4530912',
-        fill: false,
-        tension: 0.25,
-        pointRadius: 2,
-      },
-      {
-        label: t('admin.accounts.profit.profit'),
-        data: chartRows.value.map((row) => row.profit_points),
-        borderColor: '#2563eb',
-        backgroundColor: '#2563eb12',
         fill: false,
         tension: 0.25,
         pointRadius: 2,
@@ -149,8 +142,6 @@ export default ui.view('AccountProfitModal', ['show', 'account'], ['onClose'], [
               return `${item.dataset.label}: ${formatUSD(row.cost_usd)}`
             if (item.dataset.label === t('admin.accounts.profit.revenuePoints'))
               return `${item.dataset.label}: ${formatPoints(row.revenue_points)}`
-            if (item.dataset.label === t('admin.accounts.profit.profit'))
-              return `${item.dataset.label}: ${formatPoints(row.profit_points)}`
             if (item.dataset.label === t('admin.accounts.profit.tokens'))
               return `${item.dataset.label}: ${formatNumber(row.tokens)}`
             return `${item.dataset.label}: ${formatNumber(row.requests)}`
@@ -187,11 +178,9 @@ export default ui.view('AccountProfitModal', ['show', 'account'], ['onClose'], [
   }
 
   function rangeFrom(): string | undefined {
-    if (selectedRange.value === 'all') {
-      return props.account ? dateOnly(new Date(props.account.created_at)) : undefined
-    }
     if (selectedRange.value === 'custom') return customFrom.value || undefined
-    const days = selectedRange.value === '7d' ? 7 : selectedRange.value === '90d' ? 90 : 30
+    if (selectedRange.value !== '7d' && selectedRange.value !== '90d') return undefined
+    const days = selectedRange.value === '7d' ? 7 : 90
     const date = new Date()
     date.setDate(date.getDate() - days + 1)
     return dateOnly(date)
@@ -212,12 +201,14 @@ export default ui.view('AccountProfitModal', ['show', 'account'], ['onClose'], [
     activeController = controller
     const requestId = ++loadRequestId
     const accountId = props.account.id
+    const range = selectedRange.value
     loading.value = true
     error.value = ''
     try {
       const response = await adminAPI.accounts.getProfit(
         accountId,
         {
+          period: range === 'week' || range === 'period_30d' || range === 'lifetime' ? range : undefined,
           from: rangeFrom(),
           to: rangeTo(),
           page,
@@ -277,6 +268,7 @@ export default ui.view('AccountProfitModal', ['show', 'account'], ['onClose'], [
     ([visible]) => {
       if (!visible) {
         activeController?.abort()
+        selectedRange.value = props.period
         loadRequestId += 1
         loading.value = false
         return
@@ -300,6 +292,8 @@ export default ui.view('AccountProfitModal', ['show', 'account'], ['onClose'], [
     },
     { immediate: true },
   )
+
+  watch(() => props.period, period => { selectedRange.value = period })
 
   onBeforeUnmount(() => {
     activeController?.abort()
@@ -376,13 +370,6 @@ export default ui.view('AccountProfitModal', ['show', 'account'], ['onClose'], [
               {
                 <div data-s-cfa157364="" className="account-profit-modal__unit">
                   {<span data-s-cfa157364="">{ui.text($.t('admin.accounts.profit.unitHint'))}</span>}
-                  {$.stats && $.stats.subscription_cost_points != null ? (
-                    <span data-s-cfa157364="" className="account-profit-modal__subscription-cost">
-                      {ui.text($.t('admin.accounts.profit.subscriptionCost'))}
-                      {': '}
-                      {ui.text($.formatPoints($.stats.subscription_cost_points))}
-                    </span>
-                  ) : null}
                 </div>
               }
             </div>
@@ -440,34 +427,6 @@ export default ui.view('AccountProfitModal', ['show', 'account'], ['onClose'], [
                               }
                             </div>
                           }
-                          {period.value.subscription_cost_points != null ? (
-                            <div data-s-cfa157364="">
-                              {
-                                <span data-s-cfa157364="">
-                                  {ui.text($.t('admin.accounts.profit.subscriptionCost'))}
-                                </span>
-                              }
-                              {
-                                <strong data-s-cfa157364="" className="is-subscription-cost">
-                                  {ui.text($.formatPoints(period.value.subscription_cost_points))}
-                                </strong>
-                              }
-                            </div>
-                          ) : null}
-                          {
-                            <div data-s-cfa157364="">
-                              {
-                                <span data-s-cfa157364="">
-                                  {ui.text($.t('admin.accounts.profit.profit'))}
-                                </span>
-                              }
-                              {
-                                <strong data-s-cfa157364="" className="is-profit">
-                                  {ui.text($.formatPoints(period.value.profit_points))}
-                                </strong>
-                              }
-                            </div>
-                          }
                           {
                             <div data-s-cfa157364="">
                               {
@@ -498,15 +457,6 @@ export default ui.view('AccountProfitModal', ['show', 'account'], ['onClose'], [
                           }
                         </div>
                       }
-                      {period.key === 'period_30d' && period.value.subscription_cost_points != null ? (
-                        <p data-s-cfa157364="" className="account-profit-modal__formula">
-                          {ui.text(
-                            $.t('admin.accounts.profit.period30dProfitFormula', {
-                              cost: $.formatPoints(period.value.subscription_cost_points),
-                            }),
-                          )}
-                        </p>
-                      ) : null}
                     </section>
                   ))}
                 </div>
@@ -516,11 +466,6 @@ export default ui.view('AccountProfitModal', ['show', 'account'], ['onClose'], [
                   {
                     <div data-s-cfa157364="">
                       {<h4 data-s-cfa157364="">{ui.text($.t('admin.accounts.profit.dailyChart'))}</h4>}
-                      {
-                        <span data-s-cfa157364="">
-                          {ui.text($.t('admin.accounts.profit.dailyChartHint'))}
-                        </span>
-                      }
                     </div>
                   }
                   {
@@ -643,7 +588,6 @@ export default ui.view('AccountProfitModal', ['show', 'account'], ['onClose'], [
                   {
                     <div data-s-cfa157364="">
                       {<h4 data-s-cfa157364="">{ui.text($.t('admin.accounts.profit.history'))}</h4>}
-                      {<span data-s-cfa157364="">{ui.text($.t('admin.accounts.profit.historyHint'))}</span>}
                     </div>
                   }
                   {
@@ -680,7 +624,6 @@ export default ui.view('AccountProfitModal', ['show', 'account'], ['onClose'], [
                                   {ui.text($.t('admin.accounts.profit.upstreamCost'))}
                                 </th>
                               }
-                              {<th data-s-cfa157364="">{ui.text($.t('admin.accounts.profit.profit'))}</th>}
                               {<th data-s-cfa157364="">{ui.text($.t('admin.accounts.profit.tokens'))}</th>}
                               {<th data-s-cfa157364="">{ui.text($.t('admin.accounts.profit.requests'))}</th>}
                             </tr>
@@ -700,11 +643,6 @@ export default ui.view('AccountProfitModal', ['show', 'account'], ['onClose'], [
                               {
                                 <td data-s-cfa157364="" className="is-cost">
                                   {ui.text($.formatUSD(row.cost_usd))}
-                                </td>
-                              }
-                              {
-                                <td data-s-cfa157364="" className="is-profit">
-                                  {ui.text($.formatPoints(row.profit_points))}
                                 </td>
                               }
                               {

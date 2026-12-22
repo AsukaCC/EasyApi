@@ -1,4 +1,4 @@
-//! Image workbench jobs. The queue and ownership survive process restarts.
+//! Asynchronous image API jobs. The queue and ownership survive process restarts.
 //! Only signed requests or explicitly published image outputs leave the service.
 #[cfg(feature = "legacy-postgres")]
 mod legacy;
@@ -185,7 +185,6 @@ async fn validate(
         .check(
             g,
             endpoint.path(),
-            "http",
             &parsed.model,
             crate::settings::risk_control::Body::Images(&parsed),
         )
@@ -243,7 +242,7 @@ async fn create(g: &Gateway, req: Request) -> Result<Response> {
     if !allowed {
         return Err(super::super::responses_ws::image_intent::denied());
     }
-    let _permit = g
+    let _permit = g.openai
         .dispatch
         .slots
         .clone()
@@ -332,7 +331,7 @@ async fn manage(g: &Gateway, id: &str, req: Request) -> Result<Response> {
         return Err(offline());
     }
     let storage = Artifacts::current(&g.store).await.map_err(|_| offline())?;
-    let _permit = g
+    let _permit = g.openai
         .dispatch
         .slots
         .clone()

@@ -1,5 +1,5 @@
 import { shallowRef as handleRef } from '@/ui/state'
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidSwitch, LiquidInput, LiquidTextarea, LiquidCheckboxField, LiquidRadioField } from '@/components/liquid'
 import LiquidTextField from '@/components/common/LiquidTextField'
 import RegistrationEmailBlacklistEditor from '@/components/admin/settings/RegistrationEmailBlacklistEditor'
 import OpenCodeUsageSettings from '@/components/admin/OpenCodeUsageSettings'
@@ -21,7 +21,6 @@ import {
   SCHEDULING_THRESHOLD_PLATFORMS,
   defaultWeChatConnectScopesForMode,
   deriveWeChatConnectStoredMode,
-  normalizeDefaultSubscriptionSettings,
   resolveWeChatConnectModeCapabilities,
 } from '@/api/admin/settings'
 import type {
@@ -30,7 +29,6 @@ import type {
   CodexOutboundDiagnostics,
   SystemSettings,
   UpdateSettingsRequest,
-  DefaultSubscriptionSetting,
   DefaultPlatformQuotasMap,
   OpenAIFastPolicyRule,
   OpenAITTFTMode,
@@ -39,17 +37,15 @@ import type {
   WebSearchProviderConfig,
   WebSearchTestResult,
 } from '@/api/admin/settings'
-import type { UserLevelRule } from '@/api/admin/users'
-import type { AdminGroup, LoginAgreementDocument, NotifyEmailEntry, Proxy } from '@/types'
+import type { NotifyEmailEntry, Proxy } from '@/types'
 import type { ProviderInstance, RechargeBonusTier } from '@/types/payment'
 import AppLayout from '@/components/layout/AppLayout'
+import AdminPageLayout from '@/components/layout/AdminPageLayout'
 import Icon from '@/components/icons/Icon'
 import Select from '@/components/common/Select'
 import ConfirmDialog from '@/components/common/ConfirmDialog'
 import PaymentProviderList from '@/components/payment/PaymentProviderList'
 import PaymentProviderDialog from '@/components/payment/PaymentProviderDialog'
-import GroupBadge from '@/components/common/GroupBadge'
-import GroupOptionItem from '@/components/common/GroupOptionItem'
 import Toggle from '@/components/common/Toggle'
 import ProxySelector from '@/components/common/ProxySelector'
 import ImageUpload from '@/components/common/ImageUpload'
@@ -115,12 +111,10 @@ export default ui.view('SettingsView', [], [], [], (ctx) => {
   )
 
   type SettingsTab =
-    'general' | 'agreement' | 'features' | 'security' | 'users' | 'gateway' | 'payment' | 'email' | 'backup'
+    'general' | 'features' | 'security' | 'users' | 'gateway' | 'payment' | 'email' | 'backup'
   type SettingsSection =
     | 'platform'
-    | 'feature-channel-monitor'
     | 'feature-affiliate'
-    | 'compliance'
     | 'access'
     | 'gateway'
     | 'payment'
@@ -129,9 +123,7 @@ export default ui.view('SettingsView', [], [], [], (ctx) => {
   const route = useRoute()
   const settingsSectionTabs: Record<SettingsSection, SettingsTab[]> = {
     platform: ['general'],
-    'feature-channel-monitor': ['features'],
     'feature-affiliate': ['features'],
-    compliance: ['agreement'],
     access: ['security', 'users'],
     gateway: ['gateway'],
     payment: ['payment'],
@@ -142,19 +134,14 @@ export default ui.view('SettingsView', [], [], [], (ctx) => {
     return raw && raw in settingsSectionTabs ? (raw as SettingsSection) : 'platform'
   })
   const visibleSettingsTabs = computed(() => settingsSectionTabs[settingsSection.value])
-  const directory = [
-    { key: 'platform', path: '/admin/settings/platform', topics: ['site', 'layout'] },
-    { key: 'access', path: '/admin/settings/access', topics: ['registration', 'login', 'defaults', 'keys'] },
-    { key: 'compliance', path: '/admin/settings/compliance', topics: ['agreement', 'documents'] },
-    {
-      key: 'gateway',
-      path: '/admin/settings/gateway',
-      topics: ['scheduling', 'forwarding', 'cooldown', 'policies'],
-    },
-    { key: 'payment', path: '/admin/orders/settings', topics: ['channels', 'rates', 'orders', 'display'] },
-    { key: 'operations', path: '/admin/settings/operations', topics: ['mail', 'notices', 'backup'] },
-  ]
-  const topics = computed(() => directory.find((entry) => entry.key === settingsSection.value)?.topics ?? [])
+  const sectionTopics: Partial<Record<SettingsSection, string[]>> = {
+    platform: ['site', 'layout'],
+    access: ['registration', 'login', 'defaults', 'keys'],
+    gateway: ['scheduling', 'forwarding', 'cooldown', 'policies'],
+    payment: ['channels', 'rates', 'orders', 'display'],
+    operations: ['mail', 'notices', 'backup'],
+  }
+  const topics = computed(() => sectionTopics[settingsSection.value] ?? [])
   const activeTopic = ref('')
   watch(
     settingsSection,
@@ -170,7 +157,7 @@ export default ui.view('SettingsView', [], [], [], (ctx) => {
   }
 
   function isFeatureSettingsCard(
-    feature: 'channel-monitor' | 'available-channels' | 'risk-control' | 'affiliate',
+    feature: 'risk-control' | 'affiliate',
   ): boolean {
     return settingsSection.value === `feature-${feature}`
   }
@@ -190,14 +177,9 @@ export default ui.view('SettingsView', [], [], [], (ctx) => {
       'hide_ccs_import_button',
       'table_default_page_size',
       'table_page_size_options',
-      'custom_menu_items',
       'custom_endpoints',
       'backend_mode_enabled',
       'allow_user_view_error_requests',
-    ]),
-    'feature-channel-monitor': new Set([
-      'channel_monitor_hide_throughput',
-      'channel_monitor_hide_user_ranking',
     ]),
     'feature-affiliate': new Set([
       'affiliate_rebate_rate',
@@ -211,12 +193,6 @@ export default ui.view('SettingsView', [], [], [], (ctx) => {
       'affiliate_invitee_binding_reward_points',
       'affiliate_invitee_binding_reward_validity_days',
       'affiliate_admin_recharge_enabled',
-    ]),
-    compliance: new Set([
-      'login_agreement_enabled',
-      'login_agreement_mode',
-      'login_agreement_updated_at',
-      'login_agreement_documents',
     ]),
     access: new Set([
       'registration_enabled',
@@ -236,8 +212,6 @@ export default ui.view('SettingsView', [], [], [], (ctx) => {
       'bonus_balance_default_validity_days',
       'default_concurrency',
       'default_user_rpm_limit',
-      'default_subscriptions',
-      'default_user_level_rule_ids',
       'default_platform_quotas',
       'force_email_on_third_party_signup',
       'api_key_acl_trust_forwarded_ip',
@@ -370,7 +344,6 @@ export default ui.view('SettingsView', [], [], [], (ctx) => {
       'payment_order_timeout_minutes',
       'payment_max_pending_orders',
       'payment_enabled_types',
-      'payment_balance_disabled',
       'payment_recharge_bonus_tiers',
       'payment_recharge_fee_rate',
       'payment_refund_fee_rate',
@@ -402,7 +375,6 @@ export default ui.view('SettingsView', [], [], [], (ctx) => {
       'balance_low_notify_enabled',
       'balance_low_notify_threshold',
       'balance_low_notify_recharge_url',
-      'subscription_expiry_notify_enabled',
       'account_quota_notify_enabled',
       'account_quota_notify_emails',
     ]),
@@ -459,9 +431,6 @@ export default ui.view('SettingsView', [], [], [], (ctx) => {
   const adminApiKeyMasked = ref('')
   const adminApiKeyOperating = ref(false)
   const newAdminApiKey = ref('')
-  const subscriptionGroups = ref<AdminGroup[]>([])
-  const levelRules = ref<UserLevelRule[]>([])
-  const levelRulesLoading = ref(false)
 
   // Upstream billing probe state
   const upstreamBillingProbeLoading = ref(true)
@@ -552,45 +521,6 @@ export default ui.view('SettingsView', [], [], [], (ctx) => {
   const tablePageSizeMin = 5
   const tablePageSizeMax = 1000
   const tablePageSizeDefault = 20
-
-  function defaultLoginAgreementDocuments(): LoginAgreementDocument[] {
-    return [
-      {
-        id: 'terms',
-        title: localText('服务条款', 'Terms of Service'),
-        content_md: '',
-      },
-      {
-        id: 'usage-policy',
-        title: localText('使用政策', 'Usage Policy'),
-        content_md: '',
-      },
-      {
-        id: 'supported-regions',
-        title: localText('支持的国家和地区', 'Supported Countries and Regions'),
-        content_md: '',
-      },
-      {
-        id: 'service-specific-terms',
-        title: localText('服务特定条款', 'Service-Specific Terms'),
-        content_md: '',
-      },
-    ]
-  }
-
-  function normalizeLoginAgreementDocumentId(raw: string): string {
-    return raw
-      .trim()
-      .toLowerCase()
-      .replace(/[^a-z0-9_-]+/g, '-')
-      .replace(/[-_]{2,}/g, '-')
-      .replace(/^[-_]+|[-_]+$/g, '')
-  }
-
-  function loginAgreementRoutePath(doc: LoginAgreementDocument, index: number): string {
-    const id = normalizeLoginAgreementDocumentId(doc.id || doc.title) || `doc-${index + 1}`
-    return `/legal/${id}`
-  }
 
   type ClaudeOAuthSystemPromptPreset = 'billing' | 'system' | 'expansion' | 'custom'
 
@@ -908,16 +838,6 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
     syncClaudeOAuthSystemPromptBlocksFormField()
   }
 
-  interface DefaultSubscriptionGroupOption {
-    value: string
-    label: string
-    description: string | null
-    platform: AdminGroup['platform']
-    subscriptionType: AdminGroup['subscription_type']
-    rate: number
-    [key: string]: unknown
-  }
-
   interface EditableRechargeBonusTier {
     threshold_cny: string
     bonus_percent: string
@@ -928,12 +848,13 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
     | 'wechat_connect_open_enabled'
     | 'wechat_connect_mp_enabled'
     | 'wechat_connect_mobile_enabled'
+    | 'custom_menu_items'
+    | 'channel_monitor_enabled'
+    | 'channel_monitor_user_visible'
+    | 'channel_monitor_default_interval_seconds'
     | 'payment_recharge_bonus_tiers'
   > & {
     /** Form always binds a concrete boolean (SystemSettings marks this optional). */
-    channel_monitor_hide_throughput: boolean
-    channel_monitor_show_quota: boolean
-    channel_monitor_hide_user_ranking: boolean
     smtp_password: string
     turnstile_secret_key: string
     tencent_captcha_app_secret_key: string
@@ -993,10 +914,6 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
     session_binding_enabled: false,
     step_up_enabled: false,
     audit_log_retention_days: 180,
-    login_agreement_enabled: false,
-    login_agreement_mode: 'modal',
-    login_agreement_updated_at: '2026-03-31',
-    login_agreement_documents: defaultLoginAgreementDocuments(),
     default_balance: 0,
     bonus_balance_default_validity_days: 90,
     default_platform_quotas: normalizePlatformQuotasMap() as DefaultPlatformQuotasMap,
@@ -1013,14 +930,12 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
     affiliate_invitee_binding_reward_points: 0,
     affiliate_invitee_binding_reward_validity_days: 90,
     default_concurrency: 1,
-    default_subscriptions: [],
-    default_user_level_rule_ids: [],
     force_email_on_third_party_signup: false,
     default_user_rpm_limit: 0,
     site_name: 'EasySub2api',
     theme_accent: '#0a84ff',
     site_logo: '',
-    site_subtitle: 'Subscription to API Conversion Platform',
+    site_subtitle: 'Pay-as-you-go API Platform',
     api_base_url: '',
     contact_info: '',
     doc_url: '',
@@ -1042,12 +957,8 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
     payment_daily_limit: 50000,
     payment_max_pending_orders: 3,
     payment_order_timeout_minutes: 30,
-    payment_balance_disabled: false,
-    subscription_enabled: true,
-    site_billing_mode: 'recharge_and_subscription',
     payment_balance_recharge_multiplier: 1,
     payment_recharge_bonus_tiers: [],
-    payment_subscription_usd_to_cny_rate: 0,
     payment_recharge_fee_rate: 0,
     payment_refund_fee_rate: 3,
     payment_enabled_types: [],
@@ -1065,14 +976,6 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
     payment_alipay_mobile_precreate_deep_link: false,
     table_default_page_size: tablePageSizeDefault,
     table_page_size_options: [10, 20, 50, 100],
-    custom_menu_items: [] as Array<{
-      id: string
-      label: string
-      icon_svg: string
-      url: string
-      visibility: 'user' | 'admin'
-      sort_order: number
-    }>,
     custom_endpoints: [] as Array<{
       name: string
       endpoint: string
@@ -1241,32 +1144,15 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
     codex_cli_only_whitelist: '',
     codex_cli_only_allow_app_server_clients: false,
     codex_cli_only_engine_fingerprint_signals: '',
-    // 余额、订阅到期与账号限额通知
+    // 余额与账号限额通知
     balance_low_notify_enabled: false,
     balance_low_notify_threshold: 0,
     balance_low_notify_recharge_url: '',
-    subscription_expiry_notify_enabled: true,
     account_quota_notify_enabled: false,
     account_quota_notify_emails: [] as NotifyEmailEntry[],
-    // Channel Monitor feature switch
-    channel_monitor_enabled: true,
-    channel_monitor_user_visible: true,
-    channel_monitor_mode: 'v2' as 'v1' | 'v2',
-    channel_monitor_default_interval_seconds: 60,
-    channel_monitor_hide_throughput: false,
-    channel_monitor_show_quota: false,
-    channel_monitor_hide_user_ranking: false,
     // Available Channels feature switch
     available_channels_enabled: false,
     available_channels_user_visible: false,
-    // Model Plaza feature switches + description
-    model_plaza_enabled: false,
-    model_plaza_user_visible: false,
-    model_plaza_require_auth: false,
-    model_plaza_description: '',
-    usage_guide_enabled: false,
-    image_workbench_enabled: false,
-    usage_guide_content_md: '',
     // Affiliate (邀请返利) feature switch
     affiliate_enabled: false,
     affiliate_user_visible: false,
@@ -1620,17 +1506,6 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
     }
   }
 
-  const defaultSubscriptionGroupOptions = computed<DefaultSubscriptionGroupOption[]>(() =>
-    subscriptionGroups.value.map((group) => ({
-      value: group.id,
-      label: group.name,
-      description: group.description,
-      platform: group.platform,
-      subscriptionType: group.subscription_type,
-      rate: group.rate_multiplier,
-    })),
-  )
-
   const registrationEmailSuffixWhitelistSeparatorKeys = new Set([' ', ',', '，', 'Enter', 'Tab'])
 
   function removeRegistrationEmailSuffixWhitelistTag(suffix: string) {
@@ -1933,39 +1808,6 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
     await copyToClipboard(url, t('admin.settings.oidc.redirectUrlSetAndCopied'))
   }
 
-  // Custom menu item management
-  function addMenuItem() {
-    form.custom_menu_items.push({
-      id: '',
-      label: '',
-      icon_svg: '',
-      url: '',
-      visibility: 'user',
-      sort_order: form.custom_menu_items.length,
-    })
-  }
-
-  function removeMenuItem(index: number) {
-    form.custom_menu_items.splice(index, 1)
-    // Re-index sort_order
-    form.custom_menu_items.forEach((item, i) => {
-      item.sort_order = i
-    })
-  }
-
-  function moveMenuItem(index: number, direction: -1 | 1) {
-    const targetIndex = index + direction
-    if (targetIndex < 0 || targetIndex >= form.custom_menu_items.length) return
-    const items = form.custom_menu_items
-    const temp = items[index]
-    items[index] = items[targetIndex]
-    items[targetIndex] = temp
-    // Re-index sort_order
-    items.forEach((item, i) => {
-      item.sort_order = i
-    })
-  }
-
   // Custom endpoint management
   function addEndpoint() {
     form.custom_endpoints.push({ name: '', endpoint: '', description: '' })
@@ -1973,39 +1815,6 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
 
   function removeEndpoint(index: number) {
     form.custom_endpoints.splice(index, 1)
-  }
-
-  function addLoginAgreementDocument() {
-    form.login_agreement_documents.push({
-      id: `custom-${Date.now().toString(36)}`,
-      title: '',
-      content_md: '',
-    })
-  }
-
-  function removeLoginAgreementDocument(index: number) {
-    form.login_agreement_documents.splice(index, 1)
-  }
-
-  function normalizeLoginAgreementDocumentsForSave(): LoginAgreementDocument[] {
-    return form.login_agreement_documents
-      .map((doc, index) => ({
-        id: normalizeLoginAgreementDocumentId(doc.id || doc.title) || `doc-${index + 1}`,
-        title: doc.title.trim(),
-        content_md: doc.content_md.trim(),
-      }))
-      .filter((doc) => doc.title || doc.content_md)
-  }
-
-  function findDuplicateLoginAgreementDocumentId(documents: LoginAgreementDocument[]): string | null {
-    const seen = new Set<string>()
-    for (const doc of documents) {
-      if (seen.has(doc.id)) {
-        return doc.id
-      }
-      seen.add(doc.id)
-    }
-    return null
   }
 
   function formatTablePageSizeOptions(options: number[]): string {
@@ -2148,7 +1957,6 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
       t(`${prefix}.identityBeta`, { header: diag.responses_beta_header || '-' }),
       t(`${prefix}.connection`, {
         protocol: diag.protocol_mode,
-        tls: diag.tls_fingerprint_enabled ? t('common.enabled') : t('common.disabled'),
         directFallback: diag.proxy_direct_fallback_allowed ? t('common.enabled') : t('common.disabled'),
       }),
     ]
@@ -2186,7 +1994,6 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
       form.openai_ttft_mode = settings.openai_ttft_mode === 'semantic' ? 'semantic' : 'visible'
       form.affiliate_rebate_freeze_hours = 168
       form.payment_balance_recharge_multiplier = 1
-      form.payment_subscription_usd_to_cny_rate = 0
       form.payment_recharge_bonus_tiers = editableRechargeBonusTiers(settings.payment_recharge_bonus_tiers)
       syncCaptchaProviderSelection()
       if (!form.claude_oauth_system_prompt_blocks?.trim()) {
@@ -2211,30 +2018,12 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
       codexFingerprintRows.value = form.codex_cli_only_engine_fingerprint_signals
         ? parseFingerprintSignalsToRows(form.codex_cli_only_engine_fingerprint_signals)
         : defaultFingerprintSignalRows()
-      form.login_agreement_mode = settings.login_agreement_mode === 'checkbox' ? 'checkbox' : 'modal'
-      form.channel_monitor_mode = 'v2'
-      form.channel_monitor_hide_throughput = Boolean(settings.channel_monitor_hide_throughput)
-      form.channel_monitor_show_quota = Boolean(settings.channel_monitor_show_quota)
-      form.channel_monitor_hide_user_ranking = Boolean(settings.channel_monitor_hide_user_ranking)
-      form.login_agreement_updated_at = settings.login_agreement_updated_at || '2026-03-31'
-      form.login_agreement_documents =
-        Array.isArray(settings.login_agreement_documents) && settings.login_agreement_documents.length > 0
-          ? settings.login_agreement_documents.map((doc) => ({
-              id: doc.id || '',
-              title: doc.title || '',
-              content_md: doc.content_md || '',
-            }))
-          : defaultLoginAgreementDocuments()
       Object.assign(authSourceDefaults, buildAuthSourceDefaultsState(settings))
       form.default_platform_quotas = normalizePlatformQuotasMap(settings.default_platform_quotas)
       form.account_scheduling_thresholds = normalizeAccountSchedulingThresholdsMap(
         settings.account_scheduling_thresholds,
       )
       form.backend_mode_enabled = settings.backend_mode_enabled
-      form.default_subscriptions = normalizeDefaultSubscriptionSettings(settings.default_subscriptions)
-      form.default_user_level_rule_ids = Array.isArray(settings.default_user_level_rule_ids)
-        ? [...new Set(settings.default_user_level_rule_ids.filter((id) => typeof id === 'string' && id))]
-        : []
       registrationEmailSuffixWhitelistTags.value = normalizeRegistrationEmailSuffixDomains(
         settings.registration_email_suffix_whitelist,
       )
@@ -2322,85 +2111,11 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
     }
   }
 
-  async function loadSubscriptionGroups() {
-    try {
-      const groups = await adminAPI.groups.getAll()
-      subscriptionGroups.value = groups.filter(
-        (group) => group.subscription_type === 'subscription' && group.status === 'active',
-      )
-    } catch (_error: unknown) {
-      subscriptionGroups.value = []
-    }
-  }
-
-  async function loadLevelRules() {
-    levelRulesLoading.value = true
-    try {
-      levelRules.value = await adminAPI.users.listLevelRules()
-    } catch (_error: unknown) {
-      levelRules.value = []
-    } finally {
-      levelRulesLoading.value = false
-    }
-  }
-
-  function findNextAvailableSubscriptionGroup(existingGroupIDs: string[]): AdminGroup | undefined {
-    const existing = new Set(existingGroupIDs)
-    return subscriptionGroups.value.find((group) => !existing.has(group.id))
-  }
-
-  function addDefaultSubscription() {
-    if (subscriptionGroups.value.length === 0) return
-    const candidate = findNextAvailableSubscriptionGroup(
-      form.default_subscriptions.map((item) => item.group_id),
-    )
-    if (!candidate) return
-    form.default_subscriptions.push({
-      group_id: candidate.id,
-      validity_days: 30,
-    })
-  }
-
-  function removeDefaultSubscription(index: number) {
-    form.default_subscriptions.splice(index, 1)
-  }
-
-  function addAuthSourceDefaultSubscription(source: AuthSourceType) {
-    if (subscriptionGroups.value.length === 0) return
-    const candidate = findNextAvailableSubscriptionGroup(
-      authSourceDefaults[source].subscriptions.map((item) => item.group_id),
-    )
-    if (!candidate) return
-    authSourceDefaults[source].subscriptions.push({
-      group_id: candidate.id,
-      validity_days: 30,
-    })
-  }
-
-  function removeAuthSourceDefaultSubscription(source: AuthSourceType, index: number) {
-    authSourceDefaults[source].subscriptions.splice(index, 1)
-  }
-
-  function findDuplicateDefaultSubscription(
-    subscriptions: DefaultSubscriptionSetting[],
-  ): DefaultSubscriptionSetting | undefined {
-    const seenGroupIDs = new Set<string>()
-
-    return subscriptions.find((item) => {
-      if (seenGroupIDs.has(item.group_id)) {
-        return true
-      }
-      seenGroupIDs.add(item.group_id)
-      return false
-    })
-  }
-
   async function saveSettings(section?: SettingsSection) {
     saving.value = true
     try {
       const saveAllSections = !section
       const savePlatform = saveAllSections || section === 'platform'
-      const saveCompliance = saveAllSections || section === 'compliance'
       const saveAccess = saveAllSections || section === 'access'
       const savePayment = saveAllSections || section === 'payment'
       if (savePayment && invalidRechargeBonusTierRow.value != null) {
@@ -2452,68 +2167,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
         form.table_page_size_options = normalizedTablePageSizeOptions || []
       }
 
-      const normalizedLoginAgreementDocuments = normalizeLoginAgreementDocumentsForSave()
-      if (saveCompliance && form.login_agreement_enabled && normalizedLoginAgreementDocuments.length === 0) {
-        appStore.showError(
-          localText(
-            '启用登录条款确认时，至少需要保留一份文档。',
-            'At least one document is required when login agreement is enabled.',
-          ),
-        )
-        return
-      }
-      const emptyTitleDocument = normalizedLoginAgreementDocuments.find((doc) => !doc.title)
-      if (saveCompliance && emptyTitleDocument) {
-        appStore.showError(
-          localText('登录条款文档名称不能为空。', 'Login agreement document title cannot be empty.'),
-        )
-        return
-      }
-      const duplicateLoginAgreementDocumentId = findDuplicateLoginAgreementDocumentId(
-        normalizedLoginAgreementDocuments,
-      )
-      if (saveCompliance && duplicateLoginAgreementDocumentId) {
-        appStore.showError(
-          localText(
-            `登录条款文档路由不能重复：/legal/${duplicateLoginAgreementDocumentId}`,
-            `Login agreement document routes cannot be duplicated: /legal/${duplicateLoginAgreementDocumentId}`,
-          ),
-        )
-        return
-      }
-      if (saveCompliance) {
-        form.login_agreement_mode = form.login_agreement_mode === 'checkbox' ? 'checkbox' : 'modal'
-        form.login_agreement_documents = normalizedLoginAgreementDocuments
-      }
       form.forwarded_client_ip_headers = normalizeForwardedClientIpHeaders(form.forwarded_client_ip_headers)
-
-      const normalizedDefaultSubscriptions = normalizeDefaultSubscriptionSettings(form.default_subscriptions)
-      const duplicateDefaultSubscription = findDuplicateDefaultSubscription(normalizedDefaultSubscriptions)
-      if (saveAccess && duplicateDefaultSubscription) {
-        appStore.showError(
-          t('admin.settings.defaults.defaultSubscriptionsDuplicate', {
-            groupId: duplicateDefaultSubscription.group_id,
-          }),
-        )
-        return
-      }
-
-      for (const authSource of authSourceDefaultsMeta.value) {
-        authSourceDefaults[authSource.source].subscriptions = normalizeDefaultSubscriptionSettings(
-          authSourceDefaults[authSource.source].subscriptions,
-        )
-        const duplicate = findDuplicateDefaultSubscription(
-          authSourceDefaults[authSource.source].subscriptions,
-        )
-        if (saveAccess && duplicate) {
-          appStore.showError(
-            `${authSource.title}: ${t('admin.settings.defaults.defaultSubscriptionsDuplicate', {
-              groupId: duplicate.group_id,
-            })}`,
-          )
-          return
-        }
-      }
 
       if (saveAccess && form.wechat_connect_mp_enabled && form.wechat_connect_mobile_enabled) {
         appStore.showError(
@@ -2569,10 +2223,6 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
         audit_log_retention_days: Number.isFinite(form.audit_log_retention_days)
           ? form.audit_log_retention_days
           : 180,
-        login_agreement_enabled: form.login_agreement_enabled,
-        login_agreement_mode: form.login_agreement_mode,
-        login_agreement_updated_at: form.login_agreement_updated_at,
-        login_agreement_documents: form.login_agreement_documents,
         default_balance: form.default_balance,
         bonus_balance_default_validity_days: Math.max(
           1,
@@ -2608,8 +2258,6 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
           Math.min(3650, Math.floor(Number(form.affiliate_invitee_binding_reward_validity_days) || 90)),
         ),
         default_concurrency: form.default_concurrency,
-        default_subscriptions: normalizedDefaultSubscriptions,
-        default_user_level_rule_ids: [...form.default_user_level_rule_ids],
         force_email_on_third_party_signup: form.force_email_on_third_party_signup,
         default_user_rpm_limit: form.default_user_rpm_limit,
         site_name: form.site_name,
@@ -2625,7 +2273,6 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
         hide_ccs_import_button: form.hide_ccs_import_button,
         table_default_page_size: form.table_default_page_size,
         table_page_size_options: form.table_page_size_options,
-        custom_menu_items: form.custom_menu_items,
         custom_endpoints: form.custom_endpoints,
         frontend_url: form.frontend_url,
         smtp_host: form.smtp_host,
@@ -2759,7 +2406,6 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
         payment_daily_limit: Number(form.payment_daily_limit) || 0,
         payment_max_pending_orders: Number(form.payment_max_pending_orders) || 0,
         payment_order_timeout_minutes: Number(form.payment_order_timeout_minutes) || 0,
-        payment_balance_disabled: form.payment_balance_disabled,
         payment_recharge_bonus_tiers: normalizedRechargeBonusTiers,
         payment_recharge_fee_rate: Number(form.payment_recharge_fee_rate) || 0,
         payment_refund_fee_rate: Number(form.payment_refund_fee_rate) || 0,
@@ -2776,33 +2422,17 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
         payment_cancel_rate_limit_window_mode: form.payment_cancel_rate_limit_window_mode,
         payment_alipay_force_qrcode: form.payment_alipay_force_qrcode,
         payment_alipay_mobile_precreate_deep_link: form.payment_alipay_mobile_precreate_deep_link,
-        // 余额、订阅到期与账号限额通知
+        // 余额与账号限额通知
         balance_low_notify_enabled: form.balance_low_notify_enabled,
         balance_low_notify_threshold: Number(form.balance_low_notify_threshold) || 0,
         balance_low_notify_recharge_url: (form.balance_low_notify_recharge_url =
           form.balance_low_notify_recharge_url || currentOrigin),
-        subscription_expiry_notify_enabled: form.subscription_expiry_notify_enabled,
         account_quota_notify_enabled: form.account_quota_notify_enabled,
         account_quota_notify_emails: (form.account_quota_notify_emails || []).filter(
           (e) => e.email.trim() !== '',
         ),
-        // Channel Monitor feature switch
-        channel_monitor_enabled: form.channel_monitor_enabled,
-        channel_monitor_mode: 'v2',
-        channel_monitor_default_interval_seconds: Number(form.channel_monitor_default_interval_seconds) || 60,
-        channel_monitor_hide_throughput: Boolean(form.channel_monitor_hide_throughput),
-        channel_monitor_show_quota: Boolean(form.channel_monitor_show_quota),
-        channel_monitor_hide_user_ranking: Boolean(form.channel_monitor_hide_user_ranking),
         // Available Channels feature switch
         available_channels_enabled: form.available_channels_enabled,
-        // Subscription feature switch
-        subscription_enabled: form.subscription_enabled,
-        // Model Plaza feature switches + description
-        model_plaza_enabled: form.model_plaza_enabled,
-        model_plaza_require_auth: form.model_plaza_require_auth,
-        model_plaza_description: form.model_plaza_description,
-        usage_guide_enabled: form.usage_guide_enabled,
-        usage_guide_content_md: form.usage_guide_content_md,
         // Affiliate (邀请返利) feature switch
         affiliate_enabled: form.affiliate_enabled,
         allow_user_view_error_requests: form.allow_user_view_error_requests,
@@ -3790,8 +3420,6 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
         restoreAffiliateBackfill()
       }
     })
-    loadSubscriptionGroups()
-    loadLevelRules()
     loadAdminApiKey()
     loadUpstreamBillingProbeSettings()
     loadOverloadCooldownSettings()
@@ -4250,7 +3878,6 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
     loading,
     saveSection,
     t,
-    directory,
     settingsSection,
     topics,
     activeTopic,
@@ -4340,16 +3967,8 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
     wechatRedirectUrlSuggestion,
     setAndCopyOIDCRedirectUrl,
     oidcRedirectUrlSuggestion,
-    levelRulesLoading,
-    levelRules,
-    addDefaultSubscription,
-    subscriptionGroups,
-    defaultSubscriptionGroupOptions,
-    removeDefaultSubscription,
     authSourceDefaultsMeta,
     authSourceDefaults,
-    addAuthSourceDefaultSubscription,
-    removeAuthSourceDefaultSubscription,
     codexFingerprintRows,
     removeCodexFingerprintRow,
     addCodexFingerprintRow,
@@ -4402,12 +4021,6 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
     tablePageSizeOptionsInput,
     removeEndpoint,
     addEndpoint,
-    moveMenuItem,
-    removeMenuItem,
-    addMenuItem,
-    addLoginAgreementDocument,
-    loginAgreementRoutePath,
-    removeLoginAgreementDocument,
     isFeatureSettingsCard,
     affiliateBackfill,
     affiliateBackfillActive,
@@ -4478,7 +4091,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
   return () => (
     <AppLayout {...ui.props({ 'data-s-69ebd0059': '' })}>
       {
-        <div data-s-69ebd0059="" className="views-admin-settings-view__panel">
+        <div className="min-w-0 w-full">
           {$.loading ? (
             <LoadingState {...ui.props({ 'data-s-69ebd0059': '', variant: 'page' })} />
           ) : (
@@ -4486,85 +4099,70 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
               {...ui.dom({
                 'data-s-69ebd0059': '',
                 onSubmit: ui.event(['prevent'], $.saveSection),
-                className: 'views-admin-settings-view__form settings-page-form',
+                className: 'settings-page-form',
                 noValidate: true,
               })}
             >
-              {
-                <header data-s-69ebd0059="" className="settings-directory">
-                  {
-                    <nav
-                      {...ui.dom({
-                        'data-s-69ebd0059': '',
-                        className: 'settings-directory__sections',
-                        'aria-label': $.t('admin.settings.title'),
-                      })}
-                    >
-                      {ui.list($.directory, (entry) => (
-                        <RouterLink
-                          key={entry.key}
-                          {...ui.props({
-                            'data-s-69ebd0059': '',
-                            to: entry.path,
-                            'aria-current': $.settingsSection === entry.key ? 'page' : undefined,
-                          })}
-                        >
-                          {ui.text($.t('admin.settings.sections.' + entry.key))}
-                        </RouterLink>
-                      ))}
-                    </nav>
-                  }
-                  {
-                    <h2 data-s-69ebd0059="">
-                      {ui.text($.t('admin.settings.sections.' + $.settingsSection))}
-                    </h2>
-                  }
-                  {$.topics.length ? (
-                    <nav
-                      {...ui.dom({
-                        'data-s-69ebd0059': '',
-                        className: 'settings-directory__topics',
-                        'aria-label': $.t('admin.settings.sections.' + $.settingsSection),
-                      })}
-                    >
-                      {ui.list($.topics, (topic) => (
-                        <LiquidButton
-                          key={topic}
-                          {...ui.props({
-                            'data-s-69ebd0059': '',
-                            variant: 'ghost',
-                            type: 'button',
-                            'aria-pressed': $.activeTopic === topic,
-                            onClick: () => {
-                              $.activeTopic = topic
-                            },
-                          })}
-                        >
-                          {ui.text($.t('admin.settings.topics.' + topic))}
-                        </LiquidButton>
-                      ))}
-                    </nav>
-                  ) : null}
-                </header>
-              }
-              {
-                <div data-s-69ebd0059="" className="views-admin-settings-view__panel-152">
-                  {
-                    <p data-s-69ebd0059="" className="views-admin-settings-view__description-17">
-                      {ui.text($.t(`admin.settings.sectionDescriptions.${$.settingsSection}`))}
-                    </p>
-                  }
-                  {$.saving ? (
-                    <p data-s-69ebd0059="" className="views-admin-settings-view__description-17">
-                      {ui.text($.t('common.saving'))}
-                    </p>
-                  ) : $.lastSavedSection === $.settingsSection ? (
-                    <p data-s-69ebd0059="" className="views-admin-settings-view__description-17">
-                      {ui.text($.t('common.saved'))}
-                    </p>
-                  ) : null}
-                </div>
-              }
+              <AdminPageLayout table={false} slots={{
+                filters: () => $.topics.length > 0 && (
+                  <nav
+                    {...ui.dom({
+                      'data-s-69ebd0059': '',
+                      className: 'settings-directory__topics admin-row',
+                      'aria-label': $.t('admin.settings.sections.' + $.settingsSection),
+                    })}
+                  >
+                    {ui.list($.topics, (topic) => (
+                      <LiquidButton
+                        key={topic}
+                        {...ui.props({
+                          'data-s-69ebd0059': '',
+                          variant: 'ghost',
+                          type: 'button',
+                          'aria-pressed': $.activeTopic === topic,
+                          onClick: () => {
+                            $.activeTopic = topic
+                          },
+                        })}
+                      >
+                        {ui.text($.t('admin.settings.topics.' + topic))}
+                      </LiquidButton>
+                    ))}
+                  </nav>
+                ),
+                actions: () => $.hasSectionSave && $.activeTopic !== 'backup' && (
+                  <>
+                    {$.saving || $.lastSavedSection === $.settingsSection ? (
+                      <p data-s-69ebd0059="" className="settings-save-status" role="status">
+                        {ui.text($.t($.saving ? 'common.saving' : 'common.saved'))}
+                      </p>
+                    ) : null}
+                    {
+                      <LiquidButton
+                        {...ui.props({
+                          'data-s-69ebd0059': '',
+                          'aria-busy': $.saving,
+                          type: 'submit',
+                          disabled: $.saving || $.loadFailed,
+                          className: 'settings-save-bar__button',
+                        })}
+                      >
+                        {
+                          <LoadingButtonContent
+                            {...ui.props({
+                              'data-s-69ebd0059': '',
+                              loading: $.saving,
+                              loadingText: $.t('admin.settings.saving'),
+                            })}
+                          >
+                            {ui.text($.t('admin.settings.saveSettings'))}
+                          </LoadingButtonContent>
+                        }
+                      </LiquidButton>
+                    }
+                  </>
+                ),
+              }}>
               {$.isTabVisible('security') ? (
                 <div
                   {...ui.dom({
@@ -4647,7 +4245,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                     type: 'button',
                                     onClick: $.createAdminApiKey,
                                     disabled: $.adminApiKeyOperating,
-                                    className: 'btn btn-primary btn-sm',
+                                    className: '',
                                   })}
                                 >
                                   {
@@ -4696,7 +4294,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                             type: 'button',
                                             onClick: $.regenerateAdminApiKey,
                                             disabled: $.adminApiKeyOperating,
-                                            className: 'btn btn-secondary btn-sm',
+                                            className: '',
                                           })}
                                         >
                                           {ui.text(
@@ -4716,7 +4314,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                             onClick: $.deleteAdminApiKey,
                                             disabled: $.adminApiKeyOperating,
                                             className:
-                                              'views-admin-settings-view__action btn btn-secondary btn-sm',
+                                              'views-admin-settings-view__action',
                                           })}
                                         >
                                           {ui.text($.t('admin.settings.adminApiKey.delete'))}
@@ -4754,7 +4352,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                             type: 'button',
                                             onClick: $.copyNewKey,
                                             className:
-                                              'views-admin-settings-view__action-2 btn btn-primary btn-sm',
+                                              'views-admin-settings-view__action-2',
                                           })}
                                         >
                                           {ui.text($.t('admin.settings.adminApiKey.copyKey'))}
@@ -4861,7 +4459,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                         </label>
                                       }
                                       {
-                                        <input
+                                        <LiquidInput
                                           {...ui.dom(
                                             {
                                               'data-s-69ebd0059': '',
@@ -4908,7 +4506,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                         type: 'button',
                                         onClick: $.saveOverloadCooldownSettings,
                                         disabled: $.overloadCooldownSaving,
-                                        className: 'btn btn-primary btn-sm',
+                                        className: '',
                                       })}
                                     >
                                       {
@@ -5013,7 +4611,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                         </label>
                                       }
                                       {
-                                        <input
+                                        <LiquidInput
                                           {...ui.dom(
                                             {
                                               'data-s-69ebd0059': '',
@@ -5060,7 +4658,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                         type: 'button',
                                         onClick: $.saveRateLimit429CooldownSettings,
                                         disabled: $.rateLimit429CooldownSaving,
-                                        className: 'btn btn-primary btn-sm',
+                                        className: '',
                                       })}
                                     >
                                       {
@@ -5139,7 +4737,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                         </label>
                                       }
                                       {
-                                        <input
+                                        <LiquidInput
                                           {...ui.dom(
                                             {
                                               'data-s-69ebd0059': '',
@@ -5185,7 +4783,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                         'data-s-69ebd0059': '',
                                         size: 'sm',
                                         type: 'button',
-                                        className: 'btn btn-primary btn-sm',
+                                        className: '',
                                         disabled: $.imageOAuthCooldownSaving,
                                         onClick: $.saveImageOAuthCooldownSettings,
                                       })}
@@ -5330,7 +4928,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                         </label>
                                       }
                                       {
-                                        <input
+                                        <LiquidInput
                                           {...ui.dom(
                                             {
                                               'data-s-69ebd0059': '',
@@ -5375,7 +4973,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                         </label>
                                       }
                                       {
-                                        <input
+                                        <LiquidInput
                                           {...ui.dom(
                                             {
                                               'data-s-69ebd0059': '',
@@ -5420,7 +5018,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                         </label>
                                       }
                                       {
-                                        <input
+                                        <LiquidInput
                                           {...ui.dom(
                                             {
                                               'data-s-69ebd0059': '',
@@ -5467,7 +5065,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                         type: 'button',
                                         onClick: $.saveStreamTimeoutSettings,
                                         disabled: $.streamTimeoutSaving,
-                                        className: 'btn btn-primary btn-sm',
+                                        className: '',
                                       })}
                                     >
                                       {
@@ -5693,7 +5291,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                           className="views-admin-settings-view__panel-14"
                                         >
                                           {
-                                            <input
+                                            <LiquidInput
                                               {...ui.dom(
                                                 {
                                                   'data-s-69ebd0059': '',
@@ -5726,8 +5324,8 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                                 onClick: () => {
                                                   $.rectifierForm.apikey_signature_patterns.splice(index, 1)
                                                 },
-                                                className:
-                                                  'views-admin-settings-view__action-3 btn btn-ghost btn-xs',
+                                                size: 'xs', className:
+                                                  'views-admin-settings-view__action-3',
                                               })}
                                             >
                                               {
@@ -5764,8 +5362,8 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                             onClick: () => {
                                               $.rectifierForm.apikey_signature_patterns.push('')
                                             },
-                                            className:
-                                              'views-admin-settings-view__action-4 btn btn-ghost btn-xs',
+                                            size: 'xs', className:
+                                              'views-admin-settings-view__action-4',
                                           })}
                                         >
                                           {' + '}
@@ -5787,7 +5385,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                         type: 'button',
                                         onClick: $.saveRectifierSettings,
                                         disabled: $.rectifierSaving,
-                                        className: 'btn btn-primary btn-sm',
+                                        className: '',
                                       })}
                                     >
                                       {
@@ -5931,7 +5529,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                         </label>
                                       }
                                       {
-                                        <input
+                                        <LiquidInput
                                           {...ui.dom(
                                             {
                                               'data-s-69ebd0059': '',
@@ -6025,7 +5623,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                           className="views-admin-settings-view__panel-24"
                                         >
                                           {
-                                            <input
+                                            <LiquidInput
                                               {...ui.dom(
                                                 {
                                                   'data-s-69ebd0059': '',
@@ -6193,7 +5791,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                           className="views-admin-settings-view__panel-26"
                                         >
                                           {
-                                            <input
+                                            <LiquidInput
                                               {...ui.dom(
                                                 {
                                                   'data-s-69ebd0059': '',
@@ -6241,7 +5839,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                         type: 'button',
                                         onClick: $.saveBetaPolicySettings,
                                         disabled: $.betaPolicySaving,
-                                        className: 'btn btn-primary btn-sm',
+                                        className: '',
                                       })}
                                     >
                                       {
@@ -6529,7 +6127,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                     </label>
                                   }
                                   {
-                                    <input
+                                    <LiquidInput
                                       {...ui.dom(
                                         {
                                           'data-s-69ebd0059': '',
@@ -6601,7 +6199,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                       className="views-admin-settings-view__panel-24"
                                     >
                                       {
-                                        <input
+                                        <LiquidInput
                                           {...ui.dom(
                                             {
                                               'data-s-69ebd0059': '',
@@ -6730,7 +6328,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                   {rule.fallback_action === 'block' ? (
                                     <div data-s-69ebd0059="" className="views-admin-settings-view__panel-26">
                                       {
-                                        <input
+                                        <LiquidInput
                                           {...ui.dom(
                                             {
                                               'data-s-69ebd0059': '',
@@ -6770,7 +6368,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                     type: 'button',
                                     onClick: $.addOpenAIFastPolicyRule,
                                     className:
-                                      'views-admin-settings-view__action-10 btn btn-secondary btn-sm',
+                                      'views-admin-settings-view__action-10',
                                   })}
                                 >
                                   {
@@ -6956,7 +6554,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                           className="views-admin-settings-view__panel-35"
                                         >
                                           {
-                                            <input
+                                            <LiquidInput
                                               {...ui.dom(
                                                 {
                                                   'data-s-69ebd0059': '',
@@ -7138,7 +6736,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                 </label>
                               }
                               {
-                                <input
+                                <LiquidInput
                                   {...ui.dom(
                                     {
                                       'data-s-69ebd0059': '',
@@ -7395,7 +6993,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                 </div>
                               }
                               {
-                                <input
+                                <LiquidInput
                                   {...ui.dom(
                                     {
                                       'data-s-69ebd0059': '',
@@ -7545,7 +7143,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                           className="views-admin-settings-view__panel-35"
                                         >
                                           {
-                                            <input
+                                            <LiquidInput
                                               {...ui.dom(
                                                 {
                                                   'data-s-69ebd0059': '',
@@ -7716,7 +7314,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                               className="views-admin-settings-view__panel-14"
                                             >
                                               {
-                                                <input
+                                                <LiquidInput
                                                   {...ui.dom(
                                                     {
                                                       'data-s-69ebd0059': '',
@@ -7775,7 +7373,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                               className="views-admin-settings-view__panel-14"
                                             >
                                               {
-                                                <input
+                                                <LiquidInput
                                                   {...ui.dom(
                                                     {
                                                       'data-s-69ebd0059': '',
@@ -7833,7 +7431,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                               className="views-admin-settings-view__panel-14"
                                             >
                                               {
-                                                <input
+                                                <LiquidInput
                                                   {...ui.dom(
                                                     {
                                                       'data-s-69ebd0059': '',
@@ -7926,7 +7524,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                         'data-testid': 'panel-rate-limit-save',
                                         onClick: $.savePanelRateLimitSettings,
                                         disabled: $.panelRateLimitSaving,
-                                        className: 'btn btn-primary btn-sm',
+                                        className: '',
                                       })}
                                     >
                                       {
@@ -8098,7 +7696,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                         </label>
                                       }
                                       {
-                                        <input
+                                        <LiquidInput
                                           {...ui.dom(
                                             {
                                               'data-s-69ebd0059': '',
@@ -8152,7 +7750,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                         </label>
                                       }
                                       {
-                                        <input
+                                        <LiquidInput passwordToggle={false}
                                           {...ui.dom(
                                             {
                                               'data-s-69ebd0059': '',
@@ -8299,7 +7897,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                             </label>
                                           }
                                           {
-                                            <input
+                                            <LiquidInput
                                               {...ui.dom(
                                                 {
                                                   'data-s-69ebd0059': '',
@@ -8334,7 +7932,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                             </label>
                                           }
                                           {
-                                            <input
+                                            <LiquidInput passwordToggle={false}
                                               {...ui.dom(
                                                 {
                                                   'data-s-69ebd0059': '',
@@ -8410,7 +8008,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                             </label>
                                           }
                                           {
-                                            <input
+                                            <LiquidInput passwordToggle={false}
                                               {...ui.dom(
                                                 {
                                                   'data-s-69ebd0059': '',
@@ -8459,7 +8057,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                             </label>
                                           }
                                           {
-                                            <input
+                                            <LiquidInput passwordToggle={false}
                                               {...ui.dom(
                                                 {
                                                   'data-s-69ebd0059': '',
@@ -8641,7 +8239,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                             </label>
                                           }
                                           {
-                                            <input
+                                            <LiquidInput
                                               {...ui.dom(
                                                 {
                                                   'data-s-69ebd0059': '',
@@ -8685,7 +8283,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                         </label>
                                       }
                                       {
-                                        <input
+                                        <LiquidInput
                                           {...ui.dom(
                                             {
                                               'data-s-69ebd0059': '',
@@ -8727,7 +8325,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                         </label>
                                       }
                                       {
-                                        <input
+                                        <LiquidInput
                                           {...ui.dom(
                                             {
                                               'data-s-69ebd0059': '',
@@ -8769,7 +8367,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                         </label>
                                       }
                                       {
-                                        <input
+                                        <LiquidInput passwordToggle={false}
                                           {...ui.dom(
                                             {
                                               'data-s-69ebd0059': '',
@@ -8956,7 +8554,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                                 </label>
                                               }
                                               {
-                                                <input
+                                                <LiquidInput
                                                   {...ui.dom(
                                                     {
                                                       'data-s-69ebd0059': '',
@@ -8990,7 +8588,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                                 </label>
                                               }
                                               {
-                                                <input
+                                                <LiquidInput passwordToggle={false}
                                                   {...ui.dom(
                                                     {
                                                       'data-s-69ebd0059': '',
@@ -9032,7 +8630,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                             </label>
                                           }
                                           {
-                                            <input
+                                            <LiquidInput
                                               {...ui.dom(
                                                 {
                                                   'data-s-69ebd0059': '',
@@ -9067,7 +8665,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                                     size: 'sm',
                                                     type: 'button',
                                                     className:
-                                                      'views-admin-settings-view__action-14 btn btn-secondary btn-sm',
+                                                      'views-admin-settings-view__action-14',
                                                     onClick: () => {
                                                       $.setAndCopyEmailOAuthRedirectUrl('github')
                                                     },
@@ -9099,7 +8697,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                             </label>
                                           }
                                           {
-                                            <input
+                                            <LiquidInput
                                               {...ui.dom(
                                                 {
                                                   'data-s-69ebd0059': '',
@@ -9199,7 +8797,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                                 </label>
                                               }
                                               {
-                                                <input
+                                                <LiquidInput
                                                   {...ui.dom(
                                                     {
                                                       'data-s-69ebd0059': '',
@@ -9233,7 +8831,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                                 </label>
                                               }
                                               {
-                                                <input
+                                                <LiquidInput passwordToggle={false}
                                                   {...ui.dom(
                                                     {
                                                       'data-s-69ebd0059': '',
@@ -9275,7 +8873,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                             </label>
                                           }
                                           {
-                                            <input
+                                            <LiquidInput
                                               {...ui.dom(
                                                 {
                                                   'data-s-69ebd0059': '',
@@ -9310,7 +8908,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                                     size: 'sm',
                                                     type: 'button',
                                                     className:
-                                                      'views-admin-settings-view__action-14 btn btn-secondary btn-sm',
+                                                      'views-admin-settings-view__action-14',
                                                     onClick: () => {
                                                       $.setAndCopyEmailOAuthRedirectUrl('google')
                                                     },
@@ -9342,7 +8940,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                             </label>
                                           }
                                           {
-                                            <input
+                                            <LiquidInput
                                               {...ui.dom(
                                                 {
                                                   'data-s-69ebd0059': '',
@@ -9496,7 +9094,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                                 </label>
                                               }
                                               {
-                                                <input
+                                                <LiquidInput
                                                   {...ui.dom(
                                                     {
                                                       'data-s-69ebd0059': '',
@@ -9534,7 +9132,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                                 </label>
                                               }
                                               {
-                                                <input
+                                                <LiquidInput passwordToggle={false}
                                                   {...ui.dom(
                                                     {
                                                       'data-s-69ebd0059': '',
@@ -9633,7 +9231,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                                 </label>
                                               }
                                               {
-                                                <input
+                                                <LiquidInput
                                                   {...ui.dom(
                                                     {
                                                       'data-s-69ebd0059': '',
@@ -9676,7 +9274,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                                 </label>
                                               }
                                               {
-                                                <input
+                                                <LiquidInput passwordToggle={false}
                                                   {...ui.dom(
                                                     {
                                                       'data-s-69ebd0059': '',
@@ -9773,7 +9371,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                                 </label>
                                               }
                                               {
-                                                <input
+                                                <LiquidInput
                                                   {...ui.dom(
                                                     {
                                                       'data-s-69ebd0059': '',
@@ -9813,7 +9411,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                                 </label>
                                               }
                                               {
-                                                <input
+                                                <LiquidInput passwordToggle={false}
                                                   {...ui.dom(
                                                     {
                                                       'data-s-69ebd0059': '',
@@ -9876,7 +9474,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                         </label>
                                       }
                                       {
-                                        <input
+                                        <LiquidInput
                                           {...ui.dom(
                                             {
                                               'data-s-69ebd0059': '',
@@ -9926,7 +9524,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                                 size: 'sm',
                                                 type: 'button',
                                                 className:
-                                                  'views-admin-settings-view__action-14 btn btn-secondary btn-sm',
+                                                  'views-admin-settings-view__action-14',
                                                 onClick: $.setAndCopyWeChatRedirectUrl,
                                               })}
                                             >
@@ -9955,7 +9553,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                     </label>
                                   }
                                   {
-                                    <input
+                                    <LiquidInput
                                       {...ui.dom(
                                         {
                                           'data-s-69ebd0059': '',
@@ -10066,7 +9664,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                         </label>
                                       }
                                       {
-                                        <input
+                                        <LiquidInput
                                           {...ui.dom(
                                             {
                                               'data-s-69ebd0059': '',
@@ -10108,7 +9706,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                         </label>
                                       }
                                       {
-                                        <input
+                                        <LiquidInput passwordToggle={false}
                                           {...ui.dom(
                                             {
                                               'data-s-69ebd0059': '',
@@ -10158,7 +9756,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                         </label>
                                       }
                                       {
-                                        <input
+                                        <LiquidInput
                                           {...ui.dom(
                                             {
                                               'data-s-69ebd0059': '',
@@ -10220,8 +9818,8 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                               className="views-admin-settings-view__label-6"
                                             >
                                               {
-                                                <input
-                                                  {...ui.dom(
+                                                <LiquidRadioField
+                                                  {...ui.props(
                                                     {
                                                       'data-s-69ebd0059': '',
                                                       type: 'radio',
@@ -10258,8 +9856,8 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                               className="views-admin-settings-view__label-6"
                                             >
                                               {
-                                                <input
-                                                  {...ui.dom(
+                                                <LiquidRadioField
+                                                  {...ui.props(
                                                     {
                                                       'data-s-69ebd0059': '',
                                                       type: 'radio',
@@ -10394,7 +9992,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                                 </label>
                                               }
                                               {
-                                                <input
+                                                <LiquidInput
                                                   {...ui.dom(
                                                     {
                                                       'data-s-69ebd0059': '',
@@ -10434,7 +10032,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                                 </label>
                                               }
                                               {
-                                                <input
+                                                <LiquidInput
                                                   {...ui.dom(
                                                     {
                                                       'data-s-69ebd0059': '',
@@ -10540,7 +10138,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                                 </label>
                                               }
                                               {
-                                                <input
+                                                <LiquidInput
                                                   {...ui.dom(
                                                     {
                                                       'data-s-69ebd0059': '',
@@ -10580,7 +10178,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                                 </label>
                                               }
                                               {
-                                                <input
+                                                <LiquidInput
                                                   {...ui.dom(
                                                     {
                                                       'data-s-69ebd0059': '',
@@ -10685,7 +10283,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                                 </label>
                                               }
                                               {
-                                                <input
+                                                <LiquidInput
                                                   {...ui.dom(
                                                     {
                                                       'data-s-69ebd0059': '',
@@ -10724,7 +10322,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                                 </label>
                                               }
                                               {
-                                                <input
+                                                <LiquidInput
                                                   {...ui.dom(
                                                     {
                                                       'data-s-69ebd0059': '',
@@ -10838,7 +10436,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                         </label>
                                       }
                                       {
-                                        <input
+                                        <LiquidInput
                                           {...ui.dom(
                                             {
                                               'data-s-69ebd0059': '',
@@ -10872,7 +10470,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                         </label>
                                       }
                                       {
-                                        <input
+                                        <LiquidInput
                                           {...ui.dom(
                                             {
                                               'data-s-69ebd0059': '',
@@ -10906,7 +10504,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                         </label>
                                       }
                                       {
-                                        <input
+                                        <LiquidInput passwordToggle={false}
                                           {...ui.dom(
                                             {
                                               'data-s-69ebd0059': '',
@@ -10958,7 +10556,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                         </label>
                                       }
                                       {
-                                        <input
+                                        <LiquidInput
                                           {...ui.dom(
                                             {
                                               'data-s-69ebd0059': '',
@@ -10992,7 +10590,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                         </label>
                                       }
                                       {
-                                        <input
+                                        <LiquidInput
                                           {...ui.dom(
                                             {
                                               'data-s-69ebd0059': '',
@@ -11026,7 +10624,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                         </label>
                                       }
                                       {
-                                        <input
+                                        <LiquidInput
                                           {...ui.dom(
                                             {
                                               'data-s-69ebd0059': '',
@@ -11060,7 +10658,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                         </label>
                                       }
                                       {
-                                        <input
+                                        <LiquidInput
                                           {...ui.dom(
                                             {
                                               'data-s-69ebd0059': '',
@@ -11094,7 +10692,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                         </label>
                                       }
                                       {
-                                        <input
+                                        <LiquidInput
                                           {...ui.dom(
                                             {
                                               'data-s-69ebd0059': '',
@@ -11128,7 +10726,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                         </label>
                                       }
                                       {
-                                        <input
+                                        <LiquidInput
                                           {...ui.dom(
                                             {
                                               'data-s-69ebd0059': '',
@@ -11166,7 +10764,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                         </label>
                                       }
                                       {
-                                        <input
+                                        <LiquidInput
                                           {...ui.dom(
                                             {
                                               'data-s-69ebd0059': '',
@@ -11208,7 +10806,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                         </label>
                                       }
                                       {
-                                        <input
+                                        <LiquidInput
                                           {...ui.dom(
                                             {
                                               'data-s-69ebd0059': '',
@@ -11242,7 +10840,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                                 size: 'sm',
                                                 type: 'button',
                                                 className:
-                                                  'views-admin-settings-view__action-14 btn btn-secondary btn-sm',
+                                                  'views-admin-settings-view__action-14',
                                                 onClick: $.setAndCopyOIDCRedirectUrl,
                                               })}
                                             >
@@ -11280,7 +10878,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                         </label>
                                       }
                                       {
-                                        <input
+                                        <LiquidInput
                                           {...ui.dom(
                                             {
                                               'data-s-69ebd0059': '',
@@ -11366,7 +10964,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                         </label>
                                       }
                                       {
-                                        <input
+                                        <LiquidInput
                                           {...ui.dom(
                                             {
                                               'data-s-69ebd0059': '',
@@ -11401,7 +10999,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                         </label>
                                       }
                                       {
-                                        <input
+                                        <LiquidInput
                                           {...ui.dom(
                                             {
                                               'data-s-69ebd0059': '',
@@ -11528,7 +11126,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                         </label>
                                       }
                                       {
-                                        <input
+                                        <LiquidInput
                                           {...ui.dom(
                                             {
                                               'data-s-69ebd0059': '',
@@ -11564,7 +11162,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                         </label>
                                       }
                                       {
-                                        <input
+                                        <LiquidInput
                                           {...ui.dom(
                                             {
                                               'data-s-69ebd0059': '',
@@ -11600,7 +11198,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                         </label>
                                       }
                                       {
-                                        <input
+                                        <LiquidInput
                                           {...ui.dom(
                                             {
                                               'data-s-69ebd0059': '',
@@ -11671,7 +11269,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                     </label>
                                   }
                                   {
-                                    <input
+                                    <LiquidInput
                                       {...ui.dom(
                                         {
                                           'data-s-69ebd0059': '',
@@ -11712,7 +11310,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                     </label>
                                   }
                                   {
-                                    <input
+                                    <LiquidInput
                                       {...ui.dom(
                                         {
                                           'data-s-69ebd0059': '',
@@ -11752,7 +11350,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                     </label>
                                   }
                                   {
-                                    <input
+                                    <LiquidInput
                                       {...ui.dom(
                                         {
                                           'data-s-69ebd0059': '',
@@ -11785,287 +11383,6 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                   }
                                 </div>
                               }
-                            </div>
-                          }
-                          {
-                            <div data-s-69ebd0059="" className="views-admin-settings-view__panel-32">
-                              {
-                                <div data-s-69ebd0059="" className="views-admin-settings-view__panel-28">
-                                  {
-                                    <div data-s-69ebd0059="">
-                                      {
-                                        <label
-                                          data-s-69ebd0059=""
-                                          className="views-admin-settings-view__label-2"
-                                        >
-                                          {ui.text($.t('admin.settings.defaults.defaultUserLevelRules'))}
-                                        </label>
-                                      }
-                                      {
-                                        <p
-                                          data-s-69ebd0059=""
-                                          className="views-admin-settings-view__description-5"
-                                        >
-                                          {ui.text($.t('admin.settings.defaults.defaultUserLevelRulesHint'))}
-                                        </p>
-                                      }
-                                    </div>
-                                  }
-                                </div>
-                              }
-                              {$.levelRulesLoading ? (
-                                <p data-s-69ebd0059="" className="views-admin-settings-view__description-5">
-                                  {ui.text($.t('common.loading'))}
-                                </p>
-                              ) : $.levelRules.length === 0 ? (
-                                <p data-s-69ebd0059="" className="views-admin-settings-view__panel-68">
-                                  {ui.text($.t('admin.settings.defaults.defaultUserLevelRulesEmpty'))}
-                                </p>
-                              ) : (
-                                <div data-s-69ebd0059="" className="settings-default-level-rules">
-                                  {ui.list($.levelRules, (rule) => (
-                                    <label
-                                      key={rule.id}
-                                      data-s-69ebd0059=""
-                                      className="settings-default-level-rules__item"
-                                    >
-                                      {
-                                        <input
-                                          {...ui.dom({
-                                            'data-s-69ebd0059': '',
-                                            type: 'radio',
-                                            name: 'default-user-level-rule',
-                                            checked: $.form.default_user_level_rule_ids[0] === rule.id,
-                                            disabled: !rule.enabled,
-                                            onNativeChange: () => {
-                                              $.form.default_user_level_rule_ids = [rule.id]
-                                            },
-                                            value: rule.id,
-                                          })}
-                                        />
-                                      }
-                                      {
-                                        <span
-                                          data-s-69ebd0059=""
-                                          className="settings-default-level-rules__content"
-                                        >
-                                          {<strong data-s-69ebd0059="">{ui.text(rule.name)}</strong>}
-                                          {
-                                            <small data-s-69ebd0059="">
-                                              {ui.text(rule.window_days)}
-                                              {'d · '}
-                                              {ui.text(
-                                                rule.enabled
-                                                  ? $.t('admin.settings.defaults.levelRuleEnabled')
-                                                  : $.t('admin.settings.defaults.levelRuleDisabled'),
-                                              )}
-                                            </small>
-                                          }
-                                        </span>
-                                      }
-                                    </label>
-                                  ))}
-                                </div>
-                              )}
-                            </div>
-                          }
-                          {
-                            <div data-s-69ebd0059="" className="views-admin-settings-view__panel-32">
-                              {
-                                <div data-s-69ebd0059="" className="views-admin-settings-view__panel-28">
-                                  {
-                                    <div data-s-69ebd0059="">
-                                      {
-                                        <label
-                                          data-s-69ebd0059=""
-                                          className="views-admin-settings-view__label-2"
-                                        >
-                                          {ui.text($.t('admin.settings.defaults.defaultSubscriptions'))}
-                                        </label>
-                                      }
-                                      {
-                                        <p
-                                          data-s-69ebd0059=""
-                                          className="views-admin-settings-view__description-5"
-                                        >
-                                          {ui.text($.t('admin.settings.defaults.defaultSubscriptionsHint'))}
-                                        </p>
-                                      }
-                                    </div>
-                                  }
-                                  {
-                                    <LiquidButton
-                                      {...ui.props({
-                                        'data-s-69ebd0059': '',
-                                        variant: 'outline',
-                                        size: 'sm',
-                                        type: 'button',
-                                        className: 'btn btn-secondary btn-sm',
-                                        onClick: $.addDefaultSubscription,
-                                        disabled: $.subscriptionGroups.length === 0,
-                                      })}
-                                    >
-                                      {ui.text($.t('admin.settings.defaults.addDefaultSubscription'))}
-                                    </LiquidButton>
-                                  }
-                                </div>
-                              }
-                              {$.form.default_subscriptions.length === 0 ? (
-                                <div data-s-69ebd0059="" className="views-admin-settings-view__panel-68">
-                                  {ui.text($.t('admin.settings.defaults.defaultSubscriptionsEmpty'))}
-                                </div>
-                              ) : (
-                                <div data-s-69ebd0059="" className="views-admin-settings-view__panel-69">
-                                  {ui.list($.form.default_subscriptions, (item, index) => (
-                                    <div
-                                      key={`default-sub-${index}`}
-                                      data-s-69ebd0059=""
-                                      className="views-admin-settings-view__panel-70"
-                                    >
-                                      {
-                                        <div data-s-69ebd0059="">
-                                          {
-                                            <label
-                                              data-s-69ebd0059=""
-                                              className="views-admin-settings-view__label-5"
-                                            >
-                                              {ui.text($.t('admin.settings.defaults.subscriptionGroup'))}
-                                            </label>
-                                          }
-                                          {
-                                            <Select
-                                              {...ui.props({
-                                                'data-s-69ebd0059': '',
-                                                className: 'default-sub-group-select',
-                                                options: $.defaultSubscriptionGroupOptions,
-                                                placeholder: $.t('admin.settings.defaults.subscriptionGroup'),
-                                                modelValue: item.group_id,
-                                                onUpdateModelValue: ($next: any) => {
-                                                  item.group_id = $next
-                                                },
-                                                slots: {
-                                                  selected: ({ option }: any) =>
-                                                    option ? (
-                                                      <GroupBadge
-                                                        {...ui.props({
-                                                          'data-s-69ebd0059': '',
-                                                          name: (
-                                                            option as unknown as DefaultSubscriptionGroupOption
-                                                          ).label,
-                                                          platform: (
-                                                            option as unknown as DefaultSubscriptionGroupOption
-                                                          ).platform,
-                                                          subscriptionType: (
-                                                            option as unknown as DefaultSubscriptionGroupOption
-                                                          ).subscriptionType,
-                                                          rateMultiplier: (
-                                                            option as unknown as DefaultSubscriptionGroupOption
-                                                          ).rate,
-                                                        })}
-                                                      />
-                                                    ) : (
-                                                      <span
-                                                        data-s-69ebd0059=""
-                                                        className="views-admin-settings-view__text-10"
-                                                      >
-                                                        {ui.text(
-                                                          $.t('admin.settings.defaults.subscriptionGroup'),
-                                                        )}
-                                                      </span>
-                                                    ),
-                                                  option: ({ option, selected }: any) => (
-                                                    <GroupOptionItem
-                                                      {...ui.props({
-                                                        'data-s-69ebd0059': '',
-                                                        name: (
-                                                          option as unknown as DefaultSubscriptionGroupOption
-                                                        ).label,
-                                                        platform: (
-                                                          option as unknown as DefaultSubscriptionGroupOption
-                                                        ).platform,
-                                                        subscriptionType: (
-                                                          option as unknown as DefaultSubscriptionGroupOption
-                                                        ).subscriptionType,
-                                                        rateMultiplier: (
-                                                          option as unknown as DefaultSubscriptionGroupOption
-                                                        ).rate,
-                                                        description: (
-                                                          option as unknown as DefaultSubscriptionGroupOption
-                                                        ).description,
-                                                        selected: selected,
-                                                      })}
-                                                    />
-                                                  ),
-                                                },
-                                              })}
-                                            />
-                                          }
-                                        </div>
-                                      }
-                                      {
-                                        <div data-s-69ebd0059="">
-                                          {
-                                            <label
-                                              data-s-69ebd0059=""
-                                              className="views-admin-settings-view__label-5"
-                                            >
-                                              {ui.text(
-                                                $.t('admin.settings.defaults.subscriptionValidityDays'),
-                                              )}
-                                            </label>
-                                          }
-                                          {
-                                            <input
-                                              {...ui.dom(
-                                                {
-                                                  'data-s-69ebd0059': '',
-                                                  type: 'number',
-                                                  min: '1',
-                                                  max: '36500',
-                                                  className: 'views-admin-settings-view__field-9 input',
-                                                },
-                                                ui.control(
-                                                  'input',
-                                                  'number',
-                                                  item.validity_days,
-                                                  ($next: any) => {
-                                                    item.validity_days = $next
-                                                  },
-                                                  ['number'],
-                                                  undefined,
-                                                ),
-                                              )}
-                                            />
-                                          }
-                                        </div>
-                                      }
-                                      {
-                                        <div
-                                          data-s-69ebd0059=""
-                                          className="views-admin-settings-view__panel-71"
-                                        >
-                                          {
-                                            <LiquidButton
-                                              {...ui.props({
-                                                'data-s-69ebd0059': '',
-                                                variant: 'outline',
-                                                type: 'button',
-                                                className:
-                                                  'views-admin-settings-view__action-15 btn btn-secondary default-sub-delete-btn',
-                                                onClick: () => {
-                                                  $.removeDefaultSubscription(index)
-                                                },
-                                              })}
-                                            >
-                                              {ui.text($.t('common.delete'))}
-                                            </LiquidButton>
-                                          }
-                                        </div>
-                                      }
-                                    </div>
-                                  ))}
-                                </div>
-                              )}
                             </div>
                           }
                           {
@@ -12171,7 +11488,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                                   className="views-admin-settings-view__cell"
                                                 >
                                                   {
-                                                    <input
+                                                    <LiquidInput
                                                       {...ui.dom(
                                                         {
                                                           'data-s-69ebd0059': '',
@@ -12205,7 +11522,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                                   className="views-admin-settings-view__cell"
                                                 >
                                                   {
-                                                    <input
+                                                    <LiquidInput
                                                       {...ui.dom(
                                                         {
                                                           'data-s-69ebd0059': '',
@@ -12239,7 +11556,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                                   className="views-admin-settings-view__cell-2"
                                                 >
                                                   {
-                                                    <input
+                                                    <LiquidInput
                                                       {...ui.dom(
                                                         {
                                                           'data-s-69ebd0059': '',
@@ -12408,7 +11725,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                                 </label>
                                               }
                                               {
-                                                <input
+                                                <LiquidInput
                                                   {...ui.dom(
                                                     {
                                                       'data-s-69ebd0059': '',
@@ -12445,7 +11762,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                                 </label>
                                               }
                                               {
-                                                <input
+                                                <LiquidInput
                                                   {...ui.dom(
                                                     {
                                                       'data-s-69ebd0059': '',
@@ -12521,237 +11838,6 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                           }
                                         </div>
                                       }
-                                      {
-                                        <div
-                                          data-s-69ebd0059=""
-                                          className="views-admin-settings-view__panel-28"
-                                        >
-                                          {
-                                            <div data-s-69ebd0059="">
-                                              {
-                                                <label
-                                                  data-s-69ebd0059=""
-                                                  className="views-admin-settings-view__label-2"
-                                                >
-                                                  {ui.text(
-                                                    $.t(
-                                                      'admin.settings.authSourceDefaults.defaultSubscriptionsLabel',
-                                                    ),
-                                                  )}
-                                                </label>
-                                              }
-                                              {
-                                                <p
-                                                  data-s-69ebd0059=""
-                                                  className="views-admin-settings-view__description-5"
-                                                >
-                                                  {ui.text(
-                                                    $.t(
-                                                      'admin.settings.authSourceDefaults.defaultSubscriptionsHint',
-                                                    ),
-                                                  )}
-                                                </p>
-                                              }
-                                            </div>
-                                          }
-                                          {
-                                            <LiquidButton
-                                              {...ui.props({
-                                                'data-s-69ebd0059': '',
-                                                variant: 'outline',
-                                                size: 'sm',
-                                                type: 'button',
-                                                className: 'btn btn-secondary btn-sm',
-                                                onClick: () => {
-                                                  $.addAuthSourceDefaultSubscription(authSource.source)
-                                                },
-                                                disabled: $.subscriptionGroups.length === 0,
-                                              })}
-                                            >
-                                              {ui.text($.t('admin.settings.defaults.addDefaultSubscription'))}
-                                            </LiquidButton>
-                                          }
-                                        </div>
-                                      }
-                                      {$.authSourceDefaults[authSource.source].subscriptions.length === 0 ? (
-                                        <div
-                                          data-s-69ebd0059=""
-                                          className="views-admin-settings-view__panel-68"
-                                        >
-                                          {ui.text(
-                                            $.t('admin.settings.authSourceDefaults.noSourceSubscriptions'),
-                                          )}
-                                        </div>
-                                      ) : (
-                                        <div
-                                          data-s-69ebd0059=""
-                                          className="views-admin-settings-view__panel-69"
-                                        >
-                                          {ui.list(
-                                            $.authSourceDefaults[authSource.source].subscriptions,
-                                            (item, index) => (
-                                              <div
-                                                key={`${authSource.source}-sub-${index}`}
-                                                data-s-69ebd0059=""
-                                                className="views-admin-settings-view__panel-70"
-                                              >
-                                                {
-                                                  <div data-s-69ebd0059="">
-                                                    {
-                                                      <label
-                                                        data-s-69ebd0059=""
-                                                        className="views-admin-settings-view__label-5"
-                                                      >
-                                                        {ui.text(
-                                                          $.t('admin.settings.defaults.subscriptionGroup'),
-                                                        )}
-                                                      </label>
-                                                    }
-                                                    {
-                                                      <Select
-                                                        {...ui.props({
-                                                          'data-s-69ebd0059': '',
-                                                          className: 'default-sub-group-select',
-                                                          options: $.defaultSubscriptionGroupOptions,
-                                                          placeholder: $.t(
-                                                            'admin.settings.defaults.subscriptionGroup',
-                                                          ),
-                                                          modelValue: item.group_id,
-                                                          onUpdateModelValue: ($next: any) => {
-                                                            item.group_id = $next
-                                                          },
-                                                          slots: {
-                                                            selected: ({ option }: any) =>
-                                                              option ? (
-                                                                <GroupBadge
-                                                                  {...ui.props({
-                                                                    'data-s-69ebd0059': '',
-                                                                    name: (
-                                                                      option as unknown as DefaultSubscriptionGroupOption
-                                                                    ).label,
-                                                                    platform: (
-                                                                      option as unknown as DefaultSubscriptionGroupOption
-                                                                    ).platform,
-                                                                    subscriptionType: (
-                                                                      option as unknown as DefaultSubscriptionGroupOption
-                                                                    ).subscriptionType,
-                                                                    rateMultiplier: (
-                                                                      option as unknown as DefaultSubscriptionGroupOption
-                                                                    ).rate,
-                                                                  })}
-                                                                />
-                                                              ) : (
-                                                                <span
-                                                                  data-s-69ebd0059=""
-                                                                  className="views-admin-settings-view__text-10"
-                                                                >
-                                                                  {ui.text(
-                                                                    $.t(
-                                                                      'admin.settings.defaults.subscriptionGroup',
-                                                                    ),
-                                                                  )}
-                                                                </span>
-                                                              ),
-                                                            option: ({ option, selected }: any) => (
-                                                              <GroupOptionItem
-                                                                {...ui.props({
-                                                                  'data-s-69ebd0059': '',
-                                                                  name: (
-                                                                    option as unknown as DefaultSubscriptionGroupOption
-                                                                  ).label,
-                                                                  platform: (
-                                                                    option as unknown as DefaultSubscriptionGroupOption
-                                                                  ).platform,
-                                                                  subscriptionType: (
-                                                                    option as unknown as DefaultSubscriptionGroupOption
-                                                                  ).subscriptionType,
-                                                                  rateMultiplier: (
-                                                                    option as unknown as DefaultSubscriptionGroupOption
-                                                                  ).rate,
-                                                                  description: (
-                                                                    option as unknown as DefaultSubscriptionGroupOption
-                                                                  ).description,
-                                                                  selected: selected,
-                                                                })}
-                                                              />
-                                                            ),
-                                                          },
-                                                        })}
-                                                      />
-                                                    }
-                                                  </div>
-                                                }
-                                                {
-                                                  <div data-s-69ebd0059="">
-                                                    {
-                                                      <label
-                                                        data-s-69ebd0059=""
-                                                        className="views-admin-settings-view__label-5"
-                                                      >
-                                                        {ui.text(
-                                                          $.t(
-                                                            'admin.settings.defaults.subscriptionValidityDays',
-                                                          ),
-                                                        )}
-                                                      </label>
-                                                    }
-                                                    {
-                                                      <input
-                                                        {...ui.dom(
-                                                          {
-                                                            'data-s-69ebd0059': '',
-                                                            type: 'number',
-                                                            min: '1',
-                                                            max: '36500',
-                                                            className:
-                                                              'views-admin-settings-view__field-9 input',
-                                                          },
-                                                          ui.control(
-                                                            'input',
-                                                            'number',
-                                                            item.validity_days,
-                                                            ($next: any) => {
-                                                              item.validity_days = $next
-                                                            },
-                                                            ['number'],
-                                                            undefined,
-                                                          ),
-                                                        )}
-                                                      />
-                                                    }
-                                                  </div>
-                                                }
-                                                {
-                                                  <div
-                                                    data-s-69ebd0059=""
-                                                    className="views-admin-settings-view__panel-71"
-                                                  >
-                                                    {
-                                                      <LiquidButton
-                                                        {...ui.props({
-                                                          'data-s-69ebd0059': '',
-                                                          variant: 'outline',
-                                                          type: 'button',
-                                                          className:
-                                                            'views-admin-settings-view__action-15 btn btn-secondary',
-                                                          onClick: () => {
-                                                            $.removeAuthSourceDefaultSubscription(
-                                                              authSource.source,
-                                                              index,
-                                                            )
-                                                          },
-                                                        })}
-                                                      >
-                                                        {ui.text($.t('common.delete'))}
-                                                      </LiquidButton>
-                                                    }
-                                                  </div>
-                                                }
-                                              </div>
-                                            ),
-                                          )}
-                                        </div>
-                                      )}
                                       {
                                         <div
                                           data-s-69ebd0059=""
@@ -12878,7 +11964,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                                               className="views-admin-settings-view__cell"
                                                             >
                                                               {
-                                                                <input
+                                                                <LiquidInput
                                                                   {...ui.dom(
                                                                     {
                                                                       'data-s-69ebd0059': '',
@@ -12915,7 +12001,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                                               className="views-admin-settings-view__cell"
                                                             >
                                                               {
-                                                                <input
+                                                                <LiquidInput
                                                                   {...ui.dom(
                                                                     {
                                                                       'data-s-69ebd0059': '',
@@ -12952,7 +12038,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                                               className="views-admin-settings-view__cell-2"
                                                             >
                                                               {
-                                                                <input
+                                                                <LiquidInput
                                                                   {...ui.dom(
                                                                     {
                                                                       'data-s-69ebd0059': '',
@@ -13039,7 +12125,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                 </label>
                               }
                               {
-                                <input
+                                <LiquidInput
                                   {...ui.dom(
                                     {
                                       'data-s-69ebd0059': '',
@@ -13075,7 +12161,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                 </label>
                               }
                               {
-                                <input
+                                <LiquidInput
                                   {...ui.dom(
                                     {
                                       'data-s-69ebd0059': '',
@@ -13152,7 +12238,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                     </label>
                                   }
                                   {
-                                    <input
+                                    <LiquidInput
                                       {...ui.dom(
                                         {
                                           'data-s-69ebd0059': '',
@@ -13185,7 +12271,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                     </label>
                                   }
                                   {
-                                    <input
+                                    <LiquidInput
                                       {...ui.dom(
                                         {
                                           'data-s-69ebd0059': '',
@@ -13270,7 +12356,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                     />
                                   }
                                   {
-                                    <input
+                                    <LiquidInput
                                       {...ui.dom(
                                         {
                                           'data-s-69ebd0059': '',
@@ -13296,8 +12382,8 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                   {
                                     <label data-s-69ebd0059="" className="views-admin-settings-view__label-9">
                                       {
-                                        <input
-                                          {...ui.dom(
+                                        <LiquidCheckboxField
+                                          {...ui.props(
                                             { 'data-s-69ebd0059': '', type: 'checkbox' },
                                             ui.control(
                                               'input',
@@ -13323,7 +12409,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                         size: 'sm',
                                         type: 'button',
                                         className:
-                                          'views-admin-settings-view__action-16 btn btn-secondary btn-sm',
+                                          'views-admin-settings-view__action-16',
                                         onClick: () => {
                                           $.removeCodexFingerprintRow(i)
                                         },
@@ -13341,7 +12427,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                     variant: 'outline',
                                     size: 'sm',
                                     type: 'button',
-                                    className: 'btn btn-secondary btn-sm',
+                                    className: '',
                                     onClick: $.addCodexFingerprintRow,
                                   })}
                                 >
@@ -13410,7 +12496,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                   className="views-admin-settings-view__panel-83"
                                 >
                                   {
-                                    <input
+                                    <LiquidInput
                                       {...ui.dom(
                                         {
                                           'data-s-69ebd0059': '',
@@ -13434,7 +12520,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                     />
                                   }
                                   {
-                                    <input
+                                    <LiquidInput
                                       {...ui.dom(
                                         {
                                           'data-s-69ebd0059': '',
@@ -13465,7 +12551,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                         size: 'sm',
                                         type: 'button',
                                         className:
-                                          'views-admin-settings-view__action-16 btn btn-secondary btn-sm',
+                                          'views-admin-settings-view__action-16',
                                         onClick: () => {
                                           $.removeCodexBlacklistRow(i)
                                         },
@@ -13483,7 +12569,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                     variant: 'outline',
                                     size: 'sm',
                                     type: 'button',
-                                    className: 'btn btn-secondary btn-sm',
+                                    className: '',
                                     onClick: $.addCodexBlacklistRow,
                                   })}
                                 >
@@ -13511,7 +12597,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                   className="views-admin-settings-view__panel-83"
                                 >
                                   {
-                                    <input
+                                    <LiquidInput
                                       {...ui.dom(
                                         {
                                           'data-s-69ebd0059': '',
@@ -13535,7 +12621,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                     />
                                   }
                                   {
-                                    <input
+                                    <LiquidInput
                                       {...ui.dom(
                                         {
                                           'data-s-69ebd0059': '',
@@ -13569,8 +12655,8 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                       })}
                                     >
                                       {
-                                        <input
-                                          {...ui.dom(
+                                        <LiquidCheckboxField
+                                          {...ui.props(
                                             { 'data-s-69ebd0059': '', type: 'checkbox' },
                                             ui.control(
                                               'input',
@@ -13598,7 +12684,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                         size: 'sm',
                                         type: 'button',
                                         className:
-                                          'views-admin-settings-view__action-16 btn btn-secondary btn-sm',
+                                          'views-admin-settings-view__action-16',
                                         onClick: () => {
                                           $.removeCodexWhitelistRow(i)
                                         },
@@ -13616,7 +12702,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                     variant: 'outline',
                                     size: 'sm',
                                     type: 'button',
-                                    className: 'btn btn-secondary btn-sm',
+                                    className: '',
                                     onClick: $.addCodexWhitelistRow,
                                   })}
                                 >
@@ -13710,7 +12796,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                     </label>
                                   }
                                   {
-                                    <input
+                                    <LiquidInput
                                       {...ui.dom(
                                         {
                                           'data-s-69ebd0059': '',
@@ -13756,7 +12842,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                         'data-s-69ebd0059': '',
                                         size: 'sm',
                                         type: 'button',
-                                        className: 'btn btn-primary btn-sm',
+                                        className: '',
                                         disabled: $.upstreamBillingProbeSaving,
                                         'data-testid': 'upstream-billing-probe-save',
                                         onClick: $.saveUpstreamBillingProbeSettings,
@@ -13927,7 +13013,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                         </div>
                                       }
                                       {
-                                        <input
+                                        <LiquidInput
                                           {...ui.dom(
                                             {
                                               'data-s-69ebd0059': '',
@@ -14358,7 +13444,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                                     size: 'sm',
                                                     type: 'button',
                                                     className:
-                                                      'views-admin-settings-view__action-17 btn btn-secondary btn-sm',
+                                                      'views-admin-settings-view__action-17',
                                                     title: block.expanded
                                                       ? $.t(
                                                           'admin.settings.gatewayForwarding.systemBlockHide',
@@ -14397,7 +13483,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                                     size: 'sm',
                                                     type: 'button',
                                                     className:
-                                                      'views-admin-settings-view__action-17 btn btn-secondary btn-sm',
+                                                      'views-admin-settings-view__action-17',
                                                     disabled: index === 0,
                                                     onClick: () => {
                                                       $.moveClaudeOAuthSystemPromptBlock(index, -1)
@@ -14423,7 +13509,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                                     size: 'sm',
                                                     type: 'button',
                                                     className:
-                                                      'views-admin-settings-view__action-17 btn btn-secondary btn-sm',
+                                                      'views-admin-settings-view__action-17',
                                                     disabled:
                                                       index === $.claudeOAuthSystemPromptBlocks.length - 1,
                                                     onClick: () => {
@@ -14461,7 +13547,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                                     size: 'sm',
                                                     type: 'button',
                                                     className:
-                                                      'views-admin-settings-view__action-18 btn btn-secondary btn-sm',
+                                                      'views-admin-settings-view__action-18',
                                                     onClick: () => {
                                                       $.removeClaudeOAuthSystemPromptBlock(index)
                                                     },
@@ -14565,7 +13651,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                                 </label>
                                               }
                                               {
-                                                <textarea
+                                                <LiquidTextarea
                                                   {...ui.dom(
                                                     {
                                                       'data-s-69ebd0059': '',
@@ -14662,7 +13748,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                         variant: 'outline',
                                         size: 'sm',
                                         type: 'button',
-                                        className: 'btn btn-secondary btn-sm',
+                                        className: '',
                                         onClick: $.addClaudeOAuthSystemPromptBlock,
                                       })}
                                     >
@@ -14681,7 +13767,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                         variant: 'outline',
                                         size: 'sm',
                                         type: 'button',
-                                        className: 'btn btn-secondary btn-sm',
+                                        className: '',
                                         onClick: $.resetClaudeOAuthSystemPromptBlocks,
                                       })}
                                     >
@@ -14830,7 +13916,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                 </label>
                               }
                               {
-                                <input
+                                <LiquidInput
                                   {...ui.dom(
                                     {
                                       'data-s-69ebd0059': '',
@@ -14868,7 +13954,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                 </label>
                               }
                               {
-                                <input
+                                <LiquidInput
                                   {...ui.dom(
                                     {
                                       'data-s-69ebd0059': '',
@@ -14891,8 +13977,8 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                               {
                                 <label data-s-69ebd0059="" className="views-admin-settings-view__label-3">
                                   {
-                                    <input
-                                      {...ui.dom(
+                                    <LiquidCheckboxField
+                                      {...ui.props(
                                         { 'data-s-69ebd0059': '', type: 'checkbox' },
                                         ui.control(
                                           'input',
@@ -14928,7 +14014,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                 </label>
                               }
                               {
-                                <input
+                                <LiquidInput
                                   {...ui.dom(
                                     {
                                       'data-s-69ebd0059': '',
@@ -15108,7 +14194,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                         variant: 'outline',
                                         size: 'sm',
                                         type: 'button',
-                                        className: 'btn btn-secondary btn-sm',
+                                        className: '',
                                         onClick: $.addWebSearchProvider,
                                       })}
                                     >
@@ -15254,7 +14340,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                               className="views-admin-settings-view__panel-103"
                                             >
                                               {
-                                                <input
+                                                <LiquidInput passwordToggle={false}
                                                   {...ui.dom(
                                                     {
                                                       'data-s-69ebd0059': '',
@@ -15431,7 +14517,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                                 </label>
                                               }
                                               {
-                                                <input
+                                                <LiquidInput
                                                   {...ui.dom(
                                                     {
                                                       'data-s-69ebd0059': '',
@@ -15622,7 +14708,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                                 size: 'sm',
                                                 type: 'button',
                                                 className:
-                                                  'views-admin-settings-view__action-22 btn btn-secondary btn-sm',
+                                                  'views-admin-settings-view__action-22',
                                                 onClick: () => {
                                                   $.openTestDialog()
                                                 },
@@ -15663,7 +14749,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                           {
                             <div data-s-69ebd0059="" className="views-admin-settings-view__panel-14">
                               {
-                                <input
+                                <LiquidInput
                                   {...ui.dom(
                                     {
                                       'data-s-69ebd0059': '',
@@ -15693,7 +14779,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                     'data-s-69ebd0059': '',
                                     size: 'sm',
                                     type: 'button',
-                                    className: 'btn btn-primary btn-sm',
+                                    className: '',
                                     disabled: $.wsTestLoading,
                                     onClick: () => {
                                       $.testWebSearchProvider()
@@ -15762,7 +14848,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                     variant: 'outline',
                                     size: 'sm',
                                     type: 'button',
-                                    className: 'btn btn-secondary btn-sm',
+                                    className: '',
                                     onClick: () => {
                                       $.wsTestDialogOpen = false
                                     },
@@ -15823,8 +14909,8 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                               {
                                 <label data-s-69ebd0059="" className="toggle">
                                   {
-                                    <input
-                                      {...ui.dom(
+                                    <LiquidCheckboxField
+                                      {...ui.props(
                                         { 'data-s-69ebd0059': '', type: 'checkbox' },
                                         ui.control(
                                           'input',
@@ -15965,7 +15051,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                         </label>
                                       }
                                       {
-                                        <input
+                                        <LiquidInput
                                           {...ui.dom(
                                             {
                                               'data-s-69ebd0059': '',
@@ -16085,7 +15171,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                         </label>
                                       }
                                       {
-                                        <input
+                                        <LiquidInput
                                           {...ui.dom(
                                             {
                                               'data-s-69ebd0059': '',
@@ -16151,7 +15237,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                     </label>
                                   }
                                   {
-                                    <input
+                                    <LiquidInput
                                       {...ui.dom(
                                         {
                                           'data-s-69ebd0059': '',
@@ -16225,7 +15311,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                     </label>
                                   }
                                   {
-                                    <input
+                                    <LiquidInput
                                       {...ui.dom(
                                         {
                                           'data-s-69ebd0059': '',
@@ -16264,7 +15350,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                     </label>
                                   }
                                   {
-                                    <input
+                                    <LiquidInput
                                       {...ui.dom(
                                         {
                                           'data-s-69ebd0059': '',
@@ -16338,7 +15424,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                     </label>
                                   }
                                   {
-                                    <textarea
+                                    <LiquidTextarea
                                       {...ui.dom(
                                         {
                                           'data-s-69ebd0059': '',
@@ -16511,7 +15597,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                             </label>
                                           }
                                           {
-                                            <input
+                                            <LiquidInput
                                               {...ui.dom(
                                                 {
                                                   'data-s-69ebd0059': '',
@@ -16555,7 +15641,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                             </label>
                                           }
                                           {
-                                            <input
+                                            <LiquidInput
                                               {...ui.dom(
                                                 {
                                                   'data-s-69ebd0059': '',
@@ -16687,7 +15773,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                                     </label>
                                                   }
                                                   {
-                                                    <input
+                                                    <LiquidInput
                                                       {...ui.dom(
                                                         {
                                                           'data-s-69ebd0059': '',
@@ -16728,7 +15814,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                                     </label>
                                                   }
                                                   {
-                                                    <input
+                                                    <LiquidInput
                                                       {...ui.dom(
                                                         {
                                                           'data-s-69ebd0059': '',
@@ -16772,7 +15858,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                                     </label>
                                                   }
                                                   {
-                                                    <input
+                                                    <LiquidInput
                                                       {...ui.dom(
                                                         {
                                                           'data-s-69ebd0059': '',
@@ -16844,1035 +15930,12 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                           }
                         </div>
                       }
-                      {
-                        <div
-                          {...ui.dom({
-                            'data-s-69ebd0059': '',
-                            hidden: !($.activeTopic === 'layout'),
-                            className: 'card settings-platform-card',
-                          })}
-                        >
-                          {
-                            <div data-s-69ebd0059="" className="settings-platform-card__header">
-                              {
-                                <div data-s-69ebd0059="">
-                                  {
-                                    <h2 data-s-69ebd0059="" className="views-admin-settings-view__heading">
-                                      {ui.text($.t('admin.settings.site.sections.menu.title'))}
-                                    </h2>
-                                  }
-                                  {
-                                    <p data-s-69ebd0059="" className="views-admin-settings-view__description">
-                                      {ui.text($.t('admin.settings.site.sections.menu.description'))}
-                                    </p>
-                                  }
-                                </div>
-                              }
-                            </div>
-                          }
-                          {
-                            <div data-s-69ebd0059="" className="views-admin-settings-view__panel-5 card-body">
-                              {ui.list($.form.custom_menu_items, (item, index) => (
-                                <div
-                                  key={item.id || index}
-                                  data-s-69ebd0059=""
-                                  className="views-admin-settings-view__panel-19"
-                                >
-                                  {
-                                    <div data-s-69ebd0059="" className="views-admin-settings-view__panel-28">
-                                      {
-                                        <span
-                                          data-s-69ebd0059=""
-                                          className="views-admin-settings-view__label-4"
-                                        >
-                                          {ui.text(
-                                            $.t('admin.settings.customMenu.itemLabel', {
-                                              n: index + 1,
-                                            }),
-                                          )}
-                                        </span>
-                                      }
-                                      {
-                                        <div
-                                          data-s-69ebd0059=""
-                                          className="views-admin-settings-view__panel-14"
-                                        >
-                                          {index > 0 ? (
-                                            <LiquidButton
-                                              {...ui.props({
-                                                'data-s-69ebd0059': '',
-                                                variant: 'ghost',
-                                                type: 'button',
-                                                className: 'views-admin-settings-view__action-25',
-                                                title: $.t('admin.settings.customMenu.moveUp'),
-                                                onClick: () => {
-                                                  $.moveMenuItem(index, -1)
-                                                },
-                                              })}
-                                            >
-                                              {
-                                                <svg
-                                                  {...ui.dom({
-                                                    'data-s-69ebd0059': '',
-                                                    className: 'views-admin-settings-view__icon-3',
-                                                    fill: 'none',
-                                                    viewBox: '0 0 24 24',
-                                                    stroke: 'currentColor',
-                                                    strokeWidth: '2',
-                                                  })}
-                                                >
-                                                  {
-                                                    <path
-                                                      data-s-69ebd0059=""
-                                                      strokeLinecap="round"
-                                                      strokeLinejoin="round"
-                                                      d="M5 15l7-7 7 7"
-                                                    />
-                                                  }
-                                                </svg>
-                                              }
-                                            </LiquidButton>
-                                          ) : null}
-                                          {index < $.form.custom_menu_items.length - 1 ? (
-                                            <LiquidButton
-                                              {...ui.props({
-                                                'data-s-69ebd0059': '',
-                                                variant: 'ghost',
-                                                type: 'button',
-                                                className: 'views-admin-settings-view__action-25',
-                                                title: $.t('admin.settings.customMenu.moveDown'),
-                                                onClick: () => {
-                                                  $.moveMenuItem(index, 1)
-                                                },
-                                              })}
-                                            >
-                                              {
-                                                <svg
-                                                  {...ui.dom({
-                                                    'data-s-69ebd0059': '',
-                                                    className: 'views-admin-settings-view__icon-3',
-                                                    fill: 'none',
-                                                    viewBox: '0 0 24 24',
-                                                    stroke: 'currentColor',
-                                                    strokeWidth: '2',
-                                                  })}
-                                                >
-                                                  {
-                                                    <path
-                                                      data-s-69ebd0059=""
-                                                      strokeLinecap="round"
-                                                      strokeLinejoin="round"
-                                                      d="M19 9l-7 7-7-7"
-                                                    />
-                                                  }
-                                                </svg>
-                                              }
-                                            </LiquidButton>
-                                          ) : null}
-                                          {
-                                            <LiquidButton
-                                              {...ui.props({
-                                                'data-s-69ebd0059': '',
-                                                variant: 'ghost',
-                                                type: 'button',
-                                                className: 'views-admin-settings-view__action-23',
-                                                title: $.t('admin.settings.customMenu.remove'),
-                                                onClick: () => {
-                                                  $.removeMenuItem(index)
-                                                },
-                                              })}
-                                            >
-                                              {
-                                                <svg
-                                                  {...ui.dom({
-                                                    'data-s-69ebd0059': '',
-                                                    className: 'views-admin-settings-view__icon-3',
-                                                    fill: 'none',
-                                                    viewBox: '0 0 24 24',
-                                                    stroke: 'currentColor',
-                                                    strokeWidth: '2',
-                                                  })}
-                                                >
-                                                  {
-                                                    <path
-                                                      data-s-69ebd0059=""
-                                                      strokeLinecap="round"
-                                                      strokeLinejoin="round"
-                                                      d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
-                                                    />
-                                                  }
-                                                </svg>
-                                              }
-                                            </LiquidButton>
-                                          }
-                                        </div>
-                                      }
-                                    </div>
-                                  }
-                                  {
-                                    <div data-s-69ebd0059="" className="views-admin-settings-view__panel-117">
-                                      {
-                                        <div data-s-69ebd0059="">
-                                          {
-                                            <label
-                                              data-s-69ebd0059=""
-                                              className="views-admin-settings-view__label-5"
-                                            >
-                                              {ui.text($.t('admin.settings.customMenu.name'))}
-                                            </label>
-                                          }
-                                          {
-                                            <input
-                                              {...ui.dom(
-                                                {
-                                                  'data-s-69ebd0059': '',
-                                                  type: 'text',
-                                                  className: 'views-admin-settings-view__field-22 input',
-                                                  placeholder: $.t(
-                                                    'admin.settings.customMenu.namePlaceholder',
-                                                  ),
-                                                },
-                                                ui.control(
-                                                  'input',
-                                                  'text',
-                                                  item.label,
-                                                  ($next: any) => {
-                                                    item.label = $next
-                                                  },
-                                                  [],
-                                                  undefined,
-                                                ),
-                                              )}
-                                            />
-                                          }
-                                        </div>
-                                      }
-                                      {
-                                        <div data-s-69ebd0059="">
-                                          {
-                                            <label
-                                              data-s-69ebd0059=""
-                                              className="views-admin-settings-view__label-5"
-                                            >
-                                              {ui.text($.t('admin.settings.customMenu.visibility'))}
-                                            </label>
-                                          }
-                                          {
-                                            <Select
-                                              {...ui.props({
-                                                'data-s-69ebd0059': '',
-                                                className: 'views-admin-settings-view__field-22',
-                                                options: [
-                                                  {
-                                                    value: 'user',
-                                                    label: $.t('admin.settings.customMenu.visibilityUser'),
-                                                  },
-                                                  {
-                                                    value: 'admin',
-                                                    label: $.t('admin.settings.customMenu.visibilityAdmin'),
-                                                  },
-                                                ],
-                                                modelValue: item.visibility,
-                                                onUpdateModelValue: ($next: any) => {
-                                                  item.visibility = $next
-                                                },
-                                              })}
-                                            />
-                                          }
-                                        </div>
-                                      }
-                                      {
-                                        <div
-                                          data-s-69ebd0059=""
-                                          className="views-admin-settings-view__panel-118"
-                                        >
-                                          {
-                                            <label
-                                              data-s-69ebd0059=""
-                                              className="views-admin-settings-view__label-5"
-                                            >
-                                              {ui.text($.t('admin.settings.customMenu.url'))}
-                                            </label>
-                                          }
-                                          {
-                                            <input
-                                              {...ui.dom(
-                                                {
-                                                  'data-s-69ebd0059': '',
-                                                  type: 'url',
-                                                  className: 'views-admin-settings-view__field-6 input',
-                                                  placeholder: $.t(
-                                                    'admin.settings.customMenu.urlPlaceholder',
-                                                  ),
-                                                },
-                                                ui.control(
-                                                  'input',
-                                                  'url',
-                                                  item.url,
-                                                  ($next: any) => {
-                                                    item.url = $next
-                                                  },
-                                                  [],
-                                                  undefined,
-                                                ),
-                                              )}
-                                            />
-                                          }
-                                        </div>
-                                      }
-                                      {
-                                        <div
-                                          data-s-69ebd0059=""
-                                          className="views-admin-settings-view__panel-118"
-                                        >
-                                          {
-                                            <label
-                                              data-s-69ebd0059=""
-                                              className="views-admin-settings-view__label-5"
-                                            >
-                                              {ui.text($.t('admin.settings.customMenu.iconSvg'))}
-                                            </label>
-                                          }
-                                          {
-                                            <ImageUpload
-                                              {...ui.props({
-                                                'data-s-69ebd0059': '',
-                                                modelValue: item.icon_svg,
-                                                mode: 'svg',
-                                                size: 'sm',
-                                                uploadLabel: $.t('admin.settings.customMenu.uploadSvg'),
-                                                removeLabel: $.t('admin.settings.customMenu.removeSvg'),
-                                                onUpdateModelValue: (v: string) => (item.icon_svg = v),
-                                              })}
-                                            />
-                                          }
-                                        </div>
-                                      }
-                                    </div>
-                                  }
-                                </div>
-                              ))}
-                              {
-                                <LiquidButton
-                                  {...ui.props({
-                                    'data-s-69ebd0059': '',
-                                    variant: 'ghost',
-                                    type: 'button',
-                                    className: 'views-admin-settings-view__action-26',
-                                    onClick: $.addMenuItem,
-                                  })}
-                                >
-                                  {
-                                    <svg
-                                      {...ui.dom({
-                                        'data-s-69ebd0059': '',
-                                        className: 'views-admin-settings-view__icon-3',
-                                        fill: 'none',
-                                        viewBox: '0 0 24 24',
-                                        stroke: 'currentColor',
-                                        strokeWidth: '2',
-                                      })}
-                                    >
-                                      {
-                                        <path
-                                          data-s-69ebd0059=""
-                                          strokeLinecap="round"
-                                          strokeLinejoin="round"
-                                          d="M12 4v16m8-8H4"
-                                        />
-                                      }
-                                    </svg>
-                                  }{' '}
-                                  {ui.text($.t('admin.settings.customMenu.add'))}
-                                </LiquidButton>
-                              }
-                            </div>
-                          }
-                        </div>
-                      }
-                    </div>
-                  }
-                </div>
-              ) : null}
-              {$.isTabVisible('agreement') ? (
-                <div data-s-69ebd0059="" className="views-admin-settings-view__form">
-                  {
-                    <div data-s-69ebd0059="" className="card">
-                      {
-                        <div data-s-69ebd0059="" className="views-admin-settings-view__panel-4">
-                          {
-                            <div data-s-69ebd0059="" className="views-admin-settings-view__panel-119">
-                              {
-                                <div data-s-69ebd0059="">
-                                  {
-                                    <h2 data-s-69ebd0059="" className="views-admin-settings-view__heading">
-                                      {ui.text($.localText('登录条款确认', 'Login agreement'))}
-                                    </h2>
-                                  }
-                                  {
-                                    <p data-s-69ebd0059="" className="views-admin-settings-view__description">
-                                      {ui.text(
-                                        $.localText(
-                                          '控制登录页是否要求用户先阅读并同意服务条款、隐私政策或其他 Markdown 文档。',
-                                          'Control whether the login page requires users to accept Markdown policy documents first.',
-                                        ),
-                                      )}
-                                    </p>
-                                  }
-                                </div>
-                              }
-                              {
-                                <div data-s-69ebd0059="" className="views-admin-settings-view__panel-101">
-                                  {
-                                    <span data-s-69ebd0059="" className="views-admin-settings-view__text-17">
-                                      {ui.text(
-                                        $.form.login_agreement_enabled
-                                          ? $.localText('已启用', 'Enabled')
-                                          : $.localText('未启用', 'Disabled'),
-                                      )}
-                                    </span>
-                                  }
-                                  {
-                                    <Toggle
-                                      {...ui.props({
-                                        'data-s-69ebd0059': '',
-                                        modelValue: $.form.login_agreement_enabled,
-                                        onUpdateModelValue: ($next: any) => {
-                                          $.form.login_agreement_enabled = $next
-                                        },
-                                      })}
-                                    />
-                                  }
-                                </div>
-                              }
-                            </div>
-                          }
-                        </div>
-                      }
-                      {
-                        <div data-s-69ebd0059="" className="views-admin-settings-view__panel-52 card-body">
-                          {
-                            <div
-                              {...ui.dom({
-                                'data-s-69ebd0059': '',
-                                hidden: !($.activeTopic === 'agreement'),
-                                className: 'views-admin-settings-view__panel-120',
-                              })}
-                            >
-                              {
-                                <div data-s-69ebd0059="">
-                                  {
-                                    <label data-s-69ebd0059="" className="views-admin-settings-view__label-3">
-                                      {ui.text($.localText('展示形式', 'Display mode'))}
-                                    </label>
-                                  }
-                                  {
-                                    <div data-s-69ebd0059="" className="views-admin-settings-view__panel-46">
-                                      {
-                                        <LiquidButton
-                                          {...ui.props({
-                                            'data-s-69ebd0059': '',
-                                            variant: 'ghost',
-                                            type: 'button',
-                                            className: [
-                                              'views-admin-settings-view__action-12',
-                                              $.form.login_agreement_mode === 'modal'
-                                                ? 'views-admin-settings-view__action-34'
-                                                : 'views-admin-settings-view__action-35',
-                                            ],
-                                            onClick: () => {
-                                              $.form.login_agreement_mode = 'modal'
-                                            },
-                                          })}
-                                        >
-                                          {
-                                            <Icon
-                                              {...ui.props({
-                                                'data-s-69ebd0059': '',
-                                                name: 'shield',
-                                                size: 'sm',
-                                              })}
-                                            />
-                                          }{' '}
-                                          {ui.text($.localText('弹窗', 'Modal'))}
-                                        </LiquidButton>
-                                      }
-                                      {
-                                        <LiquidButton
-                                          {...ui.props({
-                                            'data-s-69ebd0059': '',
-                                            variant: 'ghost',
-                                            type: 'button',
-                                            className: [
-                                              'views-admin-settings-view__action-12',
-                                              $.form.login_agreement_mode === 'checkbox'
-                                                ? 'views-admin-settings-view__action-34'
-                                                : 'views-admin-settings-view__action-35',
-                                            ],
-                                            onClick: () => {
-                                              $.form.login_agreement_mode = 'checkbox'
-                                            },
-                                          })}
-                                        >
-                                          {
-                                            <Icon
-                                              {...ui.props({
-                                                'data-s-69ebd0059': '',
-                                                name: 'checkCircle',
-                                                size: 'sm',
-                                              })}
-                                            />
-                                          }{' '}
-                                          {ui.text($.localText('复选框', 'Checkbox'))}
-                                        </LiquidButton>
-                                      }
-                                    </div>
-                                  }
-                                  {
-                                    <p
-                                      data-s-69ebd0059=""
-                                      className="views-admin-settings-view__description-6"
-                                    >
-                                      {ui.text(
-                                        $.form.login_agreement_mode === 'checkbox'
-                                          ? $.localText(
-                                              '复选框会显示在登录按钮下方，未勾选前所有登录入口禁用。',
-                                              'The checkbox appears below the login button and gates all login actions.',
-                                            )
-                                          : $.localText(
-                                              '弹窗会在登录页打开，用户拒绝后所有登录入口保持禁用。',
-                                              'The modal opens on the login page and gates all login actions until accepted.',
-                                            ),
-                                      )}
-                                    </p>
-                                  }
-                                </div>
-                              }
-                              {
-                                <div data-s-69ebd0059="">
-                                  {
-                                    <label data-s-69ebd0059="" className="views-admin-settings-view__label-3">
-                                      {ui.text($.localText('条款更新日期', 'Updated date'))}
-                                    </label>
-                                  }
-                                  {
-                                    <DateTimePicker
-                                      {...ui.props({
-                                        'data-s-69ebd0059': '',
-                                        type: 'date',
-                                        className: 'input',
-                                        modelValue: $.form.login_agreement_updated_at,
-                                        onUpdateModelValue: ($next: any) => {
-                                          $.form.login_agreement_updated_at = $next
-                                        },
-                                      })}
-                                    />
-                                  }
-                                  {
-                                    <p
-                                      data-s-69ebd0059=""
-                                      className="views-admin-settings-view__description-6"
-                                    >
-                                      {ui.text(
-                                        $.localText(
-                                          '日期或文档内容变化后，用户需要重新同意。',
-                                          'Changing the date or content requires fresh consent.',
-                                        ),
-                                      )}
-                                    </p>
-                                  }
-                                </div>
-                              }
-                            </div>
-                          }
-                          {
-                            <div
-                              {...ui.dom({
-                                'data-s-69ebd0059': '',
-                                hidden: !($.activeTopic === 'documents'),
-                              })}
-                            >
-                              {
-                                <div data-s-69ebd0059="" className="views-admin-settings-view__panel-121">
-                                  {
-                                    <div data-s-69ebd0059="">
-                                      {
-                                        <h3 data-s-69ebd0059="" className="views-admin-settings-view__text-2">
-                                          {ui.text($.localText('协议文档', 'Agreement documents'))}
-                                        </h3>
-                                      }
-                                      {
-                                        <p
-                                          data-s-69ebd0059=""
-                                          className="views-admin-settings-view__description-16"
-                                        >
-                                          {ui.text(
-                                            $.localText(
-                                              '文档名称可自定义，内容按 Markdown 保存。可参考：服务条款、使用政策、支持的国家和地区、服务特定条款。',
-                                              'Document titles are customizable and content is saved as Markdown.',
-                                            ),
-                                          )}
-                                        </p>
-                                      }
-                                    </div>
-                                  }
-                                  {
-                                    <LiquidButton
-                                      {...ui.props({
-                                        'data-s-69ebd0059': '',
-                                        size: 'sm',
-                                        type: 'button',
-                                        className:
-                                          'views-admin-settings-view__action-27 btn btn-primary btn-sm',
-                                        onClick: $.addLoginAgreementDocument,
-                                      })}
-                                    >
-                                      {
-                                        <Icon
-                                          {...ui.props({ 'data-s-69ebd0059': '', name: 'plus', size: 'sm' })}
-                                        />
-                                      }{' '}
-                                      {ui.text($.localText('添加文档', 'Add document'))}
-                                    </LiquidButton>
-                                  }
-                                </div>
-                              }
-                              {
-                                <div data-s-69ebd0059="" className="views-admin-settings-view__panel-122">
-                                  {ui.list($.form.login_agreement_documents, (doc, index) => (
-                                    <div
-                                      key={doc.id || index}
-                                      data-s-69ebd0059=""
-                                      className="views-admin-settings-view__panel-123"
-                                    >
-                                      {
-                                        <div
-                                          data-s-69ebd0059=""
-                                          className="views-admin-settings-view__panel-124"
-                                        >
-                                          {
-                                            <div
-                                              data-s-69ebd0059=""
-                                              className="views-admin-settings-view__panel-125"
-                                            >
-                                              {
-                                                <span
-                                                  data-s-69ebd0059=""
-                                                  className="views-admin-settings-view__text-18"
-                                                >
-                                                  {
-                                                    <Icon
-                                                      {...ui.props({
-                                                        'data-s-69ebd0059': '',
-                                                        name:
-                                                          index === 1
-                                                            ? 'shield'
-                                                            : index === 2
-                                                              ? 'globe'
-                                                              : index === 3
-                                                                ? 'cog'
-                                                                : 'document',
-                                                        size: 'sm',
-                                                      })}
-                                                    />
-                                                  }
-                                                </span>
-                                              }
-                                              {
-                                                <div
-                                                  data-s-69ebd0059=""
-                                                  className="views-admin-settings-view__panel-88"
-                                                >
-                                                  {
-                                                    <p
-                                                      data-s-69ebd0059=""
-                                                      className="views-admin-settings-view__description-28"
-                                                    >
-                                                      {ui.text(
-                                                        doc.title ||
-                                                          $.localText('未命名文档', 'Untitled document'),
-                                                      )}
-                                                    </p>
-                                                  }
-                                                  {
-                                                    <p
-                                                      data-s-69ebd0059=""
-                                                      className="views-admin-settings-view__description-29"
-                                                    >
-                                                      {ui.text($.loginAgreementRoutePath(doc, index))}
-                                                    </p>
-                                                  }
-                                                </div>
-                                              }
-                                            </div>
-                                          }
-                                          {
-                                            <LiquidButton
-                                              {...ui.props({
-                                                'data-s-69ebd0059': '',
-                                                variant: 'ghost',
-                                                type: 'button',
-                                                className: 'views-admin-settings-view__action-28',
-                                                disabled:
-                                                  $.form.login_agreement_enabled &&
-                                                  $.form.login_agreement_documents.length <= 1,
-                                                onClick: () => {
-                                                  $.removeLoginAgreementDocument(index)
-                                                },
-                                              })}
-                                            >
-                                              {
-                                                <Icon
-                                                  {...ui.props({
-                                                    'data-s-69ebd0059': '',
-                                                    name: 'trash',
-                                                    size: 'sm',
-                                                  })}
-                                                />
-                                              }
-                                            </LiquidButton>
-                                          }
-                                        </div>
-                                      }
-                                      {
-                                        <div
-                                          data-s-69ebd0059=""
-                                          className="views-admin-settings-view__panel-126"
-                                        >
-                                          {
-                                            <div data-s-69ebd0059="">
-                                              {
-                                                <label
-                                                  data-s-69ebd0059=""
-                                                  className="views-admin-settings-view__label-5"
-                                                >
-                                                  {ui.text($.localText('文档名称', 'Document title'))}
-                                                </label>
-                                              }
-                                              {
-                                                <input
-                                                  {...ui.dom(
-                                                    {
-                                                      'data-s-69ebd0059': '',
-                                                      type: 'text',
-                                                      className: 'views-admin-settings-view__field-22 input',
-                                                      placeholder: $.localText(
-                                                        '例如：服务条款',
-                                                        'Example: Terms of Service',
-                                                      ),
-                                                    },
-                                                    ui.control(
-                                                      'input',
-                                                      'text',
-                                                      doc.title,
-                                                      ($next: any) => {
-                                                        doc.title = $next
-                                                      },
-                                                      [],
-                                                      undefined,
-                                                    ),
-                                                  )}
-                                                />
-                                              }
-                                            </div>
-                                          }
-                                          {
-                                            <div data-s-69ebd0059="">
-                                              {
-                                                <label
-                                                  data-s-69ebd0059=""
-                                                  className="views-admin-settings-view__label-5"
-                                                >
-                                                  {ui.text($.localText('路由标识', 'Route slug'))}
-                                                </label>
-                                              }
-                                              {
-                                                <div
-                                                  data-s-69ebd0059=""
-                                                  className="views-admin-settings-view__panel-127"
-                                                >
-                                                  {
-                                                    <span
-                                                      data-s-69ebd0059=""
-                                                      className="views-admin-settings-view__text-19"
-                                                    >
-                                                      {' /legal/ '}
-                                                    </span>
-                                                  }
-                                                  {
-                                                    <input
-                                                      {...ui.dom(
-                                                        {
-                                                          'data-s-69ebd0059': '',
-                                                          type: 'text',
-                                                          className: 'views-admin-settings-view__field-25',
-                                                          placeholder: 'usage-policy',
-                                                        },
-                                                        ui.control(
-                                                          'input',
-                                                          'text',
-                                                          doc.id,
-                                                          ($next: any) => {
-                                                            doc.id = $next
-                                                          },
-                                                          [],
-                                                          undefined,
-                                                        ),
-                                                      )}
-                                                    />
-                                                  }
-                                                </div>
-                                              }
-                                            </div>
-                                          }
-                                        </div>
-                                      }
-                                      {
-                                        <div
-                                          data-s-69ebd0059=""
-                                          className="views-admin-settings-view__panel-22"
-                                        >
-                                          {
-                                            <label
-                                              data-s-69ebd0059=""
-                                              className="views-admin-settings-view__label-5"
-                                            >
-                                              {ui.text($.localText('Markdown 内容', 'Markdown content'))}
-                                            </label>
-                                          }
-                                          {
-                                            <textarea
-                                              {...ui.dom(
-                                                {
-                                                  'data-s-69ebd0059': '',
-                                                  rows: '8',
-                                                  className: 'views-admin-settings-view__field-6 input',
-                                                  placeholder: $.localText(
-                                                    '在这里填写正式 Markdown 内容。',
-                                                    'Write the final Markdown content here.',
-                                                  ),
-                                                },
-                                                ui.control(
-                                                  'textarea',
-                                                  '',
-                                                  doc.content_md,
-                                                  ($next: any) => {
-                                                    doc.content_md = $next
-                                                  },
-                                                  [],
-                                                  undefined,
-                                                ),
-                                              )}
-                                            />
-                                          }
-                                        </div>
-                                      }
-                                    </div>
-                                  ))}
-                                </div>
-                              }
-                            </div>
-                          }
-                        </div>
-                      }
                     </div>
                   }
                 </div>
               ) : null}
               {$.isTabVisible('features') ? (
                 <div data-s-69ebd0059="" className="views-admin-settings-view__form">
-                  {$.isFeatureSettingsCard('channel-monitor') ? (
-                    <div data-s-69ebd0059="" className="card">
-                      {
-                        <div data-s-69ebd0059="" className="views-admin-settings-view__panel-4">
-                          {
-                            <h2 data-s-69ebd0059="" className="views-admin-settings-view__heading">
-                              {ui.text($.t('admin.settings.features.channelMonitor.title'))}
-                            </h2>
-                          }
-                          {
-                            <p data-s-69ebd0059="" className="views-admin-settings-view__description">
-                              {ui.text($.t('admin.settings.features.channelMonitor.description'))}
-                            </p>
-                          }
-                          {
-                            <p data-s-69ebd0059="" className="views-admin-settings-view__description-30">
-                              {
-                                <RouterLink
-                                  {...ui.props({
-                                    'data-s-69ebd0059': '',
-                                    to: '/admin/channels/monitor',
-                                    className: 'views-admin-settings-view__router-link',
-                                  })}
-                                >
-                                  {ui.text($.t('admin.settings.features.channelMonitor.configureLink'))}{' '}
-                                  {
-                                    <span data-s-69ebd0059="" aria-hidden="true">
-                                      {'→'}
-                                    </span>
-                                  }
-                                </RouterLink>
-                              }
-                            </p>
-                          }
-                        </div>
-                      }
-                      {
-                        <div data-s-69ebd0059="" className="views-admin-settings-view__panel-15 card-body">
-                          {
-                            <div data-s-69ebd0059="" className="views-admin-settings-view__panel-128">
-                              {
-                                <div data-s-69ebd0059="" className="views-admin-settings-view__panel-36">
-                                  {
-                                    <div data-s-69ebd0059="" className="views-admin-settings-view__panel-88">
-                                      {
-                                        <p data-s-69ebd0059="" className="views-admin-settings-view__text-2">
-                                          {ui.text(
-                                            $.t('admin.settings.features.channelMonitor.hideThroughput'),
-                                          )}
-                                        </p>
-                                      }
-                                      {
-                                        <p
-                                          data-s-69ebd0059=""
-                                          className="views-admin-settings-view__description-16"
-                                        >
-                                          {ui.text(
-                                            $.t('admin.settings.features.channelMonitor.hideThroughputHint'),
-                                          )}
-                                        </p>
-                                      }
-                                    </div>
-                                  }
-                                  {
-                                    <Toggle
-                                      {...ui.props({
-                                        'data-s-69ebd0059': '',
-                                        modelValue: $.form.channel_monitor_hide_throughput,
-                                        onUpdateModelValue: ($next: any) => {
-                                          $.form.channel_monitor_hide_throughput = $next
-                                        },
-                                      })}
-                                    />
-                                  }
-                                </div>
-                              }
-                              {
-                                <div data-s-69ebd0059="" className="views-admin-settings-view__panel-36">
-                                  {
-                                    <div data-s-69ebd0059="" className="views-admin-settings-view__panel-88">
-                                      {
-                                        <p data-s-69ebd0059="" className="views-admin-settings-view__text-2">
-                                          {ui.text(
-                                            $.t('admin.settings.features.channelMonitor.hideUserRanking'),
-                                          )}
-                                        </p>
-                                      }
-                                      {
-                                        <p
-                                          data-s-69ebd0059=""
-                                          className="views-admin-settings-view__description-16"
-                                        >
-                                          {ui.text(
-                                            $.t('admin.settings.features.channelMonitor.hideUserRankingHint'),
-                                          )}
-                                        </p>
-                                      }
-                                    </div>
-                                  }
-                                  {
-                                    <Toggle
-                                      {...ui.props({
-                                        'data-s-69ebd0059': '',
-                                        modelValue: $.form.channel_monitor_hide_user_ranking,
-                                        onUpdateModelValue: ($next: any) => {
-                                          $.form.channel_monitor_hide_user_ranking = $next
-                                        },
-                                      })}
-                                    />
-                                  }
-                                </div>
-                              }
-                            </div>
-                          }
-                        </div>
-                      }
-                    </div>
-                  ) : null}
-                  {$.isFeatureSettingsCard('available-channels') ? (
-                    <div data-s-69ebd0059="" className="card">
-                      {
-                        <div data-s-69ebd0059="" className="views-admin-settings-view__panel-4">
-                          {
-                            <h2 data-s-69ebd0059="" className="views-admin-settings-view__heading">
-                              {ui.text($.t('admin.settings.features.availableChannels.title'))}
-                            </h2>
-                          }
-                          {
-                            <p data-s-69ebd0059="" className="views-admin-settings-view__description">
-                              {ui.text($.t('admin.settings.features.availableChannels.description'))}
-                            </p>
-                          }
-                          {
-                            <p data-s-69ebd0059="" className="views-admin-settings-view__description-30">
-                              {
-                                <RouterLink
-                                  {...ui.props({
-                                    'data-s-69ebd0059': '',
-                                    to: '/admin/channels/pricing',
-                                    className: 'views-admin-settings-view__router-link',
-                                  })}
-                                >
-                                  {ui.text($.t('admin.settings.features.availableChannels.configureLink'))}{' '}
-                                  {
-                                    <span data-s-69ebd0059="" aria-hidden="true">
-                                      {'→'}
-                                    </span>
-                                  }
-                                </RouterLink>
-                              }
-                            </p>
-                          }
-                        </div>
-                      }
-                      {
-                        <div data-s-69ebd0059="" className="views-admin-settings-view__panel-15 card-body">
-                          {
-                            <div data-s-69ebd0059="" className="views-admin-settings-view__panel-10">
-                              {
-                                <div data-s-69ebd0059="">
-                                  {
-                                    <label data-s-69ebd0059="" className="views-admin-settings-view__label-4">
-                                      {ui.text($.t('admin.settings.features.availableChannels.enabled'))}
-                                    </label>
-                                  }
-                                  {
-                                    <p
-                                      data-s-69ebd0059=""
-                                      className="views-admin-settings-view__description-21"
-                                    >
-                                      {ui.text($.t('admin.settings.features.availableChannels.enabledHint'))}
-                                    </p>
-                                  }
-                                </div>
-                              }
-                              {
-                                <Toggle
-                                  {...ui.props({
-                                    'data-s-69ebd0059': '',
-                                    modelValue: $.form.available_channels_enabled,
-                                    onUpdateModelValue: ($next: any) => {
-                                      $.form.available_channels_enabled = $next
-                                    },
-                                  })}
-                                />
-                              }
-                            </div>
-                          }
-                        </div>
-                      }
-                    </div>
-                  ) : null}
                   {$.isFeatureSettingsCard('risk-control') ? (
                     <div data-s-69ebd0059="" className="card">
                       {
@@ -17990,7 +16053,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                 </label>
                               }
                               {
-                                <input
+                                <LiquidInput
                                   {...ui.dom(
                                     { 'data-s-69ebd0059': '', type: 'number', min: '1', className: 'input' },
                                     ui.control(
@@ -18211,7 +16274,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                   {
                                     <div data-s-69ebd0059="" className="views-admin-settings-view__panel-103">
                                       {
-                                        <input
+                                        <LiquidInput
                                           {...ui.dom(
                                             {
                                               'data-s-69ebd0059': '',
@@ -18294,7 +16357,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                     </label>
                                   }
                                   {
-                                    <input
+                                    <LiquidInput
                                       {...ui.dom(
                                         {
                                           'data-s-69ebd0059': '',
@@ -18335,7 +16398,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                     </label>
                                   }
                                   {
-                                    <input
+                                    <LiquidInput
                                       {...ui.dom(
                                         {
                                           'data-s-69ebd0059': '',
@@ -18441,7 +16504,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                             variant: 'outline',
                                             size: 'sm',
                                             type: 'button',
-                                            className: 'btn btn-secondary btn-sm',
+                                            className: '',
                                             disabled:
                                               $.affiliateBackfill.loading || $.affiliateBackfillActive,
                                             onClick: $.previewAffiliateBackfill,
@@ -18498,7 +16561,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                             'data-s-69ebd0059': '',
                                             size: 'sm',
                                             type: 'button',
-                                            className: 'btn btn-primary btn-sm',
+                                            className: '',
                                             disabled:
                                               $.affiliateBackfill.preview.eligible_relations <= 0 ||
                                               $.affiliateBackfillActive,
@@ -18592,7 +16655,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                             'data-s-69ebd0059': '',
                                             size: 'sm',
                                             type: 'button',
-                                            className: 'btn btn-primary btn-sm',
+                                            className: '',
                                             onClick: () => {
                                               $.openAffiliateModal(null)
                                             },
@@ -18609,7 +16672,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                   {
                                     <div data-s-69ebd0059="" className="views-admin-settings-view__panel-20">
                                       {
-                                        <input
+                                        <LiquidInput
                                           {...ui.dom(
                                             {
                                               'data-s-69ebd0059': '',
@@ -18640,7 +16703,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                             variant: 'outline',
                                             size: 'sm',
                                             type: 'button',
-                                            className: 'btn btn-secondary btn-sm',
+                                            className: '',
                                             onClick: $.openAffiliateBatchModal,
                                           })}
                                         >
@@ -18673,8 +16736,8 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                                       className="views-admin-settings-view__heading-7"
                                                     >
                                                       {
-                                                        <input
-                                                          {...ui.dom({
+                                                        <LiquidCheckboxField
+                                                          {...ui.props({
                                                             'data-s-69ebd0059': '',
                                                             type: 'checkbox',
                                                             checked:
@@ -18797,8 +16860,8 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                                       className="views-admin-settings-view__cell-4"
                                                     >
                                                       {
-                                                        <input
-                                                          {...ui.dom({
+                                                        <LiquidCheckboxField
+                                                          {...ui.props({
                                                             'data-s-69ebd0059': '',
                                                             type: 'checkbox',
                                                             checked: $.affiliateState.selected.includes(
@@ -18952,7 +17015,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                                 variant: 'outline',
                                                 size: 'sm',
                                                 type: 'button',
-                                                className: 'btn btn-secondary btn-sm',
+                                                className: '',
                                                 disabled: $.affiliateState.page <= 1,
                                                 onClick: () => {
                                                   $.changeAffiliatePage($.affiliateState.page - 1)
@@ -18986,7 +17049,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                                 variant: 'outline',
                                                 size: 'sm',
                                                 type: 'button',
-                                                className: 'btn btn-secondary btn-sm',
+                                                className: '',
                                                 disabled:
                                                   $.affiliateState.page >=
                                                   Math.ceil(
@@ -19085,7 +17148,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                   ) : (
                                     <>
                                       {
-                                        <input
+                                        <LiquidInput
                                           {...ui.dom(
                                             {
                                               'data-s-69ebd0059': '',
@@ -19154,7 +17217,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                     </label>
                                   }
                                   {
-                                    <input
+                                    <LiquidInput
                                       {...ui.dom({
                                         'data-s-69ebd0059': '',
                                         type: 'text',
@@ -19176,7 +17239,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                     </label>
                                   }
                                   {
-                                    <input
+                                    <LiquidInput
                                       {...ui.dom(
                                         {
                                           'data-s-69ebd0059': '',
@@ -19220,7 +17283,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                   {
                                     <div data-s-69ebd0059="" className="views-admin-settings-view__panel-103">
                                       {
-                                        <input
+                                        <LiquidInput
                                           {...ui.dom(
                                             {
                                               'data-s-69ebd0059': '',
@@ -19285,7 +17348,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                         'data-s-69ebd0059': '',
                                         variant: 'outline',
                                         type: 'button',
-                                        className: 'btn btn-secondary',
+                                        className: '',
                                         onClick: $.closeAffiliateModal,
                                       })}
                                     >
@@ -19297,7 +17360,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                       {...ui.props({
                                         'data-s-69ebd0059': '',
                                         type: 'button',
-                                        className: 'btn btn-primary',
+                                        className: '',
                                         disabled: $.affiliateModal.saving || !$.affiliateModalCanSubmit,
                                         onClick: $.submitAffiliateModal,
                                       })}
@@ -19344,7 +17407,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                           {
                             <div data-s-69ebd0059="" className="views-admin-settings-view__panel-103">
                               {
-                                <input
+                                <LiquidInput
                                   {...ui.dom(
                                     {
                                       'data-s-69ebd0059': '',
@@ -19390,7 +17453,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                     'data-s-69ebd0059': '',
                                     variant: 'outline',
                                     type: 'button',
-                                    className: 'btn btn-secondary',
+                                    className: '',
                                     onClick: () => {
                                       $.affiliateBatchModal.open = false
                                     },
@@ -19404,7 +17467,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                   {...ui.props({
                                     'data-s-69ebd0059': '',
                                     type: 'button',
-                                    className: 'btn btn-primary',
+                                    className: '',
                                     disabled: $.affiliateBatchModal.saving,
                                     onClick: $.submitAffiliateBatchModal,
                                   })}
@@ -19492,7 +17555,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                     </label>
                                   }
                                   {
-                                    <input
+                                    <LiquidInput
                                       {...ui.dom(
                                         {
                                           'data-s-69ebd0059': '',
@@ -19523,7 +17586,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                     </label>
                                   }
                                   {
-                                    <input
+                                    <LiquidInput
                                       {...ui.dom(
                                         {
                                           'data-s-69ebd0059': '',
@@ -19582,7 +17645,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                     </label>
                                   }
                                   {
-                                    <input
+                                    <LiquidInput
                                       {...ui.dom({
                                         'data-s-69ebd0059': '',
                                         value: $.form.payment_min_amount || '',
@@ -19608,7 +17671,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                     </label>
                                   }
                                   {
-                                    <input
+                                    <LiquidInput
                                       {...ui.dom({
                                         'data-s-69ebd0059': '',
                                         value: $.form.payment_max_amount || '',
@@ -19634,7 +17697,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                     </label>
                                   }
                                   {
-                                    <input
+                                    <LiquidInput
                                       {...ui.dom({
                                         'data-s-69ebd0059': '',
                                         value: $.form.payment_daily_limit || '',
@@ -19723,7 +17786,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                             'data-s-69ebd0059': '',
                                             variant: 'outline',
                                             type: 'button',
-                                            className: 'btn btn-secondary',
+                                            className: '',
                                             'data-testid': 'add-recharge-bonus-tier',
                                             onClick: $.addRechargeBonusTier,
                                           })}
@@ -19762,7 +17825,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                                 </span>
                                               }
                                               {
-                                                <input
+                                                <LiquidInput
                                                   {...ui.dom({
                                                     'data-s-69ebd0059': '',
                                                     value: tier.threshold_cny,
@@ -19790,7 +17853,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                                 </span>
                                               }
                                               {
-                                                <input
+                                                <LiquidInput
                                                   {...ui.dom({
                                                     'data-s-69ebd0059': '',
                                                     value: tier.bonus_percent,
@@ -19817,7 +17880,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                                 'data-s-69ebd0059': '',
                                                 variant: 'outline',
                                                 type: 'button',
-                                                className: 'btn btn-secondary payment-bonus-tiers__remove',
+                                                className: 'payment-bonus-tiers__remove',
                                                 title: $.t('common.delete'),
                                                 onClick: () => {
                                                   $.removeRechargeBonusTier(index)
@@ -19868,7 +17931,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                   {
                                     <div data-s-69ebd0059="" className="views-admin-settings-view__panel-103">
                                       {
-                                        <input
+                                        <LiquidInput
                                           {...ui.dom({
                                             'data-s-69ebd0059': '',
                                             value: $.form.payment_recharge_fee_rate ?? '',
@@ -19935,7 +17998,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                   {
                                     <div data-s-69ebd0059="" className="views-admin-settings-view__panel-103">
                                       {
-                                        <input
+                                        <LiquidInput
                                           {...ui.dom({
                                             'data-s-69ebd0059': '',
                                             value: $.form.payment_refund_fee_rate ?? '',
@@ -20008,7 +18071,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                     </label>
                                   }
                                   {
-                                    <input
+                                    <LiquidInput
                                       {...ui.dom(
                                         {
                                           'data-s-69ebd0059': '',
@@ -20058,7 +18121,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                     </label>
                                   }
                                   {
-                                    <input
+                                    <LiquidInput
                                       {...ui.dom(
                                         {
                                           'data-s-69ebd0059': '',
@@ -20113,37 +18176,10 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                   {
                                     <div data-s-69ebd0059="" className="views-admin-settings-view__panel-14">
                                       {
-                                        <LiquidButton
-                                          {...ui.props({
-                                            'data-s-69ebd0059': '',
-                                            variant: 'ghost',
-                                            type: 'button',
-                                            className: [
-                                              'views-admin-settings-view__action-37',
-                                              $.form.payment_cancel_rate_limit_enabled
-                                                ? 'views-admin-settings-view__action-38'
-                                                : 'views-admin-settings-view__action-39',
-                                            ],
-                                            onClick: () => {
-                                              $.form.payment_cancel_rate_limit_enabled =
-                                                !$.form.payment_cancel_rate_limit_enabled
-                                            },
-                                          })}
-                                        >
-                                          {
-                                            <span
-                                              {...ui.dom({
-                                                'data-s-69ebd0059': '',
-                                                className: [
-                                                  'views-admin-settings-view__text-27',
-                                                  $.form.payment_cancel_rate_limit_enabled
-                                                    ? 'toggle-thumb--on'
-                                                    : 'views-admin-settings-view__text-28',
-                                                ],
-                                              })}
-                                            />
-                                          }
-                                        </LiquidButton>
+                                        <LiquidSwitch
+                                          checked={Boolean($.form.payment_cancel_rate_limit_enabled)}
+                                          onCheckedChange={(checked) => { $.form.payment_cancel_rate_limit_enabled = checked }}
+                                        />
                                       }
                                       {
                                         <Select
@@ -20175,7 +18211,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                         </span>
                                       }
                                       {
-                                        <input
+                                        <LiquidInput
                                           {...ui.dom(
                                             {
                                               'data-s-69ebd0059': '',
@@ -20228,7 +18264,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                         </span>
                                       }
                                       {
-                                        <input
+                                        <LiquidInput
                                           {...ui.dom(
                                             {
                                               'data-s-69ebd0059': '',
@@ -20280,37 +18316,10 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                   {
                                     <div data-s-69ebd0059="" className="views-admin-settings-view__panel-14">
                                       {
-                                        <LiquidButton
-                                          {...ui.props({
-                                            'data-s-69ebd0059': '',
-                                            variant: 'ghost',
-                                            type: 'button',
-                                            className: [
-                                              'views-admin-settings-view__action-37',
-                                              $.form.payment_alipay_force_qrcode
-                                                ? 'views-admin-settings-view__action-38'
-                                                : 'views-admin-settings-view__action-39',
-                                            ],
-                                            onClick: () => {
-                                              $.form.payment_alipay_force_qrcode =
-                                                !$.form.payment_alipay_force_qrcode
-                                            },
-                                          })}
-                                        >
-                                          {
-                                            <span
-                                              {...ui.dom({
-                                                'data-s-69ebd0059': '',
-                                                className: [
-                                                  'views-admin-settings-view__text-27',
-                                                  $.form.payment_alipay_force_qrcode
-                                                    ? 'toggle-thumb--on'
-                                                    : 'views-admin-settings-view__text-28',
-                                                ],
-                                              })}
-                                            />
-                                          }
-                                        </LiquidButton>
+                                        <LiquidSwitch
+                                          checked={Boolean($.form.payment_alipay_force_qrcode)}
+                                          onCheckedChange={(checked) => { $.form.payment_alipay_force_qrcode = checked }}
+                                        />
                                       }
                                       {
                                         <span
@@ -20334,37 +18343,10 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                   {
                                     <div data-s-69ebd0059="" className="views-admin-settings-view__panel-14">
                                       {
-                                        <LiquidButton
-                                          {...ui.props({
-                                            'data-s-69ebd0059': '',
-                                            variant: 'ghost',
-                                            type: 'button',
-                                            className: [
-                                              'views-admin-settings-view__action-37',
-                                              $.form.payment_alipay_mobile_precreate_deep_link
-                                                ? 'views-admin-settings-view__action-38'
-                                                : 'views-admin-settings-view__action-39',
-                                            ],
-                                            onClick: () => {
-                                              $.form.payment_alipay_mobile_precreate_deep_link =
-                                                !$.form.payment_alipay_mobile_precreate_deep_link
-                                            },
-                                          })}
-                                        >
-                                          {
-                                            <span
-                                              {...ui.dom({
-                                                'data-s-69ebd0059': '',
-                                                className: [
-                                                  'views-admin-settings-view__text-27',
-                                                  $.form.payment_alipay_mobile_precreate_deep_link
-                                                    ? 'toggle-thumb--on'
-                                                    : 'views-admin-settings-view__text-28',
-                                                ],
-                                              })}
-                                            />
-                                          }
-                                        </LiquidButton>
+                                        <LiquidSwitch
+                                          checked={Boolean($.form.payment_alipay_mobile_precreate_deep_link)}
+                                          onCheckedChange={(checked) => { $.form.payment_alipay_mobile_precreate_deep_link = checked }}
+                                        />
                                       }
                                       {
                                         <span
@@ -20496,7 +18478,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                     </label>
                                   }
                                   {
-                                    <textarea
+                                    <LiquidTextarea
                                       {...ui.dom(
                                         {
                                           'data-s-69ebd0059': '',
@@ -20629,7 +18611,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                 type: 'button',
                                 onClick: $.testSmtpConnection,
                                 disabled: $.testingSmtp || $.loadFailed,
-                                className: 'btn btn-secondary btn-sm',
+                                className: '',
                               })}
                             >
                               {
@@ -20659,7 +18641,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                     </label>
                                   }
                                   {
-                                    <input
+                                    <LiquidInput
                                       {...ui.dom(
                                         {
                                           'data-s-69ebd0059': '',
@@ -20690,7 +18672,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                     </label>
                                   }
                                   {
-                                    <input
+                                    <LiquidInput
                                       {...ui.dom(
                                         {
                                           'data-s-69ebd0059': '',
@@ -20723,7 +18705,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                     </label>
                                   }
                                   {
-                                    <input
+                                    <LiquidInput
                                       {...ui.dom(
                                         {
                                           'data-s-69ebd0059': '',
@@ -20754,7 +18736,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                     </label>
                                   }
                                   {
-                                    <input
+                                    <LiquidInput passwordToggle={false}
                                       {...ui.dom(
                                         {
                                           'data-s-69ebd0059': '',
@@ -20808,7 +18790,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                     </label>
                                   }
                                   {
-                                    <input
+                                    <LiquidInput
                                       {...ui.dom(
                                         {
                                           'data-s-69ebd0059': '',
@@ -20839,7 +18821,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                     </label>
                                   }
                                   {
-                                    <input
+                                    <LiquidInput
                                       {...ui.dom(
                                         {
                                           'data-s-69ebd0059': '',
@@ -20934,7 +18916,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                     </label>
                                   }
                                   {
-                                    <input
+                                    <LiquidInput
                                       {...ui.dom(
                                         {
                                           'data-s-69ebd0059': '',
@@ -20968,7 +18950,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                     type: 'button',
                                     onClick: $.sendTestEmail,
                                     disabled: $.sendingTestEmail || !$.testEmailAddress || $.loadFailed,
-                                    className: 'btn btn-secondary',
+                                    className: '',
                                   })}
                                 >
                                   {
@@ -20990,69 +18972,6 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                       }
                     </div>
                   ) : null}
-                  {
-                    <div
-                      {...ui.dom({
-                        'data-s-69ebd0059': '',
-                        hidden: !($.activeTopic === 'notices'),
-                        className: 'card',
-                      })}
-                    >
-                      {
-                        <div data-s-69ebd0059="" className="views-admin-settings-view__panel-4">
-                          {
-                            <h3 data-s-69ebd0059="" className="views-admin-settings-view__heading-10">
-                              {ui.text($.t('admin.settings.subscriptionExpiryNotify.title'))}
-                            </h3>
-                          }
-                          {
-                            <p data-s-69ebd0059="" className="views-admin-settings-view__description">
-                              {ui.text($.t('admin.settings.subscriptionExpiryNotify.description'))}
-                            </p>
-                          }
-                        </div>
-                      }
-                      {
-                        <div data-s-69ebd0059="" className="views-admin-settings-view__panel-148">
-                          {
-                            <div data-s-69ebd0059="" className="views-admin-settings-view__panel-38">
-                              {
-                                <div data-s-69ebd0059="">
-                                  {
-                                    <label
-                                      data-s-69ebd0059=""
-                                      className="views-admin-settings-view__label-15"
-                                    >
-                                      {ui.text($.t('admin.settings.subscriptionExpiryNotify.enabled'))}
-                                    </label>
-                                  }
-                                  {
-                                    <p
-                                      data-s-69ebd0059=""
-                                      className="views-admin-settings-view__description-16"
-                                    >
-                                      {ui.text($.t('admin.settings.subscriptionExpiryNotify.enabledHint'))}
-                                    </p>
-                                  }
-                                </div>
-                              }
-                              {
-                                <Toggle
-                                  {...ui.props({
-                                    'data-s-69ebd0059': '',
-                                    modelValue: $.form.subscription_expiry_notify_enabled,
-                                    onUpdateModelValue: ($next: any) => {
-                                      $.form.subscription_expiry_notify_enabled = $next
-                                    },
-                                  })}
-                                />
-                              }
-                            </div>
-                          }
-                        </div>
-                      }
-                    </div>
-                  }
                   {
                     <div {...ui.dom({ 'data-s-69ebd0059': '', hidden: !($.activeTopic === 'mail') })}>
                       {<EmailTemplateEditor {...ui.props({ 'data-s-69ebd0059': '' })} />}
@@ -21112,7 +19031,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                               {
                                 <div data-s-69ebd0059="" className="views-admin-settings-view__panel-103">
                                   {
-                                    <input
+                                    <LiquidInput
                                       {...ui.dom(
                                         {
                                           'data-s-69ebd0059': '',
@@ -21156,7 +19075,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                 </label>
                               }
                               {
-                                <input
+                                <LiquidInput
                                   {...ui.dom(
                                     {
                                       'data-s-69ebd0059': '',
@@ -21253,8 +19172,8 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                           className="views-admin-settings-view__label-16"
                                         >
                                           {
-                                            <input
-                                              {...ui.dom({
+                                            <LiquidCheckboxField
+                                              {...ui.props({
                                                 'data-s-69ebd0059': '',
                                                 type: 'checkbox',
                                                 checked: !entry.disabled,
@@ -21274,7 +19193,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                         </label>
                                       }
                                       {
-                                        <input
+                                        <LiquidInput
                                           {...ui.dom(
                                             {
                                               'data-s-69ebd0059': '',
@@ -21304,7 +19223,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                               $.form.account_quota_notify_emails.splice(index, 1)
                                             },
                                             className:
-                                              'views-admin-settings-view__action-17 btn btn-secondary',
+                                              'views-admin-settings-view__action-17',
                                             type: 'button',
                                           })}
                                         >
@@ -21329,7 +19248,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                                         variant: 'outline',
                                         size: 'sm',
                                         onClick: $.addQuotaNotifyEmail,
-                                        className: 'btn btn-secondary btn-sm',
+                                        className: '',
                                         type: 'button',
                                       })}
                                     >
@@ -21357,33 +19276,7 @@ IMPORTANT: You must NEVER generate or guess URLs for the user unless you are con
                   {<BackupSettings {...ui.props({ 'data-s-69ebd0059': '' })} />}
                 </div>
               ) : null}
-              {$.hasSectionSave ? (
-                <div data-s-69ebd0059="" className="views-admin-settings-view__panel-151 settings-save-bar">
-                  {
-                    <LiquidButton
-                      {...ui.props({
-                        'data-s-69ebd0059': '',
-                        'aria-busy': $.saving,
-                        type: 'submit',
-                        disabled: $.saving || $.loadFailed,
-                        className: 'btn btn-primary settings-save-bar__button',
-                      })}
-                    >
-                      {
-                        <LoadingButtonContent
-                          {...ui.props({
-                            'data-s-69ebd0059': '',
-                            loading: $.saving,
-                            loadingText: $.t('admin.settings.saving'),
-                          })}
-                        >
-                          {ui.text($.t('admin.settings.saveSettings'))}
-                        </LoadingButtonContent>
-                      }
-                    </LiquidButton>
-                  }
-                </div>
-              ) : null}
+              </AdminPageLayout>
             </form>
           )}
           {

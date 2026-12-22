@@ -104,7 +104,7 @@ async fn admit(g: &Gateway, req: Request, attempt: &mut Option<Attempt>) -> Resu
         return Err(error);
     }
 
-    let body_slot = g
+    let body_slot = g.openai
         .dispatch
         .slots
         .clone()
@@ -152,7 +152,6 @@ async fn admit(g: &Gateway, req: Request, attempt: &mut Option<Attempt>) -> Resu
         .check(
             g,
             path,
-            "http",
             model,
             crate::settings::risk_control::Body::Responses(&session.body),
         )

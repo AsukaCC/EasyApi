@@ -183,7 +183,7 @@ export default {
       "category": "Accounts"
     },
     "accounts_ddelete": {
-      "label": "Delete accounts (affects shared groups)",
+      "label": "Archive accounts (affects shared groups)",
       "category": "Accounts"
     },
     "accounts_dgroups": {
@@ -253,38 +253,6 @@ export default {
     "payment_drefund": {
       "label": "Issue refunds and confirm refund results",
       "category": "Finance"
-    },
-    "payment_dplans_dread": {
-      "label": "Read all payment plans",
-      "category": "Finance"
-    },
-    "payment_dplans_dwrite": {
-      "label": "Create, edit, and delete payment plans",
-      "category": "Finance"
-    },
-    "subscriptions_dread": {
-      "label": "Read all subscription records",
-      "category": "Subscriptions"
-    },
-    "subscriptions_dassign": {
-      "label": "Assign subscriptions to any user",
-      "category": "Subscriptions"
-    },
-    "subscriptions_dextend": {
-      "label": "Extend subscription expiration",
-      "category": "Subscriptions"
-    },
-    "subscriptions_drevoke": {
-      "label": "Revoke subscriptions",
-      "category": "Subscriptions"
-    },
-    "subscriptions_drestore": {
-      "label": "Restore subscriptions",
-      "category": "Subscriptions"
-    },
-    "subscriptions_dreset": {
-      "label": "Reset subscription quota",
-      "category": "Subscriptions"
     },
     "announcements_dread": {
       "label": "Read all announcements and read receipts",

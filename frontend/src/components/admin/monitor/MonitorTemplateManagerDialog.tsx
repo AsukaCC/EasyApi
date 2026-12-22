@@ -1,4 +1,4 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidInput } from '@/components/liquid'
 import { computed, onBeforeUnmount, reactive, ref, watch } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import { useAppStore } from '@/stores/app'
@@ -356,7 +356,7 @@ export default ui.view(
                           <LiquidButton
                             {...ui.props({
                               variant: 'outline',
-                              className: 'btn btn-secondary',
+                              className: '',
                               onClick: $.backToList,
                             })}
                           >
@@ -371,7 +371,7 @@ export default ui.view(
                           <LiquidButton
                             {...ui.props({
                               variant: 'outline',
-                              className: 'btn btn-secondary',
+                              className: '',
                               onClick: () => {
                                 ctx.emit('close')
                               },
@@ -383,7 +383,7 @@ export default ui.view(
                         {$.editing ? (
                           <LiquidButton
                             {...ui.props({
-                              className: 'btn btn-primary',
+                              className: '',
                               disabled: $.submitting,
                               onClick: $.handleSubmit,
                             })}
@@ -447,7 +447,7 @@ export default ui.view(
                       <LiquidButton
                         {...ui.props({
                           size: 'sm',
-                          className: 'btn btn-primary btn-sm',
+                          className: '',
                           onClick: $.openCreateForm,
                         })}
                       >
@@ -548,7 +548,7 @@ export default ui.view(
                                   {...ui.props({
                                     variant: 'outline',
                                     size: 'sm',
-                                    className: 'btn btn-secondary btn-sm',
+                                    className: '',
                                     disabled: tpl.associated_monitors === 0,
                                     title: $.t('admin.channelMonitor.template.applyTooltip'),
                                     onClick: () => {
@@ -574,7 +574,7 @@ export default ui.view(
                                   {...ui.props({
                                     variant: 'outline',
                                     size: 'sm',
-                                    className: 'btn btn-secondary btn-sm',
+                                    className: '',
                                     onClick: () => {
                                       $.openEditForm(tpl)
                                     },
@@ -589,7 +589,7 @@ export default ui.view(
                                     variant: 'outline',
                                     size: 'sm',
                                     className:
-                                      'components-admin-monitor-monitor-template-manager-dialog__action-2 btn btn-secondary btn-sm',
+                                      'components-admin-monitor-monitor-template-manager-dialog__action-2',
                                     onClick: () => {
                                       $.handleDelete(tpl)
                                     },
@@ -621,7 +621,7 @@ export default ui.view(
                       </label>
                     }
                     {
-                      <input
+                      <LiquidInput
                         {...ui.dom(
                           {
                             type: 'text',
@@ -728,7 +728,7 @@ export default ui.view(
                       </label>
                     }
                     {
-                      <input
+                      <LiquidInput
                         {...ui.dom(
                           {
                             type: 'text',

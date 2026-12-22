@@ -6,7 +6,7 @@ import { adminAPI } from '@/api/admin'
 import { useOpenAIOAuth, type OpenAITokenInfo } from '@/composables/useOpenAIOAuth'
 import { LiquidButton } from '@/components/liquid'
 import LoadingButtonContent from '@/components/common/LoadingButtonContent'
-import type { Account } from '@/types'
+import type { Account, CreateAccountRequest } from '@/types'
 import BaseDialog from '@/components/common/BaseDialog'
 import Icon from '@/components/icons/Icon'
 import OAuthAuthorizationFlow from '@/components/account/OAuthAuthorizationFlow'
@@ -15,11 +15,12 @@ import * as ui from '@/ui/view'
 
 export default ui.view(
   'ReAuthAccountModal',
-  ['show', 'account'],
+  ['show', 'account', 'queued'],
   ['onClose', 'onReauthorized'],
   ['show'],
   (ctx) => {
-    const props = ctx.inputs<{ show: boolean; account: Account | null }>()
+    type Target = Account | CreateAccountRequest
+    const props = ctx.inputs<{ show: boolean; account: Target | null }>()
     const emit = ctx.events<{ close: []; reauthorized: [account: Account] }>()
     const appStore = useAppStore()
     const { t } = useI18n()
@@ -29,14 +30,14 @@ export default ui.view(
     const saving = ref(false)
     const isOpenAI = computed(() => props.account?.platform === 'openai' && props.account.type === 'oauth')
     let revision = 0
-    watch([() => props.show, () => props.account?.id], () => {
+    watch([() => props.show, () => props.account], () => {
       revision++
       oauth.resetState()
       flow.value?.reset()
       saving.value = false
     })
 
-    async function authorize(getToken: (account: Account) => Promise<OpenAITokenInfo | null>) {
+    async function authorize(getToken: (account: Target) => Promise<OpenAITokenInfo | null>) {
       const account = props.account
       if (!props.show || !account || !isOpenAI.value || loading.value || saving.value) return
       const current = revision
@@ -44,15 +45,19 @@ export default ui.view(
       if (!info || current !== revision) return
       saving.value = true
       try {
-        const updated = await adminAPI.accounts.applyOAuthCredentials(account.id, {
-          type: 'oauth',
-          credentials: oauth.buildCredentials(info),
-          extra: oauth.buildExtraInfo(info),
-        })
+        const credentials = oauth.buildCredentials(info)
+        const extra = oauth.buildExtraInfo(info)
+        const updated = 'id' in account
+          ? await adminAPI.accounts.applyOAuthCredentials(account.id, { type: 'oauth', credentials, extra })
+          : await adminAPI.accounts.create({
+              ...account,
+              credentials: { ...account.credentials, ...credentials },
+              extra: { ...account.extra, ...extra },
+            })
         if (current !== revision) return
-        appStore.showSuccess(t('admin.accounts.reAuthorizedSuccess'))
+        appStore.showSuccess(t('id' in account ? 'admin.accounts.reAuthorizedSuccess' : 'admin.accounts.accountCreated'))
         emit('reauthorized', updated)
-        emit('close')
+        if (!ctx.props.queued) emit('close')
       } catch {
         if (current !== revision) return
         error.value = t('admin.accounts.oauth.authFailed')
@@ -108,7 +113,7 @@ export default ui.view(
       <BaseDialog
         {...ui.props({
           show: ctx.props.show && $.isOpenAI,
-          title: $.t('admin.accounts.reAuthorizeAccount'),
+          title: $.t(ctx.props.account && 'id' in ctx.props.account ? 'admin.accounts.reAuthorizeAccount' : 'admin.accounts.createAccount'),
           width: 'normal',
           onClose: () => {
             $.emit('close')
@@ -122,7 +127,7 @@ export default ui.view(
                       {...ui.props({
                         variant: 'outline',
                         type: 'button',
-                        className: 'btn btn-secondary',
+                        className: '',
                         onClick: () => {
                           $.emit('close')
                         },
@@ -137,7 +142,7 @@ export default ui.view(
                         type: 'button',
                         'aria-busy': $.loading || $.saving,
                         disabled: !$.flow.authCode.trim() || !$.sessionId || $.loading || $.saving,
-                        className: 'btn btn-primary',
+                        className: '',
                         onClick: $.exchangeCode,
                       })}
                     >
@@ -208,7 +213,7 @@ export default ui.view(
                   showHelp: false,
                   showProxyWarning: false,
                   showCookieOption: false,
-                  showRefreshTokenOption: true,
+                  showRefreshTokenOption: !ctx.props.queued && 'id' in ctx.props.account,
                   allowMultiple: false,
                   methodLabel: $.t('admin.accounts.inputMethod'),
                   onGenerateUrl: () => {

@@ -104,21 +104,13 @@ pub(super) async fn handler(
     if !(3..=128).contains(&input.code.chars().count())
         || input.user_id.is_empty()
         || significant.1.is_empty()
-        || !matches!(kind.as_str(), "balance" | "concurrency" | "subscription")
+        || !matches!(kind.as_str(), "balance" | "concurrency")
         || !(0..=3650).contains(&input.bonus_validity_days.unwrap_or(0))
         || input
             .expires_in_days
             .is_some_and(|d| !(1..=3650).contains(&d))
     {
         return Err(INVALID.into());
-    }
-    if kind == "subscription" && input.group_id.is_none() {
-        return Err(Error::Protected("", "group_id is required for subscription type").into());
-    }
-    if kind == "subscription" && input.validity_days.unwrap_or(0) == 0 {
-        return Err(
-            Error::Protected("", "validity_days must not be zero for subscription type").into(),
-        );
     }
     input.kind = Some(kind);
     input.code = input.code.trim().to_owned();

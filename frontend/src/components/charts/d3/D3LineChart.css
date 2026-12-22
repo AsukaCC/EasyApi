@@ -13,7 +13,15 @@
   align-items: center;
   padding: 0 8px 5px;
 }
-.d3-line-chart__legend-item[data-s-1c3e8b3fe] {
+.d3-line-chart__legend-item:focus-visible,
+.d3-line-chart__svg:focus-visible {
+  outline: 2px solid var(--color-text-primary);
+  outline-offset: 2px;
+}
+.d3-line-chart__legend-item[data-dimmed='true'] .d3-line-chart__legend-mark {
+  opacity: 0.3;
+}
+.d3-line-chart__legend-item {
   display: inline-flex;
   min-width: 0;
   align-items: center;
@@ -42,7 +50,10 @@
 .d3-line-chart__tooltip[data-s-1c3e8b3fe] {
   position: absolute;
   z-index: 5;
-  max-width: 240px;
+  box-sizing: border-box;
+  width: max-content;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
   padding: 8px 10px;
   border-style: solid;
   border-radius: 6px;

@@ -276,8 +276,6 @@ async fn admin_progress_requires_admin_and_returns_dto_not_database_row() {
 
     let admin = login_only(&app, "a").await;
     let admin_token = admin["access_token"].as_str();
-    assert_eq!(api(&app, "GET", ADMIN, None, admin_token).await.0, 423);
-    admin_compliance::acknowledge_fixture(&app, admin_token).await;
     let (status, body) = api(&app, "GET", ADMIN, None, admin_token).await;
     assert_eq!(status, 200);
     assert_eq!(body["data"]["id"], ID);

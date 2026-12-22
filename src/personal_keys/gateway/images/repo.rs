@@ -1,10 +1,6 @@
 use super::*;
 use crate::accounts::{openai_ws, scheduling_threshold};
-use crate::{
-    groups,
-    model_channels::{self, BillingSource},
-    personal_keys::crypto,
-};
+use crate::{model_channels, personal_keys::crypto};
 use serde_json::Value;
 
 pub(super) struct Route {
@@ -77,7 +73,7 @@ pub(super) async fn select(
     } = route;
     let config: Value = serde_json::from_str(auth.row.group_config.as_deref().unwrap_or("{}"))?;
     if !request.grok
-        && (config["claude_code_only"] == true || auth.row.dispatch_tiers(false, true)?.is_none())
+        && (config["claude_code_only"] == true || auth.row.dispatch_tiers(false)?.is_none())
     {
         return Err(unavailable());
     }
@@ -94,13 +90,10 @@ pub(super) async fn select(
     };
     for candidate in ranked::candidates_at(auth, provider, auth.now, &request.model).await? {
         if !request.grok
-            && (candidate.config["claude_code_only"] == true
-                || usage::Record::tiers_from_config(
-                    candidate.admin_config.as_deref(),
-                    false,
-                    true,
-                )?
-                .is_none())
+            && (candidate.config["allow_image_generation"] != true
+                || candidate.config["claude_code_only"] == true
+                || usage::Record::tiers_from_config(candidate.admin_config.as_deref(), false)?
+                    .is_none())
         {
             continue;
         }
@@ -134,8 +127,8 @@ pub(super) async fn select(
             &g.store,
             &pool,
             openai_ws::Target {
-                oauth_only: !request.grok && candidate.config["require_oauth_only"] == true,
-                require_privacy: !request.grok && candidate.config["require_privacy_set"] == true,
+                oauth_only: false,
+                require_privacy: false,
                 image: Some(openai_ws::MediaTarget::Generate(openai_ws::ImageTarget {
                     request,
                     retry_account,
@@ -166,8 +159,8 @@ pub(super) async fn select(
                 responses_bridge: false,
                 compact: false,
             },
-            openai_ws::Transport::Http(g.ws.config.http_origin(), excluded),
-            &g.ws.transient,
+            openai_ws::Transport::Http(g.openai.ws.config.http_origin(), excluded),
+            &g.openai.ws.transient,
         )
         .await?;
         if let Some(account) = account {
@@ -220,7 +213,6 @@ pub(super) struct Receipt {
     pub quote: Quote,
     pub rate: i64,
     pub sub: bool,
-    pub count_billing: bool,
 }
 
 pub(super) struct SourceReceipt {
@@ -240,22 +232,9 @@ pub(super) async fn reserve(
     let identity = call.identity.as_deref();
     let payload_tag = &call.digest;
     let group = Some(candidate.id.as_str());
-    let config = candidate.config;
-    let tiers: usage::GroupTiers = serde_json::from_str(
-        candidate
-            .admin_config
-            .as_deref()
-            .ok_or_else(Error::storage)?,
-    )?;
     let channel = model_channels::billing_channel(&mut auth.tx, group).await?;
-    let bill = match channel.as_ref().map(|c| c.source) {
-        _ if req.grok => mapped,
-        Some(BillingSource::Requested) => req.model.as_str(),
-        Some(BillingSource::ChannelMapped) if mapped != req.model => mapped,
-        _ => &account.model,
-    };
+    let bill = if req.grok { mapped } else { &account.model };
     let catalog = messages::Claim::catalog(&g.store, None);
-    let rule = groups::matched_price(tiers.model_pricing.as_deref().unwrap_or_default(), bill);
     let at = auth.now.timestamp();
     let model = super::super::tariff::group::TextModel {
         name: bill,
@@ -263,20 +242,10 @@ pub(super) async fn reserve(
         declared: true,
         image_rates: true,
         anthropic_ttl: false,
-        long_context: config["long_context_pricing_enabled"] != false
-            && account.long_context_billing,
+        long_context: account.long_context_billing,
         catalog: &catalog,
     };
-    let customer = Schedule::resolve(
-        model,
-        at,
-        &config,
-        rule,
-        channel
-            .as_ref()
-            .and_then(|c| c.price(account.platform, bill)),
-        ImagePricing::Endpoint,
-    )?;
+    let customer = Schedule::resolve(model, at, ImagePricing::Endpoint)?;
     let custom_stats = channel
         .as_ref()
         .and_then(|c| c.account_price(&account.id, group, &account.model))
@@ -436,7 +405,6 @@ pub(super) async fn reserve(
         quote,
         rate,
         sub,
-        count_billing: config["image_count_billing"] == true,
     })
 }
 

@@ -46,31 +46,32 @@ async fn duplicate_config_bindings_and_outbox_commit_atomically() {
         ("status", json!("inactive")),
         ("sort_order", json!(17)),
         ("i18n", json!({"en":{"description":"desc"}})),
-        ("long_context_pricing_enabled", json!(false)),
+        ("long_context_pricing_enabled", Value::Null),
         ("model_pricing", Value::Null),
-        ("codex_models_manifest_config", json!({"enabled":false})),
         ("daily_limit_usd", json!(1.23456789)),
-        ("max_reasoning_effort", json!("xhigh")),
-        ("max_reasoning_effort_over_limit", json!("deny")),
-        (
-            "reasoning_effort_mappings",
-            json!([{"from":"none","to":"high","match_type":"exact","model":"demo"}]),
-        ),
-        ("account_count", json!(1)),
+        ("account_count", json!(2)),
     ] {
         assert_eq!(g[k], v, "{k}");
+    }
+    for field in [
+        "max_reasoning_effort",
+        "max_reasoning_effort_over_limit",
+        "reasoning_effort_mappings",
+        "codex_models_manifest_config",
+    ] {
+        assert!(g.get(field).is_none(), "{field}");
     }
     assert!(g.get("duplicate_operation_id").is_none());
     assert!(g.get("active_account_count").is_none());
     assert_eq!(
         sqlx::query_as::<_, (String, i64)>(
-            "SELECT account_id,priority FROM upstream_account_groups WHERE group_id=?"
+            "SELECT account_id,priority FROM upstream_account_groups WHERE group_id=? ORDER BY account_id"
         )
         .bind(id)
         .fetch_all(&db)
         .await
         .unwrap(),
-        [("a1".into(), 37)]
+        [("a1".into(), 37), ("a2".into(), 37)]
     );
     assert_eq!(
         sqlx::query_scalar::<_, i64>("SELECT default_validity_days FROM groups WHERE id=?")
@@ -119,7 +120,7 @@ async fn duplicate_config_bindings_and_outbox_commit_atomically() {
             .fetch_one(&db)
             .await
             .unwrap(),
-        4
+        5
     );
     assert_eq!(
         before,

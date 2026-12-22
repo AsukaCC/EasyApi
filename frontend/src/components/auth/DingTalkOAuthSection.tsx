@@ -43,7 +43,7 @@ export default ui.view(
               variant: 'outline',
               type: 'button',
               disabled: ctx.props.disabled,
-              className: 'components-auth-ding-talk-oauth-section__action btn btn-secondary',
+              className: 'components-auth-ding-talk-oauth-section__action',
               onClick: $.startLogin,
             })}
           >

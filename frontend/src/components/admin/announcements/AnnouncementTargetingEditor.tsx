@@ -1,8 +1,7 @@
-import { LiquidButton } from '@/components/liquid'
-import { computed, onMounted, reactive, ref, watch } from '@/ui/state'
+import { LiquidButton, LiquidInput, LiquidRadioField } from '@/components/liquid'
+import { computed } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import type {
-  AdminGroup,
   AnnouncementTargeting,
   AnnouncementCondition,
   AnnouncementConditionGroup,
@@ -10,18 +9,15 @@ import type {
   AnnouncementOperator,
 } from '@/types'
 import Select from '@/components/common/Select'
-import GroupSelector from '@/components/common/GroupSelector'
 import Icon from '@/components/icons/Icon'
 import OpenAIFastPolicyUserSelector from '@/views/admin/settings/OpenAIFastPolicyUserSelector'
-import { adminAPI } from '@/api'
-import type { UserLevelRule } from '@/api/admin/users'
 import './AnnouncementTargetingEditor.css'
 
 import * as ui from '@/ui/view'
 
 export default ui.view(
   'AnnouncementTargetingEditor',
-  ['modelValue', 'groups'],
+  ['modelValue'],
   ['onUpdateModelValue'],
   [],
   (ctx) => {
@@ -29,7 +25,6 @@ export default ui.view(
 
     const props = ctx.inputs<{
       modelValue: AnnouncementTargeting
-      groups: AdminGroup[]
     }>()
 
     const emit = ctx.events<{
@@ -42,33 +37,9 @@ export default ui.view(
     const mode = computed<Mode>(() => (anyOf.value.length === 0 ? 'all' : 'custom'))
 
     const conditionTypeOptions = computed(() => [
-      { value: 'subscription', label: t('admin.announcements.form.conditionSubscription') },
       { value: 'balance', label: t('admin.announcements.form.conditionBalance') },
       { value: 'user', label: t('admin.announcements.form.conditionUser') },
-      { value: 'level', label: t('admin.announcements.form.conditionLevel') },
     ])
-
-    const levelRules = ref<UserLevelRule[]>([])
-    const userLevelOptions = computed(() =>
-      levelRules.value.flatMap((rule) =>
-        (rule.tiers || [])
-          .slice()
-          .sort((a, b) => a.sort_order - b.sort_order)
-          .map((tier) => ({ value: tier.id, label: `${rule.name} / ${tier.name}` })),
-      ),
-    )
-
-    async function loadLevelRules() {
-      try {
-        levelRules.value = await adminAPI.users.listLevelRules()
-      } catch {
-        levelRules.value = []
-      }
-    }
-
-    onMounted(() => {
-      void loadLevelRules()
-    })
 
     const balanceOperatorOptions = computed(() => [
       { value: 'gt', label: t('admin.announcements.operators.gt') },
@@ -84,15 +55,7 @@ export default ui.view(
         return
       }
       if (anyOf.value.length === 0) {
-        emit('update:modelValue', { any_of: [{ all_of: [defaultSubscriptionCondition()] }] })
-      }
-    }
-
-    function defaultSubscriptionCondition(): AnnouncementCondition {
-      return {
-        type: 'subscription' as AnnouncementConditionType,
-        operator: 'in' as AnnouncementOperator,
-        group_ids: [],
+        emit('update:modelValue', { any_of: [{ all_of: [defaultBalanceCondition()] }] })
       }
     }
 
@@ -112,14 +75,6 @@ export default ui.view(
       }
     }
 
-    function defaultLevelCondition(): AnnouncementCondition {
-      return {
-        type: 'level' as AnnouncementConditionType,
-        operator: 'in' as AnnouncementOperator,
-        level_tier_ids: [],
-      }
-    }
-
     type TargetingDraft = {
       any_of: AnnouncementConditionGroup[]
     }
@@ -134,7 +89,7 @@ export default ui.view(
     function addOrGroup() {
       updateTargeting((draft) => {
         if (draft.any_of.length >= 50) return
-        draft.any_of.push({ all_of: [defaultSubscriptionCondition()] })
+        draft.any_of.push({ all_of: [defaultBalanceCondition()] })
       })
     }
 
@@ -149,7 +104,7 @@ export default ui.view(
         const group = draft.any_of[groupIndex]
         if (!group.all_of) group.all_of = []
         if (group.all_of.length >= 50) return
-        group.all_of.push(defaultSubscriptionCondition())
+        group.all_of.push(defaultBalanceCondition())
       })
     }
 
@@ -166,14 +121,10 @@ export default ui.view(
         const group = draft.any_of[groupIndex]
         if (!group?.all_of) return
 
-        if (nextType === 'subscription') {
-          group.all_of[condIndex] = defaultSubscriptionCondition()
-        } else if (nextType === 'balance') {
+        if (nextType === 'balance') {
           group.all_of[condIndex] = defaultBalanceCondition()
         } else if (nextType === 'user') {
           group.all_of[condIndex] = defaultUserCondition()
-        } else {
-          group.all_of[condIndex] = defaultLevelCondition()
         }
       })
     }
@@ -183,19 +134,6 @@ export default ui.view(
         const condition = draft.any_of[groupIndex]?.all_of?.[condIndex]
         if (!condition) return
         condition.user_ids = [...new Set(userIDs.filter(Boolean))]
-        condition.operator = 'in'
-      })
-    }
-
-    function setLevelTierID(groupIndex: number, condIndex: number, tierID: string, checked: boolean) {
-      updateTargeting((draft) => {
-        const condition = draft.any_of[groupIndex]?.all_of?.[condIndex]
-        if (!condition) return
-        const tierIDs = new Set(condition.level_tier_ids ?? [])
-        if (checked) tierIDs.add(tierID)
-        else tierIDs.delete(tierID)
-        condition.level_tier_ids = Array.from(tierIDs).sort()
-        delete condition.levels
         condition.operator = 'in'
       })
     }
@@ -225,75 +163,6 @@ export default ui.view(
       })
     }
 
-    // Keep group_ids selection in a parallel reactive map for each condition editor.
-    // Then we mirror it back to targeting.group_ids via a watcher.
-    const subscriptionSelections = reactive<Record<number, Record<number, string[]>>>({})
-
-    function ensureSelectionPath(groupIndex: number, condIndex: number) {
-      if (!subscriptionSelections[groupIndex]) subscriptionSelections[groupIndex] = {}
-      if (!subscriptionSelections[groupIndex][condIndex]) subscriptionSelections[groupIndex][condIndex] = []
-    }
-
-    // Sync from modelValue to subscriptionSelections (one-way: model -> local state)
-    watch(
-      () => props.modelValue,
-      (v) => {
-        const groups = v?.any_of ?? []
-        for (let gi = 0; gi < groups.length; gi++) {
-          const allOf = groups[gi]?.all_of ?? []
-          for (let ci = 0; ci < allOf.length; ci++) {
-            const c = allOf[ci]
-            if (c?.type === 'subscription') {
-              ensureSelectionPath(gi, ci)
-              // Only update if different to avoid triggering unnecessary updates
-              const newIds = (c.group_ids ?? []).slice()
-              const currentIds = subscriptionSelections[gi]?.[ci] ?? []
-              if (JSON.stringify(newIds.sort()) !== JSON.stringify(currentIds.sort())) {
-                subscriptionSelections[gi][ci] = newIds
-              }
-            }
-          }
-        }
-      },
-      { immediate: true },
-    )
-
-    // Sync from subscriptionSelections to modelValue (one-way: local state -> model)
-    // Use a debounced approach to avoid infinite loops
-    let syncTimeout: ReturnType<typeof setTimeout> | null = null
-    watch(
-      () => subscriptionSelections,
-      () => {
-        // Debounce the sync to avoid rapid fire updates
-        if (syncTimeout) clearTimeout(syncTimeout)
-
-        syncTimeout = setTimeout(() => {
-          // Build the new targeting state
-          const newTargeting: TargetingDraft = JSON.parse(JSON.stringify(props.modelValue ?? { any_of: [] }))
-          if (!newTargeting.any_of) newTargeting.any_of = []
-
-          const groups = newTargeting.any_of ?? []
-          for (let gi = 0; gi < groups.length; gi++) {
-            const allOf = groups[gi]?.all_of ?? []
-            for (let ci = 0; ci < allOf.length; ci++) {
-              const c = allOf[ci]
-              if (c?.type === 'subscription') {
-                ensureSelectionPath(gi, ci)
-                c.operator = 'in' as AnnouncementOperator
-                c.group_ids = (subscriptionSelections[gi]?.[ci] ?? []).slice()
-              }
-            }
-          }
-
-          // Only emit if there's an actual change (deep comparison)
-          if (JSON.stringify(props.modelValue) !== JSON.stringify(newTargeting)) {
-            emit('update:modelValue', newTargeting)
-          }
-        }, 0)
-      },
-      { deep: true },
-    )
-
     const validationError = computed(() => {
       if (mode.value !== 'custom') return ''
 
@@ -308,15 +177,8 @@ export default ui.view(
         if (allOf.length > 50) return 'all_of > 50'
 
         for (const c of allOf) {
-          if (c.type === 'subscription') {
-            if (!c.group_ids || c.group_ids.length === 0) return t('admin.announcements.form.selectPackages')
-          }
           if (c.type === 'user') {
             if (!c.user_ids || c.user_ids.length === 0) return t('admin.announcements.form.selectUsers')
-          }
-          if (c.type === 'level') {
-            if (!c.level_tier_ids || c.level_tier_ids.length === 0)
-              return t('admin.announcements.form.selectLevels')
           }
         }
       }
@@ -333,10 +195,7 @@ export default ui.view(
       removeOrGroup,
       conditionTypeOptions,
       setConditionType,
-      subscriptionSelections,
       setUserIDs,
-      userLevelOptions,
-      setLevelTierID,
       balanceOperatorOptions,
       setOperator,
       setBalanceValue,
@@ -389,8 +248,8 @@ export default ui.view(
                     className="components-admin-announcements-announcement-targeting-editor__label"
                   >
                     {
-                      <input
-                        {...ui.dom({
+                      <LiquidRadioField
+                        {...ui.props({
                           'data-s-be63728d2': '',
                           type: 'radio',
                           name: 'announcement-targeting-mode',
@@ -412,8 +271,8 @@ export default ui.view(
                     className="components-admin-announcements-announcement-targeting-editor__label"
                   >
                     {
-                      <input
-                        {...ui.dom({
+                      <LiquidRadioField
+                        {...ui.props({
                           'data-s-be63728d2': '',
                           type: 'radio',
                           name: 'announcement-targeting-mode',
@@ -467,7 +326,7 @@ export default ui.view(
                       'data-s-be63728d2': '',
                       variant: 'outline',
                       type: 'button',
-                      className: 'btn btn-secondary',
+                      className: '',
                       disabled: $.anyOf.length >= 50,
                       onClick: $.addOrGroup,
                     })}
@@ -549,7 +408,7 @@ export default ui.view(
                           'data-s-be63728d2': '',
                           variant: 'outline',
                           type: 'button',
-                          className: 'btn btn-secondary',
+                          className: '',
                           onClick: () => {
                             $.removeOrGroup(groupIndex)
                           },
@@ -609,30 +468,7 @@ export default ui.view(
                                 }
                               </div>
                             }
-                            {cond.type === 'subscription' ? (
-                              <div
-                                data-s-be63728d2=""
-                                className="components-admin-announcements-announcement-targeting-editor__panel-16"
-                              >
-                                {
-                                  <label data-s-be63728d2="" className="input-label">
-                                    {ui.text($.t('admin.announcements.form.selectPackages'))}
-                                  </label>
-                                }
-                                {
-                                  <GroupSelector
-                                    {...ui.props({
-                                      'data-s-be63728d2': '',
-                                      groups: ctx.props.groups,
-                                      modelValue: $.subscriptionSelections[groupIndex][condIndex],
-                                      onUpdateModelValue: ($next: any) => {
-                                        $.subscriptionSelections[groupIndex][condIndex] = $next
-                                      },
-                                    })}
-                                  />
-                                }
-                              </div>
-                            ) : cond.type === 'user' ? (
+                                    {cond.type === 'user' ? (
                               <div
                                 data-s-be63728d2=""
                                 className="components-admin-announcements-announcement-targeting-editor__panel-16"
@@ -651,50 +487,6 @@ export default ui.view(
                                         $.setUserIDs(groupIndex, condIndex, ids),
                                     })}
                                   />
-                                }
-                              </div>
-                            ) : cond.type === 'level' ? (
-                              <div
-                                data-s-be63728d2=""
-                                className="components-admin-announcements-announcement-targeting-editor__panel-16"
-                              >
-                                {
-                                  <label data-s-be63728d2="" className="input-label">
-                                    {ui.text($.t('admin.announcements.form.selectLevels'))}
-                                  </label>
-                                }
-                                {
-                                  <div
-                                    data-s-be63728d2=""
-                                    className="components-admin-announcements-announcement-targeting-editor__levels"
-                                  >
-                                    {ui.list($.userLevelOptions, (tier) => (
-                                      <label
-                                        key={tier.value}
-                                        data-s-be63728d2=""
-                                        className="components-admin-announcements-announcement-targeting-editor__level"
-                                      >
-                                        {
-                                          <input
-                                            {...ui.dom({
-                                              'data-s-be63728d2': '',
-                                              type: 'checkbox',
-                                              checked: cond.level_tier_ids?.includes(tier.value),
-                                              onNativeChange: ($event: any) => {
-                                                $.setLevelTierID(
-                                                  groupIndex,
-                                                  condIndex,
-                                                  tier.value,
-                                                  ($event.target as HTMLInputElement).checked,
-                                                )
-                                              },
-                                            })}
-                                          />
-                                        }{' '}
-                                        {ui.text(tier.label)}
-                                      </label>
-                                    ))}
-                                  </div>
                                 }
                               </div>
                             ) : (
@@ -736,7 +528,7 @@ export default ui.view(
                                       </label>
                                     }
                                     {
-                                      <input
+                                      <LiquidInput
                                         {...ui.dom({
                                           'data-s-be63728d2': '',
                                           value: String(cond.value ?? ''),
@@ -767,7 +559,7 @@ export default ui.view(
                                       'data-s-be63728d2': '',
                                       variant: 'outline',
                                       type: 'button',
-                                      className: 'btn btn-secondary',
+                                      className: '',
                                       onClick: () => {
                                         $.removeAndCondition(groupIndex, condIndex)
                                       },
@@ -804,7 +596,7 @@ export default ui.view(
                               'data-s-be63728d2': '',
                               variant: 'outline',
                               type: 'button',
-                              className: 'btn btn-secondary',
+                              className: '',
                               disabled: (group.all_of?.length || 0) >= 50,
                               onClick: () => {
                                 $.addAndCondition(groupIndex)

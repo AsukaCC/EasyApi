@@ -1,5 +1,5 @@
-import { LiquidButton } from '@/components/liquid'
-import { ref, reactive, watch, computed } from '@/ui/state'
+import { LiquidButton, LiquidInput } from '@/components/liquid'
+import { ref, reactive, watch } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import { useAppStore } from '@/stores/app'
 import { adminAPI } from '@/api/admin'
@@ -33,9 +33,6 @@ export default ui.view(
       monthly_usage_points: number
     }
 
-    const hasActiveSubscription = computed(
-      () => props.user?.subscriptions?.some((s) => s.status === 'active') ?? false,
-    )
 
     const loading = ref(false)
     const submitting = ref(false)
@@ -183,7 +180,6 @@ export default ui.view(
       submitting,
       loading,
       onSave,
-      hasActiveSubscription,
       quotas,
       resetting,
       onReset,
@@ -207,7 +203,7 @@ export default ui.view(
                     {...ui.props({
                       variant: 'outline',
                       type: 'button',
-                      className: 'btn btn-secondary',
+                      className: '',
                       onClick: () => {
                         ctx.emit('close')
                       },
@@ -220,7 +216,7 @@ export default ui.view(
                   <LiquidButton
                     {...ui.props({
                       type: 'button',
-                      className: 'btn btn-primary',
+                      className: '',
                       disabled: $.submitting || $.loading,
                       onClick: $.onSave,
                     })}
@@ -239,11 +235,6 @@ export default ui.view(
       >
         {ctx.props.user ? (
           <div className="components-admin-user-user-platform-quota-modal__panel">
-            {$.hasActiveSubscription ? (
-              <div className="components-admin-user-user-platform-quota-modal__panel-2">
-                {ui.text($.t('admin.users.platformQuota.subscriptionWarning'))}
-              </div>
-            ) : null}
             {
               <p className="components-admin-user-user-platform-quota-modal__description">
                 {ui.text(
@@ -311,7 +302,7 @@ export default ui.view(
                                 {
                                   <div className="components-admin-user-user-platform-quota-modal__panel-5">
                                     {
-                                      <input
+                                      <LiquidInput
                                         {...ui.dom(
                                           {
                                             type: 'number',
@@ -360,7 +351,7 @@ export default ui.view(
                                 {
                                   <div className="components-admin-user-user-platform-quota-modal__panel-5">
                                     {
-                                      <input
+                                      <LiquidInput
                                         {...ui.dom(
                                           {
                                             type: 'number',
@@ -409,7 +400,7 @@ export default ui.view(
                                 {
                                   <div className="components-admin-user-user-platform-quota-modal__panel-5">
                                     {
-                                      <input
+                                      <LiquidInput
                                         {...ui.dom(
                                           {
                                             type: 'number',
@@ -481,7 +472,7 @@ export default ui.view(
                           variant: 'outline',
                           type: 'button',
                           className:
-                            'components-admin-user-user-platform-quota-modal__action-2 btn btn-secondary',
+                            'components-admin-user-user-platform-quota-modal__action-2',
                           onClick: $.onClearAll,
                         })}
                       >

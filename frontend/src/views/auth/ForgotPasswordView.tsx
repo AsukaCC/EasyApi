@@ -1,5 +1,5 @@
 import { shallowRef as handleRef } from '@/ui/state'
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidInput } from '@/components/liquid'
 import LoadingButtonContent from '@/components/common/LoadingButtonContent'
 import { computed, ref, reactive, onMounted, watch } from '@/ui/state'
 import { useI18n } from '@/i18n'
@@ -351,7 +351,7 @@ export default ui.view('ForgotPasswordView', [], [], [], (ctx) => {
                         </div>
                       }
                       {
-                        <input
+                        <LiquidInput
                           {...ui.dom(
                             {
                               'data-s-cad6b059c': '',
@@ -417,7 +417,7 @@ export default ui.view('ForgotPasswordView', [], [], [], (ctx) => {
                     'aria-busy': $.isLoading,
                     type: 'submit',
                     disabled: $.isLoading || ($.turnstileEnabled && !$.turnstileToken),
-                    className: 'views-auth-forgot-password-view__action btn btn-primary',
+                    className: 'views-auth-forgot-password-view__action',
                   })}
                 >
                   {

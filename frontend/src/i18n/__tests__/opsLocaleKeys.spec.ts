@@ -37,17 +37,8 @@ describe('groups locale key completeness', () => {
     expect(enKeys).toContain('admin.groups.failedToSave')
   })
 
-  const webSearchPricingKeys = [
-    'admin.groups.webSearchPricing.title',
-    'admin.groups.webSearchPricing.pricePerCall',
-    'admin.groups.webSearchPricing.pricePerCallHint',
-    'admin.groups.webSearchPricing.finalPricePreview',
-  ]
-
-  for (const key of webSearchPricingKeys) {
-    it(`en and zh locales both have ${key}`, () => {
-      expect(flattenKeys(en)).toContain(key)
-      expect(flattenKeys(zh)).toContain(key)
-    })
-  }
+  it('en and zh locales include the image generation switch', () => {
+    expect(flattenKeys(en)).toContain('admin.groups.allowImageGeneration')
+    expect(flattenKeys(zh)).toContain('admin.groups.allowImageGeneration')
+  })
 })

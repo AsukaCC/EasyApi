@@ -31,13 +31,12 @@ async fn validates_before_any_item_and_applies_source_and_session_gates() {
     let t = a["access_token"].as_str();
     let b = login_only(&app, "b").await;
     let legal = json!({"subscription_ids":["s"],"action":"revoke"});
-    for (token, code) in [(None, 401), (b["access_token"].as_str(), 403), (t, 423)] {
+    for (token, code) in [(None, 401), (b["access_token"].as_str(), 403)] {
         assert_eq!(
             api(&app, "POST", PATH, Some(legal.clone()), token).await.0,
             code
         );
     }
-    admin_compliance::acknowledge_fixture(&app, t).await;
     for (v, reason) in [
         (json!({}), "INVALID_BULK_SUBSCRIPTIONS"),
         (

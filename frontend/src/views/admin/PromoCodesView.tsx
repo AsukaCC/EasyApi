@@ -1,4 +1,6 @@
-import { LiquidButton } from '@/components/liquid'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@asukacc/liquid-sc/tooltip'
+import { InputGroup, InputGroupAddon, InputGroupInput } from '@asukacc/liquid-sc/input-group'
+import { LiquidBadge, LiquidButton, LiquidInput, LiquidTextarea, LiquidSelect } from '@/components/liquid'
 import DateTimePicker from '@/components/common/DateTimePicker'
 import { ref, reactive, computed, onMounted, onUnmounted } from '@/ui/state'
 import { useI18n } from '@/i18n'
@@ -10,7 +12,7 @@ import { formatDateTime, formatDateTimeLocalInput, formatPoints } from '@/utils/
 import type { PromoCode, PromoCodeUsage } from '@/types'
 import type { Column } from '@/components/common/types'
 import AppLayout from '@/components/layout/AppLayout'
-import TablePageLayout from '@/components/layout/TablePageLayout'
+import AdminPageLayout from '@/components/layout/AdminPageLayout'
 import DataTable from '@/components/common/DataTable'
 import Pagination from '@/components/common/Pagination'
 import ConfirmDialog from '@/components/common/ConfirmDialog'
@@ -107,14 +109,17 @@ export default ui.view('PromoCodesView', [], [], [], (_ctx) => {
   ])
 
   // Helpers
-  const getStatusClass = (status: string, row: PromoCode) => {
+  const getStatusVariant = (
+    status: string,
+    row: PromoCode,
+  ): 'destructive' | 'secondary' | 'success' => {
     if (row.expires_at && new Date(row.expires_at) < new Date()) {
-      return 'badge-danger'
+      return 'destructive'
     }
     if (row.max_uses > 0 && row.used_count >= row.max_uses) {
-      return 'badge-gray'
+      return 'secondary'
     }
-    return status === 'active' ? 'badge-success' : 'badge-gray'
+    return status === 'active' ? 'success' : 'secondary'
   }
 
   const getStatusLabel = (status: string, row: PromoCode) => {
@@ -387,7 +392,7 @@ export default ui.view('PromoCodesView', [], [], [], (_ctx) => {
     copyToClipboard,
     copiedCode,
     formatPoints,
-    getStatusClass,
+    getStatusVariant,
     getStatusLabel,
     formatDateTime,
     copyRegisterLink,
@@ -418,110 +423,65 @@ export default ui.view('PromoCodesView', [], [], [], (_ctx) => {
     confirmDelete,
   })
   return () => (
-    <AppLayout
-      {...ui.props({
-        slots: {
-          'header-actions': () => (
-            <>
-              {
-                <LiquidButton
-                  {...ui.props({
-                    variant: 'outline',
-                    onClick: $.loadCodes,
-                    disabled: $.loading,
-                    className: 'btn btn-secondary',
-                    title: $.t('common.refresh'),
-                  })}
-                >
-                  {
-                    <Icon
-                      {...ui.props({
-                        name: 'refresh',
-                        size: 'md',
-                        className: $.loading ? 'views-admin-promo-codes-view__icon-5' : '',
-                      })}
-                    />
-                  }
-                </LiquidButton>
-              }
-              {
-                <LiquidButton
-                  {...ui.props({
-                    onClick: () => {
-                      $.showCreateDialog = true
-                    },
-                    className: 'btn btn-primary',
-                  })}
-                >
-                  {
-                    <Icon
-                      {...ui.props({
-                        name: 'plus',
-                        size: 'md',
-                        className: 'views-admin-promo-codes-view__icon',
-                      })}
-                    />
-                  }{' '}
-                  {ui.text($.t('admin.promo.createCode'))}
-                </LiquidButton>
-              }
-            </>
-          ),
-        },
-      })}
-    >
+    <AppLayout>
       {
-        <TablePageLayout
+        <AdminPageLayout
           {...ui.props({
             slots: {
-              filters: () => (
-                <div className="toolbar-surface toolbar-row">
+              actions: () => (
+                <>
                   {
-                    <div className="toolbar-group toolbar-group--grow">
-                      {
-                        <div className="views-admin-promo-codes-view__panel-2">
-                          {
-                            <input
-                              {...ui.dom(
-                                {
-                                  type: 'text',
-                                  placeholder: $.t('admin.promo.searchCodes'),
-                                  className: 'input',
-                                  onInput: $.handleSearch,
-                                },
-                                ui.control(
-                                  'input',
-                                  'text',
-                                  $.searchQuery,
-                                  ($next: any) => {
-                                    $.searchQuery = $next
-                                  },
-                                  [],
-                                  undefined,
-                                ),
-                              )}
-                            />
-                          }
-                        </div>
-                      }
-                      {
-                        <Select
-                          {...ui.props({
-                            options: $.filterStatusOptions,
-                            className: 'views-admin-promo-codes-view__field',
-                            onChange: $.loadCodes,
-                            modelValue: $.filters.status,
-                            onUpdateModelValue: ($next: any) => {
-                              $.filters.status = $next
-                            },
-                          })}
-                        />
-                      }
-                    </div>
+                    <LiquidButton
+                      variant="outline" size="icon" disabled={$.loading} onClick={$.loadCodes}
+                      aria-label={$.t('common.refresh')} title={$.t('common.refresh')}
+                    >
+                      <Icon name="refresh" size="md" className={$.loading ? 'animate-spin' : ''} />
+                    </LiquidButton>
                   }
+                  {
+                    <LiquidButton
+                      {...ui.props({
+                        onClick: () => {
+                          $.showCreateDialog = true
+                        },
+                      })}
+                    >
+                      {
+                        <Icon name="plus" size="md" />
+                      }{' '}
+                      {ui.text($.t('admin.promo.createCode'))}
+                    </LiquidButton>
+                  }
+                </>
+              ),
+              filters: () => (
+                <div className="flex w-full min-w-0 flex-wrap items-center gap-2">
+                  <InputGroup className="w-full md:w-auto md:min-w-52 md:flex-1">
+                    <InputGroupAddon align="inline-start">
+                      <Icon name="search" size="sm" />
+                    </InputGroupAddon>
+                    <InputGroupInput
+                      type="text"
+                      aria-label={$.t('admin.promo.searchCodes')}
+                      placeholder={$.t('admin.promo.searchCodes')}
+                      value={$.searchQuery}
+                      onInput={$.handleSearch}
+                      onChange={(event) => { $.searchQuery = event.currentTarget.value }}
+                    />
+                  </InputGroup>
+                  <LiquidSelect
+                    className="min-w-0 flex-[1_1_9rem] md:max-w-52"
+                    label={$.t('admin.promo.columns.status')}
+                    options={$.filterStatusOptions}
+                    value={$.filters.status}
+                    onChange={(value) => {
+                      $.filters.status = value
+                      $.loadCodes()
+                    }}
+                  />
                 </div>
               ),
-              table: () => (
+              default: () => (
                 <DataTable
                   {...ui.props({
                     columns: $.columns,
@@ -532,138 +492,70 @@ export default ui.view('PromoCodesView', [], [], [], (_ctx) => {
                     defaultSortOrder: 'desc',
                     onSort: $.handleSort,
                     slots: {
-                      'cell-code': ({ value }: any) => (
-                        <div className="views-admin-promo-codes-view__panel-4">
-                          {<code className="views-admin-promo-codes-view__code">{ui.text(value)}</code>}
-                          {
-                            <LiquidButton
-                              {...ui.props({
-                                variant: 'ghost',
-                                onClick: () => {
-                                  $.copyToClipboard(value)
-                                },
-                                className: [
-                                  'views-admin-promo-codes-view__action-5',
-                                  $.copiedCode === value
-                                    ? 'views-admin-promo-codes-view__action-6'
-                                    : 'views-admin-promo-codes-view__action-7',
-                                ],
-                                title:
-                                  $.copiedCode === value
-                                    ? $.t('admin.promo.copied')
-                                    : $.t('keys.copyToClipboard'),
-                              })}
-                            >
-                              {$.copiedCode !== value ? (
-                                <Icon {...ui.props({ name: 'copy', size: 'sm', strokeWidth: 2 })} />
-                              ) : (
-                                <svg
-                                  className="views-admin-promo-codes-view__icon-2"
-                                  fill="none"
-                                  stroke="currentColor"
-                                  viewBox="0 0 24 24"
-                                >
-                                  {
-                                    <path
-                                      {...ui.dom({
-                                        strokeLinecap: 'round',
-                                        strokeLinejoin: 'round',
-                                        strokeWidth: '2',
-                                        d: 'M5 13l4 4L19 7',
-                                      })}
-                                    />
-                                  }
-                                </svg>
-                              )}
-                            </LiquidButton>
-                          }
-                        </div>
-                      ),
+                      'cell-code': ({ value }: any) => {
+                        const copied = $.copiedCode === value
+                        const label = copied ? $.t('admin.promo.copied') : $.t('keys.copyToClipboard')
+                        return (
+                          <div className="inline-flex max-w-full items-center gap-1">
+                            <code className="font-semibold tabular-nums">{ui.text(value)}</code>
+                            <Tooltip>
+                              <TooltipTrigger render={
+                                <LiquidButton variant="ghost" size="icon-sm" aria-label={label}
+                                  onClick={() => $.copyToClipboard(value)} />
+                              }>
+                                <Icon name={copied ? 'check' : 'copy'} size="sm" strokeWidth={2} />
+                              </TooltipTrigger>
+                              <TooltipContent>{label}</TooltipContent>
+                            </Tooltip>
+                          </div>
+                        )
+                      },
                       'cell-bonus_amount': ({ value }: any) => (
-                        <span className="views-admin-promo-codes-view__text">
+                        <span className="font-semibold tabular-nums">
                           {ui.text($.formatPoints(value))}
                         </span>
                       ),
                       'cell-usage': ({ row }: any) => (
-                        <span className="views-admin-promo-codes-view__text-2">
+                        <span className="tabular-nums">
                           {ui.text(row.used_count)}
                           {' / '}
                           {ui.text(row.max_uses === 0 ? '∞' : row.max_uses)}
                         </span>
                       ),
                       'cell-status': ({ value, row }: any) => (
-                        <span {...ui.dom({ className: ['badge', $.getStatusClass(value, row)] })}>
+                        <LiquidBadge size="sm" variant={$.getStatusVariant(value, row)}>
                           {ui.text($.getStatusLabel(value, row))}
-                        </span>
+                        </LiquidBadge>
                       ),
                       'cell-expires_at': ({ value }: any) => (
-                        <span className="views-admin-promo-codes-view__text-3">
+                        <span className="text-sm text-muted-foreground tabular-nums">
                           {ui.text(value ? $.formatDateTime(value) : $.t('admin.promo.neverExpires'))}
                         </span>
                       ),
                       'cell-created_at': ({ value }: any) => (
-                        <span className="views-admin-promo-codes-view__text-3">
+                        <span className="text-sm text-muted-foreground tabular-nums">
                           {ui.text($.formatDateTime(value))}
                         </span>
                       ),
                       'cell-actions': ({ row }: any) => (
-                        <div className="views-admin-promo-codes-view__panel-5">
-                          {
-                            <LiquidButton
-                              {...ui.props({
-                                variant: 'ghost',
-                                onClick: () => {
-                                  $.copyRegisterLink(row)
-                                },
-                                className: 'views-admin-promo-codes-view__action',
-                                title: $.t('admin.promo.copyRegisterLink'),
-                              })}
-                            >
-                              {<Icon {...ui.props({ name: 'link', size: 'sm' })} />}
-                            </LiquidButton>
-                          }
-                          {
-                            <LiquidButton
-                              {...ui.props({
-                                variant: 'ghost',
-                                onClick: () => {
-                                  $.handleViewUsages(row)
-                                },
-                                className: 'views-admin-promo-codes-view__action-2',
-                                title: $.t('admin.promo.viewUsages'),
-                              })}
-                            >
-                              {<Icon {...ui.props({ name: 'eye', size: 'sm' })} />}
-                            </LiquidButton>
-                          }
-                          {
-                            <LiquidButton
-                              {...ui.props({
-                                variant: 'ghost',
-                                onClick: () => {
-                                  $.handleEdit(row)
-                                },
-                                className: 'views-admin-promo-codes-view__action-3',
-                                title: $.t('common.edit'),
-                              })}
-                            >
-                              {<Icon {...ui.props({ name: 'edit', size: 'sm' })} />}
-                            </LiquidButton>
-                          }
-                          {
-                            <LiquidButton
-                              {...ui.props({
-                                variant: 'ghost',
-                                onClick: () => {
-                                  $.handleDelete(row)
-                                },
-                                className: 'views-admin-promo-codes-view__action-4',
-                                title: $.t('common.delete'),
-                              })}
-                            >
-                              {<Icon {...ui.props({ name: 'trash', size: 'sm' })} />}
-                            </LiquidButton>
-                          }
+                        <div className="inline-flex items-center gap-1">
+                          {([
+                            { icon: 'link', label: $.t('admin.promo.copyRegisterLink'), onClick: () => $.copyRegisterLink(row) },
+                            { icon: 'eye', label: $.t('admin.promo.viewUsages'), onClick: () => $.handleViewUsages(row) },
+                            { icon: 'edit', label: $.t('common.edit'), onClick: () => $.handleEdit(row) },
+                            { icon: 'trash', label: $.t('common.delete'), onClick: () => $.handleDelete(row) },
+                          ] as const).map((action) => (
+                            <Tooltip key={action.icon}>
+                              <TooltipTrigger render={
+                                <LiquidButton variant="ghost" size="icon-sm"
+                                  className={action.icon === 'trash' ? 'text-destructive' : undefined}
+                                  aria-label={action.label} onClick={action.onClick} />
+                              }>
+                                <Icon name={action.icon} size="sm" />
+                              </TooltipTrigger>
+                              <TooltipContent>{action.label}</TooltipContent>
+                            </Tooltip>
+                          ))}
                         </div>
                       ),
                     },
@@ -706,23 +598,23 @@ export default ui.view('PromoCodesView', [], [], [], (_ctx) => {
                         onClick: () => {
                           $.showCreateDialog = false
                         },
-                        className: 'btn btn-secondary',
+                        className: '',
                       })}
                     >
                       {ui.text($.t('common.cancel'))}
                     </LiquidButton>
                   }
                   {
-                    <button
-                      {...ui.dom({
+                    <LiquidButton
+                      {...ui.props({
                         type: 'submit',
                         form: 'create-promo-form',
                         disabled: $.creating,
-                        className: 'btn btn-primary',
+                        className: '',
                       })}
                     >
                       {ui.text($.creating ? $.t('common.creating') : $.t('common.create'))}
-                    </button>
+                    </LiquidButton>
                   }
                 </div>
               ),
@@ -752,7 +644,7 @@ export default ui.view('PromoCodesView', [], [], [], (_ctx) => {
                     </label>
                   }
                   {
-                    <input
+                    <LiquidInput
                       {...ui.dom(
                         {
                           type: 'text',
@@ -778,7 +670,7 @@ export default ui.view('PromoCodesView', [], [], [], (_ctx) => {
                 <div>
                   {<label className="input-label">{ui.text($.t('admin.promo.bonusAmount'))}</label>}
                   {
-                    <input
+                    <LiquidInput
                       {...ui.dom(
                         { type: 'number', step: '0.01', min: '0', required: true, className: 'input' },
                         ui.control(
@@ -811,7 +703,7 @@ export default ui.view('PromoCodesView', [], [], [], (_ctx) => {
                     </label>
                   }
                   {
-                    <input
+                    <LiquidInput
                       {...ui.dom(
                         { type: 'number', min: '0', className: 'input' },
                         ui.control(
@@ -872,7 +764,7 @@ export default ui.view('PromoCodesView', [], [], [], (_ctx) => {
                     </label>
                   }
                   {
-                    <textarea
+                    <LiquidTextarea
                       {...ui.dom(
                         { rows: '2', className: 'input', placeholder: $.t('admin.promo.notesPlaceholder') },
                         ui.control(
@@ -910,23 +802,23 @@ export default ui.view('PromoCodesView', [], [], [], (_ctx) => {
                         variant: 'outline',
                         type: 'button',
                         onClick: $.closeEditDialog,
-                        className: 'btn btn-secondary',
+                        className: '',
                       })}
                     >
                       {ui.text($.t('common.cancel'))}
                     </LiquidButton>
                   }
                   {
-                    <button
-                      {...ui.dom({
+                    <LiquidButton
+                      {...ui.props({
                         type: 'submit',
                         form: 'edit-promo-form',
                         disabled: $.updating,
-                        className: 'btn btn-primary',
+                        className: '',
                       })}
                     >
                       {ui.text($.updating ? $.t('common.saving') : $.t('common.save'))}
-                    </button>
+                    </LiquidButton>
                   }
                 </div>
               ),
@@ -945,7 +837,7 @@ export default ui.view('PromoCodesView', [], [], [], (_ctx) => {
                 <div>
                   {<label className="input-label">{ui.text($.t('admin.promo.code'))}</label>}
                   {
-                    <input
+                    <LiquidInput
                       {...ui.dom(
                         { type: 'text', className: 'views-admin-promo-codes-view__field-2 input' },
                         ui.control(
@@ -967,7 +859,7 @@ export default ui.view('PromoCodesView', [], [], [], (_ctx) => {
                 <div>
                   {<label className="input-label">{ui.text($.t('admin.promo.bonusAmount'))}</label>}
                   {
-                    <input
+                    <LiquidInput
                       {...ui.dom(
                         { type: 'number', step: '0.01', min: '0', required: true, className: 'input' },
                         ui.control(
@@ -1000,7 +892,7 @@ export default ui.view('PromoCodesView', [], [], [], (_ctx) => {
                     </label>
                   }
                   {
-                    <input
+                    <LiquidInput
                       {...ui.dom(
                         { type: 'number', min: '0', className: 'input' },
                         ui.control(
@@ -1077,7 +969,7 @@ export default ui.view('PromoCodesView', [], [], [], (_ctx) => {
                     </label>
                   }
                   {
-                    <textarea
+                    <LiquidTextarea
                       {...ui.dom(
                         { rows: '2', className: 'input' },
                         ui.control(
@@ -1119,7 +1011,7 @@ export default ui.view('PromoCodesView', [], [], [], (_ctx) => {
                         onClick: () => {
                           $.showUsagesDialog = false
                         },
-                        className: 'btn btn-secondary',
+                        className: '',
                       })}
                     >
                       {ui.text($.t('common.close'))}

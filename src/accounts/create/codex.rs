@@ -38,6 +38,8 @@ struct Request {
     rate_multiplier: Option<Number>,
     load_factor: Option<i32>,
     expires_at: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    subscription_deadline_at: Option<i64>,
     auto_pause_on_expired: Option<bool>,
     credential_extras: Option<Object>,
     extra: Option<Object>,
@@ -74,7 +76,8 @@ impl Request {
             priority: self.priority.unwrap_or(50),
             rate_multiplier: self.rate_multiplier.clone(),
             load_factor: self.load_factor,
-            expires_at: item.expires,
+            expires_at: self.expires_at,
+            subscription_deadline_at: self.subscription_deadline_at,
             auto_pause_on_expired: item.pause,
             upstream_billing_probe_enabled: None,
         }

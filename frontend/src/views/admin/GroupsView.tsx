@@ -1,14 +1,25 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidSwitch, LiquidInput, LiquidTextarea, LiquidCheckboxField } from '@/components/liquid'
+import { Badge } from '@asukacc/liquid-sc/badge'
+import { GroupColorField, GroupSwatch, groupColor, nextGroupColor } from '@/components/admin/group/GroupColor'
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuTrigger,
+} from '@asukacc/liquid-sc/dropdown-menu'
+import { InputGroup, InputGroupAddon, InputGroupInput } from '@asukacc/liquid-sc/input-group'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@asukacc/liquid-sc/tooltip'
+import { formatDateValue } from '@/utils/datetime'
 import LoadingButtonContent from '@/components/common/LoadingButtonContent'
-import { ref, reactive, computed, onMounted, onUnmounted, watch } from '@/ui/state'
+import { ref, reactive, computed, onMounted, onUnmounted } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import { useAppStore } from '@/stores/app'
 import { useOnboardingStore } from '@/stores/onboarding'
 import { adminAPI } from '@/api/admin'
-import type { AdminGroup, CodexModelsManifestConfig, GroupPlatform, SubscriptionType } from '@/types'
+import type { AdminGroup, GroupPlatform, SubscriptionType } from '@/types'
 import type { Column } from '@/components/common/types'
 import AppLayout from '@/components/layout/AppLayout'
-import TablePageLayout from '@/components/layout/TablePageLayout'
+import AdminPageLayout from '@/components/layout/AdminPageLayout'
 import DataTable from '@/components/common/DataTable'
 import Pagination from '@/components/common/Pagination'
 import BaseDialog from '@/components/common/BaseDialog'
@@ -17,27 +28,12 @@ import HelpTooltip from '@/components/common/HelpTooltip'
 import EmptyState from '@/components/common/EmptyState'
 import Select from '@/components/common/Select'
 import Icon from '@/components/icons/Icon'
-import GroupLevelRatesModal from '@/components/admin/group/GroupLevelRatesModal'
+import GroupDynamicRatesModal from '@/components/admin/group/GroupDynamicRatesModal'
 import GroupRPMOverridesModal from '@/components/admin/group/GroupRPMOverridesModal'
 import GroupTranslationsFields from '@/components/admin/group/GroupTranslationsFields'
 import type { GroupI18n } from '@/types'
 import GroupCapacityBadge from '@/components/common/GroupCapacityBadge'
-import ReasoningEffortPolicyFields from '@/components/admin/group/ReasoningEffortPolicyFields'
-import CodexManifestAccountsField from '@/components/admin/group/CodexManifestAccountsField'
 import OpenAIFastPolicyFields from '@/components/admin/group/OpenAIFastPolicyFields'
-import PricingEntryCard from '@/components/admin/channel/PricingEntryCard'
-import type { PricingFormEntry } from '@/components/admin/channel/types'
-import {
-  apiIntervalsToForm,
-  createDefaultTimePricingForm,
-  formIntervalsToAPI,
-  formReasoningEffortMultipliersToAPI,
-  mTokToPerToken,
-  perTokenToMTok,
-  toNullableNumber,
-  validateReasoningEffortMultipliers,
-} from '@/components/admin/channel/types'
-import type { ChannelModelPricing } from '@/api/admin/channels'
 import { SortableList } from '@/ui/browser'
 import { createStableObjectKeyResolver } from '@/utils/stableObjectKey'
 import { extractApiErrorMessage } from '@/utils/apiError'
@@ -62,96 +58,12 @@ import GroupModelForwardingFields from '@/components/admin/group/GroupModelForwa
 import type { ModelMappingEntry } from '@/composables/useModelWhitelist'
 import { isValidModelForwarding } from '@/utils/modelForwarding'
 import { createModelsListCandidatesTracker } from './groupsModelsListCandidates'
-import {
-  isProfitControlPlatform,
-  profitPercentToDecimal,
-  profitDecimalToPercent,
-  validateProfitControlFormState,
-  type ProfitControlFormState,
-} from './groupsProfitControl'
-import {
-  normalizeReasoningEffortOverLimit,
-  normalizeReasoningEffortForPlatform,
-  reasoningEffortMappingsToAPI,
-  reasoningEffortMappingsToRows,
-  reasoningEffortOverLimitDowngrade,
-  supportsReasoningEffortPolicyPlatform,
-  type ReasoningEffortMappingRow,
-} from './groupsReasoningEffort'
 import { normalizeGroupOpenAIFast, supportsGroupOpenAIFast } from './groupsOpenAIFast'
-import {
-  getDefaultImagePreviewPrice,
-  getImagePricePlaceholder,
-  imagePricingI18nKey,
-} from './groupsImagePricing'
 import './GroupsView.css'
 
 import * as ui from '@/ui/view'
 
-export default ui.view('GroupsView', [], [], [], (ctx) => {
-  const emptyGroupPricing = (): PricingFormEntry => ({
-    models: [],
-    billing_mode: 'token',
-    input_price: null,
-    output_price: null,
-    cache_write_price: null,
-    cache_write_1h_price: null,
-    cache_write_12h_price: null,
-    cache_read_price: null,
-    reasoning_effort_multipliers: null,
-    image_input_price: null,
-    image_cache_read_price: null,
-    image_output_price: null,
-    per_request_price: null,
-    intervals: [],
-    time_pricing: createDefaultTimePricingForm(),
-  })
-
-  const addGroupPricing = (entries: PricingFormEntry[]) => entries.push(emptyGroupPricing())
-
-  const groupPricingFromAPI = (pricing: ChannelModelPricing[] | undefined): PricingFormEntry[] =>
-    (pricing || []).map((entry) => ({
-      models: entry.models || [],
-      billing_mode: entry.billing_mode || 'token',
-      input_price: perTokenToMTok(entry.input_price),
-      output_price: perTokenToMTok(entry.output_price),
-      cache_write_price: perTokenToMTok(entry.cache_write_price),
-      cache_write_1h_price: perTokenToMTok(entry.cache_write_1h_price),
-      cache_write_12h_price: perTokenToMTok(entry.cache_write_12h_price),
-      cache_read_price: perTokenToMTok(entry.cache_read_price),
-      reasoning_effort_multipliers: entry.reasoning_effort_multipliers
-        ? { ...entry.reasoning_effort_multipliers }
-        : null,
-      image_input_price: perTokenToMTok(entry.image_input_price),
-      image_cache_read_price: perTokenToMTok(entry.image_cache_read_price),
-      image_output_price: perTokenToMTok(entry.image_output_price),
-      per_request_price: entry.per_request_price,
-      intervals: apiIntervalsToForm(entry.intervals || []),
-      time_pricing: createDefaultTimePricingForm(),
-    }))
-
-  const groupPricingToAPI = (pricing: PricingFormEntry[], platform: string): ChannelModelPricing[] =>
-    pricing
-      .filter((entry) => entry.models.length > 0)
-      .map((entry) => ({
-        platform,
-        models: entry.models,
-        billing_mode: entry.billing_mode,
-        input_price: mTokToPerToken(entry.input_price),
-        output_price: mTokToPerToken(entry.output_price),
-        cache_write_price: mTokToPerToken(entry.cache_write_price),
-        cache_write_1h_price: mTokToPerToken(entry.cache_write_1h_price),
-        cache_write_12h_price: mTokToPerToken(entry.cache_write_12h_price),
-        cache_read_price: mTokToPerToken(entry.cache_read_price),
-        reasoning_effort_multipliers: formReasoningEffortMultipliersToAPI(entry.reasoning_effort_multipliers),
-        image_input_price: mTokToPerToken(entry.image_input_price),
-        image_cache_read_price: mTokToPerToken(entry.image_cache_read_price),
-        image_output_price: mTokToPerToken(entry.image_output_price),
-        per_request_price: toNullableNumber(entry.per_request_price),
-        intervals: entry.billing_mode === 'token' ? [] : formIntervalsToAPI(entry.intervals || []),
-        time_pricing: null,
-      }))
-
+export default ui.view('GroupsView', [], [], [], () => {
   const { t } = useI18n()
   const appStore = useAppStore()
   const onboardingStore = useOnboardingStore()
@@ -169,12 +81,8 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
 
   const allColumns = computed<Column[]>(() => [
     { key: 'name', label: t('admin.groups.columns.name'), sortable: true },
+    { key: 'color', label: t('admin.groups.columns.color'), sortable: false },
     { key: 'id', label: t('admin.groups.columns.id'), sortable: true },
-    {
-      key: 'billing_type',
-      label: t('admin.groups.columns.billingType'),
-      sortable: true,
-    },
     {
       key: 'rate_multiplier',
       label: t('admin.groups.columns.rateMultiplier'),
@@ -185,6 +93,7 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
       label: t('admin.groups.columns.type'),
       sortable: true,
     },
+    { key: 'status', label: t('admin.groups.columns.status'), sortable: true },
     {
       key: 'account_count',
       label: t('admin.groups.columns.accounts'),
@@ -196,7 +105,7 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
       sortable: false,
     },
     { key: 'usage', label: t('admin.groups.columns.usage'), sortable: false },
-    { key: 'status', label: t('admin.groups.columns.status'), sortable: true },
+    { key: 'updated_at', label: t('admin.groups.columns.updatedAt'), sortable: false },
     { key: 'actions', label: t('admin.groups.columns.actions'), sortable: false },
   ])
 
@@ -204,8 +113,6 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
     allColumns.value.filter((col) => !ALWAYS_VISIBLE_COLUMNS.has(col.key)),
   )
   const hiddenColumns = reactive<Set<string>>(new Set())
-  const showColumnDropdown = ref(false)
-  const columnDropdownRef = ref<HTMLElement | null>(null)
 
   const getValidHiddenColumnKeys = () => new Set(toggleableColumns.value.map((col) => col.key))
 
@@ -266,7 +173,7 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
 
   const isColumnVisible = (key: string) => !hiddenColumns.has(key)
   const hasVisibleUsageSummaryConsumer = computed(
-    () => isColumnVisible('usage') || isColumnVisible('billing_type'),
+    () => isColumnVisible('usage'),
   )
   const hasVisibleCapacityColumn = computed(() => isColumnVisible('capacity'))
 
@@ -282,7 +189,7 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
     }
     saveColumnsToStorage()
 
-    if (wasHidden && (key === 'usage' || key === 'billing_type')) {
+    if (wasHidden && key === 'usage') {
       loadUsageSummary()
     }
     if (wasHidden && key === 'capacity') {
@@ -314,11 +221,6 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
   const editStatusOptions = computed(() => [
     { value: 'active', label: t('admin.accounts.status.active') },
     { value: 'inactive', label: t('admin.accounts.status.inactive') },
-  ])
-
-  const subscriptionTypeOptions = computed(() => [
-    { value: 'standard', label: t('admin.groups.subscription.standard') },
-    { value: 'subscription', label: t('admin.groups.subscription.subscription') },
   ])
 
   const copyAccountsGroupLabel = (g: AdminGroup) => {
@@ -404,8 +306,9 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
   const editingGroup = ref<AdminGroup | null>(null)
   const deletingGroup = ref<AdminGroup | null>(null)
   const duplicatingGroupIds = reactive(new Set<string>())
-  const showLevelRatesModal = ref(false)
-  const levelRatesGroup = ref<AdminGroup | null>(null)
+  const togglingStatusIds = reactive(new Set<string>())
+  const showDynamicRatesModal = ref(false)
+  const dynamicRatesGroup = ref<AdminGroup | null>(null)
   const showRPMOverridesModal = ref(false)
   const rpmOverridesGroup = ref<AdminGroup | null>(null)
   const sortableGroups = ref<AdminGroup[]>([])
@@ -416,26 +319,6 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
   const editModelsListState = reactive(createInitialModelsListState())
   const createModelsListLoading = ref(false)
   const editModelsListLoading = ref(false)
-  type ReasoningEffortPolicyFieldsExpose = {
-    validate: () => boolean
-    resetValidation: () => void
-  }
-  const createReasoningEffortPolicyRef = ref<ReasoningEffortPolicyFieldsExpose | null>(null)
-  const editReasoningEffortPolicyRef = ref<ReasoningEffortPolicyFieldsExpose | null>(null)
-
-  // 固定账号获取 Codex Model Manifest（仅 openai 分组编辑对话框）
-  type CodexManifestAccountsFieldExpose = {
-    validate: () => boolean
-    resetValidation: () => void
-  }
-  const editCodexManifestRef = ref<CodexManifestAccountsFieldExpose | null>(null)
-  const createCodexManifestDefaults = (): CodexModelsManifestConfig => ({
-    enabled: false,
-    account_ids: [],
-    fallback_to_scheduler: false,
-  })
-  const editCodexManifestConfig = ref<CodexModelsManifestConfig>(createCodexManifestDefaults())
-  const editCodexManifestAccountNames = ref<Record<string, string>>({})
   const modelsListCandidatesTracker = createModelsListCandidatesTracker()
   const createModelsListSelectedCount = computed(
     () => createModelsListState.items.filter((item) => item.selected).length,
@@ -447,6 +330,7 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
   const createForm = reactive({
     i18n: {} as GroupI18n,
     name: '',
+    color: '',
     description: '',
     platform: 'openai' as const,
     rate_multiplier: 1.0,
@@ -455,31 +339,12 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
     daily_limit_points: null as number | null,
     weekly_limit_points: null as number | null,
     monthly_limit_points: null as number | null,
-    long_context_pricing_enabled: true,
-    model_pricing: [] as PricingFormEntry[],
-    // 图片生成计费配置
-    image_count_billing: false,
     allow_image_generation: false,
-    image_rate_independent: false,
-    image_rate_multiplier: 1,
-    image_price_1k: null as number | null,
-    image_price_2k: null as number | null,
-    image_price_4k: null as number | null,
-    // Codex 网页搜索按次计费（仅 openai 平台使用）；null = 使用默认价 0.01
-    web_search_price_per_call: null as number | null,
-    search_price_per_1k: null as number | null,
-    audio_realtime_price_per_min: null as number | null,
-    audio_tts_price_per_million_chars: null as number | null,
-    audio_stt_price_per_hour: null as number | null,
     // 高峰时段倍率配置
     peak_rate_enabled: false,
     peak_start: '',
     peak_end: '',
     peak_rate_multiplier: 1.0,
-    // 分组利润控制；界面按百分比输入，提交时转小数
-    profit_control_enabled: false,
-    profit_min_margin_percent: 0,
-    profit_safety_buffer_percent: 0,
     // OpenAI Messages 调度配置（仅 openai 平台使用）
     allow_messages_dispatch: false,
     allow_live: false,
@@ -488,9 +353,6 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
     sonnet_mapped_model: createMessagesDispatchDefaults.sonnet_mapped_model,
     haiku_mapped_model: createMessagesDispatchDefaults.haiku_mapped_model,
     exact_model_mappings: [] as MessagesDispatchMappingRow[],
-    // 账号过滤控制
-    require_oauth_only: false,
-    require_privacy_set: false,
     // 从分组复制账号
     copy_accounts_from_group_ids: [] as string[],
     // 分组级 RPM 限制（每用户每分钟最大请求数；0 = 不限制）
@@ -498,9 +360,6 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
     force_openai_fast: false,
     force_openai_ultrafast: false,
     free_openai_fast: false,
-    max_reasoning_effort: '',
-    max_reasoning_effort_over_limit: reasoningEffortOverLimitDowngrade,
-    reasoning_effort_mappings: [] as ReasoningEffortMappingRow[],
   })
 
   const resolveCreateMessagesDispatchRowKey = createStableObjectKeyResolver<MessagesDispatchMappingRow>(
@@ -564,6 +423,7 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
   const editForm = reactive({
     i18n: {} as GroupI18n,
     name: '',
+    color: '',
     description: '',
     platform: 'openai' as const,
     rate_multiplier: 1.0,
@@ -573,31 +433,12 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
     daily_limit_points: null as number | null,
     weekly_limit_points: null as number | null,
     monthly_limit_points: null as number | null,
-    long_context_pricing_enabled: true,
-    model_pricing: [] as PricingFormEntry[],
-    // 图片生成计费配置
-    image_count_billing: false,
     allow_image_generation: false,
-    image_rate_independent: false,
-    image_rate_multiplier: 1,
-    image_price_1k: null as number | null,
-    image_price_2k: null as number | null,
-    image_price_4k: null as number | null,
-    // Codex 网页搜索按次计费（仅 openai 平台使用）；null = 使用默认价 0.01
-    web_search_price_per_call: null as number | null,
-    search_price_per_1k: null as number | null,
-    audio_realtime_price_per_min: null as number | null,
-    audio_tts_price_per_million_chars: null as number | null,
-    audio_stt_price_per_hour: null as number | null,
     // 高峰时段倍率配置
     peak_rate_enabled: false,
     peak_start: '',
     peak_end: '',
     peak_rate_multiplier: 1.0,
-    // 分组利润控制；界面按百分比输入，提交时转小数
-    profit_control_enabled: false,
-    profit_min_margin_percent: 0,
-    profit_safety_buffer_percent: 0,
     // OpenAI Messages 调度配置（仅 openai 平台使用）
     allow_messages_dispatch: false,
     allow_live: false,
@@ -607,9 +448,6 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
     sonnet_mapped_model: editMessagesDispatchDefaults.sonnet_mapped_model,
     haiku_mapped_model: editMessagesDispatchDefaults.haiku_mapped_model,
     exact_model_mappings: [] as MessagesDispatchMappingRow[],
-    // 账号过滤控制
-    require_oauth_only: false,
-    require_privacy_set: false,
     // 从分组复制账号
     copy_accounts_from_group_ids: [] as string[],
     // 分组级 RPM 限制（每用户每分钟最大请求数；0 = 不限制）
@@ -617,99 +455,7 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
     force_openai_fast: false,
     force_openai_ultrafast: false,
     free_openai_fast: false,
-    max_reasoning_effort: '',
-    max_reasoning_effort_over_limit: reasoningEffortOverLimitDowngrade,
-    reasoning_effort_mappings: [] as ReasoningEffortMappingRow[],
   })
-
-  for (const form of [createForm, editForm]) {
-    watch(
-      () => form.allow_image_generation,
-      (enabled) => {
-        if (!enabled) form.image_count_billing = false
-      },
-    )
-  }
-  type ImagePricingFormState = {
-    platform: GroupPlatform
-    image_count_billing: boolean
-    allow_image_generation: boolean
-    rate_multiplier: number
-    image_rate_independent: boolean
-    image_rate_multiplier: number
-    image_price_1k: number | string | null
-    image_price_2k: number | string | null
-    image_price_4k: number | string | null
-    peak_rate_enabled: boolean
-    peak_start: string
-    peak_end: string
-    peak_rate_multiplier: number
-  }
-
-  const imagePricingTiers = [
-    { key: 'image_price_1k', label: '1K' },
-    { key: 'image_price_2k', label: '2K' },
-    { key: 'image_price_4k', label: '4K' },
-  ] as const
-
-  const normalizePreviewNumber = (value: number | string | null | undefined, fallback = 0) => {
-    if (value === null || value === undefined || value === '') {
-      return fallback
-    }
-    const parsed = Number(value)
-    return Number.isFinite(parsed) ? parsed : fallback
-  }
-
-  const parsePreviewPrice = (value: number | string | null | undefined) => {
-    if (value === null || value === undefined || value === '') {
-      return null
-    }
-    const parsed = Number(value)
-    return Number.isFinite(parsed) && parsed >= 0 ? parsed : null
-  }
-
-  const formatImagePricePreview = (value: number | string | null | undefined) => {
-    if (value === null || value === undefined || value === '') {
-      return t('admin.groups.imagePricing.notConfigured')
-    }
-    const price = Number(value)
-    if (!Number.isFinite(price) || price < 0) {
-      return t('admin.groups.imagePricing.notConfigured')
-    }
-    return `$${price.toFixed(6).replace(/0+$/, '').replace(/\.$/, '')}`
-  }
-
-  const buildImageFinalPricePreview = (form: ImagePricingFormState) => {
-    const imageMultiplier = normalizePreviewNumber(form.rate_multiplier, 1)
-    const multiplier = imageMultiplier
-    return imagePricingTiers.map((tier) => {
-      const basePrice = parsePreviewPrice(form[tier.key]) ?? getDefaultImagePreviewPrice(tier.key)
-      return {
-        label: tier.label,
-        value:
-          basePrice !== null
-            ? formatImagePricePreview(basePrice * multiplier)
-            : t('admin.groups.imagePricing.notConfigured'),
-      }
-    })
-  }
-
-  const createImageFinalPricePreview = computed(() => buildImageFinalPricePreview(createForm))
-  const editImageFinalPricePreview = computed(() => buildImageFinalPricePreview(editForm))
-  // Codex 网页搜索单次默认价（与后端 defaultWebSearchPricePerCall 一致，官方 $10/1000 次）
-  const DEFAULT_WEB_SEARCH_PRICE_PER_CALL = 0.01
-
-  const buildWebSearchFinalPricePreview = (form: {
-    web_search_price_per_call: number | string | null
-    rate_multiplier: number | string | null
-  }) => {
-    const basePrice = parsePreviewPrice(form.web_search_price_per_call) ?? DEFAULT_WEB_SEARCH_PRICE_PER_CALL
-    const multiplier = normalizePreviewNumber(form.rate_multiplier, 1)
-    return formatImagePricePreview(basePrice * multiplier)
-  }
-
-  const createWebSearchFinalPricePreview = computed(() => buildWebSearchFinalPricePreview(createForm))
-  const editWebSearchFinalPricePreview = computed(() => buildWebSearchFinalPricePreview(editForm))
 
   // 根据分组类型返回不同的删除确认消息
   const deleteConfirmMessage = computed(() => {
@@ -920,6 +666,7 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
   }
 
   const openCreateModal = () => {
+    createForm.color = nextGroupColor(groups.value)
     showCreateModal.value = true
     loadModelsListCandidates('create', null, createForm.platform)
   }
@@ -936,41 +683,19 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
     createForm.daily_limit_points = null
     createForm.weekly_limit_points = null
     createForm.monthly_limit_points = null
-    createForm.image_count_billing = false
     createForm.allow_image_generation = false
-    createForm.image_rate_independent = false
-    createForm.image_rate_multiplier = 1
-    createForm.image_price_1k = null
-    createForm.image_price_2k = null
-    createForm.image_price_4k = null
-    createForm.long_context_pricing_enabled = true
-    createForm.model_pricing = []
-    createForm.web_search_price_per_call = null
-    createForm.search_price_per_1k = null
-    createForm.audio_realtime_price_per_min = null
-    createForm.audio_tts_price_per_million_chars = null
-    createForm.audio_stt_price_per_hour = null
     createForm.peak_rate_enabled = false
     createForm.peak_start = ''
     createForm.peak_end = ''
     createForm.peak_rate_multiplier = 1.0
-    createForm.profit_control_enabled = false
-    createForm.profit_min_margin_percent = 0
-    createForm.profit_safety_buffer_percent = 0
     resetMessagesDispatchFormState(createForm)
     createForm.allow_live = false
     createForm.ccs_codex_ws_enabled = false
-    createForm.require_oauth_only = false
-    createForm.require_privacy_set = false
     createForm.copy_accounts_from_group_ids = []
     createForm.rpm_limit = 0
     createForm.force_openai_fast = false
     createForm.force_openai_ultrafast = false
     createForm.free_openai_fast = false
-    createForm.max_reasoning_effort = ''
-    createForm.max_reasoning_effort_over_limit = reasoningEffortOverLimitDowngrade
-    createForm.reasoning_effort_mappings = []
-    createReasoningEffortPolicyRef.value?.resetValidation()
     resetModelsListState(createModelsListState)
   }
 
@@ -999,44 +724,9 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
     return Number.isFinite(parsed) && parsed >= 0 ? parsed : 1
   }
 
-  // 利润控制表单辅助（换算与校验逻辑见 groupsProfitControl.ts，便于单测）。
-  const percentToDecimal = profitPercentToDecimal
-  const decimalToPercent = profitDecimalToPercent
-
-  const validateProfitControlForm = (form: ProfitControlFormState): boolean => {
-    const errorKey = validateProfitControlFormState(form)
-    if (errorKey) {
-      appStore.showError(t(`admin.groups.profitControl.${errorKey}`))
-      return false
-    }
-    return true
-  }
-
-  const validateGroupReasoningMultipliers = (pricing: PricingFormEntry[]): boolean => {
-    for (const entry of pricing) {
-      const error = validateReasoningEffortMultipliers(entry.reasoning_effort_multipliers, t)
-      if (error) {
-        appStore.showError(`${entry.models.join(', ') || t('admin.channels.form.unnamed')}: ${error}`)
-        return false
-      }
-    }
-    return true
-  }
-
   const handleCreateGroup = async () => {
-    if (!validateGroupReasoningMultipliers(createForm.model_pricing)) return
     if (!createForm.name.trim()) {
       appStore.showError(t('admin.groups.nameRequired'))
-      return
-    }
-    if (
-      supportsReasoningEffortPolicyPlatform(createForm.platform) &&
-      createReasoningEffortPolicyRef.value &&
-      !createReasoningEffortPolicyRef.value.validate()
-    ) {
-      return
-    }
-    if (!validateProfitControlForm(createForm)) {
       return
     }
     submitting.value = true
@@ -1049,18 +739,12 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
           createForm.force_openai_ultrafast,
         ),
         free_openai_fast: normalizeGroupOpenAIFast(createForm.platform, createForm.free_openai_fast),
-        max_reasoning_effort_over_limit: normalizeReasoningEffortOverLimit(
-          createForm.max_reasoning_effort_over_limit,
-        ),
-        model_pricing: groupPricingToAPI(createForm.model_pricing, createForm.platform),
         daily_limit_points: normalizeOptionalLimit(createForm.daily_limit_points as number | string | null),
         weekly_limit_points: normalizeOptionalLimit(createForm.weekly_limit_points as number | string | null),
         monthly_limit_points: normalizeOptionalLimit(
           createForm.monthly_limit_points as number | string | null,
         ),
         models_list_config: buildModelsListConfig(createModelsListState),
-        // 创建时固定账号 manifest 固定发送关闭状态（后端创建路径禁止开启）
-        codex_models_manifest_config: createCodexManifestDefaults(),
         messages_dispatch_model_config: messagesDispatchFormStateToConfig({
           allow_messages_dispatch: createForm.allow_messages_dispatch,
           opus_mapped_model: createForm.opus_mapped_model,
@@ -1068,33 +752,12 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
           haiku_mapped_model: createForm.haiku_mapped_model,
           exact_model_mappings: createForm.exact_model_mappings,
         }),
-        reasoning_effort_mappings: reasoningEffortMappingsToAPI(createForm.reasoning_effort_mappings),
-        // 利润控制：界面百分比转小数提交
-        profit_control_enabled:
-          isProfitControlPlatform(createForm.platform) && createForm.profit_control_enabled,
-        profit_min_margin: percentToDecimal(createForm.profit_min_margin_percent),
-        profit_safety_buffer: percentToDecimal(createForm.profit_safety_buffer_percent),
       }
-      delete (requestData as Record<string, unknown>).profit_min_margin_percent
-      delete (requestData as Record<string, unknown>).profit_safety_buffer_percent
       // v-model.number 清空输入框时产生 ""，转为 null 让后端设为无限制
       const emptyToNull = (v: any) => (v === '' ? null : v)
       requestData.daily_limit_points = emptyToNull(requestData.daily_limit_points)
       requestData.weekly_limit_points = emptyToNull(requestData.weekly_limit_points)
       requestData.monthly_limit_points = emptyToNull(requestData.monthly_limit_points)
-      requestData.image_rate_multiplier = normalizeRateMultiplier(requestData.image_rate_multiplier)
-      // 媒体价格输入清空时 v-model.number 产生 ""，直接提交会被后端 *float64 反序列化拒绝（400），
-      // 创建时按"未配置"（null）处理。
-      requestData.image_price_1k = emptyToNull(requestData.image_price_1k)
-      requestData.image_price_2k = emptyToNull(requestData.image_price_2k)
-      requestData.image_price_4k = emptyToNull(requestData.image_price_4k)
-      requestData.search_price_per_1k = emptyToNull(requestData.search_price_per_1k)
-      requestData.audio_realtime_price_per_min = emptyToNull(requestData.audio_realtime_price_per_min)
-      requestData.audio_tts_price_per_million_chars = emptyToNull(
-        requestData.audio_tts_price_per_million_chars,
-      )
-      requestData.audio_stt_price_per_hour = emptyToNull(requestData.audio_stt_price_per_hour)
-      requestData.web_search_price_per_call = emptyToNull(requestData.web_search_price_per_call)
       requestData.peak_rate_enabled = createForm.peak_rate_enabled
       requestData.peak_start = createForm.peak_start
       requestData.peak_end = createForm.peak_end
@@ -1119,39 +782,24 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
   const handleEdit = async (group: AdminGroup) => {
     editingGroup.value = group
     editForm.name = group.name
+    editForm.color = groupColor(group)
     editForm.i18n = Object.fromEntries(
       Object.entries(group.i18n || {}).map(([locale, text]) => [locale, { ...text }]),
     )
     editForm.description = group.description || ''
     editForm.platform = 'openai'
     editForm.rate_multiplier = group.rate_multiplier
-    editForm.is_exclusive = group.is_exclusive
+    editForm.is_exclusive = group.subscription_type === 'subscription' || group.is_exclusive
     editForm.status = group.status
-    editForm.subscription_type = group.subscription_type || 'standard'
+    editForm.subscription_type = 'standard'
     editForm.daily_limit_points = group.daily_limit_points ?? group.daily_limit_usd
     editForm.weekly_limit_points = group.weekly_limit_points ?? group.weekly_limit_usd
     editForm.monthly_limit_points = group.monthly_limit_points ?? group.monthly_limit_usd
-    editForm.long_context_pricing_enabled = group.long_context_pricing_enabled ?? true
-    editForm.model_pricing = groupPricingFromAPI(group.model_pricing)
     editForm.allow_image_generation = group.allow_image_generation ?? false
-    editForm.image_count_billing = group.image_count_billing ?? false
-    editForm.image_rate_independent = group.image_rate_independent ?? false
-    editForm.image_rate_multiplier = group.image_rate_multiplier ?? 1
-    editForm.image_price_1k = group.image_price_1k
-    editForm.image_price_2k = group.image_price_2k
-    editForm.image_price_4k = group.image_price_4k
-    editForm.web_search_price_per_call = group.web_search_price_per_call ?? null
-    editForm.search_price_per_1k = group.search_price_per_1k ?? null
-    editForm.audio_realtime_price_per_min = group.audio_realtime_price_per_min ?? null
-    editForm.audio_tts_price_per_million_chars = group.audio_tts_price_per_million_chars ?? null
-    editForm.audio_stt_price_per_hour = group.audio_stt_price_per_hour ?? null
-    editForm.peak_rate_enabled = group.peak_rate_enabled ?? false
+    editForm.peak_rate_enabled = false
     editForm.peak_start = group.peak_start ?? ''
     editForm.peak_end = group.peak_end ?? ''
     editForm.peak_rate_multiplier = group.peak_rate_multiplier ?? 1.0
-    editForm.profit_control_enabled = group.profit_control_enabled ?? false
-    editForm.profit_min_margin_percent = decimalToPercent(group.profit_min_margin ?? 0)
-    editForm.profit_safety_buffer_percent = decimalToPercent(group.profit_safety_buffer ?? 0)
     const messagesDispatchFormState = messagesDispatchConfigToFormState(group.messages_dispatch_model_config)
     editForm.allow_messages_dispatch =
       group.allow_messages_dispatch || messagesDispatchFormState.allow_messages_dispatch
@@ -1161,8 +809,6 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
     editForm.sonnet_mapped_model = messagesDispatchFormState.sonnet_mapped_model
     editForm.haiku_mapped_model = messagesDispatchFormState.haiku_mapped_model
     editForm.exact_model_mappings = messagesDispatchFormState.exact_model_mappings
-    editForm.require_oauth_only = group.require_oauth_only ?? false
-    editForm.require_privacy_set = group.require_privacy_set ?? false
     editForm.copy_accounts_from_group_ids = [] // 复制账号字段每次编辑时重置为空
     editForm.rpm_limit = group.rpm_limit ?? 0
     editForm.force_openai_fast = supportsGroupOpenAIFast(group.platform)
@@ -1174,44 +820,11 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
     editForm.free_openai_fast = supportsGroupOpenAIFast(group.platform)
       ? (group.free_openai_fast ?? false)
       : false
-    editForm.max_reasoning_effort = normalizeReasoningEffortForPlatform(
-      group.platform,
-      group.max_reasoning_effort,
-    )
-    editForm.max_reasoning_effort_over_limit = normalizeReasoningEffortOverLimit(
-      group.max_reasoning_effort_over_limit,
-    )
-    editForm.reasoning_effort_mappings = reasoningEffortMappingsToRows(
-      group.reasoning_effort_mappings,
-      group.platform,
-    )
     editModelForwarding.value = Object.entries(group.model_forwarding ?? {}).map(([from, to]) => ({
       from,
       to,
     }))
     resetModelsListState(editModelsListState, group.models_list_config)
-    // 固定账号 manifest 配置：回显配置并异步解析已存账号名称（失败显示 #<id>）
-    const savedCodexManifestConfig = group.codex_models_manifest_config ?? createCodexManifestDefaults()
-    editCodexManifestConfig.value = {
-      enabled: savedCodexManifestConfig.enabled ?? false,
-      account_ids: [...(savedCodexManifestConfig.account_ids ?? [])],
-      fallback_to_scheduler: savedCodexManifestConfig.fallback_to_scheduler ?? false,
-    }
-    editCodexManifestAccountNames.value = {}
-    for (const id of editCodexManifestConfig.value.account_ids) {
-      adminAPI.accounts
-        .getById(id)
-        .then((account) => {
-          editCodexManifestAccountNames.value = {
-            ...editCodexManifestAccountNames.value,
-            [id]: account.name,
-          }
-        })
-        .catch(() => {
-          // 无法解析名称时由组件回退展示 #<id>，提示管理员清理旧 ID。
-        })
-    }
-    // 加载模型路由规则（异步加载账号名称）
     loadModelsListCandidates('edit', group.id, group.platform)
     showEditModal.value = true
   }
@@ -1219,70 +832,31 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
   const closeEditModal = () => {
     showEditModal.value = false
     editingGroup.value = null
-    editForm.max_reasoning_effort = ''
-    editForm.max_reasoning_effort_over_limit = reasoningEffortOverLimitDowngrade
-    editForm.reasoning_effort_mappings = []
-    editReasoningEffortPolicyRef.value?.resetValidation()
     editForm.copy_accounts_from_group_ids = []
     editForm.peak_rate_enabled = false
     editForm.peak_start = ''
     editForm.peak_end = ''
     editForm.peak_rate_multiplier = 1.0
-    editForm.profit_control_enabled = false
-    editForm.profit_min_margin_percent = 0
-    editForm.profit_safety_buffer_percent = 0
-    editForm.long_context_pricing_enabled = true
     editForm.force_openai_fast = false
     editForm.force_openai_ultrafast = false
     editForm.free_openai_fast = false
-    editForm.model_pricing = []
-    editForm.web_search_price_per_call = null
-    editForm.search_price_per_1k = null
-    editForm.audio_realtime_price_per_min = null
-    editForm.audio_tts_price_per_million_chars = null
-    editForm.audio_stt_price_per_hour = null
     resetMessagesDispatchFormState(editForm)
     editForm.allow_live = false
     editForm.ccs_codex_ws_enabled = false
     editModelForwarding.value = []
     resetModelsListState(editModelsListState)
-    editCodexManifestConfig.value = createCodexManifestDefaults()
-    editCodexManifestAccountNames.value = {}
-    editCodexManifestRef.value?.resetValidation?.()
   }
 
   const handleUpdateGroup = async () => {
-    if (!validateGroupReasoningMultipliers(editForm.model_pricing)) return
     if (!editingGroup.value) return
     if (!editForm.name.trim()) {
       appStore.showError(t('admin.groups.nameRequired'))
-      return
-    }
-    if (
-      supportsReasoningEffortPolicyPlatform(editForm.platform) &&
-      editReasoningEffortPolicyRef.value &&
-      !editReasoningEffortPolicyRef.value.validate()
-    ) {
       return
     }
     if (!isValidModelForwarding(editModelForwarding.value)) {
       appStore.showError(t('admin.groups.modelForwardingInvalid'))
       return
     }
-    if (!validateProfitControlForm(editForm)) {
-      return
-    }
-    // 固定账号 manifest：开启后至少一个账号，前端阻止提交并提示。
-    if (
-      editForm.platform === 'openai' &&
-      editCodexManifestConfig.value.enabled &&
-      editCodexManifestConfig.value.account_ids.length === 0
-    ) {
-      appStore.showError(t('admin.groups.codexModelsManifest.selectAtLeastOne'))
-      editCodexManifestRef.value?.validate()
-      return
-    }
-
     submitting.value = true
     try {
       const payload = {
@@ -1290,10 +864,6 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
         force_openai_fast: normalizeGroupOpenAIFast(editForm.platform, editForm.force_openai_fast),
         force_openai_ultrafast: normalizeGroupOpenAIFast(editForm.platform, editForm.force_openai_ultrafast),
         free_openai_fast: normalizeGroupOpenAIFast(editForm.platform, editForm.free_openai_fast),
-        max_reasoning_effort_over_limit: normalizeReasoningEffortOverLimit(
-          editForm.max_reasoning_effort_over_limit,
-        ),
-        model_pricing: groupPricingToAPI(editForm.model_pricing, editForm.platform),
         daily_limit_points: normalizeOptionalLimit(editForm.daily_limit_points as number | string | null),
         weekly_limit_points: normalizeOptionalLimit(editForm.weekly_limit_points as number | string | null),
         monthly_limit_points: normalizeOptionalLimit(editForm.monthly_limit_points as number | string | null),
@@ -1301,11 +871,6 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
           editModelForwarding.value.map((row) => [row.from.trim(), row.to.trim()]),
         ),
         models_list_config: buildModelsListConfig(editModelsListState),
-        codex_models_manifest_config: {
-          enabled: editCodexManifestConfig.value.enabled,
-          account_ids: [...editCodexManifestConfig.value.account_ids],
-          fallback_to_scheduler: editCodexManifestConfig.value.fallback_to_scheduler,
-        },
         messages_dispatch_model_config: messagesDispatchFormStateToConfig({
           allow_messages_dispatch: editForm.allow_messages_dispatch,
           opus_mapped_model: editForm.opus_mapped_model,
@@ -1313,32 +878,12 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
           haiku_mapped_model: editForm.haiku_mapped_model,
           exact_model_mappings: editForm.exact_model_mappings,
         }),
-        reasoning_effort_mappings: reasoningEffortMappingsToAPI(editForm.reasoning_effort_mappings),
-        // 利润控制：界面百分比转小数提交
-        profit_control_enabled: isProfitControlPlatform(editForm.platform) && editForm.profit_control_enabled,
-        profit_min_margin: percentToDecimal(editForm.profit_min_margin_percent),
-        profit_safety_buffer: percentToDecimal(editForm.profit_safety_buffer_percent),
       }
-      delete (payload as Record<string, unknown>).profit_min_margin_percent
-      delete (payload as Record<string, unknown>).profit_safety_buffer_percent
       // v-model.number 清空输入框时产生 ""，转为 null 让后端设为无限制
       const emptyToNull = (v: any) => (v === '' ? null : v)
       payload.daily_limit_points = emptyToNull(payload.daily_limit_points)
       payload.weekly_limit_points = emptyToNull(payload.weekly_limit_points)
       payload.monthly_limit_points = emptyToNull(payload.monthly_limit_points)
-      payload.image_rate_multiplier = normalizeRateMultiplier(payload.image_rate_multiplier)
-      // 媒体价格输入清空时 v-model.number 产生 ""，直接提交会被后端 *float64 反序列化拒绝（400）。
-      // 更新语义中 null 表示"不修改"，因此清空后的字段发送 -1：后端 normalizePrice 将负价归一为
-      // NULL，从而真正清除已配置的价格。
-      const emptyPriceToClear = (v: any) => (v === '' || v === null ? -1 : v)
-      payload.image_price_1k = emptyPriceToClear(payload.image_price_1k)
-      payload.image_price_2k = emptyPriceToClear(payload.image_price_2k)
-      payload.image_price_4k = emptyPriceToClear(payload.image_price_4k)
-      payload.search_price_per_1k = emptyPriceToClear(payload.search_price_per_1k)
-      payload.audio_realtime_price_per_min = emptyPriceToClear(payload.audio_realtime_price_per_min)
-      payload.audio_tts_price_per_million_chars = emptyPriceToClear(payload.audio_tts_price_per_million_chars)
-      payload.audio_stt_price_per_hour = emptyPriceToClear(payload.audio_stt_price_per_hour)
-      payload.web_search_price_per_call = emptyPriceToClear(payload.web_search_price_per_call)
       payload.peak_rate_enabled = editForm.peak_rate_enabled
       payload.peak_start = editForm.peak_start
       payload.peak_end = editForm.peak_end
@@ -1377,9 +922,9 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
     }
   }
 
-  const handleLevelRates = (group: AdminGroup) => {
-    levelRatesGroup.value = group
-    showLevelRatesModal.value = true
+  const handleDynamicRates = (group: AdminGroup) => {
+    dynamicRatesGroup.value = group
+    showDynamicRatesModal.value = true
   }
 
   const handleRPMOverrides = (group: AdminGroup) => {
@@ -1402,6 +947,25 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
     }
   }
 
+  const handleToggleStatus = async (group: AdminGroup) => {
+    if (togglingStatusIds.has(group.id)) return
+    const nextStatus: 'active' | 'inactive' = group.status === 'active' ? 'inactive' : 'active'
+    togglingStatusIds.add(group.id)
+    try {
+      const updated = await adminAPI.groups.toggleStatus(group.id, nextStatus)
+      group.status = updated.status
+      group.updated_at = updated.updated_at
+      appStore.showSuccess(t('admin.groups.statusUpdated'))
+      if (filters.status) {
+        await loadGroups()
+      }
+    } catch (error: unknown) {
+      appStore.showError(extractApiErrorMessage(error, t('admin.groups.failedToUpdateStatus')))
+    } finally {
+      togglingStatusIds.delete(group.id)
+    }
+  }
+
   const handleDelete = (group: AdminGroup) => {
     deletingGroup.value = group
     showDeleteDialog.value = true
@@ -1419,41 +983,6 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
     } catch (error: any) {
       appStore.showError(error.response?.data?.detail || t('admin.groups.failedToDelete'))
       console.error('Error deleting group:', error)
-    }
-  }
-
-  // 监听 subscription_type 变化，订阅模式时 is_exclusive 默认为 true；标准模式清空高峰配置
-  watch(
-    () => createForm.subscription_type,
-    (newVal) => {
-      if (newVal === 'subscription') {
-        createForm.is_exclusive = true
-      } else {
-        createForm.peak_rate_enabled = false
-        createForm.peak_start = ''
-        createForm.peak_end = ''
-        createForm.peak_rate_multiplier = 1.0
-      }
-    },
-  )
-
-  // 编辑表单：切回标准模式时清空高峰配置，避免残留随更新请求提交被后端拒绝
-  watch(
-    () => editForm.subscription_type,
-    (newVal) => {
-      if (newVal !== 'subscription') {
-        editForm.peak_rate_enabled = false
-        editForm.peak_start = ''
-        editForm.peak_end = ''
-        editForm.peak_rate_multiplier = 1.0
-      }
-    },
-  )
-
-  const handleClickOutside = (event: MouseEvent) => {
-    const target = event.target as HTMLElement
-    if (columnDropdownRef.value && !columnDropdownRef.value.contains(target)) {
-      showColumnDropdown.value = false
     }
   }
 
@@ -1501,18 +1030,16 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
     loadGroups()
     void loadLiveCapability()
     loadModelsListCandidates('create', null, createForm.platform)
-    document.addEventListener('click', handleClickOutside)
   })
 
   onUnmounted(() => {
-    document.removeEventListener('click', handleClickOutside)
+    clearTimeout(searchTimeout)
   })
 
   const $ = ui.bindings({
     loadGroups,
     loading,
     t,
-    showColumnDropdown,
     toggleableColumns,
     toggleColumn,
     isColumnVisible,
@@ -1533,11 +1060,14 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
     usageMap,
     groupLimitPoints,
     formatPoints,
+    formatDateValue,
     capacityMap,
     handleEdit,
     duplicatingGroupIds,
     handleDuplicate,
-    handleLevelRates,
+    togglingStatusIds,
+    handleToggleStatus,
+    handleDynamicRates,
     handleRPMOverrides,
     handleDelete,
     pagination,
@@ -1549,19 +1079,12 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
     handleCreateGroup,
     createForm,
     copyAccountsGroupOptions,
-    subscriptionTypeOptions,
     createModelsListState,
     createModelsListSelectedCount,
     selectAllModelsListItems,
     invertModelsListSelection,
     createModelsListLoading,
     moveCreateModelsListItem,
-    imagePricingI18nKey,
-    getImagePricePlaceholder,
-    createImageFinalPricePreview,
-    isProfitControlPlatform,
-    createWebSearchFinalPricePreview,
-    addGroupPricing,
     toggleLive,
     addCreateMessagesDispatchMapping,
     getCreateMessagesDispatchRowKey,
@@ -1578,10 +1101,6 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
     editModelsListLoading,
     moveEditModelsListItem,
     editingGroup,
-    editCodexManifestAccountNames,
-    editCodexManifestConfig,
-    editImageFinalPricePreview,
-    editWebSearchFinalPricePreview,
     addEditMessagesDispatchMapping,
     getEditMessagesDispatchRowKey,
     removeEditMessagesDispatchMapping,
@@ -1596,244 +1115,129 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
     sortSubmitting,
     saveSortOrder,
     sortableGroups,
-    showLevelRatesModal,
-    levelRatesGroup,
+    showDynamicRatesModal,
+    dynamicRatesGroup,
     showRPMOverridesModal,
     rpmOverridesGroup,
   })
   return () => (
-    <AppLayout
-      {...ui.props({
-        'data-s-cf547b76d': '',
-        slots: {
-          'header-actions': () => (
-            <>
-              {
-                <LiquidButton
-                  {...ui.props({
-                    'data-s-cf547b76d': '',
-                    variant: 'outline',
-                    onClick: $.loadGroups,
-                    disabled: $.loading,
-                    className: 'btn btn-secondary',
-                    title: $.t('common.refresh'),
-                  })}
-                >
-                  {
-                    <Icon
-                      {...ui.props({
-                        'data-s-cf547b76d': '',
-                        name: 'refresh',
-                        size: 'md',
-                        className: $.loading ? 'views-admin-groups-view__icon-8' : '',
-                      })}
-                    />
-                  }
-                </LiquidButton>
-              }
-              {
-                <div
-                  {...ui.dom({
-                    'data-s-cf547b76d': '',
-                    className: 'views-admin-groups-view__panel-7 filter-toolbar',
-                    ref: ctx.attach('columnDropdownRef', columnDropdownRef),
-                  })}
-                >
-                  {
-                    <LiquidButton
-                      {...ui.props({
-                        'data-s-cf547b76d': '',
-                        variant: 'outline',
-                        onClick: () => {
-                          $.showColumnDropdown = !$.showColumnDropdown
-                        },
-                        className: 'btn btn-secondary',
-                        title: $.t('admin.groups.columnSettings'),
-                      })}
-                    >
-                      {
-                        <Icon
-                          {...ui.props({
-                            'data-s-cf547b76d': '',
-                            name: 'grid',
-                            size: 'md',
-                            className: 'views-admin-groups-view__icon-2',
-                          })}
-                        />
-                      }
-                      {
-                        <span data-s-cf547b76d="" className="views-admin-groups-view__text">
-                          {ui.text($.t('admin.groups.columnSettings'))}
-                        </span>
-                      }
-                    </LiquidButton>
-                  }
-                  {$.showColumnDropdown ? (
-                    <div
-                      data-s-cf547b76d=""
-                      className="views-admin-groups-view__panel-8 dropdown dropdown--menu"
-                    >
-                      {ui.list($.toggleableColumns, (col) => (
-                        <LiquidButton
-                          key={col.key}
-                          {...ui.props({
-                            'data-s-cf547b76d': '',
-                            variant: 'ghost',
-                            onClick: () => {
-                              $.toggleColumn(col.key)
-                            },
-                            className: 'views-admin-groups-view__action dropdown-item',
-                          })}
-                        >
-                          {<span data-s-cf547b76d="">{ui.text(col.label)}</span>}
-                          {$.isColumnVisible(col.key) ? (
-                            <Icon
-                              {...ui.props({
-                                'data-s-cf547b76d': '',
-                                name: 'check',
-                                size: 'sm',
-                                className: 'views-admin-groups-view__icon-3',
-                                strokeWidth: 2,
-                              })}
-                            />
-                          ) : null}
-                        </LiquidButton>
-                      ))}
-                    </div>
-                  ) : null}
-                </div>
-              }
-              {
-                <LiquidButton
-                  {...ui.props({
-                    'data-s-cf547b76d': '',
-                    variant: 'outline',
-                    onClick: $.openSortModal,
-                    className: 'btn btn-secondary',
-                    title: $.t('admin.groups.sortOrder'),
-                  })}
-                >
-                  {
-                    <Icon
-                      {...ui.props({
-                        'data-s-cf547b76d': '',
-                        name: 'arrowsUpDown',
-                        size: 'md',
-                        className: 'views-admin-groups-view__icon-2',
-                      })}
-                    />
-                  }{' '}
-                  {ui.text($.t('admin.groups.sortOrder'))}
-                </LiquidButton>
-              }
-              {
-                <LiquidButton
-                  {...ui.props({
-                    'data-s-cf547b76d': '',
-                    onClick: $.openCreateModal,
-                    className: 'btn btn-primary',
-                    'data-tour': 'groups-create-btn',
-                  })}
-                >
-                  {
-                    <Icon
-                      {...ui.props({
-                        'data-s-cf547b76d': '',
-                        name: 'plus',
-                        size: 'md',
-                        className: 'views-admin-groups-view__icon-2',
-                      })}
-                    />
-                  }{' '}
-                  {ui.text($.t('admin.groups.createGroup'))}
-                </LiquidButton>
-              }
-            </>
-          ),
-        },
-      })}
-    >
-      {
-        <TablePageLayout
+    <AppLayout data-s-cf547b76d="">
+      <div data-s-cf547b76d="" className="groups-view page-shell--wide">
+        <AdminPageLayout
           {...ui.props({
             'data-s-cf547b76d': '',
             slots: {
+              actions: () => (
+                <>
+                  <Tooltip>
+                    <TooltipTrigger
+                      render={
+                        <LiquidButton
+                          type="button"
+                          variant="outline"
+                          size="icon"
+                          onClick={$.loadGroups}
+                          disabled={$.loading}
+                          aria-label={$.t('common.refresh')}
+                        />
+                      }
+                    >
+                      <Icon
+                        name="refresh"
+                        size="sm"
+                        className={$.loading ? 'animate-spin' : ''}
+                      />
+                    </TooltipTrigger>
+                    <TooltipContent>{$.t('common.refresh')}</TooltipContent>
+                  </Tooltip>
+
+                  <DropdownMenu>
+                    <DropdownMenuTrigger
+                      render={
+                        <LiquidButton
+                          type="button"
+                          variant="outline"
+                          aria-label={$.t('admin.groups.columnSettings')}
+                        />
+                      }
+                    >
+                      <Icon name="grid" size="sm" />
+                      <span className="hidden sm:inline">{$.t('admin.groups.columnSettings')}</span>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                      {$.toggleableColumns.map((col) => (
+                        <DropdownMenuCheckboxItem
+                          key={col.key}
+                          closeOnClick={false}
+                          checked={$.isColumnVisible(col.key)}
+                          onCheckedChange={() => $.toggleColumn(col.key)}
+                        >
+                          {col.label}
+                        </DropdownMenuCheckboxItem>
+                      ))}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+
+                  <LiquidButton
+                    type="button"
+                    variant="outline"
+                    onClick={$.openSortModal}
+                    title={$.t('admin.groups.sortOrder')}
+                  >
+                    <Icon name="arrowsUpDown" size="sm" />
+                    <span>{$.t('admin.groups.sortOrder')}</span>
+                  </LiquidButton>
+
+                  <LiquidButton
+                    type="button"
+                    onClick={$.openCreateModal}
+                    data-tour="groups-create-btn"
+                  >
+                    <Icon name="plus" size="sm" />
+                    <span>{$.t('admin.groups.createGroup')}</span>
+                  </LiquidButton>
+                </>
+              ),
               filters: () => (
-                <div data-s-cf547b76d="" className="toolbar-surface toolbar-row">
-                  {
-                    <div data-s-cf547b76d="" className="toolbar-group toolbar-group--grow">
-                      {
-                        <div data-s-cf547b76d="" className="views-admin-groups-view__panel-3">
-                          {
-                            <Icon
-                              {...ui.props({
-                                'data-s-cf547b76d': '',
-                                name: 'search',
-                                size: 'md',
-                                className: 'views-admin-groups-view__icon',
-                              })}
-                            />
-                          }
-                          {
-                            <input
-                              {...ui.dom(
-                                {
-                                  'data-s-cf547b76d': '',
-                                  type: 'text',
-                                  placeholder: $.t('admin.groups.searchGroups'),
-                                  className: 'views-admin-groups-view__field input',
-                                  onInput: $.handleSearch,
-                                },
-                                ui.control(
-                                  'input',
-                                  'text',
-                                  $.searchQuery,
-                                  ($next: any) => {
-                                    $.searchQuery = $next
-                                  },
-                                  [],
-                                  undefined,
-                                ),
-                              )}
-                            />
-                          }
-                        </div>
-                      }
-                      {
-                        <Select
-                          {...ui.props({
-                            'data-s-cf547b76d': '',
-                            options: $.statusOptions,
-                            placeholder: $.t('admin.groups.allStatus'),
-                            className: 'views-admin-groups-view__field-2',
-                            onChange: $.handleFilterChange,
-                            modelValue: $.filters.status,
-                            onUpdateModelValue: ($next: any) => {
-                              $.filters.status = $next
-                            },
-                          })}
-                        />
-                      }
-                      {
-                        <Select
-                          {...ui.props({
-                            'data-s-cf547b76d': '',
-                            options: $.exclusiveOptions,
-                            placeholder: $.t('admin.groups.allGroups'),
-                            className: 'views-admin-groups-view__field-3',
-                            onChange: $.handleFilterChange,
-                            modelValue: $.filters.is_exclusive,
-                            onUpdateModelValue: ($next: any) => {
-                              $.filters.is_exclusive = $next
-                            },
-                          })}
-                        />
-                      }
-                    </div>
-                  }
+                <div data-s-cf547b76d="" className="groups-view__filters">
+                  <InputGroup className="groups-view__search">
+                    <InputGroupAddon align="inline-start">
+                      <Icon name="search" size="sm" className="text-muted-foreground" />
+                    </InputGroupAddon>
+                    <InputGroupInput
+                      type="search"
+                      aria-label={$.t('admin.groups.searchGroups')}
+                      placeholder={$.t('admin.groups.searchGroups')}
+                      value={$.searchQuery}
+                      onChange={(event) => {
+                        $.searchQuery = event.currentTarget.value
+                        $.handleSearch()
+                      }}
+                    />
+                  </InputGroup>
+                  <Select searchable={false}
+                    className="groups-view__select"
+                    ariaLabel={$.t('admin.groups.allStatus')}
+                    options={$.statusOptions}
+                    modelValue={$.filters.status}
+                    onUpdateModelValue={(next: string) => {
+                      $.filters.status = next
+                      $.handleFilterChange()
+                    }}
+                  />
+                  <Select searchable={false}
+                    className="groups-view__select"
+                    ariaLabel={$.t('admin.groups.allGroups')}
+                    options={$.exclusiveOptions}
+                    modelValue={$.filters.is_exclusive}
+                    onUpdateModelValue={(next: string) => {
+                      $.filters.is_exclusive = next
+                      $.handleFilterChange()
+                    }}
+                  />
                 </div>
               ),
-              table: () => (
+              default: () => (
                 <DataTable
                   {...ui.props({
                     'data-s-cf547b76d': '',
@@ -1846,200 +1250,116 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
                     defaultSortOrder: 'asc',
                     onSort: $.handleSort,
                     slots: {
-                      'cell-name': ({ value }: any) => (
-                        <span data-s-cf547b76d="" className="views-admin-groups-view__text-2">
-                          {ui.text(value)}
+                      'cell-name': ({ value, row }: any) => (
+                        <div className="groups-view__name-cell">
+                          <div className="groups-view__name-row">
+                            <span className="groups-view__name" title={value}>
+                              {ui.text(value)}
+                            </span>
+                            {row.is_exclusive ? (
+                              <Tooltip>
+                                <TooltipTrigger
+                                  render={
+                                    <span className="inline-flex shrink-0 items-center text-muted-foreground" />
+                                  }
+                                >
+                                  <Icon name="lock" size="xs" className="size-3.5" />
+                                </TooltipTrigger>
+                                <TooltipContent>{$.t('admin.groups.exclusive')}</TooltipContent>
+                              </Tooltip>
+                            ) : null}
+                          </div>
+                          {row.description ? (
+                            <p className="groups-view__desc" title={row.description}>
+                              {ui.text(row.description)}
+                            </p>
+                          ) : null}
+                        </div>
+                      ),
+                      'cell-color': ({ row }: { row: AdminGroup }) => (
+                        <span className="inline-flex items-center gap-2 whitespace-nowrap">
+                          <GroupSwatch group={row} />
+                          <span className="font-mono text-xs text-muted-foreground">{groupColor(row)}</span>
                         </span>
                       ),
                       'cell-id': ({ value }: any) => (
-                        <span data-s-cf547b76d="" className="views-admin-groups-view__text-3">
+                        <span className="font-mono text-xs text-muted-foreground">
                           {'#'}
                           {ui.text(value)}
                         </span>
                       ),
-                      'cell-billing_type': ({ row }: any) => (
-                        <div data-s-cf547b76d="" className="views-admin-groups-view__panel-9">
-                          {
-                            <span
-                              {...ui.dom({
-                                'data-s-cf547b76d': '',
-                                className: [
-                                  'views-admin-groups-view__text-35',
-                                  row.subscription_type === 'subscription'
-                                    ? 'views-admin-groups-view__text-36'
-                                    : 'views-admin-groups-view__text-37',
-                                ],
-                              })}
-                            >
-                              {ui.text(
-                                row.subscription_type === 'subscription'
-                                  ? $.t('admin.groups.subscription.subscription')
-                                  : $.t('admin.groups.subscription.standard'),
-                              )}
-                            </span>
-                          }
-                          {row.subscription_type === 'subscription' ? (
-                            <div data-s-cf547b76d="" className="views-admin-groups-view__panel-10">
-                              {$.groupLimitPoints(row, 'daily') ||
-                              $.groupLimitPoints(row, 'weekly') ||
-                              $.groupLimitPoints(row, 'monthly') ? (
-                                <div data-s-cf547b76d="" className="views-admin-groups-view__panel-11">
-                                  {$.groupLimitPoints(row, 'daily') ? (
-                                    <span data-s-cf547b76d="" className="views-admin-groups-view__text-4">
-                                      {$.isUsageSummaryPending(row.id) ? (
-                                        <span data-s-cf547b76d="" className="views-admin-groups-view__text-5">
-                                          {'—'}
-                                        </span>
-                                      ) : (
-                                        <span
-                                          {...ui.dom({
-                                            'data-s-cf547b76d': '',
-                                            className: $.getQuotaUsageClass(
-                                              $.usageMap.get(row.id)?.today_cost ?? 0,
-                                              $.groupLimitPoints(row, 'daily'),
-                                            ),
-                                          })}
-                                        >
-                                          {ui.text($.formatPoints($.usageMap.get(row.id)?.today_cost ?? 0))}
-                                        </span>
-                                      )}
-                                      {
-                                        <span data-s-cf547b76d="" className="views-admin-groups-view__text-6">
-                                          {' / '}
-                                          {ui.text($.formatPoints($.groupLimitPoints(row, 'daily')))}
-                                          {'/'}
-                                          {ui.text($.t('admin.groups.limitDay'))}
-                                        </span>
-                                      }
-                                    </span>
-                                  ) : null}
-                                  {$.groupLimitPoints(row, 'daily') &&
-                                  ($.groupLimitPoints(row, 'weekly') ||
-                                    $.groupLimitPoints(row, 'monthly')) ? (
-                                    <span data-s-cf547b76d="" className="views-admin-groups-view__text-7">
-                                      {'·'}
-                                    </span>
-                                  ) : null}
-                                  {$.groupLimitPoints(row, 'weekly') ? (
-                                    <span data-s-cf547b76d="" className="views-admin-groups-view__text-4">
-                                      {ui.text($.formatPoints($.groupLimitPoints(row, 'weekly')))}
-                                      {'/'}
-                                      {ui.text($.t('admin.groups.limitWeek'))}
-                                    </span>
-                                  ) : null}
-                                  {$.groupLimitPoints(row, 'weekly') && $.groupLimitPoints(row, 'monthly') ? (
-                                    <span data-s-cf547b76d="" className="views-admin-groups-view__text-7">
-                                      {'·'}
-                                    </span>
-                                  ) : null}
-                                  {$.groupLimitPoints(row, 'monthly') ? (
-                                    <span data-s-cf547b76d="" className="views-admin-groups-view__text-4">
-                                      {ui.text($.formatPoints($.groupLimitPoints(row, 'monthly')))}
-                                      {'/'}
-                                      {ui.text($.t('admin.groups.limitMonth'))}
-                                    </span>
-                                  ) : null}
-                                </div>
-                              ) : (
-                                <span data-s-cf547b76d="" className="views-admin-groups-view__text-6">
-                                  {ui.text($.t('admin.groups.subscription.noLimit'))}
-                                </span>
-                              )}
-                              {
-                                <div data-s-cf547b76d="" className="views-admin-groups-view__text-6">
-                                  {ui.text($.t('admin.groups.usageTotal'))}{' '}
-                                  {
-                                    <span data-s-cf547b76d="" className="views-admin-groups-view__text-8">
-                                      {ui.text(
-                                        $.isUsageSummaryPending(row.id)
-                                          ? '—'
-                                          : $.formatPoints($.usageMap.get(row.id)?.total_cost ?? 0),
-                                      )}
-                                    </span>
-                                  }
-                                </div>
-                              }
-                            </div>
-                          ) : null}
-                        </div>
-                      ),
                       'cell-rate_multiplier': ({ value }: any) => (
-                        <span data-s-cf547b76d="" className="views-admin-groups-view__text-9">
+                        <span className="font-medium tabular-nums text-foreground">
                           {ui.text(value)}
                           {'x'}
                         </span>
                       ),
                       'cell-is_exclusive': ({ value }: any) => (
-                        <span
-                          {...ui.dom({
-                            'data-s-cf547b76d': '',
-                            className: ['badge', value ? 'badge-primary' : 'badge-gray'],
-                          })}
-                        >
+                        <Badge size="sm" variant={value ? 'info' : 'secondary'}>
                           {ui.text(value ? $.t('admin.groups.exclusive') : $.t('admin.groups.public'))}
-                        </span>
+                        </Badge>
                       ),
-                      'cell-account_count': ({ row }: any) => (
-                        <div data-s-cf547b76d="" className="views-admin-groups-view__panel-12">
-                          {
-                            <div data-s-cf547b76d="">
-                              {
-                                <span data-s-cf547b76d="" className="views-admin-groups-view__text-10">
-                                  {ui.text($.t('admin.groups.accountsAvailable'))}
-                                </span>
-                              }
-                              {
-                                <span data-s-cf547b76d="" className="views-admin-groups-view__text-11">
-                                  {ui.text(row.active_account_count || 0)}
-                                </span>
-                              }
-                              {
-                                <span data-s-cf547b76d="" className="views-admin-groups-view__text-12">
-                                  {ui.text($.t('admin.groups.accountsUnit'))}
-                                </span>
-                              }
-                            </div>
-                          }
-                          {row.rate_limited_account_count ? (
-                            <div data-s-cf547b76d="">
-                              {
-                                <span data-s-cf547b76d="" className="views-admin-groups-view__text-10">
-                                  {ui.text($.t('admin.groups.accountsRateLimited'))}
-                                </span>
-                              }
-                              {
-                                <span data-s-cf547b76d="" className="views-admin-groups-view__text-13">
-                                  {ui.text(row.rate_limited_account_count)}
-                                </span>
-                              }
-                              {
-                                <span data-s-cf547b76d="" className="views-admin-groups-view__text-12">
-                                  {ui.text($.t('admin.groups.accountsUnit'))}
-                                </span>
-                              }
-                            </div>
-                          ) : null}
-                          {
-                            <div data-s-cf547b76d="">
-                              {
-                                <span data-s-cf547b76d="" className="views-admin-groups-view__text-10">
-                                  {ui.text($.t('admin.groups.accountsTotal'))}
-                                </span>
-                              }
-                              {
-                                <span data-s-cf547b76d="" className="views-admin-groups-view__text-14">
-                                  {ui.text(row.account_count || 0)}
-                                </span>
-                              }
-                              {
-                                <span data-s-cf547b76d="" className="views-admin-groups-view__text-12">
-                                  {ui.text($.t('admin.groups.accountsUnit'))}
-                                </span>
-                              }
-                            </div>
-                          }
-                        </div>
+                      'cell-status': ({ value }: any) => (
+                        <Badge
+                          size="sm"
+                          dot
+                          variant={value === 'active' ? 'success' : 'destructive'}
+                        >
+                          {ui.text($.t('admin.accounts.status.' + value))}
+                        </Badge>
                       ),
+                      'cell-account_count': ({ row }: any) => {
+                        const activeCount = row.active_account_count || 0
+                        const limitedCount = row.rate_limited_account_count || 0
+                        const totalCount = row.account_count || 0
+                        return (
+                          <div className="groups-view__accounts">
+                            <Tooltip>
+                              <TooltipTrigger
+                                render={
+                                  <span className="inline-flex items-center gap-1 text-xs font-medium tabular-nums text-success" />
+                                }
+                              >
+                                <Icon name="checkCircle" size="xs" className="size-3.5 shrink-0" />
+                                <span>{ui.text(activeCount)}</span>
+                              </TooltipTrigger>
+                              <TooltipContent>
+                                {`${$.t('admin.groups.accountsAvailableLabel')}: ${activeCount}`}
+                              </TooltipContent>
+                            </Tooltip>
+                            <Tooltip>
+                              <TooltipTrigger
+                                render={
+                                  <span
+                                    className={`inline-flex items-center gap-1 text-xs font-medium tabular-nums ${
+                                      limitedCount > 0 ? 'text-warning' : 'text-muted-foreground/70'
+                                    }`}
+                                  />
+                                }
+                              >
+                                <Icon name="exclamationTriangle" size="xs" className="size-3.5 shrink-0" />
+                                <span>{ui.text(limitedCount)}</span>
+                              </TooltipTrigger>
+                              <TooltipContent>
+                                {`${$.t('admin.groups.accountsRateLimitedLabel')}: ${limitedCount}`}
+                              </TooltipContent>
+                            </Tooltip>
+                            <Tooltip>
+                              <TooltipTrigger
+                                render={
+                                  <span className="inline-flex items-center gap-1 text-xs font-medium tabular-nums text-foreground" />
+                                }
+                              >
+                                <Icon name="users" size="xs" className="size-3.5 shrink-0 text-muted-foreground" />
+                                <span>{ui.text(totalCount)}</span>
+                              </TooltipTrigger>
+                              <TooltipContent>
+                                {`${$.t('admin.groups.accountsTotalLabel')}: ${totalCount}`}
+                              </TooltipContent>
+                            </Tooltip>
+                          </div>
+                        )
+                      },
                       'cell-capacity': ({ row }: any) =>
                         $.capacityMap.get(row.id) ? (
                           <GroupCapacityBadge
@@ -2054,179 +1374,180 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
                             })}
                           />
                         ) : (
-                          <span data-s-cf547b76d="" className="views-admin-groups-view__text-15">
-                            {'—'}
-                          </span>
+                          <span className="text-xs text-muted-foreground">{'—'}</span>
                         ),
-                      'cell-usage': ({ row }: any) =>
-                        $.isUsageSummaryPending(row.id) ? (
-                          <div data-s-cf547b76d="" className="views-admin-groups-view__text-15">
-                            {'—'}
-                          </div>
-                        ) : (
-                          <div data-s-cf547b76d="" className="views-admin-groups-view__panel-12">
-                            {
-                              <div data-s-cf547b76d="" className="views-admin-groups-view__text-10">
-                                {
-                                  <span data-s-cf547b76d="" className="views-admin-groups-view__text-6">
-                                    {ui.text($.t('admin.groups.usageToday'))}
-                                  </span>
-                                }
-                                {
-                                  <span data-s-cf547b76d="" className="views-admin-groups-view__text-14">
-                                    {ui.text($.formatPoints($.usageMap.get(row.id)?.today_cost ?? 0))}
-                                  </span>
-                                }
+                      'cell-usage': ({ row }: any) => {
+                        if ($.isUsageSummaryPending(row.id)) {
+                          return <span className="text-xs text-muted-foreground">{'—'}</span>
+                        }
+                        const todayText = $.formatPoints($.usageMap.get(row.id)?.today_cost ?? 0)
+                        const yesterdayText = $.formatPoints($.usageMap.get(row.id)?.yesterday_cost ?? 0)
+                        const totalText = $.formatPoints($.usageMap.get(row.id)?.total_cost ?? 0)
+                        return (
+                          <Tooltip>
+                            <TooltipTrigger
+                              render={<div className="groups-view__usage" />}
+                            >
+                              <span className="groups-view__usage-label">
+                                {ui.text($.t('admin.groups.usageToday'))}
+                              </span>
+                              <span className="groups-view__usage-value">
+                                {ui.text(todayText)}
+                              </span>
+                              <span className="groups-view__usage-label">
+                                {ui.text($.t('admin.groups.usageTotal'))}
+                              </span>
+                              <span className="groups-view__usage-value">
+                                {ui.text(totalText)}
+                              </span>
+                            </TooltipTrigger>
+                            <TooltipContent>
+                              <div className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 tabular-nums">
+                                <span className="opacity-75">{$.t('admin.groups.usageToday')}</span>
+                                <span className="text-right font-medium">{todayText}</span>
+                                <span className="opacity-75">{$.t('admin.groups.usageYesterday')}</span>
+                                <span className="text-right font-medium">{yesterdayText}</span>
+                                <span className="opacity-75">{$.t('admin.groups.usageTotal')}</span>
+                                <span className="text-right font-medium">{totalText}</span>
                               </div>
-                            }
-                            {
-                              <div data-s-cf547b76d="" className="views-admin-groups-view__text-10">
-                                {
-                                  <span data-s-cf547b76d="" className="views-admin-groups-view__text-6">
-                                    {ui.text($.t('admin.groups.usageYesterday'))}
-                                  </span>
-                                }
-                                {
-                                  <span data-s-cf547b76d="" className="views-admin-groups-view__text-14">
-                                    {ui.text($.formatPoints($.usageMap.get(row.id)?.yesterday_cost ?? 0))}
-                                  </span>
-                                }
-                              </div>
-                            }
-                            {
-                              <div data-s-cf547b76d="" className="views-admin-groups-view__text-10">
-                                {
-                                  <span data-s-cf547b76d="" className="views-admin-groups-view__text-6">
-                                    {ui.text($.t('admin.groups.usageTotal'))}
-                                  </span>
-                                }
-                                {
-                                  <span data-s-cf547b76d="" className="views-admin-groups-view__text-14">
-                                    {ui.text($.formatPoints($.usageMap.get(row.id)?.total_cost ?? 0))}
-                                  </span>
-                                }
-                              </div>
-                            }
-                          </div>
-                        ),
-                      'cell-status': ({ value }: any) => (
-                        <span
-                          {...ui.dom({
-                            'data-s-cf547b76d': '',
-                            className: ['badge', value === 'active' ? 'badge-success' : 'badge-danger'],
-                          })}
-                        >
-                          {ui.text($.t('admin.accounts.status.' + value))}
+                            </TooltipContent>
+                          </Tooltip>
+                        )
+                      },
+                      'cell-updated_at': ({ value }: any) => (
+                        <span className="text-xs tabular-nums text-muted-foreground">
+                          {value ? ui.text($.formatDateValue(value, 'YYYY-MM-DD HH:mm:ss')) : '—'}
                         </span>
                       ),
-                      'cell-actions': ({ row }: any) => (
-                        <div data-s-cf547b76d="" className="views-admin-groups-view__panel-13">
-                          {
-                            <LiquidButton
-                              {...ui.props({
-                                'data-s-cf547b76d': '',
-                                variant: 'ghost',
-                                onClick: () => {
-                                  $.handleEdit(row)
-                                },
-                                className: 'views-admin-groups-view__action-2',
-                              })}
-                            >
-                              {<Icon {...ui.props({ 'data-s-cf547b76d': '', name: 'edit', size: 'sm' })} />}
-                              {
-                                <span data-s-cf547b76d="" className="views-admin-groups-view__text-16">
-                                  {ui.text($.t('common.edit'))}
-                                </span>
-                              }
-                            </LiquidButton>
-                          }
-                          {
-                            <LiquidButton
-                              {...ui.props({
-                                'data-s-cf547b76d': '',
-                                variant: 'ghost',
-                                'data-testid': 'group-duplicate',
-                                title: $.duplicatingGroupIds.has(row.id)
-                                  ? $.t('admin.groups.duplicating')
-                                  : $.t('admin.groups.duplicate'),
-                                disabled: $.duplicatingGroupIds.has(row.id),
-                                onClick: () => {
-                                  $.handleDuplicate(row)
-                                },
-                                className: 'views-admin-groups-view__action-3',
-                              })}
-                            >
-                              {<Icon {...ui.props({ 'data-s-cf547b76d': '', name: 'copy', size: 'sm' })} />}
-                              {
-                                <span data-s-cf547b76d="" className="views-admin-groups-view__text-16">
-                                  {ui.text(
-                                    $.duplicatingGroupIds.has(row.id)
-                                      ? $.t('admin.groups.duplicating')
-                                      : $.t('admin.groups.duplicate'),
-                                  )}
-                                </span>
-                              }
-                            </LiquidButton>
-                          }
-                          {
-                            <LiquidButton
-                              {...ui.props({
-                                'data-s-cf547b76d': '',
-                                variant: 'ghost',
-                                onClick: () => {
-                                  $.handleLevelRates(row)
-                                },
-                                className: 'views-admin-groups-view__action-5',
-                              })}
-                            >
-                              {<Icon {...ui.props({ 'data-s-cf547b76d': '', name: 'chart', size: 'sm' })} />}
-                              {
-                                <span data-s-cf547b76d="" className="views-admin-groups-view__text-16">
-                                  {ui.text($.t('admin.groups.levelRates.action'))}
-                                </span>
-                              }
-                            </LiquidButton>
-                          }
-                          {
-                            <LiquidButton
-                              {...ui.props({
-                                'data-s-cf547b76d': '',
-                                variant: 'ghost',
-                                onClick: () => {
-                                  $.handleRPMOverrides(row)
-                                },
-                                className: 'views-admin-groups-view__action-6',
-                              })}
-                            >
-                              {<Icon {...ui.props({ 'data-s-cf547b76d': '', name: 'bolt', size: 'sm' })} />}
-                              {
-                                <span data-s-cf547b76d="" className="views-admin-groups-view__text-16">
-                                  {ui.text($.t('admin.groups.rpmOverrides'))}
-                                </span>
-                              }
-                            </LiquidButton>
-                          }
-                          {
-                            <LiquidButton
-                              {...ui.props({
-                                'data-s-cf547b76d': '',
-                                variant: 'ghost',
-                                onClick: () => {
-                                  $.handleDelete(row)
-                                },
-                                className: 'views-admin-groups-view__action-7',
-                              })}
-                            >
-                              {<Icon {...ui.props({ 'data-s-cf547b76d': '', name: 'trash', size: 'sm' })} />}
-                              {
-                                <span data-s-cf547b76d="" className="views-admin-groups-view__text-16">
-                                  {ui.text($.t('common.delete'))}
-                                </span>
-                              }
-                            </LiquidButton>
-                          }
-                        </div>
-                      ),
+                      'cell-actions': ({ row }: any) => {
+                        const isActive = row.status === 'active'
+                        const isDuplicating = $.duplicatingGroupIds.has(row.id)
+                        const isToggling = $.togglingStatusIds.has(row.id)
+                        const toggleLabel = isActive
+                          ? $.t('admin.groups.disableGroup')
+                          : $.t('admin.groups.enableGroup')
+                        const duplicateLabel = isDuplicating
+                          ? $.t('admin.groups.duplicating')
+                          : $.t('admin.groups.duplicate')
+                        return (
+                          <div className="groups-view__actions">
+                            <Tooltip>
+                              <TooltipTrigger
+                                render={
+                                  <LiquidButton
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon-sm"
+                                    aria-label={$.t('common.edit')}
+                                    onClick={() => $.handleEdit(row)}
+                                    className="text-muted-foreground hover:text-primary"
+                                  />
+                                }
+                              >
+                                <Icon name="edit" size="sm" />
+                              </TooltipTrigger>
+                              <TooltipContent>{$.t('common.edit')}</TooltipContent>
+                            </Tooltip>
+
+                            <Tooltip>
+                              <TooltipTrigger
+                                render={
+                                  <LiquidButton
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon-sm"
+                                    aria-label={toggleLabel}
+                                    disabled={isToggling}
+                                    onClick={() => $.handleToggleStatus(row)}
+                                    className={
+                                      isActive
+                                        ? 'text-warning hover:text-warning'
+                                        : 'text-success hover:text-success'
+                                    }
+                                  />
+                                }
+                              >
+                                <Icon name="power" size="sm" />
+                              </TooltipTrigger>
+                              <TooltipContent>{toggleLabel}</TooltipContent>
+                            </Tooltip>
+
+                            <Tooltip>
+                              <TooltipTrigger
+                                render={
+                                  <LiquidButton
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon-sm"
+                                    data-testid="group-duplicate"
+                                    aria-label={duplicateLabel}
+                                    disabled={isDuplicating}
+                                    onClick={() => $.handleDuplicate(row)}
+                                    className="text-muted-foreground hover:text-foreground"
+                                  />
+                                }
+                              >
+                                <Icon name="copy" size="sm" />
+                              </TooltipTrigger>
+                              <TooltipContent>{duplicateLabel}</TooltipContent>
+                            </Tooltip>
+
+                            <Tooltip>
+                              <TooltipTrigger
+                                render={
+                                  <LiquidButton
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon-sm"
+                                    aria-label={$.t('admin.groups.dynamicRates.action')}
+                                    onClick={() => $.handleDynamicRates(row)}
+                                    className="text-muted-foreground hover:text-foreground"
+                                  />
+                                }
+                              >
+                                <Icon name="chart" size="sm" />
+                              </TooltipTrigger>
+                              <TooltipContent>{$.t('admin.groups.dynamicRates.action')}</TooltipContent>
+                            </Tooltip>
+
+                            <Tooltip>
+                              <TooltipTrigger
+                                render={
+                                  <LiquidButton
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon-sm"
+                                    aria-label={$.t('admin.groups.rpmOverrides')}
+                                    onClick={() => $.handleRPMOverrides(row)}
+                                    className="text-muted-foreground hover:text-foreground"
+                                  />
+                                }
+                              >
+                                <Icon name="bolt" size="sm" />
+                              </TooltipTrigger>
+                              <TooltipContent>{$.t('admin.groups.rpmOverrides')}</TooltipContent>
+                            </Tooltip>
+
+                            <Tooltip>
+                              <TooltipTrigger
+                                render={
+                                  <LiquidButton
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon-sm"
+                                    aria-label={$.t('common.delete')}
+                                    onClick={() => $.handleDelete(row)}
+                                    className="text-muted-foreground hover:text-destructive"
+                                  />
+                                }
+                              >
+                                <Icon name="trash" size="sm" />
+                              </TooltipTrigger>
+                              <TooltipContent>{$.t('common.delete')}</TooltipContent>
+                            </Tooltip>
+                          </div>
+                        )
+                      },
                       empty: () => (
                         <EmptyState
                           {...ui.props({
@@ -2258,7 +1579,7 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
             },
           })}
         />
-      }
+      </div>
       {
         <BaseDialog
           {...ui.props({
@@ -2277,21 +1598,21 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
                         variant: 'outline',
                         onClick: $.closeCreateModal,
                         type: 'button',
-                        className: 'btn btn-secondary',
+                        className: '',
                       })}
                     >
                       {ui.text($.t('common.cancel'))}
                     </LiquidButton>
                   }
                   {
-                    <button
-                      {...ui.dom({
+                    <LiquidButton
+                      {...ui.props({
                         'data-s-cf547b76d': '',
                         'aria-busy': $.submitting,
                         type: 'submit',
                         form: 'create-group-form',
                         disabled: $.submitting,
-                        className: 'btn btn-primary',
+                        className: '',
                         'data-tour': 'group-form-submit',
                       })}
                     >
@@ -2306,7 +1627,7 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
                           {ui.text($.t('common.create'))}
                         </LoadingButtonContent>
                       }
-                    </button>
+                    </LiquidButton>
                   }
                 </div>
               ),
@@ -2330,7 +1651,7 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
                     </label>
                   }
                   {
-                    <input
+                    <LiquidInput
                       {...ui.dom(
                         {
                           'data-s-cf547b76d': '',
@@ -2355,6 +1676,8 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
                   }
                 </div>
               }
+              <GroupColorField label={$.t('admin.groups.form.color')} value={$.createForm.color}
+                onChange={color => { $.createForm.color = color }} />
               {
                 <div data-s-cf547b76d="">
                   {
@@ -2363,7 +1686,7 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
                     </label>
                   }
                   {
-                    <textarea
+                    <LiquidTextarea
                       {...ui.dom(
                         {
                           'data-s-cf547b76d': '',
@@ -2504,7 +1827,7 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
                     </label>
                   }
                   {
-                    <input
+                    <LiquidInput
                       {...ui.dom(
                         {
                           'data-s-cf547b76d': '',
@@ -2543,7 +1866,7 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
                     </label>
                   }
                   {
-                    <input
+                    <LiquidInput
                       {...ui.dom(
                         {
                           'data-s-cf547b76d': '',
@@ -2593,29 +1916,6 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
                   })}
                 />
               }
-              {
-                <ReasoningEffortPolicyFields
-                  {...ui.props({
-                    'data-s-cf547b76d': '',
-                    ref: ctx.attach('createReasoningEffortPolicyRef', createReasoningEffortPolicyRef),
-                    idPrefix: 'create-group-reasoning',
-                    platform: $.createForm.platform,
-                    maxEffort: $.createForm.max_reasoning_effort,
-                    onUpdateMaxEffort: ($next: any) => {
-                      $.createForm.max_reasoning_effort = $next
-                    },
-                    overLimit: $.createForm.max_reasoning_effort_over_limit,
-                    onUpdateOverLimit: ($next: any) => {
-                      $.createForm.max_reasoning_effort_over_limit = $next
-                    },
-                    mappings: $.createForm.reasoning_effort_mappings,
-                    onUpdateMappings: ($next: any) => {
-                      $.createForm.reasoning_effort_mappings = $next
-                    },
-                  })}
-                />
-              }
-              {$.createForm.subscription_type !== 'subscription' ? (
                 <div data-s-cf547b76d="" data-tour="group-form-exclusive">
                   {
                     <div data-s-cf547b76d="" className="views-admin-groups-view__panel-15">
@@ -2691,36 +1991,13 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
                   }
                   {
                     <div data-s-cf547b76d="" className="views-admin-groups-view__panel-22">
-                      {
-                        <LiquidButton
-                          {...ui.props({
-                            'data-s-cf547b76d': '',
-                            variant: 'ghost',
-                            type: 'button',
-                            onClick: () => {
-                              $.createForm.is_exclusive = !$.createForm.is_exclusive
-                            },
-                            className: [
-                              'views-admin-groups-view__action-26',
-                              $.createForm.is_exclusive
-                                ? 'views-admin-groups-view__action-27'
-                                : 'views-admin-groups-view__action-28',
-                            ],
-                          })}
-                        >
-                          {
-                            <span
-                              {...ui.dom({
-                                'data-s-cf547b76d': '',
-                                className: [
-                                  'views-admin-groups-view__text-39',
-                                  $.createForm.is_exclusive ? 'toggle-thumb--on' : 'toggle-thumb--off',
-                                ],
-                              })}
-                            />
-                          }
-                        </LiquidButton>
-                      }
+                      <LiquidSwitch
+                        checked={$.createForm.is_exclusive}
+                        aria-label={$.t('admin.groups.form.exclusive')}
+                        onCheckedChange={(checked) => {
+                          $.createForm.is_exclusive = checked
+                        }}
+                      />
                       {
                         <span data-s-cf547b76d="" className="views-admin-groups-view__text-19">
                           {ui.text(
@@ -2733,140 +2010,6 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
                     </div>
                   }
                 </div>
-              ) : null}
-              {
-                <div data-s-cf547b76d="" className="views-admin-groups-view__panel-23">
-                  {
-                    <div data-s-cf547b76d="">
-                      {
-                        <label data-s-cf547b76d="" className="input-label">
-                          {ui.text($.t('admin.groups.subscription.type'))}
-                        </label>
-                      }
-                      {
-                        <Select
-                          {...ui.props({
-                            'data-s-cf547b76d': '',
-                            options: $.subscriptionTypeOptions,
-                            modelValue: $.createForm.subscription_type,
-                            onUpdateModelValue: ($next: any) => {
-                              $.createForm.subscription_type = $next
-                            },
-                          })}
-                        />
-                      }
-                      {
-                        <p data-s-cf547b76d="" className="input-hint">
-                          {ui.text($.t('admin.groups.subscription.typeHint'))}
-                        </p>
-                      }
-                    </div>
-                  }
-                  {$.createForm.subscription_type === 'subscription' ? (
-                    <div data-s-cf547b76d="" className="views-admin-groups-view__panel-24">
-                      {
-                        <div data-s-cf547b76d="">
-                          {
-                            <label data-s-cf547b76d="" className="input-label">
-                              {ui.text($.t('admin.groups.subscription.dailyLimit'))}
-                            </label>
-                          }
-                          {
-                            <input
-                              {...ui.dom(
-                                {
-                                  'data-s-cf547b76d': '',
-                                  type: 'number',
-                                  step: '0.01',
-                                  min: '0',
-                                  className: 'input',
-                                  placeholder: $.t('admin.groups.subscription.noLimit'),
-                                },
-                                ui.control(
-                                  'input',
-                                  'number',
-                                  $.createForm.daily_limit_points,
-                                  ($next: any) => {
-                                    $.createForm.daily_limit_points = $next
-                                  },
-                                  ['number'],
-                                  undefined,
-                                ),
-                              )}
-                            />
-                          }
-                        </div>
-                      }
-                      {
-                        <div data-s-cf547b76d="">
-                          {
-                            <label data-s-cf547b76d="" className="input-label">
-                              {ui.text($.t('admin.groups.subscription.weeklyLimit'))}
-                            </label>
-                          }
-                          {
-                            <input
-                              {...ui.dom(
-                                {
-                                  'data-s-cf547b76d': '',
-                                  type: 'number',
-                                  step: '0.01',
-                                  min: '0',
-                                  className: 'input',
-                                  placeholder: $.t('admin.groups.subscription.noLimit'),
-                                },
-                                ui.control(
-                                  'input',
-                                  'number',
-                                  $.createForm.weekly_limit_points,
-                                  ($next: any) => {
-                                    $.createForm.weekly_limit_points = $next
-                                  },
-                                  ['number'],
-                                  undefined,
-                                ),
-                              )}
-                            />
-                          }
-                        </div>
-                      }
-                      {
-                        <div data-s-cf547b76d="">
-                          {
-                            <label data-s-cf547b76d="" className="input-label">
-                              {ui.text($.t('admin.groups.subscription.monthlyLimit'))}
-                            </label>
-                          }
-                          {
-                            <input
-                              {...ui.dom(
-                                {
-                                  'data-s-cf547b76d': '',
-                                  type: 'number',
-                                  step: '0.01',
-                                  min: '0',
-                                  className: 'input',
-                                  placeholder: $.t('admin.groups.subscription.noLimit'),
-                                },
-                                ui.control(
-                                  'input',
-                                  'number',
-                                  $.createForm.monthly_limit_points,
-                                  ($next: any) => {
-                                    $.createForm.monthly_limit_points = $next
-                                  },
-                                  ['number'],
-                                  undefined,
-                                ),
-                              )}
-                            />
-                          }
-                        </div>
-                      }
-                    </div>
-                  ) : null}
-                </div>
-              }
               {
                 <div data-s-cf547b76d="" className="views-admin-groups-view__panel-25">
                   {
@@ -2893,36 +2036,13 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
                           }
                         </div>
                       }
-                      {
-                        <LiquidButton
-                          {...ui.props({
-                            'data-s-cf547b76d': '',
-                            variant: 'ghost',
-                            type: 'button',
-                            onClick: () => {
-                              $.createModelsListState.enabled = !$.createModelsListState.enabled
-                            },
-                            className: [
-                              'views-admin-groups-view__action-29',
-                              $.createModelsListState.enabled
-                                ? 'views-admin-groups-view__action-27'
-                                : 'views-admin-groups-view__action-28',
-                            ],
-                          })}
-                        >
-                          {
-                            <span
-                              {...ui.dom({
-                                'data-s-cf547b76d': '',
-                                className: [
-                                  'views-admin-groups-view__text-39',
-                                  $.createModelsListState.enabled ? 'toggle-thumb--on' : 'toggle-thumb--off',
-                                ],
-                              })}
-                            />
-                          }
-                        </LiquidButton>
-                      }
+                      <LiquidSwitch
+                        checked={$.createModelsListState.enabled}
+                        aria-label={$.t('admin.groups.modelsList.title', { endpoint: '/v1/models' })}
+                        onCheckedChange={(checked) => {
+                          $.createModelsListState.enabled = checked
+                        }}
+                      />
                     </div>
                   }
                   {$.createModelsListState.enabled ? (
@@ -2993,8 +2113,8 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
                               className="views-admin-groups-view__panel-31"
                             >
                               {
-                                <input
-                                  {...ui.dom(
+                                <LiquidCheckboxField
+                                  {...ui.props(
                                     {
                                       'data-s-cf547b76d': '',
                                       type: 'checkbox',
@@ -3066,480 +2186,18 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
                   ) : null}
                 </div>
               }
-              {
-                <div data-s-cf547b76d="" className="views-admin-groups-view__panel-25">
-                  {
-                    <label data-s-cf547b76d="" className="views-admin-groups-view__label-2">
-                      {ui.text($.t($.imagePricingI18nKey('title')))}
-                    </label>
-                  }
-                  {
-                    <p data-s-cf547b76d="" className="views-admin-groups-view__description-6">
-                      {ui.text($.t($.imagePricingI18nKey('description')))}
-                    </p>
-                  }
-                  {
-                    <div data-s-cf547b76d="" className="views-admin-groups-view__panel-32">
-                      {
-                        <label data-s-cf547b76d="" className="views-admin-groups-view__label-3">
-                          {
-                            <input
-                              {...ui.dom(
-                                {
-                                  'data-s-cf547b76d': '',
-                                  type: 'checkbox',
-                                  className: 'views-admin-groups-view__field-5',
-                                },
-                                ui.control(
-                                  'input',
-                                  'checkbox',
-                                  $.createForm.allow_image_generation,
-                                  ($next: any) => {
-                                    $.createForm.allow_image_generation = $next
-                                  },
-                                  [],
-                                  undefined,
-                                ),
-                              )}
-                            />
-                          }{' '}
-                          {ui.text($.t($.imagePricingI18nKey('allowImageGeneration')))}
-                        </label>
-                      }
-                      {$.createForm.allow_image_generation ? (
-                        <label data-s-cf547b76d="" className="flex items-center gap-2 text-sm">
-                          {
-                            <input
-                              {...ui.dom(
-                                {
-                                  'data-s-cf547b76d': '',
-                                  type: 'checkbox',
-                                  className: 'rounded border-gray-300 text-blue-600',
-                                },
-                                ui.control(
-                                  'input',
-                                  'checkbox',
-                                  $.createForm.image_count_billing,
-                                  ($next: any) => {
-                                    $.createForm.image_count_billing = $next
-                                  },
-                                  [],
-                                  undefined,
-                                ),
-                              )}
-                            />
-                          }{' '}
-                          {ui.text($.t('admin.groups.imagePricing.perImageBilling'))}
-                        </label>
-                      ) : null}
-                    </div>
-                  }
-                  {
-                    <div data-s-cf547b76d="" className="views-admin-groups-view__panel-34">
-                      {
-                        <div data-s-cf547b76d="">
-                          {
-                            <label data-s-cf547b76d="" className="input-label">
-                              {'1K ($)'}
-                            </label>
-                          }
-                          {
-                            <input
-                              {...ui.dom(
-                                {
-                                  'data-s-cf547b76d': '',
-                                  type: 'number',
-                                  step: '0.001',
-                                  min: '0',
-                                  className: 'input',
-                                  placeholder: $.getImagePricePlaceholder('image_price_1k'),
-                                },
-                                ui.control(
-                                  'input',
-                                  'number',
-                                  $.createForm.image_price_1k,
-                                  ($next: any) => {
-                                    $.createForm.image_price_1k = $next
-                                  },
-                                  ['number'],
-                                  undefined,
-                                ),
-                              )}
-                            />
-                          }
-                        </div>
-                      }
-                      {
-                        <div data-s-cf547b76d="">
-                          {
-                            <label data-s-cf547b76d="" className="input-label">
-                              {'2K ($)'}
-                            </label>
-                          }
-                          {
-                            <input
-                              {...ui.dom(
-                                {
-                                  'data-s-cf547b76d': '',
-                                  type: 'number',
-                                  step: '0.001',
-                                  min: '0',
-                                  className: 'input',
-                                  placeholder: $.getImagePricePlaceholder('image_price_2k'),
-                                },
-                                ui.control(
-                                  'input',
-                                  'number',
-                                  $.createForm.image_price_2k,
-                                  ($next: any) => {
-                                    $.createForm.image_price_2k = $next
-                                  },
-                                  ['number'],
-                                  undefined,
-                                ),
-                              )}
-                            />
-                          }
-                        </div>
-                      }
-                      {
-                        <div data-s-cf547b76d="">
-                          {
-                            <label data-s-cf547b76d="" className="input-label">
-                              {'4K ($)'}
-                            </label>
-                          }
-                          {
-                            <input
-                              {...ui.dom(
-                                {
-                                  'data-s-cf547b76d': '',
-                                  type: 'number',
-                                  step: '0.001',
-                                  min: '0',
-                                  className: 'input',
-                                  placeholder: $.getImagePricePlaceholder('image_price_4k'),
-                                },
-                                ui.control(
-                                  'input',
-                                  'number',
-                                  $.createForm.image_price_4k,
-                                  ($next: any) => {
-                                    $.createForm.image_price_4k = $next
-                                  },
-                                  ['number'],
-                                  undefined,
-                                ),
-                              )}
-                            />
-                          }
-                        </div>
-                      }
-                    </div>
-                  }
-                  {
-                    <p data-s-cf547b76d="" className="views-admin-groups-view__description-7">
-                      {ui.text($.t($.imagePricingI18nKey('modeHint')))}
-                    </p>
-                  }
-                  {
-                    <div data-s-cf547b76d="" className="views-admin-groups-view__panel-35">
-                      {
-                        <div data-s-cf547b76d="" className="views-admin-groups-view__panel-36">
-                          {ui.text($.t($.imagePricingI18nKey('finalPricePreview')))}
-                        </div>
-                      }
-                      {
-                        <div data-s-cf547b76d="" className="views-admin-groups-view__panel-37">
-                          {ui.list($.createImageFinalPricePreview, (item) => (
-                            <div key={item.label} data-s-cf547b76d="">
-                              {ui.text(item.label)}
-                              {': '}
-                              {ui.text(item.value)}
-                            </div>
-                          ))}
-                        </div>
-                      }
-                    </div>
-                  }
+              <div data-s-cf547b76d="" className="group-form__section">
+                <div className="flex items-center justify-between gap-3">
+                  <span>{ui.text($.t('admin.groups.allowImageGeneration'))}</span>
+                  <LiquidSwitch
+                    checked={$.createForm.allow_image_generation}
+                    aria-label={$.t('admin.groups.allowImageGeneration')}
+                    onCheckedChange={(checked) => {
+                      $.createForm.allow_image_generation = checked
+                    }}
+                  />
                 </div>
-              }
-              {$.isProfitControlPlatform($.createForm.platform) ? (
-                <div data-s-cf547b76d="" className="views-admin-groups-view__panel-25">
-                  {
-                    <label data-s-cf547b76d="" className="views-admin-groups-view__label-3">
-                      {
-                        <input
-                          {...ui.dom(
-                            {
-                              'data-s-cf547b76d': '',
-                              type: 'checkbox',
-                              className: 'views-admin-groups-view__field-5',
-                            },
-                            ui.control(
-                              'input',
-                              'checkbox',
-                              $.createForm.profit_control_enabled,
-                              ($next: any) => {
-                                $.createForm.profit_control_enabled = $next
-                              },
-                              [],
-                              undefined,
-                            ),
-                          )}
-                        />
-                      }
-                      {<span data-s-cf547b76d="">{ui.text($.t('admin.groups.profitControl.enable'))}</span>}
-                    </label>
-                  }
-                  {
-                    <p data-s-cf547b76d="" className="views-admin-groups-view__description-10">
-                      {ui.text(
-                        $.createForm.profit_control_enabled
-                          ? $.t('admin.groups.profitControl.enabledHint')
-                          : $.t('admin.groups.profitControl.disabledHint'),
-                      )}
-                    </p>
-                  }
-                  {$.createForm.profit_control_enabled ? (
-                    <div data-s-cf547b76d="" className="views-admin-groups-view__panel-44">
-                      {
-                        <div data-s-cf547b76d="">
-                          {
-                            <label data-s-cf547b76d="" className="input-label">
-                              {ui.text($.t('admin.groups.profitControl.minMargin'))}
-                            </label>
-                          }
-                          {
-                            <input
-                              {...ui.dom(
-                                {
-                                  'data-s-cf547b76d': '',
-                                  type: 'number',
-                                  step: '0.01',
-                                  min: '0',
-                                  max: '99.99',
-                                  className: 'input',
-                                  placeholder: '0',
-                                  title: $.t('admin.groups.profitControl.minMarginHint'),
-                                },
-                                ui.control(
-                                  'input',
-                                  'number',
-                                  $.createForm.profit_min_margin_percent,
-                                  ($next: any) => {
-                                    $.createForm.profit_min_margin_percent = $next
-                                  },
-                                  ['number'],
-                                  undefined,
-                                ),
-                              )}
-                            />
-                          }
-                        </div>
-                      }
-                      {
-                        <div data-s-cf547b76d="">
-                          {
-                            <label data-s-cf547b76d="" className="input-label">
-                              {ui.text($.t('admin.groups.profitControl.safetyBuffer'))}
-                            </label>
-                          }
-                          {
-                            <input
-                              {...ui.dom(
-                                {
-                                  'data-s-cf547b76d': '',
-                                  type: 'number',
-                                  step: '0.01',
-                                  min: '0',
-                                  max: '99.99',
-                                  className: 'input',
-                                  placeholder: '0',
-                                  title: $.t('admin.groups.profitControl.safetyBufferHint'),
-                                },
-                                ui.control(
-                                  'input',
-                                  'number',
-                                  $.createForm.profit_safety_buffer_percent,
-                                  ($next: any) => {
-                                    $.createForm.profit_safety_buffer_percent = $next
-                                  },
-                                  ['number'],
-                                  undefined,
-                                ),
-                              )}
-                            />
-                          }
-                        </div>
-                      }
-                    </div>
-                  ) : null}
-                </div>
-              ) : null}
-              {
-                <div data-s-cf547b76d="" className="views-admin-groups-view__panel-47">
-                  {
-                    <h4 data-s-cf547b76d="" className="views-admin-groups-view__heading">
-                      {ui.text($.t('admin.groups.webSearchPricing.title'))}
-                    </h4>
-                  }
-                  {
-                    <div data-s-cf547b76d="">
-                      {
-                        <label data-s-cf547b76d="" className="input-label">
-                          {ui.text($.t('admin.groups.webSearchPricing.pricePerCall'))}
-                        </label>
-                      }
-                      {
-                        <input
-                          {...ui.dom(
-                            {
-                              'data-s-cf547b76d': '',
-                              type: 'number',
-                              step: '0.001',
-                              min: '0',
-                              placeholder: '0.01',
-                              className: 'input',
-                            },
-                            ui.control(
-                              'input',
-                              'number',
-                              $.createForm.web_search_price_per_call,
-                              ($next: any) => {
-                                $.createForm.web_search_price_per_call = $next
-                              },
-                              ['number'],
-                              undefined,
-                            ),
-                          )}
-                        />
-                      }
-                      {
-                        <p data-s-cf547b76d="" className="input-hint">
-                          {ui.text($.t('admin.groups.webSearchPricing.pricePerCallHint'))}
-                        </p>
-                      }
-                      {
-                        <div data-s-cf547b76d="" className="views-admin-groups-view__panel-48">
-                          {ui.text(
-                            $.t('admin.groups.webSearchPricing.finalPricePreview', {
-                              price: $.createWebSearchFinalPricePreview,
-                            }),
-                          )}
-                        </div>
-                      }
-                    </div>
-                  }
-                </div>
-              }
-              {
-                <div data-s-cf547b76d="" className="views-admin-groups-view__panel-49">
-                  {
-                    <div data-s-cf547b76d="" className="views-admin-groups-view__panel-50">
-                      {
-                        <div data-s-cf547b76d="">
-                          {
-                            <h4 data-s-cf547b76d="" className="views-admin-groups-view__label">
-                              {ui.text($.t('admin.groups.modelPricing.title'))}
-                            </h4>
-                          }
-                          {
-                            <p data-s-cf547b76d="" className="views-admin-groups-view__description-4">
-                              {ui.text($.t('admin.groups.modelPricing.description'))}
-                            </p>
-                          }
-                        </div>
-                      }
-                      {
-                        <LiquidButton
-                          {...ui.props({
-                            'data-s-cf547b76d': '',
-                            variant: 'outline',
-                            type: 'button',
-                            className: 'btn btn-secondary',
-                            onClick: () => {
-                              $.addGroupPricing($.createForm.model_pricing)
-                            },
-                          })}
-                        >
-                          {
-                            <Icon
-                              {...ui.props({
-                                'data-s-cf547b76d': '',
-                                name: 'plus',
-                                size: 'sm',
-                                className: 'views-admin-groups-view__icon-5',
-                              })}
-                            />
-                          }
-                          {ui.text($.t('admin.groups.modelPricing.add'))}
-                        </LiquidButton>
-                      }
-                    </div>
-                  }
-                  {
-                    <label data-s-cf547b76d="" className="views-admin-groups-view__label-7">
-                      {
-                        <input
-                          {...ui.dom(
-                            {
-                              'data-s-cf547b76d': '',
-                              type: 'checkbox',
-                              className: 'views-admin-groups-view__field-7',
-                            },
-                            ui.control(
-                              'input',
-                              'checkbox',
-                              $.createForm.long_context_pricing_enabled,
-                              ($next: any) => {
-                                $.createForm.long_context_pricing_enabled = $next
-                              },
-                              [],
-                              undefined,
-                            ),
-                          )}
-                        />
-                      }
-                      {
-                        <span data-s-cf547b76d="">
-                          {
-                            <span data-s-cf547b76d="" className="views-admin-groups-view__text-22">
-                              {ui.text($.t('admin.groups.modelPricing.longContext'))}
-                            </span>
-                          }
-                          {
-                            <span data-s-cf547b76d="" className="views-admin-groups-view__text-23">
-                              {ui.text($.t('admin.groups.modelPricing.longContextHint'))}
-                            </span>
-                          }
-                        </span>
-                      }
-                    </label>
-                  }
-                  {
-                    <div data-s-cf547b76d="" className="views-admin-groups-view__panel-51">
-                      {ui.list($.createForm.model_pricing, (entry, index) => (
-                        <PricingEntryCard
-                          key={index}
-                          {...ui.props({
-                            'data-s-cf547b76d': '',
-                            entry: entry,
-                            platform: $.createForm.platform,
-                            hideTokenIntervals: true,
-                            onUpdate: ($event: any) => {
-                              $.createForm.model_pricing[index] = $event
-                            },
-                            onRemove: () => {
-                              $.createForm.model_pricing.splice(index, 1)
-                            },
-                          })}
-                        />
-                      ))}
-                    </div>
-                  }
-                </div>
-              }
+              </div>
               {
                 <div data-s-cf547b76d="" className="views-admin-groups-view__panel-47">
                   {
@@ -3554,36 +2212,13 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
                           {ui.text($.t('admin.groups.openaiLive.allow'))}
                         </label>
                       }
-                      {
-                        <LiquidButton
-                          {...ui.props({
-                            'data-s-cf547b76d': '',
-                            variant: 'ghost',
-                            type: 'button',
-                            onClick: () => {
-                              $.toggleLive('create')
-                            },
-                            className: [
-                              'views-admin-groups-view__action-12',
-                              $.createForm.allow_live
-                                ? 'views-admin-groups-view__action-27'
-                                : 'views-admin-groups-view__action-28',
-                            ],
-                          })}
-                        >
-                          {
-                            <span
-                              {...ui.dom({
-                                'data-s-cf547b76d': '',
-                                className: [
-                                  'views-admin-groups-view__text-24',
-                                  $.createForm.allow_live ? 'toggle-thumb--on' : 'toggle-thumb--off',
-                                ],
-                              })}
-                            />
-                          }
-                        </LiquidButton>
-                      }
+                      <LiquidSwitch
+                        checked={$.createForm.allow_live}
+                        aria-label={$.t('admin.groups.openaiLive.allow')}
+                        onCheckedChange={() => {
+                          void $.toggleLive('create')
+                        }}
+                      />
                     </div>
                   }
                   {
@@ -3607,38 +2242,13 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
                           {ui.text($.t('admin.groups.ccsCodexWebsocket.allow'))}
                         </label>
                       }
-                      {
-                        <LiquidButton
-                          {...ui.props({
-                            'data-s-cf547b76d': '',
-                            variant: 'ghost',
-                            type: 'button',
-                            onClick: () => {
-                              $.createForm.ccs_codex_ws_enabled = !$.createForm.ccs_codex_ws_enabled
-                            },
-                            className: [
-                              'views-admin-groups-view__action-12',
-                              $.createForm.ccs_codex_ws_enabled
-                                ? 'views-admin-groups-view__action-27'
-                                : 'views-admin-groups-view__action-28',
-                            ],
-                          })}
-                        >
-                          {
-                            <span
-                              {...ui.dom({
-                                'data-s-cf547b76d': '',
-                                className: [
-                                  'views-admin-groups-view__text-24',
-                                  $.createForm.ccs_codex_ws_enabled
-                                    ? 'toggle-thumb--on'
-                                    : 'toggle-thumb--off',
-                                ],
-                              })}
-                            />
-                          }
-                        </LiquidButton>
-                      }
+                      <LiquidSwitch
+                        checked={$.createForm.ccs_codex_ws_enabled}
+                        aria-label={$.t('admin.groups.ccsCodexWebsocket.allow')}
+                        onCheckedChange={(checked) => {
+                          $.createForm.ccs_codex_ws_enabled = checked
+                        }}
+                      />
                     </div>
                   }
                   {
@@ -3662,38 +2272,13 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
                           {ui.text($.t('admin.groups.openaiMessages.allowDispatch'))}
                         </label>
                       }
-                      {
-                        <LiquidButton
-                          {...ui.props({
-                            'data-s-cf547b76d': '',
-                            variant: 'ghost',
-                            type: 'button',
-                            onClick: () => {
-                              $.createForm.allow_messages_dispatch = !$.createForm.allow_messages_dispatch
-                            },
-                            className: [
-                              'views-admin-groups-view__action-12',
-                              $.createForm.allow_messages_dispatch
-                                ? 'views-admin-groups-view__action-27'
-                                : 'views-admin-groups-view__action-28',
-                            ],
-                          })}
-                        >
-                          {
-                            <span
-                              {...ui.dom({
-                                'data-s-cf547b76d': '',
-                                className: [
-                                  'views-admin-groups-view__text-24',
-                                  $.createForm.allow_messages_dispatch
-                                    ? 'toggle-thumb--on'
-                                    : 'toggle-thumb--off',
-                                ],
-                              })}
-                            />
-                          }
-                        </LiquidButton>
-                      }
+                      <LiquidSwitch
+                        checked={$.createForm.allow_messages_dispatch}
+                        aria-label={$.t('admin.groups.openaiMessages.allowDispatch')}
+                        onCheckedChange={(checked) => {
+                          $.createForm.allow_messages_dispatch = checked
+                        }}
+                      />
                     </div>
                   }
                   {
@@ -3736,7 +2321,7 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
                                         </label>
                                       }
                                       {
-                                        <input
+                                        <LiquidInput
                                           {...ui.dom(
                                             {
                                               'data-s-cf547b76d': '',
@@ -3769,7 +2354,7 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
                                         </label>
                                       }
                                       {
-                                        <input
+                                        <LiquidInput
                                           {...ui.dom(
                                             {
                                               'data-s-cf547b76d': '',
@@ -3802,7 +2387,7 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
                                         </label>
                                       }
                                       {
-                                        <input
+                                        <LiquidInput
                                           {...ui.dom(
                                             {
                                               'data-s-cf547b76d': '',
@@ -3932,7 +2517,7 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
                                                     </label>
                                                   }
                                                   {
-                                                    <input
+                                                    <LiquidInput
                                                       {...ui.dom(
                                                         {
                                                           'data-s-cf547b76d': '',
@@ -3984,7 +2569,7 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
                                                     </label>
                                                   }
                                                   {
-                                                    <input
+                                                    <LiquidInput
                                                       {...ui.dom(
                                                         {
                                                           'data-s-cf547b76d': '',
@@ -4067,119 +2652,6 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
                   ) : null}
                 </div>
               }
-              {
-                <div data-s-cf547b76d="" className="views-admin-groups-view__panel-71">
-                  {
-                    <h4 data-s-cf547b76d="" className="views-admin-groups-view__heading">
-                      {ui.text($.t('admin.groups.accountFilters.title'))}
-                    </h4>
-                  }
-                  {
-                    <div data-s-cf547b76d="" className="views-admin-groups-view__panel-53">
-                      {
-                        <div data-s-cf547b76d="">
-                          {
-                            <label data-s-cf547b76d="" className="views-admin-groups-view__label-8">
-                              {ui.text($.t('admin.groups.accountFilters.oauthOnly'))}
-                            </label>
-                          }
-                          {
-                            <p data-s-cf547b76d="" className="views-admin-groups-view__description-13">
-                              {ui.text(
-                                $.createForm.require_oauth_only
-                                  ? $.t('admin.groups.accountFilters.oauthOnlyEnabled')
-                                  : $.t('admin.groups.accountFilters.disabled'),
-                              )}
-                            </p>
-                          }
-                        </div>
-                      }
-                      {
-                        <LiquidButton
-                          {...ui.props({
-                            'data-s-cf547b76d': '',
-                            variant: 'ghost',
-                            type: 'button',
-                            onClick: () => {
-                              $.createForm.require_oauth_only = !$.createForm.require_oauth_only
-                            },
-                            className: [
-                              'views-admin-groups-view__action-12',
-                              $.createForm.require_oauth_only
-                                ? 'views-admin-groups-view__action-27'
-                                : 'views-admin-groups-view__action-28',
-                            ],
-                          })}
-                        >
-                          {
-                            <span
-                              {...ui.dom({
-                                'data-s-cf547b76d': '',
-                                className: [
-                                  'views-admin-groups-view__text-24',
-                                  $.createForm.require_oauth_only ? 'toggle-thumb--on' : 'toggle-thumb--off',
-                                ],
-                              })}
-                            />
-                          }
-                        </LiquidButton>
-                      }
-                    </div>
-                  }
-                  {
-                    <div data-s-cf547b76d="" className="views-admin-groups-view__panel-53">
-                      {
-                        <div data-s-cf547b76d="">
-                          {
-                            <label data-s-cf547b76d="" className="views-admin-groups-view__label-8">
-                              {ui.text($.t('admin.groups.accountFilters.privacySetOnly'))}
-                            </label>
-                          }
-                          {
-                            <p data-s-cf547b76d="" className="views-admin-groups-view__description-13">
-                              {ui.text(
-                                $.createForm.require_privacy_set
-                                  ? $.t('admin.groups.accountFilters.privacySetOnlyEnabled')
-                                  : $.t('admin.groups.accountFilters.disabled'),
-                              )}
-                            </p>
-                          }
-                        </div>
-                      }
-                      {
-                        <LiquidButton
-                          {...ui.props({
-                            'data-s-cf547b76d': '',
-                            variant: 'ghost',
-                            type: 'button',
-                            onClick: () => {
-                              $.createForm.require_privacy_set = !$.createForm.require_privacy_set
-                            },
-                            className: [
-                              'views-admin-groups-view__action-12',
-                              $.createForm.require_privacy_set
-                                ? 'views-admin-groups-view__action-27'
-                                : 'views-admin-groups-view__action-28',
-                            ],
-                          })}
-                        >
-                          {
-                            <span
-                              {...ui.dom({
-                                'data-s-cf547b76d': '',
-                                className: [
-                                  'views-admin-groups-view__text-24',
-                                  $.createForm.require_privacy_set ? 'toggle-thumb--on' : 'toggle-thumb--off',
-                                ],
-                              })}
-                            />
-                          }
-                        </LiquidButton>
-                      }
-                    </div>
-                  }
-                </div>
-              }
             </form>
           }
         </BaseDialog>
@@ -4202,21 +2674,21 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
                         variant: 'outline',
                         onClick: $.closeEditModal,
                         type: 'button',
-                        className: 'btn btn-secondary',
+                        className: '',
                       })}
                     >
                       {ui.text($.t('common.cancel'))}
                     </LiquidButton>
                   }
                   {
-                    <button
-                      {...ui.dom({
+                    <LiquidButton
+                      {...ui.props({
                         'data-s-cf547b76d': '',
                         'aria-busy': $.submitting,
                         type: 'submit',
                         form: 'edit-group-form',
                         disabled: $.submitting,
-                        className: 'btn btn-primary',
+                        className: '',
                         'data-tour': 'group-form-submit',
                       })}
                     >
@@ -4231,7 +2703,7 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
                           {ui.text($.t('common.update'))}
                         </LoadingButtonContent>
                       }
-                    </button>
+                    </LiquidButton>
                   }
                 </div>
               ),
@@ -4255,7 +2727,7 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
                     </label>
                   }
                   {
-                    <input
+                    <LiquidInput
                       {...ui.dom(
                         {
                           'data-s-cf547b76d': '',
@@ -4279,6 +2751,8 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
                   }
                 </div>
               }
+              <GroupColorField label={$.t('admin.groups.form.color')} value={$.editForm.color}
+                onChange={color => { $.editForm.color = color }} />
               {
                 <div data-s-cf547b76d="">
                   {
@@ -4287,7 +2761,7 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
                     </label>
                   }
                   {
-                    <textarea
+                    <LiquidTextarea
                       {...ui.dom(
                         { 'data-s-cf547b76d': '', rows: '3', className: 'input' },
                         ui.control(
@@ -4402,7 +2876,7 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
                     </label>
                   }
                   {
-                    <input
+                    <LiquidInput
                       {...ui.dom(
                         {
                           'data-s-cf547b76d': '',
@@ -4436,7 +2910,7 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
                     </label>
                   }
                   {
-                    <input
+                    <LiquidInput
                       {...ui.dom(
                         {
                           'data-s-cf547b76d': '',
@@ -4486,29 +2960,6 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
                   })}
                 />
               }
-              {
-                <ReasoningEffortPolicyFields
-                  {...ui.props({
-                    'data-s-cf547b76d': '',
-                    ref: ctx.attach('editReasoningEffortPolicyRef', editReasoningEffortPolicyRef),
-                    idPrefix: 'edit-group-reasoning',
-                    platform: $.editForm.platform,
-                    maxEffort: $.editForm.max_reasoning_effort,
-                    onUpdateMaxEffort: ($next: any) => {
-                      $.editForm.max_reasoning_effort = $next
-                    },
-                    overLimit: $.editForm.max_reasoning_effort_over_limit,
-                    onUpdateOverLimit: ($next: any) => {
-                      $.editForm.max_reasoning_effort_over_limit = $next
-                    },
-                    mappings: $.editForm.reasoning_effort_mappings,
-                    onUpdateMappings: ($next: any) => {
-                      $.editForm.reasoning_effort_mappings = $next
-                    },
-                  })}
-                />
-              }
-              {$.editForm.subscription_type !== 'subscription' ? (
                 <div data-s-cf547b76d="">
                   {
                     <div data-s-cf547b76d="" className="group-form__label-row">
@@ -4546,36 +2997,13 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
                   }
                   {
                     <div data-s-cf547b76d="" className="views-admin-groups-view__panel-22">
-                      {
-                        <LiquidButton
-                          {...ui.props({
-                            'data-s-cf547b76d': '',
-                            variant: 'ghost',
-                            type: 'button',
-                            onClick: () => {
-                              $.editForm.is_exclusive = !$.editForm.is_exclusive
-                            },
-                            className: [
-                              'views-admin-groups-view__action-26',
-                              $.editForm.is_exclusive
-                                ? 'views-admin-groups-view__action-27'
-                                : 'views-admin-groups-view__action-28',
-                            ],
-                          })}
-                        >
-                          {
-                            <span
-                              {...ui.dom({
-                                'data-s-cf547b76d': '',
-                                className: [
-                                  'views-admin-groups-view__text-39',
-                                  $.editForm.is_exclusive ? 'toggle-thumb--on' : 'toggle-thumb--off',
-                                ],
-                              })}
-                            />
-                          }
-                        </LiquidButton>
-                      }
+                      <LiquidSwitch
+                        checked={$.editForm.is_exclusive}
+                        aria-label={$.t('admin.groups.form.exclusive')}
+                        onCheckedChange={(checked) => {
+                          $.editForm.is_exclusive = checked
+                        }}
+                      />
                       {
                         <span data-s-cf547b76d="" className="views-admin-groups-view__text-19">
                           {ui.text(
@@ -4588,7 +3016,6 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
                     </div>
                   }
                 </div>
-              ) : null}
               {
                 <div data-s-cf547b76d="">
                   {
@@ -4608,140 +3035,6 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
                       })}
                     />
                   }
-                </div>
-              }
-              {
-                <div data-s-cf547b76d="" className="group-form__section">
-                  {
-                    <div data-s-cf547b76d="">
-                      {
-                        <label data-s-cf547b76d="" className="input-label">
-                          {ui.text($.t('admin.groups.subscription.type'))}
-                        </label>
-                      }
-                      {
-                        <Select
-                          {...ui.props({
-                            'data-s-cf547b76d': '',
-                            options: $.subscriptionTypeOptions,
-                            disabled: true,
-                            modelValue: $.editForm.subscription_type,
-                            onUpdateModelValue: ($next: any) => {
-                              $.editForm.subscription_type = $next
-                            },
-                          })}
-                        />
-                      }
-                      {
-                        <p data-s-cf547b76d="" className="input-hint">
-                          {ui.text($.t('admin.groups.subscription.typeNotEditable'))}
-                        </p>
-                      }
-                    </div>
-                  }
-                  {$.editForm.subscription_type === 'subscription' ? (
-                    <div data-s-cf547b76d="" className="views-admin-groups-view__panel-24">
-                      {
-                        <div data-s-cf547b76d="">
-                          {
-                            <label data-s-cf547b76d="" className="input-label">
-                              {ui.text($.t('admin.groups.subscription.dailyLimit'))}
-                            </label>
-                          }
-                          {
-                            <input
-                              {...ui.dom(
-                                {
-                                  'data-s-cf547b76d': '',
-                                  type: 'number',
-                                  step: '0.01',
-                                  min: '0',
-                                  className: 'input',
-                                  placeholder: $.t('admin.groups.subscription.noLimit'),
-                                },
-                                ui.control(
-                                  'input',
-                                  'number',
-                                  $.editForm.daily_limit_points,
-                                  ($next: any) => {
-                                    $.editForm.daily_limit_points = $next
-                                  },
-                                  ['number'],
-                                  undefined,
-                                ),
-                              )}
-                            />
-                          }
-                        </div>
-                      }
-                      {
-                        <div data-s-cf547b76d="">
-                          {
-                            <label data-s-cf547b76d="" className="input-label">
-                              {ui.text($.t('admin.groups.subscription.weeklyLimit'))}
-                            </label>
-                          }
-                          {
-                            <input
-                              {...ui.dom(
-                                {
-                                  'data-s-cf547b76d': '',
-                                  type: 'number',
-                                  step: '0.01',
-                                  min: '0',
-                                  className: 'input',
-                                  placeholder: $.t('admin.groups.subscription.noLimit'),
-                                },
-                                ui.control(
-                                  'input',
-                                  'number',
-                                  $.editForm.weekly_limit_points,
-                                  ($next: any) => {
-                                    $.editForm.weekly_limit_points = $next
-                                  },
-                                  ['number'],
-                                  undefined,
-                                ),
-                              )}
-                            />
-                          }
-                        </div>
-                      }
-                      {
-                        <div data-s-cf547b76d="">
-                          {
-                            <label data-s-cf547b76d="" className="input-label">
-                              {ui.text($.t('admin.groups.subscription.monthlyLimit'))}
-                            </label>
-                          }
-                          {
-                            <input
-                              {...ui.dom(
-                                {
-                                  'data-s-cf547b76d': '',
-                                  type: 'number',
-                                  step: '0.01',
-                                  min: '0',
-                                  className: 'input',
-                                  placeholder: $.t('admin.groups.subscription.noLimit'),
-                                },
-                                ui.control(
-                                  'input',
-                                  'number',
-                                  $.editForm.monthly_limit_points,
-                                  ($next: any) => {
-                                    $.editForm.monthly_limit_points = $next
-                                  },
-                                  ['number'],
-                                  undefined,
-                                ),
-                              )}
-                            />
-                          }
-                        </div>
-                      }
-                    </div>
-                  ) : null}
                 </div>
               }
               {
@@ -4783,36 +3076,13 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
                           }
                         </div>
                       }
-                      {
-                        <LiquidButton
-                          {...ui.props({
-                            'data-s-cf547b76d': '',
-                            variant: 'ghost',
-                            type: 'button',
-                            onClick: () => {
-                              $.editModelsListState.enabled = !$.editModelsListState.enabled
-                            },
-                            className: [
-                              'views-admin-groups-view__action-29',
-                              $.editModelsListState.enabled
-                                ? 'views-admin-groups-view__action-27'
-                                : 'views-admin-groups-view__action-28',
-                            ],
-                          })}
-                        >
-                          {
-                            <span
-                              {...ui.dom({
-                                'data-s-cf547b76d': '',
-                                className: [
-                                  'views-admin-groups-view__text-39',
-                                  $.editModelsListState.enabled ? 'toggle-thumb--on' : 'toggle-thumb--off',
-                                ],
-                              })}
-                            />
-                          }
-                        </LiquidButton>
-                      }
+                      <LiquidSwitch
+                        checked={$.editModelsListState.enabled}
+                        aria-label={$.t('admin.groups.modelsList.title', { endpoint: '/v1/models' })}
+                        onCheckedChange={(checked) => {
+                          $.editModelsListState.enabled = checked
+                        }}
+                      />
                     </div>
                   }
                   {$.editModelsListState.enabled ? (
@@ -4883,8 +3153,8 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
                               className="views-admin-groups-view__panel-31"
                             >
                               {
-                                <input
-                                  {...ui.dom(
+                                <LiquidCheckboxField
+                                  {...ui.props(
                                     {
                                       'data-s-cf547b76d': '',
                                       type: 'checkbox',
@@ -4956,494 +3226,18 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
                   ) : null}
                 </div>
               }
-              {$.editingGroup ? (
-                <CodexManifestAccountsField
-                  {...ui.props({
-                    'data-s-cf547b76d': '',
-                    ref: ctx.attach('editCodexManifestRef', editCodexManifestRef),
-                    groupId: $.editingGroup.id,
-                    accountNames: $.editCodexManifestAccountNames,
-                    modelValue: $.editCodexManifestConfig,
-                    onUpdateModelValue: ($next: any) => {
-                      $.editCodexManifestConfig = $next
-                    },
-                  })}
-                />
-              ) : null}
-              {
                 <div data-s-cf547b76d="" className="group-form__section">
-                  {
-                    <label data-s-cf547b76d="" className="views-admin-groups-view__label-2">
-                      {ui.text($.t($.imagePricingI18nKey('title')))}
-                    </label>
-                  }
-                  {
-                    <p data-s-cf547b76d="" className="views-admin-groups-view__description-6">
-                      {ui.text($.t($.imagePricingI18nKey('description')))}
-                    </p>
-                  }
-                  {
-                    <div data-s-cf547b76d="" className="views-admin-groups-view__panel-32">
-                      {
-                        <label data-s-cf547b76d="" className="views-admin-groups-view__label-3">
-                          {
-                            <input
-                              {...ui.dom(
-                                {
-                                  'data-s-cf547b76d': '',
-                                  type: 'checkbox',
-                                  className: 'views-admin-groups-view__field-5',
-                                },
-                                ui.control(
-                                  'input',
-                                  'checkbox',
-                                  $.editForm.allow_image_generation,
-                                  ($next: any) => {
-                                    $.editForm.allow_image_generation = $next
-                                  },
-                                  [],
-                                  undefined,
-                                ),
-                              )}
-                            />
-                          }{' '}
-                          {ui.text($.t($.imagePricingI18nKey('allowImageGeneration')))}
-                        </label>
-                      }
-                      {$.editForm.allow_image_generation ? (
-                        <label data-s-cf547b76d="" className="flex items-center gap-2 text-sm">
-                          {
-                            <input
-                              {...ui.dom(
-                                {
-                                  'data-s-cf547b76d': '',
-                                  type: 'checkbox',
-                                  className: 'rounded border-gray-300 text-blue-600',
-                                },
-                                ui.control(
-                                  'input',
-                                  'checkbox',
-                                  $.editForm.image_count_billing,
-                                  ($next: any) => {
-                                    $.editForm.image_count_billing = $next
-                                  },
-                                  [],
-                                  undefined,
-                                ),
-                              )}
-                            />
-                          }{' '}
-                          {ui.text($.t('admin.groups.imagePricing.perImageBilling'))}
-                        </label>
-                      ) : null}
-                    </div>
-                  }
-                  {
-                    <div data-s-cf547b76d="" className="views-admin-groups-view__panel-34">
-                      {
-                        <div data-s-cf547b76d="">
-                          {
-                            <label data-s-cf547b76d="" className="input-label">
-                              {'1K ($)'}
-                            </label>
-                          }
-                          {
-                            <input
-                              {...ui.dom(
-                                {
-                                  'data-s-cf547b76d': '',
-                                  type: 'number',
-                                  step: '0.001',
-                                  min: '0',
-                                  className: 'input',
-                                  placeholder: $.getImagePricePlaceholder('image_price_1k'),
-                                },
-                                ui.control(
-                                  'input',
-                                  'number',
-                                  $.editForm.image_price_1k,
-                                  ($next: any) => {
-                                    $.editForm.image_price_1k = $next
-                                  },
-                                  ['number'],
-                                  undefined,
-                                ),
-                              )}
-                            />
-                          }
-                        </div>
-                      }
-                      {
-                        <div data-s-cf547b76d="">
-                          {
-                            <label data-s-cf547b76d="" className="input-label">
-                              {'2K ($)'}
-                            </label>
-                          }
-                          {
-                            <input
-                              {...ui.dom(
-                                {
-                                  'data-s-cf547b76d': '',
-                                  type: 'number',
-                                  step: '0.001',
-                                  min: '0',
-                                  className: 'input',
-                                  placeholder: $.getImagePricePlaceholder('image_price_2k'),
-                                },
-                                ui.control(
-                                  'input',
-                                  'number',
-                                  $.editForm.image_price_2k,
-                                  ($next: any) => {
-                                    $.editForm.image_price_2k = $next
-                                  },
-                                  ['number'],
-                                  undefined,
-                                ),
-                              )}
-                            />
-                          }
-                        </div>
-                      }
-                      {
-                        <div data-s-cf547b76d="">
-                          {
-                            <label data-s-cf547b76d="" className="input-label">
-                              {'4K ($)'}
-                            </label>
-                          }
-                          {
-                            <input
-                              {...ui.dom(
-                                {
-                                  'data-s-cf547b76d': '',
-                                  type: 'number',
-                                  step: '0.001',
-                                  min: '0',
-                                  className: 'input',
-                                  placeholder: $.getImagePricePlaceholder('image_price_4k'),
-                                },
-                                ui.control(
-                                  'input',
-                                  'number',
-                                  $.editForm.image_price_4k,
-                                  ($next: any) => {
-                                    $.editForm.image_price_4k = $next
-                                  },
-                                  ['number'],
-                                  undefined,
-                                ),
-                              )}
-                            />
-                          }
-                        </div>
-                      }
-                    </div>
-                  }
-                  {
-                    <p data-s-cf547b76d="" className="views-admin-groups-view__description-7">
-                      {ui.text($.t($.imagePricingI18nKey('modeHint')))}
-                    </p>
-                  }
-                  {
-                    <div data-s-cf547b76d="" className="views-admin-groups-view__panel-35">
-                      {
-                        <div data-s-cf547b76d="" className="views-admin-groups-view__panel-36">
-                          {ui.text($.t($.imagePricingI18nKey('finalPricePreview')))}
-                        </div>
-                      }
-                      {
-                        <div data-s-cf547b76d="" className="views-admin-groups-view__panel-37">
-                          {ui.list($.editImageFinalPricePreview, (item) => (
-                            <div key={item.label} data-s-cf547b76d="">
-                              {ui.text(item.label)}
-                              {': '}
-                              {ui.text(item.value)}
-                            </div>
-                          ))}
-                        </div>
-                      }
-                    </div>
-                  }
+                  <div className="flex items-center justify-between gap-3">
+                    <span>{ui.text($.t('admin.groups.allowImageGeneration'))}</span>
+                    <LiquidSwitch
+                      checked={$.editForm.allow_image_generation}
+                      aria-label={$.t('admin.groups.allowImageGeneration')}
+                      onCheckedChange={(checked) => {
+                        $.editForm.allow_image_generation = checked
+                      }}
+                    />
+                  </div>
                 </div>
-              }
-              {$.isProfitControlPlatform($.editForm.platform) ? (
-                <div data-s-cf547b76d="" className="group-form__section">
-                  {
-                    <label data-s-cf547b76d="" className="views-admin-groups-view__label-3">
-                      {
-                        <input
-                          {...ui.dom(
-                            {
-                              'data-s-cf547b76d': '',
-                              type: 'checkbox',
-                              className: 'views-admin-groups-view__field-5',
-                            },
-                            ui.control(
-                              'input',
-                              'checkbox',
-                              $.editForm.profit_control_enabled,
-                              ($next: any) => {
-                                $.editForm.profit_control_enabled = $next
-                              },
-                              [],
-                              undefined,
-                            ),
-                          )}
-                        />
-                      }
-                      {<span data-s-cf547b76d="">{ui.text($.t('admin.groups.profitControl.enable'))}</span>}
-                    </label>
-                  }
-                  {
-                    <p data-s-cf547b76d="" className="views-admin-groups-view__description-10">
-                      {ui.text(
-                        $.editForm.profit_control_enabled
-                          ? $.t('admin.groups.profitControl.enabledHint')
-                          : $.t('admin.groups.profitControl.disabledHint'),
-                      )}
-                    </p>
-                  }
-                  {$.editForm.profit_control_enabled ? (
-                    <div data-s-cf547b76d="" className="views-admin-groups-view__panel-44">
-                      {
-                        <div data-s-cf547b76d="">
-                          {
-                            <label data-s-cf547b76d="" className="input-label">
-                              {ui.text($.t('admin.groups.profitControl.minMargin'))}
-                            </label>
-                          }
-                          {
-                            <input
-                              {...ui.dom(
-                                {
-                                  'data-s-cf547b76d': '',
-                                  type: 'number',
-                                  step: '0.01',
-                                  min: '0',
-                                  max: '99.99',
-                                  className: 'input',
-                                  placeholder: '0',
-                                  title: $.t('admin.groups.profitControl.minMarginHint'),
-                                },
-                                ui.control(
-                                  'input',
-                                  'number',
-                                  $.editForm.profit_min_margin_percent,
-                                  ($next: any) => {
-                                    $.editForm.profit_min_margin_percent = $next
-                                  },
-                                  ['number'],
-                                  undefined,
-                                ),
-                              )}
-                            />
-                          }
-                        </div>
-                      }
-                      {
-                        <div data-s-cf547b76d="">
-                          {
-                            <label data-s-cf547b76d="" className="input-label">
-                              {ui.text($.t('admin.groups.profitControl.safetyBuffer'))}
-                            </label>
-                          }
-                          {
-                            <input
-                              {...ui.dom(
-                                {
-                                  'data-s-cf547b76d': '',
-                                  type: 'number',
-                                  step: '0.01',
-                                  min: '0',
-                                  max: '99.99',
-                                  className: 'input',
-                                  placeholder: '0',
-                                  title: $.t('admin.groups.profitControl.safetyBufferHint'),
-                                },
-                                ui.control(
-                                  'input',
-                                  'number',
-                                  $.editForm.profit_safety_buffer_percent,
-                                  ($next: any) => {
-                                    $.editForm.profit_safety_buffer_percent = $next
-                                  },
-                                  ['number'],
-                                  undefined,
-                                ),
-                              )}
-                            />
-                          }
-                        </div>
-                      }
-                    </div>
-                  ) : null}
-                </div>
-              ) : null}
-              {
-                <div data-s-cf547b76d="" className="group-form__section">
-                  {
-                    <h4 data-s-cf547b76d="" className="views-admin-groups-view__heading">
-                      {ui.text($.t('admin.groups.webSearchPricing.title'))}
-                    </h4>
-                  }
-                  {
-                    <div data-s-cf547b76d="">
-                      {
-                        <label data-s-cf547b76d="" className="input-label">
-                          {ui.text($.t('admin.groups.webSearchPricing.pricePerCall'))}
-                        </label>
-                      }
-                      {
-                        <input
-                          {...ui.dom(
-                            {
-                              'data-s-cf547b76d': '',
-                              type: 'number',
-                              step: '0.001',
-                              min: '0',
-                              placeholder: '0.01',
-                              className: 'input',
-                            },
-                            ui.control(
-                              'input',
-                              'number',
-                              $.editForm.web_search_price_per_call,
-                              ($next: any) => {
-                                $.editForm.web_search_price_per_call = $next
-                              },
-                              ['number'],
-                              undefined,
-                            ),
-                          )}
-                        />
-                      }
-                      {
-                        <p data-s-cf547b76d="" className="input-hint">
-                          {ui.text($.t('admin.groups.webSearchPricing.pricePerCallHint'))}
-                        </p>
-                      }
-                      {
-                        <div data-s-cf547b76d="" className="views-admin-groups-view__panel-48">
-                          {ui.text(
-                            $.t('admin.groups.webSearchPricing.finalPricePreview', {
-                              price: $.editWebSearchFinalPricePreview,
-                            }),
-                          )}
-                        </div>
-                      }
-                    </div>
-                  }
-                </div>
-              }
-              {
-                <div data-s-cf547b76d="" className="views-admin-groups-view__panel-49">
-                  {
-                    <div data-s-cf547b76d="" className="views-admin-groups-view__panel-50">
-                      {
-                        <div data-s-cf547b76d="">
-                          {
-                            <h4 data-s-cf547b76d="" className="views-admin-groups-view__label">
-                              {ui.text($.t('admin.groups.modelPricing.title'))}
-                            </h4>
-                          }
-                          {
-                            <p data-s-cf547b76d="" className="views-admin-groups-view__description-4">
-                              {ui.text($.t('admin.groups.modelPricing.description'))}
-                            </p>
-                          }
-                        </div>
-                      }
-                      {
-                        <LiquidButton
-                          {...ui.props({
-                            'data-s-cf547b76d': '',
-                            variant: 'outline',
-                            type: 'button',
-                            className: 'btn btn-secondary',
-                            onClick: () => {
-                              $.addGroupPricing($.editForm.model_pricing)
-                            },
-                          })}
-                        >
-                          {
-                            <Icon
-                              {...ui.props({
-                                'data-s-cf547b76d': '',
-                                name: 'plus',
-                                size: 'sm',
-                                className: 'views-admin-groups-view__icon-5',
-                              })}
-                            />
-                          }
-                          {ui.text($.t('admin.groups.modelPricing.add'))}
-                        </LiquidButton>
-                      }
-                    </div>
-                  }
-                  {
-                    <label data-s-cf547b76d="" className="views-admin-groups-view__label-7">
-                      {
-                        <input
-                          {...ui.dom(
-                            {
-                              'data-s-cf547b76d': '',
-                              type: 'checkbox',
-                              className: 'views-admin-groups-view__field-7',
-                            },
-                            ui.control(
-                              'input',
-                              'checkbox',
-                              $.editForm.long_context_pricing_enabled,
-                              ($next: any) => {
-                                $.editForm.long_context_pricing_enabled = $next
-                              },
-                              [],
-                              undefined,
-                            ),
-                          )}
-                        />
-                      }
-                      {
-                        <span data-s-cf547b76d="">
-                          {
-                            <span data-s-cf547b76d="" className="views-admin-groups-view__text-22">
-                              {ui.text($.t('admin.groups.modelPricing.longContext'))}
-                            </span>
-                          }
-                          {
-                            <span data-s-cf547b76d="" className="views-admin-groups-view__text-23">
-                              {ui.text($.t('admin.groups.modelPricing.longContextHint'))}
-                            </span>
-                          }
-                        </span>
-                      }
-                    </label>
-                  }
-                  {
-                    <div data-s-cf547b76d="" className="views-admin-groups-view__panel-51">
-                      {ui.list($.editForm.model_pricing, (entry, index) => (
-                        <PricingEntryCard
-                          key={index}
-                          {...ui.props({
-                            'data-s-cf547b76d': '',
-                            entry: entry,
-                            platform: $.editForm.platform,
-                            hideTokenIntervals: true,
-                            onUpdate: ($event: any) => {
-                              $.editForm.model_pricing[index] = $event
-                            },
-                            onRemove: () => {
-                              $.editForm.model_pricing.splice(index, 1)
-                            },
-                          })}
-                        />
-                      ))}
-                    </div>
-                  }
-                </div>
-              }
               {
                 <div data-s-cf547b76d="" className="views-admin-groups-view__panel-47">
                   {
@@ -5458,36 +3252,13 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
                           {ui.text($.t('admin.groups.openaiLive.allow'))}
                         </label>
                       }
-                      {
-                        <LiquidButton
-                          {...ui.props({
-                            'data-s-cf547b76d': '',
-                            variant: 'ghost',
-                            type: 'button',
-                            onClick: () => {
-                              $.toggleLive('edit')
-                            },
-                            className: [
-                              'views-admin-groups-view__action-12',
-                              $.editForm.allow_live
-                                ? 'views-admin-groups-view__action-27'
-                                : 'views-admin-groups-view__action-28',
-                            ],
-                          })}
-                        >
-                          {
-                            <span
-                              {...ui.dom({
-                                'data-s-cf547b76d': '',
-                                className: [
-                                  'views-admin-groups-view__text-24',
-                                  $.editForm.allow_live ? 'toggle-thumb--on' : 'toggle-thumb--off',
-                                ],
-                              })}
-                            />
-                          }
-                        </LiquidButton>
-                      }
+                      <LiquidSwitch
+                        checked={$.editForm.allow_live}
+                        aria-label={$.t('admin.groups.openaiLive.allow')}
+                        onCheckedChange={() => {
+                          void $.toggleLive('edit')
+                        }}
+                      />
                     </div>
                   }
                   {
@@ -5511,36 +3282,13 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
                           {ui.text($.t('admin.groups.ccsCodexWebsocket.allow'))}
                         </label>
                       }
-                      {
-                        <LiquidButton
-                          {...ui.props({
-                            'data-s-cf547b76d': '',
-                            variant: 'ghost',
-                            type: 'button',
-                            onClick: () => {
-                              $.editForm.ccs_codex_ws_enabled = !$.editForm.ccs_codex_ws_enabled
-                            },
-                            className: [
-                              'views-admin-groups-view__action-12',
-                              $.editForm.ccs_codex_ws_enabled
-                                ? 'views-admin-groups-view__action-27'
-                                : 'views-admin-groups-view__action-28',
-                            ],
-                          })}
-                        >
-                          {
-                            <span
-                              {...ui.dom({
-                                'data-s-cf547b76d': '',
-                                className: [
-                                  'views-admin-groups-view__text-24',
-                                  $.editForm.ccs_codex_ws_enabled ? 'toggle-thumb--on' : 'toggle-thumb--off',
-                                ],
-                              })}
-                            />
-                          }
-                        </LiquidButton>
-                      }
+                      <LiquidSwitch
+                        checked={$.editForm.ccs_codex_ws_enabled}
+                        aria-label={$.t('admin.groups.ccsCodexWebsocket.allow')}
+                        onCheckedChange={(checked) => {
+                          $.editForm.ccs_codex_ws_enabled = checked
+                        }}
+                      />
                     </div>
                   }
                   {
@@ -5564,38 +3312,13 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
                           {ui.text($.t('admin.groups.openaiMessages.allowDispatch'))}
                         </label>
                       }
-                      {
-                        <LiquidButton
-                          {...ui.props({
-                            'data-s-cf547b76d': '',
-                            variant: 'ghost',
-                            type: 'button',
-                            onClick: () => {
-                              $.editForm.allow_messages_dispatch = !$.editForm.allow_messages_dispatch
-                            },
-                            className: [
-                              'views-admin-groups-view__action-12',
-                              $.editForm.allow_messages_dispatch
-                                ? 'views-admin-groups-view__action-27'
-                                : 'views-admin-groups-view__action-28',
-                            ],
-                          })}
-                        >
-                          {
-                            <span
-                              {...ui.dom({
-                                'data-s-cf547b76d': '',
-                                className: [
-                                  'views-admin-groups-view__text-24',
-                                  $.editForm.allow_messages_dispatch
-                                    ? 'toggle-thumb--on'
-                                    : 'toggle-thumb--off',
-                                ],
-                              })}
-                            />
-                          }
-                        </LiquidButton>
-                      }
+                      <LiquidSwitch
+                        checked={$.editForm.allow_messages_dispatch}
+                        aria-label={$.t('admin.groups.openaiMessages.allowDispatch')}
+                        onCheckedChange={(checked) => {
+                          $.editForm.allow_messages_dispatch = checked
+                        }}
+                      />
                     </div>
                   }
                   {
@@ -5638,7 +3361,7 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
                                         </label>
                                       }
                                       {
-                                        <input
+                                        <LiquidInput
                                           {...ui.dom(
                                             {
                                               'data-s-cf547b76d': '',
@@ -5671,7 +3394,7 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
                                         </label>
                                       }
                                       {
-                                        <input
+                                        <LiquidInput
                                           {...ui.dom(
                                             {
                                               'data-s-cf547b76d': '',
@@ -5704,7 +3427,7 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
                                         </label>
                                       }
                                       {
-                                        <input
+                                        <LiquidInput
                                           {...ui.dom(
                                             {
                                               'data-s-cf547b76d': '',
@@ -5834,7 +3557,7 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
                                                     </label>
                                                   }
                                                   {
-                                                    <input
+                                                    <LiquidInput
                                                       {...ui.dom(
                                                         {
                                                           'data-s-cf547b76d': '',
@@ -5886,7 +3609,7 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
                                                     </label>
                                                   }
                                                   {
-                                                    <input
+                                                    <LiquidInput
                                                       {...ui.dom(
                                                         {
                                                           'data-s-cf547b76d': '',
@@ -5969,119 +3692,6 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
                   ) : null}
                 </div>
               }
-              {
-                <div data-s-cf547b76d="" className="views-admin-groups-view__panel-71">
-                  {
-                    <h4 data-s-cf547b76d="" className="views-admin-groups-view__heading">
-                      {ui.text($.t('admin.groups.accountFilters.title'))}
-                    </h4>
-                  }
-                  {
-                    <div data-s-cf547b76d="" className="views-admin-groups-view__panel-53">
-                      {
-                        <div data-s-cf547b76d="">
-                          {
-                            <label data-s-cf547b76d="" className="views-admin-groups-view__label-8">
-                              {ui.text($.t('admin.groups.accountFilters.oauthOnly'))}
-                            </label>
-                          }
-                          {
-                            <p data-s-cf547b76d="" className="views-admin-groups-view__description-13">
-                              {ui.text(
-                                $.editForm.require_oauth_only
-                                  ? $.t('admin.groups.accountFilters.oauthOnlyEnabled')
-                                  : $.t('admin.groups.accountFilters.disabled'),
-                              )}
-                            </p>
-                          }
-                        </div>
-                      }
-                      {
-                        <LiquidButton
-                          {...ui.props({
-                            'data-s-cf547b76d': '',
-                            variant: 'ghost',
-                            type: 'button',
-                            onClick: () => {
-                              $.editForm.require_oauth_only = !$.editForm.require_oauth_only
-                            },
-                            className: [
-                              'views-admin-groups-view__action-12',
-                              $.editForm.require_oauth_only
-                                ? 'views-admin-groups-view__action-27'
-                                : 'views-admin-groups-view__action-28',
-                            ],
-                          })}
-                        >
-                          {
-                            <span
-                              {...ui.dom({
-                                'data-s-cf547b76d': '',
-                                className: [
-                                  'views-admin-groups-view__text-24',
-                                  $.editForm.require_oauth_only ? 'toggle-thumb--on' : 'toggle-thumb--off',
-                                ],
-                              })}
-                            />
-                          }
-                        </LiquidButton>
-                      }
-                    </div>
-                  }
-                  {
-                    <div data-s-cf547b76d="" className="views-admin-groups-view__panel-53">
-                      {
-                        <div data-s-cf547b76d="">
-                          {
-                            <label data-s-cf547b76d="" className="views-admin-groups-view__label-8">
-                              {ui.text($.t('admin.groups.accountFilters.privacySetOnly'))}
-                            </label>
-                          }
-                          {
-                            <p data-s-cf547b76d="" className="views-admin-groups-view__description-13">
-                              {ui.text(
-                                $.editForm.require_privacy_set
-                                  ? $.t('admin.groups.accountFilters.privacySetOnlyEnabled')
-                                  : $.t('admin.groups.accountFilters.disabled'),
-                              )}
-                            </p>
-                          }
-                        </div>
-                      }
-                      {
-                        <LiquidButton
-                          {...ui.props({
-                            'data-s-cf547b76d': '',
-                            variant: 'ghost',
-                            type: 'button',
-                            onClick: () => {
-                              $.editForm.require_privacy_set = !$.editForm.require_privacy_set
-                            },
-                            className: [
-                              'views-admin-groups-view__action-12',
-                              $.editForm.require_privacy_set
-                                ? 'views-admin-groups-view__action-27'
-                                : 'views-admin-groups-view__action-28',
-                            ],
-                          })}
-                        >
-                          {
-                            <span
-                              {...ui.dom({
-                                'data-s-cf547b76d': '',
-                                className: [
-                                  'views-admin-groups-view__text-24',
-                                  $.editForm.require_privacy_set ? 'toggle-thumb--on' : 'toggle-thumb--off',
-                                ],
-                              })}
-                            />
-                          }
-                        </LiquidButton>
-                      }
-                    </div>
-                  }
-                </div>
-              }
             </form>
           ) : null}
         </BaseDialog>
@@ -6128,105 +3738,77 @@ export default ui.view('GroupsView', [], [], [], (ctx) => {
             onClose: $.closeSortModal,
             slots: {
               footer: () => (
-                <div data-s-cf547b76d="" className="views-admin-groups-view__panel-78">
-                  {
-                    <LiquidButton
-                      {...ui.props({
-                        'data-s-cf547b76d': '',
-                        variant: 'outline',
-                        onClick: $.closeSortModal,
-                        type: 'button',
-                        className: 'btn btn-secondary',
-                      })}
+                <div className="flex justify-end gap-2">
+                  <LiquidButton
+                    type="button"
+                    variant="outline"
+                    onClick={$.closeSortModal}
+                  >
+                    {ui.text($.t('common.cancel'))}
+                  </LiquidButton>
+                  <LiquidButton
+                    type="button"
+                    aria-busy={$.sortSubmitting}
+                    onClick={$.saveSortOrder}
+                    disabled={$.sortSubmitting}
+                  >
+                    <LoadingButtonContent
+                      loading={$.sortSubmitting}
+                      loadingText={$.t('common.saving')}
                     >
-                      {ui.text($.t('common.cancel'))}
-                    </LiquidButton>
-                  }
-                  {
-                    <LiquidButton
-                      {...ui.props({
-                        'data-s-cf547b76d': '',
-                        'aria-busy': $.sortSubmitting,
-                        onClick: $.saveSortOrder,
-                        disabled: $.sortSubmitting,
-                        className: 'btn btn-primary',
-                      })}
-                    >
-                      {
-                        <LoadingButtonContent
-                          {...ui.props({
-                            'data-s-cf547b76d': '',
-                            loading: $.sortSubmitting,
-                            loadingText: $.t('common.saving'),
-                          })}
-                        >
-                          {ui.text($.t('common.save'))}
-                        </LoadingButtonContent>
-                      }
-                    </LiquidButton>
-                  }
+                      {ui.text($.t('common.save'))}
+                    </LoadingButtonContent>
+                  </LiquidButton>
                 </div>
               ),
             },
           })}
         >
-          {
-            <div data-s-cf547b76d="" className="views-admin-groups-view__panel-80">
-              {
-                <p data-s-cf547b76d="" className="views-admin-groups-view__text-19">
-                  {ui.text($.t('admin.groups.sortOrderHint'))}
-                </p>
-              }
-              {
-                <SortableList
-                  {...ui.props({
-                    'data-s-cf547b76d': '',
-                    animation: 200,
-                    className: 'views-admin-groups-view__panel-45',
-                    modelValue: $.sortableGroups,
-                    onUpdateModelValue: ($next: any) => {
-                      $.sortableGroups = $next
-                    },
-                  })}
-                >
-                  {ui.list($.sortableGroups, (group) => (
-                    <div key={group.id} data-s-cf547b76d="" className="views-admin-groups-view__panel-81">
-                      {
-                        <div data-s-cf547b76d="" className="views-admin-groups-view__panel-82">
-                          {<Icon {...ui.props({ 'data-s-cf547b76d': '', name: 'menu', size: 'md' })} />}
-                        </div>
-                      }
-                      {
-                        <div data-s-cf547b76d="" className="views-admin-groups-view__panel-83">
-                          {
-                            <div data-s-cf547b76d="" className="views-admin-groups-view__text-2">
-                              {ui.text(group.name)}
-                            </div>
-                          }
-                        </div>
-                      }
-                      {
-                        <div data-s-cf547b76d="" className="views-admin-groups-view__panel-84">
-                          {'#'}
-                          {ui.text(group.id)}
-                        </div>
-                      }
+          <div className="groups-view__sort-body">
+            <p className="text-xs text-muted-foreground">
+              {ui.text($.t('admin.groups.sortOrderHint'))}
+            </p>
+            <SortableList
+              {...ui.props({
+                animation: 200,
+                className: 'groups-view__sort-list',
+                modelValue: $.sortableGroups,
+                onUpdateModelValue: ($next: any) => {
+                  $.sortableGroups = $next
+                },
+              })}
+            >
+              {ui.list($.sortableGroups, (group) => (
+                <div key={group.id} className="groups-view__sort-item">
+                  <Icon name="menu" size="sm" className="shrink-0 text-muted-foreground" />
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-sm font-medium text-foreground">
+                      {ui.text(group.name)}
                     </div>
-                  ))}
-                </SortableList>
-              }
-            </div>
-          }
+                    {group.description ? (
+                      <div className="truncate text-xs text-muted-foreground">
+                        {ui.text(group.description)}
+                      </div>
+                    ) : null}
+                  </div>
+                  <span className="shrink-0 font-mono text-xs text-muted-foreground">
+                    {'#'}
+                    {ui.text(group.id)}
+                  </span>
+                </div>
+              ))}
+            </SortableList>
+          </div>
         </BaseDialog>
       }
       {
-        <GroupLevelRatesModal
+        <GroupDynamicRatesModal
           {...ui.props({
             'data-s-cf547b76d': '',
-            show: $.showLevelRatesModal,
-            group: $.levelRatesGroup,
+            show: $.showDynamicRatesModal,
+            group: $.dynamicRatesGroup,
             onClose: () => {
-              $.showLevelRatesModal = false
+              $.showDynamicRatesModal = false
             },
             onSuccess: $.loadGroups,
           })}

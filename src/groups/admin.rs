@@ -498,7 +498,6 @@ impl Group {
         }
         let cfg: admin_config::Config =
             serde_json::from_str(self.admin_config.as_deref().ok_or(Error::Data)?)?;
-        cfg.validate()?;
         let forwarding: BTreeMap<String, String> =
             serde_json::from_str(self.model_forwarding.as_deref().ok_or(Error::Data)?)?;
         let mut v = self.base.operator_base()?;

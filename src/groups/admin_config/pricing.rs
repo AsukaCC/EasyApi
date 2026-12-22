@@ -1,6 +1,5 @@
 //! Group editor writes. Do not apply today's write rules when reading legacy prices.
 use super::{Error, Number, Pricing, Result, UnitPrices};
-use serde_json::Value;
 
 const INTERVALS: Error = Error::Policy("INVALID_PRICING_INTERVALS", "Invalid pricing intervals");
 
@@ -154,76 +153,6 @@ impl Pricing {
         }
         Ok(())
     }
-}
-
-pub(in crate::groups) fn normalize(raw: Value, platform: &str) -> Result<Value> {
-    let mut entries: Vec<Pricing> =
-        serde_json::from_value(raw).map_err(|_| Error::BadUpdate("Invalid model pricing"))?;
-    // ChannelModelPricing.UnmarshalJSON runs during binding, before any group rules.
-    for p in &entries {
-        if p.retired_effort {
-            return Err(Error::BadUpdate(
-                "Invalid request: max_reasoning_effort_multiplier is no longer supported; use reasoning_effort_multipliers",
-            ));
-        }
-        if !p.valid_efforts() {
-            return Err(Error::BadUpdate(
-                "Invalid request: reasoning_effort_multipliers must contain supported levels with positive finite values",
-            ));
-        }
-    }
-    let mut patterns = Vec::new();
-    for p in &mut entries {
-        p.id.clear();
-        p.channel_id.clear();
-        if p.time_pricing
-            .take()
-            .is_some_and(|t| t.periods.is_some_and(|v| !v.is_empty()))
-        {
-            return Err(Error::Policy(
-                "GROUP_MODEL_TIME_PRICING_UNSUPPORTED",
-                "Group model pricing does not support time pricing",
-            ));
-        }
-        if p.platform.trim().is_empty() {
-            p.platform = platform.to_owned();
-        }
-        let models = p
-            .models
-            .as_mut()
-            .filter(|m| !m.is_empty())
-            .ok_or(Error::Policy(
-                "GROUP_MODEL_PRICING_MODELS_REQUIRED",
-                "Each pricing entry requires at least one model",
-            ))?;
-        for model in models {
-            *model = model.trim().to_owned();
-            let prefix = model.strip_suffix('*');
-            let mut key = prefix.unwrap_or(model).trim().to_lowercase();
-            if key.starts_with("claude-") {
-                key = key.replace('.', "-");
-            }
-            patterns.push((p.platform.as_str(), key, prefix.is_some()));
-        }
-    }
-    // In lexical order a wildcard's first possible descendant is its neighbour.
-    patterns.sort_unstable();
-    if patterns
-        .windows(2)
-        .any(|w| w[0].0 == w[1].0 && (w[0].1 == w[1].1 || (w[0].2 && w[1].1.starts_with(&w[0].1))))
-    {
-        return Err(Error::Policy(
-            "MODEL_PATTERN_CONFLICT",
-            "Model patterns overlap within a platform",
-        ));
-    }
-    for p in &entries {
-        p.validate_intervals()?;
-    }
-    for p in &entries {
-        p.validate_prices()?;
-    }
-    Ok(serde_json::to_value(entries)?)
 }
 
 fn normalized(model: &str) -> String {

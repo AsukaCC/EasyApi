@@ -1,4 +1,4 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidBadge } from '@/components/liquid'
 import LoadingState from '@/components/common/LoadingState'
 import LoadingSpinner from '@/components/common/LoadingSpinner'
 import { ref, computed, watch, onMounted, onUnmounted } from '@/ui/state'
@@ -238,16 +238,13 @@ export default ui.view('UserApiKeysModal', ['show', 'user'], ['onClose'], ['show
                                     </span>
                                   }
                                   {
-                                    <span
-                                      {...ui.dom({
-                                        className: [
-                                          'components-admin-user-user-api-keys-modal__text-5 badge',
-                                          key.status === 'active' ? 'badge-success' : 'badge-danger',
-                                        ],
+                                    <LiquidBadge
+                                      {...ui.props({
+                                        size: 'sm', variant: key.status === 'active' ? 'success' : 'destructive', className: 'components-admin-user-user-api-keys-modal__text-5',
                                       })}
                                     >
                                       {ui.text(key.status)}
-                                    </span>
+                                    </LiquidBadge>
                                   }
                                 </div>
                               }

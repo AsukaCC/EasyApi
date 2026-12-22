@@ -82,6 +82,14 @@ impl Item {
         } else {
             item.tokens(&raw, index, now)?;
         }
+        item.copy(
+            &[("subscription_expires_at", &[
+                "/subscription_expires_at", "/subscriptionExpiresAt",
+                "/account/subscription_expires_at", "/account/subscriptionExpiresAt",
+                "/entitlement/expires_at",
+            ])],
+            &raw,
+        );
         if item.name.is_empty() {
             item.name = ["email", "chatgpt_account_id", "chatgpt_user_id"]
                 .iter()

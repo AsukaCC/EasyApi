@@ -1,4 +1,4 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidInput } from '@/components/liquid'
 import { ref } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import Icon from '@/components/icons/Icon'
@@ -117,7 +117,7 @@ export default ui.view(
               </span>
             ))}
             {
-              <input
+              <LiquidInput
                 {...ui.dom(
                   {
                     ref: ctx.attach('inputRef', inputRef),

@@ -8,6 +8,7 @@ type NavigationGuard = (
 
 const routerHarness = vi.hoisted(() => ({
   guard: null as NavigationGuard | null,
+  paths: [] as string[],
 }))
 
 const authStore = vi.hoisted(() => ({
@@ -34,13 +35,16 @@ const appStore = vi.hoisted(() => ({
 }))
 
 vi.mock('@/router/navigation', () => ({
-  createNavigation: vi.fn(() => ({
-    beforeEach: vi.fn((guard: NavigationGuard) => {
-      routerHarness.guard = guard
-    }),
-    afterEach: vi.fn(),
-    onError: vi.fn(),
-  })),
+  createNavigation: vi.fn((routes: { path: string }[]) => {
+    routerHarness.paths = routes.map(({ path }) => path)
+    return {
+      beforeEach: vi.fn((guard: NavigationGuard) => {
+        routerHarness.guard = guard
+      }),
+      afterEach: vi.fn(),
+      onError: vi.fn(),
+    }
+  }),
 }))
 
 vi.mock('@/stores/auth', () => ({
@@ -53,14 +57,6 @@ vi.mock('@/stores/app', () => ({
 
 vi.mock('@/stores/adminSettings', () => ({
   useAdminSettingsStore: () => ({ customMenuItems: [] }),
-}))
-
-vi.mock('@/stores/adminCompliance', () => ({
-  useAdminComplianceStore: () => ({
-    initialized: true,
-    fetchStatus: vi.fn(),
-    requireAcknowledgement: vi.fn(),
-  }),
 }))
 
 vi.mock('@/composables/useNavigationLoading', () => ({
@@ -112,6 +108,16 @@ describe('feature route guard', () => {
     await import('@/router')
   })
 
+  it('keeps unrelated routes when removing user and admin subscriptions', () => {
+    expect(routerHarness.paths).not.toContain('/subscriptions')
+    expect(routerHarness.paths).not.toContain('/admin/subscriptions')
+    expect(routerHarness.paths).not.toContain('/monitor')
+    expect(routerHarness.paths).toEqual(expect.arrayContaining([
+      '/admin/channels/monitor', '/admin/channels/monitor/settings', '/admin/channels/pricing',
+      '/purchase', '/affiliate',
+    ]))
+  })
+
   beforeEach(() => {
     authStore.isAuthenticated = true
     authStore.isAdmin = false
@@ -141,32 +147,9 @@ describe('feature route guard', () => {
     expect(next).toHaveBeenCalledWith()
   })
 
-  it('waits for public settings before rejecting a recharge-only subscription route', async () => {
-    const deferred = createDeferred<{ site_billing_mode: string }>()
-    appStore.fetchPublicSettings.mockImplementation(async () => {
-      const settings = await deferred.promise
-      appStore.cachedPublicSettings = settings
-      appStore.publicSettingsLoaded = true
-      return settings
-    })
-
-    const { navigation, next } = runGuard({ requiresSubscription: true }, '/subscriptions')
-
-    await vi.waitFor(() => expect(appStore.fetchPublicSettings).toHaveBeenCalledTimes(1))
-    expect(next).not.toHaveBeenCalled()
-
-    deferred.resolve({ site_billing_mode: 'recharge_only' })
-    await navigation
-    expect(next).toHaveBeenCalledOnce()
-    expect(next).toHaveBeenCalledWith('/dashboard')
-  })
-
   it.each([
     ['payment', { requiresPayment: true }, '/purchase'],
-    ['risk control', { requiresRiskControl: true }, '/admin/risk-control'],
-    ['subscription', { requiresSubscription: true }, '/subscriptions'],
   ])('does not treat a failed %s settings load as explicitly disabled', async (_name, meta, path) => {
-    authStore.isAdmin = meta.requiresRiskControl === true
     appStore.fetchPublicSettings.mockResolvedValue(null)
 
     const { navigation, next } = runGuard(meta, path)
@@ -179,15 +162,7 @@ describe('feature route guard', () => {
 
   it.each([
     ['payment', { requiresPayment: true }, { payment_enabled: false }, { path: '/feature-unavailable', query: { feature: 'payment' } }],
-    [
-      'risk control',
-      { requiresRiskControl: true },
-      { risk_control_enabled: false },
-      '/admin/settings/features',
-    ],
-    ['subscription', { requiresSubscription: true }, { site_billing_mode: 'recharge_only' }, '/dashboard'],
   ])('redirects when loaded settings explicitly disable %s', async (_name, meta, settings, target) => {
-    authStore.isAdmin = meta.requiresRiskControl === true
     appStore.cachedPublicSettings = settings
     appStore.publicSettingsLoaded = true
 
@@ -197,39 +172,5 @@ describe('feature route guard', () => {
     expect(appStore.fetchPublicSettings).not.toHaveBeenCalled()
     expect(next).toHaveBeenCalledOnce()
     expect(next).toHaveBeenCalledWith(target)
-  })
-})
-
-describe('subscription route guard (opt-out flag)', () => {
-  beforeEach(() => {
-    authStore.isAdmin = false
-    authStore.isSimpleMode = false
-    appStore.publicSettingsLoaded = true
-    appStore.fetchPublicSettings.mockReset()
-  })
-
-  it.each([
-    ['missing key', {}],
-    ['explicit true', { subscription_enabled: true }],
-    ['explicit combined mode', { site_billing_mode: 'recharge_and_subscription' }],
-    ['subscription-only mode', { site_billing_mode: 'subscription_only' }],
-  ])('lets /subscriptions through when the flag is %s', async (_name, settings) => {
-    appStore.cachedPublicSettings = settings
-
-    const { navigation, next } = runGuard({ requiresSubscription: true }, '/subscriptions')
-    await navigation
-
-    expect(next).toHaveBeenCalledOnce()
-    expect(next).toHaveBeenCalledWith()
-  })
-
-  it('sends admins to the admin dashboard when subscriptions are disabled', async () => {
-    authStore.isAdmin = true
-    appStore.cachedPublicSettings = { site_billing_mode: 'recharge_only' }
-
-    const { navigation, next } = runGuard({ requiresSubscription: true }, '/subscriptions')
-    await navigation
-
-    expect(next).toHaveBeenCalledWith('/admin/dashboard')
   })
 })

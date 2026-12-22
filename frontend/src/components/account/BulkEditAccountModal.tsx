@@ -1,4 +1,4 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidSwitch, LiquidInput, LiquidCheckboxField } from '@/components/liquid'
 import LoadingButtonContent from '@/components/common/LoadingButtonContent'
 import { ref, watch, computed } from '@/ui/state'
 import { useI18n } from '@/i18n'
@@ -10,8 +10,6 @@ import type {
   AccountPlatform,
   AccountType,
   OpenAICompactMode,
-  OpenAIEndpointCapability,
-  OpenAIResponsesMode,
 } from '@/types'
 import BaseDialog from '@/components/common/BaseDialog'
 import Select from '@/components/common/Select'
@@ -24,22 +22,9 @@ import {
   buildModelReasoningEffortsObject,
   getPresetMappingsByPlatform,
 } from '@/composables/useModelWhitelist'
-import HeaderOverrideEditor from '@/components/account/HeaderOverrideEditor'
-import {
-  buildHeaderOverridesObject,
-  isHeaderOverrideCapable,
-  validateHeaderOverrideRows,
-  HEADER_OVERRIDE_ENABLED_CREDENTIAL_KEY,
-  HEADER_OVERRIDES_CREDENTIAL_KEY,
-  type HeaderOverrideRow,
-} from '@/components/account/credentialsBuilder'
 import GrokBaseUrlPresets from '@/components/account/GrokBaseUrlPresets'
 import OpenAIResetCreditFields from './OpenAIResetCreditFields'
 import { resetCreditExtra, resetCreditOptions } from './openaiResetCredit'
-import {
-  isCustomOpenAIBaseUrl,
-  OPENAI_IGNORE_DEFAULT_SERVICE_TIER_DOWNGRADE_EXTRA_KEY as tierKey,
-} from './openaiServiceTierBilling'
 import Toggle from '@/components/common/Toggle'
 import OpenAIImageSizeTiersField from '@/components/account/OpenAIImageSizeTiersField'
 import {
@@ -113,6 +98,7 @@ export default ui.view(
     const targetPreviewCount = computed(() => props.target?.previewCount ?? props.accountIds.length)
     const targetSelectedPlatforms = computed(() => props.target?.selectedPlatforms ?? props.selectedPlatforms)
     const targetSelectedTypes = computed(() => props.target?.selectedTypes ?? props.selectedTypes)
+    const includesApiKey = computed(() => targetSelectedTypes.value.includes('apikey'))
     const modelRestrictionPlatform = computed<AccountPlatform | null>(() =>
       targetSelectedPlatforms.value.length === 1 ? targetSelectedPlatforms.value[0] : null,
     )
@@ -122,15 +108,6 @@ export default ui.view(
         targetSelectedPlatforms.value.length > 0 && targetSelectedPlatforms.value.every((p) => p === 'grok'),
     )
     const isMixedPlatform = computed(() => targetSelectedPlatforms.value.length > 1)
-
-    const allOpenAIPassthroughCapable = computed(() => {
-      return (
-        targetSelectedPlatforms.value.length === 1 &&
-        targetSelectedPlatforms.value[0] === 'openai' &&
-        targetSelectedTypes.value.length > 0 &&
-        targetSelectedTypes.value.every((t) => t === 'oauth' || t === 'setup-token' || t === 'apikey')
-      )
-    })
 
     const allOpenAIOAuth = computed(() => {
       return (
@@ -148,34 +125,6 @@ export default ui.view(
         targetSelectedPlatforms.value[0] === 'openai' &&
         targetSelectedTypes.value.length > 0 &&
         targetSelectedTypes.value.every((t) => t === 'oauth')
-      )
-    })
-
-    const allOpenAIAPIKey = computed(() => {
-      return (
-        targetSelectedPlatforms.value.length === 1 &&
-        targetSelectedPlatforms.value[0] === 'openai' &&
-        targetSelectedTypes.value.length > 0 &&
-        targetSelectedTypes.value.every((t) => t === 'apikey')
-      )
-    })
-
-    // 上游倍率自动探测已放宽到全部 API-key 平台：只要求所选类型全为 apikey，
-    // 平台不限（EasySub2api 上游可应答 /v1/easysub2api/billing）。
-    const allBillingProbeCapable = computed(() => {
-      return targetSelectedTypes.value.length > 0 && targetSelectedTypes.value.every((t) => t === 'apikey')
-    })
-
-    // 是否全部为 anthropic/openai 平台的 apikey 账号（请求头覆写仅在此条件下显示）
-    // 所选平台 × 所选类型的全组合均需具备覆写资格（实际选中账号是该组合的子集，
-    // 按交叉积判定偏保守但绝不放行不合资格的账号）
-    const allHeaderOverrideCapable = computed(() => {
-      return (
-        targetSelectedPlatforms.value.length > 0 &&
-        targetSelectedTypes.value.length > 0 &&
-        targetSelectedPlatforms.value.every((p) =>
-          targetSelectedTypes.value.every((ty) => isHeaderOverrideCapable(p, ty)),
-        )
       )
     })
 
@@ -216,7 +165,6 @@ export default ui.view(
     const enableModelRestriction = ref(false)
     const enableCustomErrorCodes = ref(false)
     const enableInterceptWarmup = ref(false)
-    const enableHeaderOverride = ref(false)
     const enableProxy = ref(false)
     const enableConcurrency = ref(false)
     const enableLoadFactor = ref(false)
@@ -228,11 +176,7 @@ export default ui.view(
     const enableOpenAIFlattenNamespaces = ref(false)
     const enableOpenAILongContextBilling = ref(false)
     const enableOpenAIImageSizeTiers = ref(false)
-    const enableOpenAIEndpointCapabilities = ref(false)
-    const enableOpenAIResponsesMode = ref(false)
     const enableOpenAIWSMode = ref(false)
-    const enableOpenAIAPIKeyWSMode = ref(false)
-    const enableUpstreamBillingAutoProbe = ref(false)
     const enableCodexCLIOnly = ref(false)
     const enableCodexCLIOnlyAppServer = ref(false)
     const enableOpenAICompactMode = ref(false)
@@ -251,8 +195,6 @@ export default ui.view(
     const selectedErrorCodes = ref<number[]>([])
     const customErrorCodeInput = ref<number | null>(null)
     const interceptWarmupRequests = ref(false)
-    const headerOverrideEnabled = ref(false)
-    const headerOverrideRows = ref<HeaderOverrideRow[]>([])
     const proxyId = ref<string | null>(null)
     const concurrency = ref(1)
     const loadFactor = ref<number | null>(null)
@@ -264,24 +206,13 @@ export default ui.view(
     // Codex namespace 工具摊平兼容开关（仅 OAuth），缺省关闭即原样保留
     const openaiFlattenNamespacesEnabled = ref(false)
     const resetOptions = ref(resetCreditOptions())
-    const ignoreDefaultTier = ref(false)
     const applyResetOptions = ref(false)
-    const applyTier = ref(false)
-    const canEditTier = computed(
-      () => allOpenAIAPIKey.value && (!enableBaseUrl.value || isCustomOpenAIBaseUrl(baseUrl.value)),
-    )
     const openAILongContextBillingEnabled = ref(false)
     const openAIImageSizeTiers = ref<OpenAIImageSizeTier[]>([...OPENAI_IMAGE_SIZE_TIERS])
-    const openAIEndpointCapabilities = ref<OpenAIEndpointCapability[]>(['chat_completions', 'embeddings'])
-    const openAIResponsesMode = ref<OpenAIResponsesMode>('auto')
     const openaiOAuthResponsesWebSocketV2Mode = ref<OpenAIWSMode>(OPENAI_WS_MODE_OFF)
-    const openaiAPIKeyResponsesWebSocketV2Mode = ref<OpenAIWSMode>(OPENAI_WS_MODE_OFF)
-    const upstreamBillingAutoProbeMode = ref<'enabled' | 'disabled'>('enabled')
     const codexCLIOnlyEnabled = ref(false)
     const codexCLIOnlyAppServerEnabled = ref(false)
-    const strictMode = ref(false)
     type CodexFingerprintMode = 'off' | 'device' | 'session' | 'full'
-    const applyStrictMode = ref(false)
     const enableCodexFingerprintMode = ref(false)
     const codexFingerprintMode = ref<CodexFingerprintMode>('off')
     const codexFingerprintModeOptions = computed(() => [
@@ -318,13 +249,9 @@ export default ui.view(
       { value: 'active', label: t('common.active') },
       { value: 'inactive', label: t('common.inactive') },
     ])
-    const upstreamBillingAutoProbeOptions = computed(() => [
-      { value: 'enabled', label: t('common.enabled') },
-      { value: 'disabled', label: t('common.disabled') },
-    ])
     const isOpenAIModelRestrictionDisabled = computed(
       () =>
-        allOpenAIPassthroughCapable.value && enableOpenAIPassthrough.value && openaiPassthroughEnabled.value,
+        allOpenAIOAuth.value && enableOpenAIPassthrough.value && openaiPassthroughEnabled.value,
     )
 
     const openAIWSModeOptions = computed(() => [
@@ -338,67 +265,8 @@ export default ui.view(
       { value: 'force_on', label: t('admin.accounts.openai.compactModeForceOn') },
       { value: 'force_off', label: t('admin.accounts.openai.compactModeForceOff') },
     ])
-    const openAIResponsesModeOptions = computed(() => [
-      { value: 'auto', label: t('admin.accounts.openai.responsesModeAuto') },
-      { value: 'force_responses', label: t('admin.accounts.openai.responsesModeForceResponses') },
-      {
-        value: 'force_chat_completions',
-        label: t('admin.accounts.openai.responsesModeForceChatCompletions'),
-      },
-    ])
-    const openAITextEndpointCapabilityLabel = computed(() => {
-      if (openAIResponsesMode.value === 'force_responses') {
-        return t('admin.accounts.openai.capabilityResponses')
-      }
-      if (openAIResponsesMode.value === 'force_chat_completions') {
-        return t('admin.accounts.openai.capabilityChatCompletions')
-      }
-      return t('admin.accounts.openai.capabilityTextAuto')
-    })
-    const openAIEndpointCapabilityOptions = computed<
-      Array<{ value: OpenAIEndpointCapability; label: string }>
-    >(() => [
-      { value: 'chat_completions', label: openAITextEndpointCapabilityLabel.value },
-      { value: 'embeddings', label: t('admin.accounts.openai.capabilityEmbeddings') },
-    ])
-    const openAITextGenerationCapabilityEnabled = computed(() =>
-      openAIEndpointCapabilities.value.includes('chat_completions'),
-    )
-    const openAIResponsesModeApplicable = computed(
-      () => !enableOpenAIEndpointCapabilities.value || openAITextGenerationCapabilityEnabled.value,
-    )
-
-    const normalizeOpenAIEndpointCapabilities = (values: OpenAIEndpointCapability[]) => {
-      const allowed: OpenAIEndpointCapability[] = ['chat_completions', 'embeddings']
-      const selected = allowed.filter((value) => values.includes(value))
-      return selected.length > 0 ? selected : allowed
-    }
-
-    const toggleOpenAIEndpointCapability = (capability: OpenAIEndpointCapability, event?: Event) => {
-      if (openAIEndpointCapabilities.value.includes(capability)) {
-        if (openAIEndpointCapabilities.value.length <= 1) {
-          const input = event?.target as HTMLInputElement | null
-          if (input) input.checked = true
-          return
-        }
-        openAIEndpointCapabilities.value = openAIEndpointCapabilities.value.filter(
-          (value) => value !== capability,
-        )
-        if (!openAITextGenerationCapabilityEnabled.value) {
-          openAIResponsesMode.value = 'auto'
-        }
-        return
-      }
-      openAIEndpointCapabilities.value = normalizeOpenAIEndpointCapabilities([
-        ...openAIEndpointCapabilities.value,
-        capability,
-      ])
-    }
     const openAIWSModeConcurrencyHintKey = computed(() =>
       resolveOpenAIWSModeConcurrencyHintKey(openaiOAuthResponsesWebSocketV2Mode.value),
-    )
-    const openAIAPIKeyWSModeConcurrencyHintKey = computed(() =>
-      resolveOpenAIWSModeConcurrencyHintKey(openaiAPIKeyResponsesWebSocketV2Mode.value),
     )
 
     // Model mapping helpers
@@ -517,9 +385,7 @@ export default ui.view(
       const credentials: Record<string, unknown> = {}
       let credentialsChanged = false
       const applyOpenAILongContextBilling =
-        enableOpenAILongContextBilling.value && allOpenAIPassthroughCapable.value
-      const applyOpenAIEndpointCapabilities = enableOpenAIEndpointCapabilities.value && allOpenAIAPIKey.value
-      const applyOpenAIResponsesMode = enableOpenAIResponsesMode.value && allOpenAIAPIKey.value
+        enableOpenAILongContextBilling.value && allOpenAIOAuth.value
       const ensureExtra = (): Record<string, unknown> => {
         if (!updates.extra) {
           updates.extra = {}
@@ -565,7 +431,7 @@ export default ui.view(
         }
       }
 
-      if (enableOpenAIPassthrough.value) {
+      if (allOpenAIOAuth.value && enableOpenAIPassthrough.value) {
         const extra = ensureExtra()
         extra.openai_passthrough = openaiPassthroughEnabled.value
         if (!openaiPassthroughEnabled.value) {
@@ -586,28 +452,10 @@ export default ui.view(
 
       if (applyResetOptions.value && allOpenAIOAuthOnly.value)
         Object.assign(ensureExtra(), resetCreditExtra(resetOptions.value))
-      if (applyTier.value && canEditTier.value) ensureExtra()[tierKey] = ignoreDefaultTier.value
-      if (enableOpenAIImageSizeTiers.value && allOpenAIPassthroughCapable.value) {
+      if (enableOpenAIImageSizeTiers.value && allOpenAIOAuth.value) {
         // extra 按 JSONB 合并写入，不限档位用空列表覆盖旧值。
         ensureExtra()[OPENAI_IMAGE_SIZE_TIERS_EXTRA_KEY] =
           openAIImageSizeTiersPayload(openAIImageSizeTiers.value) ?? []
-      }
-
-      if (applyOpenAIEndpointCapabilities) {
-        credentials.openai_capabilities =
-          openAIEndpointCapabilities.value.length === 2 ? null : [...openAIEndpointCapabilities.value]
-        credentialsChanged = true
-      }
-
-      if (
-        applyOpenAIResponsesMode ||
-        (applyOpenAIEndpointCapabilities && !openAITextGenerationCapabilityEnabled.value)
-      ) {
-        const extra = ensureExtra()
-        extra.openai_responses_mode =
-          !openAIResponsesModeApplicable.value || openAIResponsesMode.value === 'auto'
-            ? null
-            : openAIResponsesMode.value
       }
 
       if (enableModelRestriction.value && !isOpenAIModelRestrictionDisabled.value) {
@@ -622,7 +470,7 @@ export default ui.view(
         credentialsChanged = true
       }
 
-      if (enableCustomErrorCodes.value) {
+      if (!includesApiKey.value && enableCustomErrorCodes.value) {
         credentials.custom_error_codes_enabled = true
         credentials.custom_error_codes = [...selectedErrorCodes.value]
         credentialsChanged = true
@@ -633,33 +481,12 @@ export default ui.view(
         credentialsChanged = true
       }
 
-      if (enableHeaderOverride.value) {
-        // 后端使用 JSONB || merge 语义：关闭时显式写入 false + 空对象以清除旧配置
-        credentials[HEADER_OVERRIDE_ENABLED_CREDENTIAL_KEY] = headerOverrideEnabled.value
-        credentials[HEADER_OVERRIDES_CREDENTIAL_KEY] = headerOverrideEnabled.value
-          ? buildHeaderOverridesObject(headerOverrideRows.value)
-          : {}
-        credentialsChanged = true
-      }
-
-      if (enableOpenAIWSMode.value) {
+      if (allOpenAIOAuth.value && enableOpenAIWSMode.value) {
         const extra = ensureExtra()
         extra.openai_oauth_responses_websockets_v2_mode = openaiOAuthResponsesWebSocketV2Mode.value
         extra.openai_oauth_responses_websockets_v2_enabled = isOpenAIWSModeEnabled(
           openaiOAuthResponsesWebSocketV2Mode.value,
         )
-      }
-
-      if (enableOpenAIAPIKeyWSMode.value) {
-        const extra = ensureExtra()
-        extra.openai_apikey_responses_websockets_v2_mode = openaiAPIKeyResponsesWebSocketV2Mode.value
-        extra.openai_apikey_responses_websockets_v2_enabled = isOpenAIWSModeEnabled(
-          openaiAPIKeyResponsesWebSocketV2Mode.value,
-        )
-      }
-
-      if (enableUpstreamBillingAutoProbe.value) {
-        updates.upstream_billing_probe_enabled = upstreamBillingAutoProbeMode.value === 'enabled'
       }
 
       if (enableCodexCLIOnly.value) {
@@ -674,10 +501,6 @@ export default ui.view(
         extra.codex_cli_only_allow_app_server = codexCLIOnlyAppServerEnabled.value
       }
 
-      if (applyStrictMode.value && allOpenAIPassthroughCapable.value) {
-        ensureExtra().request_integrity_mode = strictMode.value ? 'enforce' : 'off'
-      }
-
       if (enableCodexFingerprintMode.value) {
         const extra = ensureExtra()
         // off = 默认值，清键即可；device/session/full 是显式 opt-in，必须落键（#5610）。
@@ -688,12 +511,12 @@ export default ui.view(
         }
       }
 
-      if (enableOpenAICompactMode.value) {
+      if (allOpenAIOAuth.value && enableOpenAICompactMode.value) {
         const extra = ensureExtra()
         extra.openai_compact_mode = openAICompactMode.value
       }
 
-      if (enableOpenAICompactModelMapping.value) {
+      if (allOpenAIOAuth.value && enableOpenAICompactModelMapping.value) {
         credentials.compact_model_mapping = buildOpenAICompactModelMapping() ?? {}
         credentialsChanged = true
       }
@@ -744,18 +567,14 @@ export default ui.view(
 
       const hasAnyFieldEnabled =
         enableBaseUrl.value ||
-        enableOpenAIPassthrough.value ||
+        (allOpenAIOAuth.value && enableOpenAIPassthrough.value) ||
         enableOpenAIFlattenNamespaces.value ||
-        (enableOpenAILongContextBilling.value && allOpenAIPassthroughCapable.value) ||
+        (enableOpenAILongContextBilling.value && allOpenAIOAuth.value) ||
         (applyResetOptions.value && allOpenAIOAuthOnly.value) ||
-        (applyTier.value && canEditTier.value) ||
-        (enableOpenAIImageSizeTiers.value && allOpenAIPassthroughCapable.value) ||
-        (enableOpenAIEndpointCapabilities.value && allOpenAIAPIKey.value) ||
-        (enableOpenAIResponsesMode.value && allOpenAIAPIKey.value) ||
+        (enableOpenAIImageSizeTiers.value && allOpenAIOAuth.value) ||
         enableModelRestriction.value ||
-        enableCustomErrorCodes.value ||
+        (!includesApiKey.value && enableCustomErrorCodes.value) ||
         enableInterceptWarmup.value ||
-        enableHeaderOverride.value ||
         enableProxy.value ||
         enableConcurrency.value ||
         enableLoadFactor.value ||
@@ -763,15 +582,12 @@ export default ui.view(
         enableRateMultiplier.value ||
         enableStatus.value ||
         enableGroups.value ||
-        enableOpenAIWSMode.value ||
-        enableOpenAIAPIKeyWSMode.value ||
-        enableUpstreamBillingAutoProbe.value ||
+        (allOpenAIOAuth.value && enableOpenAIWSMode.value) ||
         enableCodexCLIOnly.value ||
         enableCodexCLIOnlyAppServer.value ||
-        (applyStrictMode.value && allOpenAIPassthroughCapable.value) ||
         enableCodexFingerprintMode.value ||
-        enableOpenAICompactMode.value ||
-        enableOpenAICompactModelMapping.value ||
+        (allOpenAIOAuth.value && enableOpenAICompactMode.value) ||
+        (allOpenAIOAuth.value && enableOpenAICompactModelMapping.value) ||
         enableRpmLimit.value ||
         userMsgQueueMode.value !== null
 
@@ -786,20 +602,6 @@ export default ui.view(
         const trimmedBaseUrl = baseUrl.value.trim()
         if (trimmedBaseUrl && !/^https?:\/\//i.test(trimmedBaseUrl)) {
           appStore.showError(t('admin.accounts.grokCustomBaseUrl.invalid'))
-          return
-        }
-      }
-
-      if (enableHeaderOverride.value && headerOverrideEnabled.value) {
-        // 批量保存对 header_overrides 是整键替换：开启但没有任何有效行会把所选账号的
-        // 既有覆写配置静默清空，必须显式拦截（清空请走关闭开关的路径，有专门提示）
-        if (!headerOverrideRows.value.some((row) => row.name.trim())) {
-          appStore.showError(t('admin.accounts.headerOverride.bulkEmptyRows'))
-          return
-        }
-        const headerError = validateHeaderOverrideRows(headerOverrideRows.value)
-        if (headerError) {
-          appStore.showError(t(`admin.accounts.headerOverride.${headerError}`))
           return
         }
       }
@@ -881,7 +683,6 @@ export default ui.view(
           enableModelRestriction.value = false
           enableCustomErrorCodes.value = false
           enableInterceptWarmup.value = false
-          enableHeaderOverride.value = false
           enableProxy.value = false
           enableConcurrency.value = false
           enableLoadFactor.value = false
@@ -894,18 +695,10 @@ export default ui.view(
           enableOpenAILongContextBilling.value = false
           applyResetOptions.value = false
           resetOptions.value = resetCreditOptions()
-          applyTier.value = false
-          ignoreDefaultTier.value = false
           enableOpenAIImageSizeTiers.value = false
-          enableOpenAIEndpointCapabilities.value = false
-          enableOpenAIResponsesMode.value = false
           enableOpenAIWSMode.value = false
-          enableOpenAIAPIKeyWSMode.value = false
-          enableUpstreamBillingAutoProbe.value = false
           enableCodexCLIOnly.value = false
           enableCodexCLIOnlyAppServer.value = false
-          applyStrictMode.value = false
-          strictMode.value = false
           enableCodexFingerprintMode.value = false
           codexFingerprintMode.value = 'off'
           enableOpenAICompactMode.value = false
@@ -918,16 +711,12 @@ export default ui.view(
           openaiFlattenNamespacesEnabled.value = false
           openAILongContextBillingEnabled.value = false
           openAIImageSizeTiers.value = [...OPENAI_IMAGE_SIZE_TIERS]
-          openAIEndpointCapabilities.value = ['chat_completions', 'embeddings']
-          openAIResponsesMode.value = 'auto'
           modelRestrictionMode.value = 'whitelist'
           allowedModels.value = []
           modelMappings.value = []
           selectedErrorCodes.value = []
           customErrorCodeInput.value = null
           interceptWarmupRequests.value = false
-          headerOverrideEnabled.value = false
-          headerOverrideRows.value = []
           proxyId.value = null
           concurrency.value = 1
           loadFactor.value = null
@@ -936,8 +725,6 @@ export default ui.view(
           status.value = 'active'
           groupIds.value = []
           openaiOAuthResponsesWebSocketV2Mode.value = OPENAI_WS_MODE_OFF
-          openaiAPIKeyResponsesWebSocketV2Mode.value = OPENAI_WS_MODE_OFF
-          upstreamBillingAutoProbeMode.value = 'enabled'
           codexCLIOnlyEnabled.value = false
           codexCLIOnlyAppServerEnabled.value = false
           openAICompactMode.value = 'auto'
@@ -963,12 +750,9 @@ export default ui.view(
       applyResetOptions,
       resetOptions,
       allOpenAIOAuthOnly,
-      applyTier,
-      ignoreDefaultTier,
-      canEditTier,
+      includesApiKey,
       enableOpenAIPassthrough,
       openaiPassthroughEnabled,
-      allOpenAIPassthroughCapable,
       enableOpenAIFlattenNamespaces,
       openaiFlattenNamespacesEnabled,
       enableOpenAILongContextBilling,
@@ -1000,10 +784,6 @@ export default ui.view(
       removeErrorCode,
       enableInterceptWarmup,
       interceptWarmupRequests,
-      enableHeaderOverride,
-      headerOverrideEnabled,
-      headerOverrideRows,
-      allHeaderOverrideCapable,
       enableProxy,
       proxyId,
       enableConcurrency,
@@ -1026,28 +806,9 @@ export default ui.view(
       codexCLIOnlyEnabled,
       enableCodexCLIOnlyAppServer,
       codexCLIOnlyAppServerEnabled,
-      applyStrictMode,
-      strictMode,
       enableCodexFingerprintMode,
       codexFingerprintModeOptions,
       codexFingerprintMode,
-      enableUpstreamBillingAutoProbe,
-      upstreamBillingAutoProbeOptions,
-      upstreamBillingAutoProbeMode,
-      allBillingProbeCapable,
-      enableOpenAIEndpointCapabilities,
-      openAIEndpointCapabilityOptions,
-      openAIEndpointCapabilities,
-      toggleOpenAIEndpointCapability,
-      allOpenAIAPIKey,
-      enableOpenAIResponsesMode,
-      openAIResponsesModeApplicable,
-      openAIResponsesModeOptions,
-      openAIResponsesMode,
-      openAITextGenerationCapabilityEnabled,
-      enableOpenAIAPIKeyWSMode,
-      openAIAPIKeyWSModeConcurrencyHintKey,
-      openaiAPIKeyResponsesWebSocketV2Mode,
       enableOpenAICompactMode,
       openAICompactModeOptions,
       openAICompactMode,
@@ -1081,7 +842,7 @@ export default ui.view(
                     {...ui.props({
                       variant: 'outline',
                       type: 'button',
-                      className: 'btn btn-secondary',
+                      className: '',
                       onClick: $.handleClose,
                     })}
                   >
@@ -1089,13 +850,13 @@ export default ui.view(
                   </LiquidButton>
                 }
                 {
-                  <button
-                    {...ui.dom({
+                  <LiquidButton
+                    {...ui.props({
                       'aria-busy': $.submitting,
                       type: 'submit',
                       form: 'bulk-edit-account-form',
                       disabled: $.submitting,
-                      className: 'btn btn-primary',
+                      className: '',
                     })}
                   >
                     {
@@ -1108,7 +869,7 @@ export default ui.view(
                         {ui.text($.t('admin.accounts.bulkEdit.submit'))}
                       </LoadingButtonContent>
                     }
-                  </button>
+                  </LiquidButton>
                 }
               </div>
             ),
@@ -1217,46 +978,7 @@ export default ui.view(
                 ) : null}
               </div>
             ) : null}
-            {$.canEditTier ? (
-              <div className="mb-4 grid gap-2">
-                {
-                  <label className="flex items-center gap-2">
-                    {
-                      <Toggle
-                        {...ui.props({
-                          modelValue: $.applyTier,
-                          onUpdateModelValue: ($next: any) => {
-                            $.applyTier = $next
-                          },
-                        })}
-                      />
-                    }
-                    {ui.text($.t('admin.accounts.openai.bulkDefaultTier'))}
-                  </label>
-                }
-                {$.applyTier ? (
-                  <label className="flex items-center gap-2">
-                    {
-                      <Toggle
-                        {...ui.props({
-                          modelValue: $.ignoreDefaultTier,
-                          onUpdateModelValue: ($next: any) => {
-                            $.ignoreDefaultTier = $next
-                          },
-                        })}
-                      />
-                    }
-                    {ui.text($.t('admin.accounts.openai.ignoreDefaultTier'))}
-                  </label>
-                ) : null}
-                {
-                  <p className="text-sm text-muted-foreground">
-                    {ui.text($.t('admin.accounts.openai.ignoreDefaultTierDesc'))}
-                  </p>
-                }
-              </div>
-            ) : null}
-            {$.allOpenAIPassthroughCapable ? (
+            {$.allOpenAIOAuth ? (
               <div className="components-account-bulk-edit-account-modal__panel-3">
                 {
                   <div className="components-account-bulk-edit-account-modal__panel-4">
@@ -1279,8 +1001,8 @@ export default ui.view(
                       </div>
                     }
                     {
-                      <input
-                        {...ui.dom(
+                      <LiquidCheckboxField
+                        {...ui.props(
                           {
                             id: 'bulk-edit-openai-passthrough-enabled',
                             type: 'checkbox',
@@ -1313,35 +1035,11 @@ export default ui.view(
                     })}
                   >
                     {
-                      <LiquidButton
-                        {...ui.props({
-                          variant: 'ghost',
-                          id: 'bulk-edit-openai-passthrough-toggle',
-                          type: 'button',
-                          className: [
-                            'components-account-bulk-edit-account-modal__action-5',
-                            $.openaiPassthroughEnabled
-                              ? 'components-account-bulk-edit-account-modal__action-6'
-                              : 'components-account-bulk-edit-account-modal__action-7',
-                          ],
-                          onClick: () => {
-                            $.openaiPassthroughEnabled = !$.openaiPassthroughEnabled
-                          },
-                        })}
-                      >
-                        {
-                          <span
-                            {...ui.dom({
-                              className: [
-                                'components-account-bulk-edit-account-modal__text-6',
-                                $.openaiPassthroughEnabled
-                                  ? 'toggle-thumb--on'
-                                  : 'components-account-bulk-edit-account-modal__text-7',
-                              ],
-                            })}
-                          />
-                        }
-                      </LiquidButton>
+                      <LiquidSwitch
+                        id={'bulk-edit-openai-passthrough-toggle'}
+                        checked={Boolean($.openaiPassthroughEnabled)}
+                        onCheckedChange={(checked) => { $.openaiPassthroughEnabled = checked }}
+                      />
                     }
                   </div>
                 }
@@ -1370,8 +1068,8 @@ export default ui.view(
                       </div>
                     }
                     {
-                      <input
-                        {...ui.dom(
+                      <LiquidCheckboxField
+                        {...ui.props(
                           {
                             id: 'bulk-edit-openai-flatten-namespaces-enabled',
                             type: 'checkbox',
@@ -1405,41 +1103,17 @@ export default ui.view(
                     })}
                   >
                     {
-                      <LiquidButton
-                        {...ui.props({
-                          variant: 'ghost',
-                          id: 'bulk-edit-openai-flatten-namespaces-toggle',
-                          type: 'button',
-                          className: [
-                            'components-account-bulk-edit-account-modal__action-5',
-                            $.openaiFlattenNamespacesEnabled
-                              ? 'components-account-bulk-edit-account-modal__action-6'
-                              : 'components-account-bulk-edit-account-modal__action-7',
-                          ],
-                          onClick: () => {
-                            $.openaiFlattenNamespacesEnabled = !$.openaiFlattenNamespacesEnabled
-                          },
-                        })}
-                      >
-                        {
-                          <span
-                            {...ui.dom({
-                              className: [
-                                'components-account-bulk-edit-account-modal__text-6',
-                                $.openaiFlattenNamespacesEnabled
-                                  ? 'toggle-thumb--on'
-                                  : 'components-account-bulk-edit-account-modal__text-7',
-                              ],
-                            })}
-                          />
-                        }
-                      </LiquidButton>
+                      <LiquidSwitch
+                        id={'bulk-edit-openai-flatten-namespaces-toggle'}
+                        checked={Boolean($.openaiFlattenNamespacesEnabled)}
+                        onCheckedChange={(checked) => { $.openaiFlattenNamespacesEnabled = checked }}
+                      />
                     }
                   </div>
                 }
               </div>
             ) : null}
-            {$.allOpenAIPassthroughCapable ? (
+            {$.allOpenAIOAuth ? (
               <div className="components-account-bulk-edit-account-modal__panel-3">
                 {
                   <div className="components-account-bulk-edit-account-modal__panel-6">
@@ -1462,8 +1136,8 @@ export default ui.view(
                       </div>
                     }
                     {
-                      <input
-                        {...ui.dom(
+                      <LiquidCheckboxField
+                        {...ui.props(
                           {
                             id: 'bulk-edit-openai-long-context-billing-enabled',
                             type: 'checkbox',
@@ -1497,37 +1171,12 @@ export default ui.view(
                     })}
                   >
                     {
-                      <button
-                        {...ui.dom({
-                          type: 'button',
-                          'data-testid': 'bulk-edit-openai-long-context-billing-toggle',
-                          role: 'switch',
-                          disabled: !$.enableOpenAILongContextBilling,
-                          'aria-checked': $.openAILongContextBillingEnabled,
-                          className: [
-                            'components-account-bulk-edit-account-modal__action-5',
-                            $.openAILongContextBillingEnabled
-                              ? 'components-account-bulk-edit-account-modal__action-6'
-                              : 'components-account-bulk-edit-account-modal__action-7',
-                          ],
-                          onClick: () => {
-                            $.openAILongContextBillingEnabled = !$.openAILongContextBillingEnabled
-                          },
-                        })}
-                      >
-                        {
-                          <span
-                            {...ui.dom({
-                              className: [
-                                'components-account-bulk-edit-account-modal__text-6',
-                                $.openAILongContextBillingEnabled
-                                  ? 'toggle-thumb--on'
-                                  : 'components-account-bulk-edit-account-modal__text-7',
-                              ],
-                            })}
-                          />
-                        }
-                      </button>
+                      <LiquidSwitch
+                        data-testid={'bulk-edit-openai-long-context-billing-toggle'}
+                        disabled={!$.enableOpenAILongContextBilling}
+                        checked={Boolean($.openAILongContextBillingEnabled)}
+                        onCheckedChange={(checked) => { $.openAILongContextBillingEnabled = checked }}
+                      />
                     }
                   </div>
                 }
@@ -1541,7 +1190,7 @@ export default ui.view(
                 }
               </div>
             ) : null}
-            {$.allOpenAIPassthroughCapable ? (
+            {$.allOpenAIOAuth ? (
               <div className="border-t border-gray-200 pt-4 dark:border-dark-600">
                 {
                   <div className="mb-3 flex items-center justify-between gap-4">
@@ -1555,8 +1204,8 @@ export default ui.view(
                       </label>
                     }
                     {
-                      <input
-                        {...ui.dom(
+                      <LiquidCheckboxField
+                        {...ui.props(
                           {
                             id: 'bulk-edit-openai-image-size-tiers-enabled',
                             'data-testid': 'bulk-edit-openai-image-size-tiers-enabled',
@@ -1619,8 +1268,8 @@ export default ui.view(
                       </label>
                     }
                     {
-                      <input
-                        {...ui.dom(
+                      <LiquidCheckboxField
+                        {...ui.props(
                           {
                             id: 'bulk-edit-base-url-enabled',
                             type: 'checkbox',
@@ -1643,7 +1292,7 @@ export default ui.view(
                   </div>
                 }
                 {
-                  <input
+                  <LiquidInput
                     {...ui.dom(
                       {
                         id: 'bulk-edit-base-url',
@@ -1697,8 +1346,8 @@ export default ui.view(
                       </label>
                     }
                     {
-                      <input
-                        {...ui.dom(
+                      <LiquidCheckboxField
+                        {...ui.props(
                           {
                             id: 'bulk-edit-model-restriction-enabled',
                             type: 'checkbox',
@@ -1861,7 +1510,7 @@ export default ui.view(
                                   modelValue: $.allowedModels,
                                   platforms: $.targetSelectedPlatforms,
                                   accountId: ctx.props.upstreamAccountId,
-                                  accountType: ctx.props.upstreamAccountType,
+                                  accountType: $.includesApiKey ? 'apikey' : ctx.props.upstreamAccountType,
                                   syncPlatform: ctx.props.upstreamAccountPlatform,
                                   onUpdateModelValue: $.handleAllowedModelsUpdate,
                                   onUpstreamSynced: $.handleUpstreamModelsSynced,
@@ -1919,7 +1568,7 @@ export default ui.view(
                                     className="components-account-bulk-edit-account-modal__panel-13"
                                   >
                                     {
-                                      <input
+                                      <LiquidInput
                                         {...ui.dom(
                                           {
                                             type: 'text',
@@ -1960,7 +1609,7 @@ export default ui.view(
                                       </svg>
                                     }
                                     {
-                                      <input
+                                      <LiquidInput
                                         {...ui.dom(
                                           {
                                             type: 'text',
@@ -2095,7 +1744,7 @@ export default ui.view(
                 }
               </div>
             }
-            {
+            {!$.includesApiKey && (
               <div className="components-account-bulk-edit-account-modal__panel-3">
                 {
                   <div className="components-account-bulk-edit-account-modal__panel-4">
@@ -2118,8 +1767,8 @@ export default ui.view(
                       </div>
                     }
                     {
-                      <input
-                        {...ui.dom(
+                      <LiquidCheckboxField
+                        {...ui.props(
                           {
                             id: 'bulk-edit-custom-error-codes-enabled',
                             type: 'checkbox',
@@ -2192,7 +1841,7 @@ export default ui.view(
                     {
                       <div className="components-account-bulk-edit-account-modal__panel-13">
                         {
-                          <input
+                          <LiquidInput
                             {...ui.dom(
                               {
                                 id: 'bulk-edit-custom-error-code-input',
@@ -2223,7 +1872,7 @@ export default ui.view(
                               variant: 'outline',
                               type: 'button',
                               className:
-                                'components-account-bulk-edit-account-modal__action-3 btn btn-secondary',
+                                'components-account-bulk-edit-account-modal__action-3',
                               onClick: $.addCustomErrorCode,
                             })}
                           >
@@ -2293,7 +1942,7 @@ export default ui.view(
                   </div>
                 ) : null}
               </div>
-            }
+            )}
             {
               <div className="components-account-bulk-edit-account-modal__panel-3">
                 {
@@ -2317,8 +1966,8 @@ export default ui.view(
                       </div>
                     }
                     {
-                      <input
-                        {...ui.dom(
+                      <LiquidCheckboxField
+                        {...ui.props(
                           {
                             id: 'bulk-edit-intercept-warmup-enabled',
                             type: 'checkbox',
@@ -2346,166 +1995,15 @@ export default ui.view(
                     className="components-account-bulk-edit-account-modal__panel-18"
                   >
                     {
-                      <LiquidButton
-                        {...ui.props({
-                          variant: 'ghost',
-                          type: 'button',
-                          className: [
-                            'components-account-bulk-edit-account-modal__action-5',
-                            $.interceptWarmupRequests
-                              ? 'components-account-bulk-edit-account-modal__action-6'
-                              : 'components-account-bulk-edit-account-modal__action-7',
-                          ],
-                          onClick: () => {
-                            $.interceptWarmupRequests = !$.interceptWarmupRequests
-                          },
-                        })}
-                      >
-                        {
-                          <span
-                            {...ui.dom({
-                              className: [
-                                'components-account-bulk-edit-account-modal__text-6',
-                                $.interceptWarmupRequests
-                                  ? 'toggle-thumb--on'
-                                  : 'components-account-bulk-edit-account-modal__text-7',
-                              ],
-                            })}
-                          />
-                        }
-                      </LiquidButton>
+                      <LiquidSwitch
+                        checked={Boolean($.interceptWarmupRequests)}
+                        onCheckedChange={(checked) => { $.interceptWarmupRequests = checked }}
+                      />
                     }
                   </div>
                 ) : null}
               </div>
             }
-            {$.allHeaderOverrideCapable ? (
-              <div className="components-account-bulk-edit-account-modal__panel-3">
-                {
-                  <div className="components-account-bulk-edit-account-modal__panel-17">
-                    {
-                      <div className="components-account-bulk-edit-account-modal__panel-5">
-                        {
-                          <label
-                            id="bulk-edit-header-override-label"
-                            className="components-account-bulk-edit-account-modal__label input-label"
-                            htmlFor="bulk-edit-header-override-enabled"
-                          >
-                            {ui.text($.t('admin.accounts.headerOverride.title'))}
-                          </label>
-                        }
-                        {
-                          <p className="components-account-bulk-edit-account-modal__description-3">
-                            {ui.text($.t('admin.accounts.headerOverride.hint'))}
-                          </p>
-                        }
-                      </div>
-                    }
-                    {
-                      <input
-                        {...ui.dom(
-                          {
-                            id: 'bulk-edit-header-override-enabled',
-                            type: 'checkbox',
-                            'aria-controls': 'bulk-edit-header-override-body',
-                            className: 'components-account-bulk-edit-account-modal__field',
-                          },
-                          ui.control(
-                            'input',
-                            'checkbox',
-                            $.enableHeaderOverride,
-                            ($next: any) => {
-                              $.enableHeaderOverride = $next
-                            },
-                            [],
-                            undefined,
-                          ),
-                        )}
-                      />
-                    }
-                  </div>
-                }
-                {$.enableHeaderOverride ? (
-                  <div
-                    id="bulk-edit-header-override-body"
-                    className="components-account-bulk-edit-account-modal__panel-19"
-                  >
-                    {
-                      <LiquidButton
-                        {...ui.props({
-                          variant: 'ghost',
-                          type: 'button',
-                          className: [
-                            'components-account-bulk-edit-account-modal__action-5',
-                            $.headerOverrideEnabled
-                              ? 'components-account-bulk-edit-account-modal__action-6'
-                              : 'components-account-bulk-edit-account-modal__action-7',
-                          ],
-                          onClick: () => {
-                            $.headerOverrideEnabled = !$.headerOverrideEnabled
-                          },
-                        })}
-                      >
-                        {
-                          <span
-                            {...ui.dom({
-                              className: [
-                                'components-account-bulk-edit-account-modal__text-6',
-                                $.headerOverrideEnabled
-                                  ? 'toggle-thumb--on'
-                                  : 'components-account-bulk-edit-account-modal__text-7',
-                              ],
-                            })}
-                          />
-                        }
-                      </LiquidButton>
-                    }
-                    {$.headerOverrideEnabled ? (
-                      <div className="components-account-bulk-edit-account-modal__panel-15">
-                        {
-                          <div className="components-account-bulk-edit-account-modal__panel-20">
-                            {
-                              <p className="components-account-bulk-edit-account-modal__description-6">
-                                {
-                                  <Icon
-                                    {...ui.props({
-                                      name: 'exclamationCircle',
-                                      size: 'sm',
-                                      className: 'components-account-bulk-edit-account-modal__icon-6',
-                                      strokeWidth: 2,
-                                    })}
-                                  />
-                                }{' '}
-                                {ui.text($.t('admin.accounts.headerOverride.info'))}
-                              </p>
-                            }
-                          </div>
-                        }
-                        {
-                          <p className="components-account-bulk-edit-account-modal__description-9">
-                            {ui.text($.t('admin.accounts.headerOverride.bulkReplaceHint'))}
-                          </p>
-                        }
-                        {
-                          <HeaderOverrideEditor
-                            {...ui.props({
-                              rows: $.headerOverrideRows,
-                              onUpdateRows: ($event: any) => {
-                                $.headerOverrideRows = $event
-                              },
-                            })}
-                          />
-                        }
-                      </div>
-                    ) : (
-                      <p className="components-account-bulk-edit-account-modal__description-7">
-                        {ui.text($.t('admin.accounts.headerOverride.bulkDisableHint'))}
-                      </p>
-                    )}
-                  </div>
-                ) : null}
-              </div>
-            ) : null}
             {
               <div className="components-account-bulk-edit-account-modal__panel-3">
                 {
@@ -2520,8 +2018,8 @@ export default ui.view(
                       </label>
                     }
                     {
-                      <input
-                        {...ui.dom(
+                      <LiquidCheckboxField
+                        {...ui.props(
                           {
                             id: 'bulk-edit-proxy-enabled',
                             type: 'checkbox',
@@ -2582,8 +2080,8 @@ export default ui.view(
                           </label>
                         }
                         {
-                          <input
-                            {...ui.dom(
+                          <LiquidCheckboxField
+                            {...ui.props(
                               {
                                 id: 'bulk-edit-concurrency-enabled',
                                 type: 'checkbox',
@@ -2606,7 +2104,7 @@ export default ui.view(
                       </div>
                     }
                     {
-                      <input
+                      <LiquidInput
                         {...ui.dom(
                           {
                             id: 'bulk-edit-concurrency',
@@ -2651,8 +2149,8 @@ export default ui.view(
                           </label>
                         }
                         {
-                          <input
-                            {...ui.dom(
+                          <LiquidCheckboxField
+                            {...ui.props(
                               {
                                 id: 'bulk-edit-load-factor-enabled',
                                 type: 'checkbox',
@@ -2675,7 +2173,7 @@ export default ui.view(
                       </div>
                     }
                     {
-                      <input
+                      <LiquidInput
                         {...ui.dom(
                           {
                             id: 'bulk-edit-load-factor',
@@ -2721,8 +2219,8 @@ export default ui.view(
                           </label>
                         }
                         {
-                          <input
-                            {...ui.dom(
+                          <LiquidCheckboxField
+                            {...ui.props(
                               {
                                 id: 'bulk-edit-priority-enabled',
                                 type: 'checkbox',
@@ -2745,7 +2243,7 @@ export default ui.view(
                       </div>
                     }
                     {
-                      <input
+                      <LiquidInput
                         {...ui.dom(
                           {
                             id: 'bulk-edit-priority',
@@ -2787,8 +2285,8 @@ export default ui.view(
                           </label>
                         }
                         {
-                          <input
-                            {...ui.dom(
+                          <LiquidCheckboxField
+                            {...ui.props(
                               {
                                 id: 'bulk-edit-rate-multiplier-enabled',
                                 type: 'checkbox',
@@ -2811,7 +2309,7 @@ export default ui.view(
                       </div>
                     }
                     {
-                      <input
+                      <LiquidInput
                         {...ui.dom(
                           {
                             id: 'bulk-edit-rate-multiplier',
@@ -2875,8 +2373,8 @@ export default ui.view(
                       </label>
                     }
                     {
-                      <input
-                        {...ui.dom(
+                      <LiquidCheckboxField
+                        {...ui.props(
                           {
                             id: 'bulk-edit-status-enabled',
                             type: 'checkbox',
@@ -2935,8 +2433,8 @@ export default ui.view(
                       </label>
                     }
                     {
-                      <input
-                        {...ui.dom(
+                      <LiquidCheckboxField
+                        {...ui.props(
                           {
                             id: 'bulk-edit-openai-ws-mode-enabled',
                             type: 'checkbox',
@@ -3007,8 +2505,8 @@ export default ui.view(
                       </label>
                     }
                     {
-                      <input
-                        {...ui.dom(
+                      <LiquidCheckboxField
+                        {...ui.props(
                           {
                             id: 'bulk-edit-openai-codex-cli-only-enabled',
                             type: 'checkbox',
@@ -3044,35 +2542,11 @@ export default ui.view(
                       </p>
                     }
                     {
-                      <LiquidButton
-                        {...ui.props({
-                          variant: 'ghost',
-                          id: 'bulk-edit-openai-codex-cli-only-toggle',
-                          type: 'button',
-                          className: [
-                            'components-account-bulk-edit-account-modal__action-5',
-                            $.codexCLIOnlyEnabled
-                              ? 'components-account-bulk-edit-account-modal__action-6'
-                              : 'components-account-bulk-edit-account-modal__action-7',
-                          ],
-                          onClick: () => {
-                            $.codexCLIOnlyEnabled = !$.codexCLIOnlyEnabled
-                          },
-                        })}
-                      >
-                        {
-                          <span
-                            {...ui.dom({
-                              className: [
-                                'components-account-bulk-edit-account-modal__text-6',
-                                $.codexCLIOnlyEnabled
-                                  ? 'toggle-thumb--on'
-                                  : 'components-account-bulk-edit-account-modal__text-7',
-                              ],
-                            })}
-                          />
-                        }
-                      </LiquidButton>
+                      <LiquidSwitch
+                        id={'bulk-edit-openai-codex-cli-only-toggle'}
+                        checked={Boolean($.codexCLIOnlyEnabled)}
+                        onCheckedChange={(checked) => { $.codexCLIOnlyEnabled = checked }}
+                      />
                     }
                   </div>
                 }
@@ -3092,8 +2566,8 @@ export default ui.view(
                       </label>
                     }
                     {
-                      <input
-                        {...ui.dom(
+                      <LiquidCheckboxField
+                        {...ui.props(
                           {
                             id: 'bulk-edit-openai-codex-app-server-enabled',
                             type: 'checkbox',
@@ -3130,94 +2604,10 @@ export default ui.view(
                       </p>
                     }
                     {
-                      <LiquidButton
-                        {...ui.props({
-                          variant: 'ghost',
-                          id: 'bulk-edit-openai-codex-app-server-toggle',
-                          type: 'button',
-                          className: [
-                            'components-account-bulk-edit-account-modal__action-5',
-                            $.codexCLIOnlyAppServerEnabled
-                              ? 'components-account-bulk-edit-account-modal__action-6'
-                              : 'components-account-bulk-edit-account-modal__action-7',
-                          ],
-                          onClick: () => {
-                            $.codexCLIOnlyAppServerEnabled = !$.codexCLIOnlyAppServerEnabled
-                          },
-                        })}
-                      >
-                        {
-                          <span
-                            {...ui.dom({
-                              className: [
-                                'components-account-bulk-edit-account-modal__text-6',
-                                $.codexCLIOnlyAppServerEnabled
-                                  ? 'toggle-thumb--on'
-                                  : 'components-account-bulk-edit-account-modal__text-7',
-                              ],
-                            })}
-                          />
-                        }
-                      </LiquidButton>
-                    }
-                  </div>
-                }
-              </div>
-            ) : null}
-            {$.allOpenAIPassthroughCapable ? (
-              <div className="components-account-bulk-edit-account-modal__panel-3 grid gap-3">
-                {
-                  <div className="flex items-center justify-between gap-4">
-                    {
-                      <label className="input-label" htmlFor="bulk-edit-strict-mode-enabled">
-                        {ui.text($.t('admin.accounts.openai.bulkStrictMode'))}
-                      </label>
-                    }
-                    {
-                      <Toggle
-                        {...ui.props({
-                          id: 'bulk-edit-strict-mode-enabled',
-                          'aria-label': $.t('admin.accounts.openai.bulkStrictMode'),
-                          modelValue: $.applyStrictMode,
-                          onUpdateModelValue: ($next: any) => {
-                            $.applyStrictMode = $next
-                          },
-                        })}
-                      />
-                    }
-                  </div>
-                }
-                {
-                  <div className="flex items-center justify-between gap-4">
-                    {
-                      <div>
-                        {
-                          <label className="input-label" htmlFor="bulk-edit-strict-mode-toggle">
-                            {ui.text($.t('admin.accounts.openai.strictMode'))}
-                          </label>
-                        }
-                        {
-                          <p
-                            id="bulk-strict-description"
-                            className="components-account-bulk-edit-account-modal__description-3"
-                          >
-                            {ui.text($.t('admin.accounts.openai.strictModeDesc'))}
-                          </p>
-                        }
-                      </div>
-                    }
-                    {
-                      <Toggle
-                        {...ui.props({
-                          id: 'bulk-edit-strict-mode-toggle',
-                          disabled: !$.applyStrictMode,
-                          'aria-describedby': 'bulk-strict-description',
-                          'aria-label': $.t('admin.accounts.openai.strictMode'),
-                          modelValue: $.strictMode,
-                          onUpdateModelValue: ($next: any) => {
-                            $.strictMode = $next
-                          },
-                        })}
+                      <LiquidSwitch
+                        id={'bulk-edit-openai-codex-app-server-toggle'}
+                        checked={Boolean($.codexCLIOnlyAppServerEnabled)}
+                        onCheckedChange={(checked) => { $.codexCLIOnlyAppServerEnabled = checked }}
                       />
                     }
                   </div>
@@ -3234,8 +2624,8 @@ export default ui.view(
                       </label>
                     }
                     {
-                      <input
-                        {...ui.dom(
+                      <LiquidCheckboxField
+                        {...ui.props(
                           {
                             type: 'checkbox',
                             className: 'components-account-bulk-edit-account-modal__field',
@@ -3284,328 +2674,7 @@ export default ui.view(
                 }
               </div>
             ) : null}
-            {$.allBillingProbeCapable ? (
-              <div className="components-account-bulk-edit-account-modal__panel-3">
-                {
-                  <div className="components-account-bulk-edit-account-modal__panel-4">
-                    {
-                      <div className="components-account-bulk-edit-account-modal__panel-5">
-                        {
-                          <label
-                            id="bulk-edit-upstream-billing-auto-probe-label"
-                            className="components-account-bulk-edit-account-modal__label input-label"
-                            htmlFor="bulk-edit-upstream-billing-auto-probe-enabled"
-                          >
-                            {ui.text($.t('admin.accounts.upstreamBilling.autoProbe'))}
-                          </label>
-                        }
-                        {
-                          <p className="components-account-bulk-edit-account-modal__description-3">
-                            {ui.text($.t('admin.accounts.upstreamBilling.autoProbeHint'))}
-                          </p>
-                        }
-                      </div>
-                    }
-                    {
-                      <input
-                        {...ui.dom(
-                          {
-                            id: 'bulk-edit-upstream-billing-auto-probe-enabled',
-                            type: 'checkbox',
-                            'aria-controls': 'bulk-edit-upstream-billing-auto-probe',
-                            className: 'components-account-bulk-edit-account-modal__field',
-                          },
-                          ui.control(
-                            'input',
-                            'checkbox',
-                            $.enableUpstreamBillingAutoProbe,
-                            ($next: any) => {
-                              $.enableUpstreamBillingAutoProbe = $next
-                            },
-                            [],
-                            undefined,
-                          ),
-                        )}
-                      />
-                    }
-                  </div>
-                }
-                {
-                  <div
-                    {...ui.dom({
-                      id: 'bulk-edit-upstream-billing-auto-probe',
-                      className:
-                        !$.enableUpstreamBillingAutoProbe &&
-                        'components-account-bulk-edit-account-modal__panel-27',
-                      role: 'group',
-                      'aria-labelledby': 'bulk-edit-upstream-billing-auto-probe-label',
-                    })}
-                  >
-                    {
-                      <Select
-                        {...ui.props({
-                          disabled: !$.enableUpstreamBillingAutoProbe,
-                          'data-testid': 'bulk-edit-upstream-billing-auto-probe-select',
-                          options: $.upstreamBillingAutoProbeOptions,
-                          'aria-labelledby': 'bulk-edit-upstream-billing-auto-probe-label',
-                          modelValue: $.upstreamBillingAutoProbeMode,
-                          onUpdateModelValue: ($next: any) => {
-                            $.upstreamBillingAutoProbeMode = $next
-                          },
-                        })}
-                      />
-                    }
-                  </div>
-                }
-              </div>
-            ) : null}
-            {$.allOpenAIAPIKey ? (
-              <div className="components-account-bulk-edit-account-modal__panel-3">
-                {
-                  <div className="components-account-bulk-edit-account-modal__panel-6">
-                    {
-                      <div className="components-account-bulk-edit-account-modal__panel-7">
-                        {
-                          <label
-                            id="bulk-edit-openai-endpoint-capabilities-label"
-                            className="components-account-bulk-edit-account-modal__label input-label"
-                            htmlFor="bulk-edit-openai-endpoint-capabilities-enabled"
-                          >
-                            {ui.text($.t('admin.accounts.openai.endpointCapabilities'))}
-                          </label>
-                        }
-                        {
-                          <p className="components-account-bulk-edit-account-modal__description-3">
-                            {ui.text($.t('admin.accounts.openai.endpointCapabilitiesDesc'))}
-                          </p>
-                        }
-                      </div>
-                    }
-                    {
-                      <input
-                        {...ui.dom(
-                          {
-                            id: 'bulk-edit-openai-endpoint-capabilities-enabled',
-                            type: 'checkbox',
-                            'aria-controls': 'bulk-edit-openai-endpoint-capabilities-body',
-                            className: 'components-account-bulk-edit-account-modal__field',
-                          },
-                          ui.control(
-                            'input',
-                            'checkbox',
-                            $.enableOpenAIEndpointCapabilities,
-                            ($next: any) => {
-                              $.enableOpenAIEndpointCapabilities = $next
-                            },
-                            [],
-                            undefined,
-                          ),
-                        )}
-                      />
-                    }
-                  </div>
-                }
-                {
-                  <div
-                    {...ui.dom({
-                      id: 'bulk-edit-openai-endpoint-capabilities-body',
-                      className:
-                        !$.enableOpenAIEndpointCapabilities &&
-                        'components-account-bulk-edit-account-modal__panel-27',
-                      role: 'group',
-                      'aria-labelledby': 'bulk-edit-openai-endpoint-capabilities-label',
-                    })}
-                  >
-                    {
-                      <div className="components-account-bulk-edit-account-modal__panel-22">
-                        {ui.list($.openAIEndpointCapabilityOptions, (option) => (
-                          <label
-                            key={option.value}
-                            className="components-account-bulk-edit-account-modal__label-2"
-                          >
-                            {
-                              <input
-                                {...ui.dom({
-                                  type: 'checkbox',
-                                  disabled: !$.enableOpenAIEndpointCapabilities,
-                                  className: 'components-account-bulk-edit-account-modal__field-2',
-                                  'data-testid': `bulk-edit-openai-endpoint-capability-${option.value}`,
-                                  checked: $.openAIEndpointCapabilities.includes(option.value),
-                                  onNativeChange: ($event: any) => {
-                                    $.toggleOpenAIEndpointCapability(option.value, $event)
-                                  },
-                                })}
-                              />
-                            }
-                            {
-                              <span className="components-account-bulk-edit-account-modal__text-3">
-                                {ui.text(option.label)}
-                              </span>
-                            }
-                          </label>
-                        ))}
-                      </div>
-                    }
-                  </div>
-                }
-              </div>
-            ) : null}
-            {$.allOpenAIAPIKey ? (
-              <div className="components-account-bulk-edit-account-modal__panel-3">
-                {
-                  <div className="components-account-bulk-edit-account-modal__panel-6">
-                    {
-                      <div className="components-account-bulk-edit-account-modal__panel-7">
-                        {
-                          <label
-                            id="bulk-edit-openai-responses-mode-label"
-                            className="components-account-bulk-edit-account-modal__label input-label"
-                            htmlFor="bulk-edit-openai-responses-mode-enabled"
-                          >
-                            {ui.text($.t('admin.accounts.openai.responsesMode'))}
-                          </label>
-                        }
-                        {
-                          <p className="components-account-bulk-edit-account-modal__description-3">
-                            {ui.text($.t('admin.accounts.openai.responsesModeDesc'))}
-                          </p>
-                        }
-                      </div>
-                    }
-                    {
-                      <input
-                        {...ui.dom(
-                          {
-                            id: 'bulk-edit-openai-responses-mode-enabled',
-                            type: 'checkbox',
-                            'aria-controls': 'bulk-edit-openai-responses-mode-body',
-                            className: 'components-account-bulk-edit-account-modal__field',
-                          },
-                          ui.control(
-                            'input',
-                            'checkbox',
-                            $.enableOpenAIResponsesMode,
-                            ($next: any) => {
-                              $.enableOpenAIResponsesMode = $next
-                            },
-                            [],
-                            undefined,
-                          ),
-                        )}
-                      />
-                    }
-                  </div>
-                }
-                {
-                  <div
-                    {...ui.dom({
-                      id: 'bulk-edit-openai-responses-mode-body',
-                      className:
-                        !$.enableOpenAIResponsesMode &&
-                        'components-account-bulk-edit-account-modal__panel-27',
-                      role: 'group',
-                      'aria-labelledby': 'bulk-edit-openai-responses-mode-label',
-                    })}
-                  >
-                    {
-                      <Select
-                        {...ui.props({
-                          disabled: !$.enableOpenAIResponsesMode || !$.openAIResponsesModeApplicable,
-                          'data-testid': 'bulk-edit-openai-responses-mode-select',
-                          options: $.openAIResponsesModeOptions,
-                          'aria-labelledby': 'bulk-edit-openai-responses-mode-label',
-                          modelValue: $.openAIResponsesMode,
-                          onUpdateModelValue: ($next: any) => {
-                            $.openAIResponsesMode = $next
-                          },
-                        })}
-                      />
-                    }
-                    {$.enableOpenAIEndpointCapabilities && !$.openAITextGenerationCapabilityEnabled ? (
-                      <p
-                        className="components-account-bulk-edit-account-modal__description-13"
-                        data-testid="bulk-edit-openai-responses-mode-not-applicable"
-                      >
-                        {ui.text($.t('admin.accounts.openai.responsesModeTextDisabledHint'))}
-                      </p>
-                    ) : null}
-                  </div>
-                }
-              </div>
-            ) : null}
-            {$.allOpenAIAPIKey ? (
-              <div className="components-account-bulk-edit-account-modal__panel-3">
-                {
-                  <div className="components-account-bulk-edit-account-modal__panel-4">
-                    {
-                      <label
-                        id="bulk-edit-openai-apikey-ws-mode-label"
-                        className="components-account-bulk-edit-account-modal__label input-label"
-                        htmlFor="bulk-edit-openai-apikey-ws-mode-enabled"
-                      >
-                        {ui.text($.t('admin.accounts.openai.wsMode'))}
-                      </label>
-                    }
-                    {
-                      <input
-                        {...ui.dom(
-                          {
-                            id: 'bulk-edit-openai-apikey-ws-mode-enabled',
-                            type: 'checkbox',
-                            'aria-controls': 'bulk-edit-openai-apikey-ws-mode',
-                            className: 'components-account-bulk-edit-account-modal__field',
-                          },
-                          ui.control(
-                            'input',
-                            'checkbox',
-                            $.enableOpenAIAPIKeyWSMode,
-                            ($next: any) => {
-                              $.enableOpenAIAPIKeyWSMode = $next
-                            },
-                            [],
-                            undefined,
-                          ),
-                        )}
-                      />
-                    }
-                  </div>
-                }
-                {
-                  <div
-                    {...ui.dom({
-                      id: 'bulk-edit-openai-apikey-ws-mode',
-                      className:
-                        !$.enableOpenAIAPIKeyWSMode && 'components-account-bulk-edit-account-modal__panel-27',
-                    })}
-                  >
-                    {
-                      <p className="components-account-bulk-edit-account-modal__description-11">
-                        {ui.text($.t('admin.accounts.openai.wsModeDesc'))}
-                      </p>
-                    }
-                    {
-                      <p className="components-account-bulk-edit-account-modal__description-11">
-                        {ui.text($.t($.openAIAPIKeyWSModeConcurrencyHintKey))}
-                      </p>
-                    }
-                    {
-                      <Select
-                        {...ui.props({
-                          'data-testid': 'bulk-edit-openai-apikey-ws-mode-select',
-                          options: $.openAIWSModeOptions,
-                          'aria-labelledby': 'bulk-edit-openai-apikey-ws-mode-label',
-                          modelValue: $.openaiAPIKeyResponsesWebSocketV2Mode,
-                          onUpdateModelValue: ($next: any) => {
-                            $.openaiAPIKeyResponsesWebSocketV2Mode = $next
-                          },
-                        })}
-                      />
-                    }
-                  </div>
-                }
-              </div>
-            ) : null}
-            {$.allOpenAIPassthroughCapable ? (
+            {$.allOpenAIOAuth ? (
               <div className="components-account-bulk-edit-account-modal__panel-3">
                 {
                   <div className="components-account-bulk-edit-account-modal__panel-4">
@@ -3628,8 +2697,8 @@ export default ui.view(
                       </div>
                     }
                     {
-                      <input
-                        {...ui.dom(
+                      <LiquidCheckboxField
+                        {...ui.props(
                           {
                             id: 'bulk-edit-openai-compact-mode-enabled',
                             type: 'checkbox',
@@ -3676,7 +2745,7 @@ export default ui.view(
                 }
               </div>
             ) : null}
-            {$.allOpenAIPassthroughCapable ? (
+            {$.allOpenAIOAuth ? (
               <div className="components-account-bulk-edit-account-modal__panel-3">
                 {
                   <div className="components-account-bulk-edit-account-modal__panel-4">
@@ -3699,8 +2768,8 @@ export default ui.view(
                       </div>
                     }
                     {
-                      <input
-                        {...ui.dom(
+                      <LiquidCheckboxField
+                        {...ui.props(
                           {
                             id: 'bulk-edit-openai-compact-model-mapping-enabled',
                             type: 'checkbox',
@@ -3736,7 +2805,7 @@ export default ui.view(
                         {ui.list($.openAICompactModelMappings, (mapping, index) => (
                           <div key={index} className="components-account-bulk-edit-account-modal__panel-13">
                             {
-                              <input
+                              <LiquidInput
                                 {...ui.dom(
                                   {
                                     type: 'text',
@@ -3763,7 +2832,7 @@ export default ui.view(
                               </span>
                             }
                             {
-                              <input
+                              <LiquidInput
                                 {...ui.dom(
                                   {
                                     type: 'text',
@@ -3834,8 +2903,8 @@ export default ui.view(
                       </label>
                     }
                     {
-                      <input
-                        {...ui.dom(
+                      <LiquidCheckboxField
+                        {...ui.props(
                           {
                             id: 'bulk-edit-rpm-limit-enabled',
                             type: 'checkbox',
@@ -3874,34 +2943,10 @@ export default ui.view(
                           </span>
                         }
                         {
-                          <LiquidButton
-                            {...ui.props({
-                              variant: 'ghost',
-                              type: 'button',
-                              onClick: () => {
-                                $.rpmLimitEnabled = !$.rpmLimitEnabled
-                              },
-                              className: [
-                                'components-account-bulk-edit-account-modal__action-5',
-                                $.rpmLimitEnabled
-                                  ? 'components-account-bulk-edit-account-modal__action-6'
-                                  : 'components-account-bulk-edit-account-modal__action-7',
-                              ],
-                            })}
-                          >
-                            {
-                              <span
-                                {...ui.dom({
-                                  className: [
-                                    'components-account-bulk-edit-account-modal__text-6',
-                                    $.rpmLimitEnabled
-                                      ? 'toggle-thumb--on'
-                                      : 'components-account-bulk-edit-account-modal__text-7',
-                                  ],
-                                })}
-                              />
-                            }
-                          </LiquidButton>
+                          <LiquidSwitch
+                            checked={Boolean($.rpmLimitEnabled)}
+                            onCheckedChange={(checked) => { $.rpmLimitEnabled = checked }}
+                          />
                         }
                       </div>
                     }
@@ -3915,7 +2960,7 @@ export default ui.view(
                               </label>
                             }
                             {
-                              <input
+                              <LiquidInput
                                 {...ui.dom(
                                   {
                                     type: 'number',
@@ -4008,7 +3053,7 @@ export default ui.view(
                               </label>
                             }
                             {
-                              <input
+                              <LiquidInput
                                 {...ui.dom(
                                   {
                                     type: 'number',
@@ -4097,8 +3142,8 @@ export default ui.view(
                       </label>
                     }
                     {
-                      <input
-                        {...ui.dom(
+                      <LiquidCheckboxField
+                        {...ui.props(
                           {
                             id: 'bulk-edit-groups-enabled',
                             type: 'checkbox',

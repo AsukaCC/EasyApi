@@ -126,7 +126,7 @@ export default ui.view(
                         ctx.emit('refresh')
                       },
                       disabled: ctx.props.loading,
-                      className: 'btn btn-secondary',
+                      className: '',
                     })}
                   >
                     {ui.text($.t('common.refresh'))}

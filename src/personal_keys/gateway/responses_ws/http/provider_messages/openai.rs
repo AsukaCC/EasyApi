@@ -86,14 +86,6 @@ pub(in super::super) fn convert(
         } else {
             converted
         };
-        let level = if explicit.is_some() {
-            selection
-                .reasoning
-                .apply(level, name)
-                .map_err(|msg| Error::new(403, "forbidden_error", &msg))?
-        } else {
-            level
-        };
         *value = Value::String(level.to_owned());
     }
     Ok(result)

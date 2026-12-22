@@ -30,7 +30,6 @@ pub(crate) struct OpenAiWs {
     pub ingress_inter_turn_idle_timeout_seconds: u64,
     pub scheduler_score_weights: super::scheduler_weights::SchedulerWeights,
     pub lb_top_k: usize,
-    pub max_total_conns: usize,
     pub min_idle_per_account: usize,
     pub max_idle_per_account: usize,
     pub pool_target_utilization: f64,
@@ -65,7 +64,6 @@ impl Default for OpenAiWs {
             ingress_inter_turn_idle_timeout_seconds: 300,
             scheduler_score_weights: Default::default(),
             lb_top_k: 7,
-            max_total_conns: 512,
             min_idle_per_account: 4,
             max_idle_per_account: 12,
             pool_target_utilization: 0.7,
@@ -145,10 +143,6 @@ impl OpenAiWs {
             (
                 "GATEWAY_OPENAI_WS_QUEUE_LIMIT_PER_CONN",
                 &mut self.queue_limit_per_conn,
-            ),
-            (
-                "GATEWAY_OPENAI_WS_MAX_TOTAL_CONNS",
-                &mut self.max_total_conns,
             ),
             (
                 "GATEWAY_OPENAI_WS_MAX_CONNS_PER_ACCOUNT",
@@ -359,12 +353,10 @@ mod tests {
     #[test]
     fn connection_capacity_uses_deployment_limits_and_keeps_legacy_unlimited_accounts() {
         let mut cfg: OpenAiWs = serde_yaml_ng::from_str(
-            "max_total_conns: 71\nmax_conns_per_account: 19\napikey_max_conns_factor: 1.25",
+            "max_conns_per_account: 19\napikey_max_conns_factor: 1.25",
         )
         .unwrap();
-        cfg.configure(|key| (key == "GATEWAY_OPENAI_WS_MAX_TOTAL_CONNS").then(|| "73".into()))
-            .unwrap();
-        assert_eq!(cfg.max_total_conns, 73);
+        cfg.configure(|_| None).unwrap();
         assert_eq!(cfg.account_capacity(2, false), 3);
         assert_eq!(cfg.account_capacity(2, true), 10);
         cfg.configure(|key| {

@@ -24,8 +24,7 @@
 
 .page-shell--wide,
 .page-shell__content:has(> .page-shell--wide),
-.page-shell__content:has(> .table-page-layout),
-.page-shell__content:has(> .image-workbench) {
+.page-shell__content:has(> .table-page-layout) {
   max-width: none;
 }
 
@@ -33,7 +32,8 @@
 .page-stack {
   display: flex;
   flex-direction: column;
-  gap: 1.25rem;
+  min-width: 0;
+  gap: var(--page-gap);
 }
 
 .page-stack > section > :is(h1, h2) {
@@ -56,8 +56,8 @@
 .sidebar {
   display: flex;
   flex-direction: column;
-  flex: 0 0 16rem;
-  width: 16rem;
+  flex: 0 0 clamp(13rem, 16vw, 15rem);
+  width: clamp(13rem, 16vw, 15rem);
   min-height: 0;
   padding-block: 1rem;
   overflow: hidden;
@@ -181,7 +181,7 @@
 }
 
 .sidebar-section {
-  margin-bottom: 1.5rem;
+  margin-bottom: 1rem;
 }
 
 .sr-only {
@@ -196,59 +196,25 @@
   border: 0;
 }
 
-.prompt-audit-view--draft-open {
-  padding-bottom: 7rem;
-}
-
-// ============ 统一页面标题区与工具条布局原语 ============
-.page-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 0.75rem 1.25rem;
-  margin-bottom: 1.125rem;
-  padding-bottom: 0.875rem;
-  border-bottom: 1px solid var(--border);
-}
-
-.page-head__body {
-  display: grid;
-  gap: 0.25rem;
-  min-width: 0;
-  flex: 1 1 16rem;
-}
-
-.page-head__title {
-  margin: 0;
-  color: var(--foreground, var(--color-text-primary));
-  font-size: var(--type-page-title-size);
-  font-weight: var(--font-weight-bold);
-  line-height: var(--line-height-tight);
-  overflow-wrap: anywhere;
-}
-
-.page-head__desc {
-  margin: 0;
-  color: var(--muted-foreground, var(--color-text-tertiary));
-  font-size: var(--font-size-sm);
-  line-height: var(--line-height-normal);
-}
-
-.page-head__actions {
+// Shared action alignment. Admin pages place actions below the filters.
+.page-actions,
+.table-toolbar__actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: 0.5rem;
-  flex-shrink: 0;
-  max-width: 100%;
   min-width: 0;
+  max-width: 100%;
 }
 
-.page-head__actions .btn,
-.page-head__actions [data-slot='button'],
-.page-head__actions > a {
-  flex: 0 0 auto;
+.page-actions:not(:empty) {
+  margin-bottom: var(--page-gap);
+}
+
+:is(.page-actions, .table-toolbar__actions) > :is(button, a) {
+  max-width: 100%;
+  white-space: normal;
 }
 
 .toolbar-surface {
@@ -314,15 +280,6 @@
 }
 
 @media (max-width: 639px) {
-  .page-head {
-    margin-bottom: 0.875rem;
-    padding-bottom: 0.75rem;
-  }
-
-  .page-head__actions {
-    width: 100%;
-  }
-
   .toolbar-surface {
     padding: 0.75rem;
   }

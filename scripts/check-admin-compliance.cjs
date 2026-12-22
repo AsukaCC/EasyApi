@@ -3,27 +3,11 @@ const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 const { chromium } = require('playwright');
 
-async function acceptDialog(page) {
-  const input = page.locator('#admin-compliance-phrase');
-  const dialog = page.getByRole('dialog').filter({has: input});
-  const submit = dialog.locator('.modal-footer button.btn-primary');
-  await input.waitFor();
-  await dialog.locator('.legal-document-content h1').waitFor();
-  await page.keyboard.press('Escape');
-  assert(await dialog.isVisible());
-  await input.fill('fixture: wrong phrase');
-  assert(await submit.isDisabled());
-  const phrase = await dialog.locator('.components-admin-admin-compliance-dialog__panel-7').innerText();
-  await input.fill(phrase.trim());
-  const [res] = await Promise.all([page.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/v1/admin/compliance/accept'), submit.click()]);
-  assert.equal(res.status(),200);
-  const data=(await res.json()).data;
-  assert.equal(data.required,false);
-  assert(data.acknowledgement.user_agent && data.acknowledgement.ip_address);
-  await dialog.waitFor({state:'hidden'});
-  return data.acknowledgement;
+async function checkDirectAccess(page) {
+  await page.waitForLoadState('networkidle');
+  assert.equal(await page.locator('#admin-compliance-phrase').count(), 0);
 }
-module.exports = acceptDialog;
+module.exports = checkDirectAccess;
 
 async function check({base,token,user,width}) {
   assert.match(base,/^http:\/\/127\.0\.0\.1:\d+$/);
@@ -38,15 +22,21 @@ async function check({base,token,user,width}) {
       localStorage.setItem('auth_token',token);localStorage.setItem('auth_user',JSON.stringify(user));
       localStorage.setItem(`admin_guide_${user.id}_admin_v4_interactive`,'true');
     },{token,user});
-    const status=()=>page.waitForResponse(r=>new URL(r.url()).pathname==='/api/v1/admin/compliance');
-    const [first]=await Promise.all([status(),page.goto(base+'/admin/users')]);
-    assert.equal((await first.json()).data.required,true);
-    const receipt=await acceptDialog(page);
-    assert.equal(receipt.admin_user_id,user.id);
-    const [fresh,users]=await Promise.all([status(),page.waitForResponse(r=>new URL(r.url()).pathname==='/api/v1/admin/users'),page.reload()]);
-    assert.deepEqual((await fresh.json()).data.acknowledgement,receipt);
-    assert.equal(users.status(),200);
-    console.log(`PASS: ${width}px original compliance dialog, exact phrase and return to protected user list`);
+    const requests = [];
+    page.on('request', request => {
+      const path = new URL(request.url()).pathname;
+      if (path.startsWith('/api/v1/admin/compliance')) requests.push(path);
+    });
+    for (const navigate of [() => page.goto(base+'/admin/users'), () => page.reload()]) {
+      const [users] = await Promise.all([
+        page.waitForResponse(r => new URL(r.url()).pathname === '/api/v1/admin/users'),
+        navigate(),
+      ]);
+      assert.equal(users.status(), 200);
+      await checkDirectAccess(page);
+    }
+    assert.deepEqual(requests, []);
+    console.log(`PASS: ${width}px direct access to the protected user list without acknowledgement`);
   } finally { await browser.close(); }
 }
 if (require.main===module) check(JSON.parse(readFileSync(0,'utf8'))).catch(e=>{console.error(e.message);process.exitCode=1;});

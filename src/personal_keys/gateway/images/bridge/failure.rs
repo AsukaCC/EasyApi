@@ -182,9 +182,9 @@ impl Failure {
             &crate::image_request::codex::main_model(),
         );
         let capacity = super::super::capacity(&self.body);
-        use crate::personal_keys::gateway::recovery::{Advice, Reason};
+        use crate::personal_keys::gateway::recovery::{self, Reason};
         let doc = json!({"error":self.body});
-        let mut advice = Advice::read(self.status, &doc, capacity, headers);
+        let mut advice = recovery::read(self.status, &doc, capacity, headers);
         if unavailable {
             advice.reason = Reason::Ineligible;
         }
@@ -195,10 +195,10 @@ impl Failure {
                 || self.server_error()
                 || self.status == 429);
         if capacity {
-            gateway.ws.transient.capacity_failure(&account.id);
+            gateway.openai.ws.transient.capacity_failure(&account.id);
         }
         if report_failure_outcome && !capacity {
-            gateway
+            gateway.openai
                 .ws
                 .transient
                 .report(store, &account.id, !retryable && !self.server_error(), None)

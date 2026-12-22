@@ -48,19 +48,15 @@ struct Condition {
     #[serde(skip_serializing_if = "Option::is_none")]
     user_ids: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    level_tier_ids: Option<Vec<String>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    levels: Option<Vec<i64>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     value: Option<serde_json::Number>,
 }
 
-fn ids(input: Option<Vec<String>>, tier: bool) -> Result<Option<Vec<String>>, ItemError> {
+fn ids(input: Option<Vec<String>>) -> Result<Option<Vec<String>>, ItemError> {
     let mut seen = HashSet::new();
     let mut ids = Vec::new();
     for raw in input.unwrap_or_default() {
         let id = raw.trim();
-        if id.is_empty() || (tier && uuid::Uuid::parse_str(id).is_err()) {
+        if id.is_empty() {
             return Err(INVALID_TARGET);
         }
         if seen.insert(id.to_owned()) {
@@ -74,16 +70,8 @@ impl Condition {
     fn normalize(mut self) -> Result<Self, ItemError> {
         self.kind = self.kind.trim().to_owned();
         self.operator = self.operator.trim().to_owned();
-        self.user_ids = ids(self.user_ids, false)?;
-        self.group_ids = ids(self.group_ids, false)?;
-        self.level_tier_ids = ids(self.level_tier_ids, true)?;
-        let mut levels = self.levels.take().unwrap_or_default();
-        if levels.iter().any(|n| !(1..=3).contains(n)) {
-            return Err(INVALID_TARGET);
-        }
-        let mut seen = HashSet::new();
-        levels.retain(|n| seen.insert(*n));
-        self.levels = (!levels.is_empty()).then_some(levels);
+        self.user_ids = ids(self.user_ids)?;
+        self.group_ids = ids(self.group_ids)?;
         if let Some(value) = &self.value {
             let n = value
                 .as_f64()
@@ -95,8 +83,6 @@ impl Condition {
         }
         let valid = match (self.kind.as_str(), self.operator.as_str()) {
             ("user", "in") => self.user_ids.is_some(),
-            ("subscription", "in") => self.group_ids.is_some(),
-            ("level", "in") => self.level_tier_ids.is_some() || self.levels.is_some(),
             ("balance", "lt" | "lte" | "gt" | "gte" | "eq") => true,
             _ => false,
         };
@@ -109,8 +95,6 @@ impl Targeting {
         &self,
         user: &str,
         balance: f64,
-        subscriptions: &HashSet<String>,
-        tier: Option<&str>,
     ) -> bool {
         let groups = self.any_of.as_deref().unwrap_or_default();
         groups.is_empty()
@@ -121,16 +105,6 @@ impl Targeting {
                         .iter()
                         .all(|c| match (c.kind.as_str(), c.operator.as_str()) {
                             ("user", "in") => c.user_ids.iter().flatten().any(|id| id == user),
-                            ("subscription", "in") => c
-                                .group_ids
-                                .iter()
-                                .flatten()
-                                .any(|id| subscriptions.contains(id)),
-                            ("level", "in") => c
-                                .level_tier_ids
-                                .iter()
-                                .flatten()
-                                .any(|id| Some(id.as_str()) == tier),
                             ("balance", op) => {
                                 let threshold = c
                                     .value

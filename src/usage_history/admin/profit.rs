@@ -21,7 +21,6 @@ pub(super) mod list;
 struct Period {
     revenue: i128,
     cost: i128,
-    profit: i128,
     requests: i64,
     tokens: i64,
 }
@@ -33,10 +32,6 @@ impl Period {
             .checked_add(other.revenue)
             .ok_or(Error::Storage)?;
         self.cost = self.cost.checked_add(other.cost).ok_or(Error::Storage)?;
-        self.profit = self
-            .profit
-            .checked_add(other.profit)
-            .ok_or(Error::Storage)?;
         self.requests = self
             .requests
             .checked_add(other.requests)
@@ -49,7 +44,7 @@ impl Period {
     }
     fn json(self) -> Value {
         json!({"revenue_points":signed(self.revenue),"cost_usd":signed(self.cost),
-            "profit_points":signed(self.profit),"requests":self.requests,"tokens":self.tokens})
+            "requests":self.requests,"tokens":self.tokens})
     }
 }
 
@@ -93,17 +88,10 @@ impl Day {
         Ok(())
     }
     fn finish(self) -> Result<Period> {
-        let profit = self
-            .revenue
-            .checked_mul(10000)
-            .and_then(|r| r.checked_sub(self.cost_e14))
-            .ok_or(Error::Storage)?;
-        // PostgreSQL NUMERIC rounds ties away from zero for each of the three columns.
         let round =
             |n: i128| n / 10000 + (n % 10000).signum() * i128::from((n % 10000).abs() >= 5000);
         let cost = round(self.cost_e14);
-        let profit = round(profit);
-        if [self.revenue, cost, profit]
+        if [self.revenue, cost]
             .iter()
             .any(|n| n.unsigned_abs() >= 10_u128.pow(20))
         {
@@ -112,7 +100,6 @@ impl Day {
         Ok(Period {
             revenue: self.revenue,
             cost,
-            profit,
             requests: self.requests,
             tokens: self.tokens,
         })
@@ -170,12 +157,12 @@ async fn refresh(
     drop(rows);
     for (date, day) in days {
         let day = day.finish()?;
-        sqlx::query("INSERT INTO account_profit_daily_rollups(account_id,bucket_date,account_name_snapshot,requests,tokens,revenue_e10,cost_e10,profit_e10)
-            VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(account_id,bucket_date) DO UPDATE SET
+        sqlx::query("INSERT INTO account_profit_daily_rollups(account_id,bucket_date,account_name_snapshot,requests,tokens,revenue_e10,cost_e10)
+            VALUES(?,?,?,?,?,?,?) ON CONFLICT(account_id,bucket_date) DO UPDATE SET
             account_name_snapshot=CASE WHEN excluded.account_name_snapshot='' THEN account_name_snapshot ELSE excluded.account_name_snapshot END,
-            requests=excluded.requests,tokens=excluded.tokens,revenue_e10=excluded.revenue_e10,cost_e10=excluded.cost_e10,profit_e10=excluded.profit_e10")
+            requests=excluded.requests,tokens=excluded.tokens,revenue_e10=excluded.revenue_e10,cost_e10=excluded.cost_e10")
             .bind(id).bind(date.to_string()).bind(name).bind(day.requests).bind(day.tokens)
-            .bind(day.revenue.to_string()).bind(day.cost.to_string()).bind(day.profit.to_string())
+            .bind(day.revenue.to_string()).bind(day.cost.to_string())
             .execute(&mut *db).await?;
     }
     Ok(())
@@ -212,12 +199,35 @@ fn creation_time(local: &str, source_us: Option<i64>) -> Result<DateTime<chrono:
     }
 }
 
-async fn report(db: &mut SqliteConnection, id: &str, zone: Tz, p: &Params<'_>) -> Result<Value> {
-    let (name,created,cost,source_us): (String,String,Option<String>,Option<i64>)=sqlx::query_as(
-        "SELECT a.name,d.created_at,s.cost_e10,c.created_us FROM upstream_accounts a JOIN upstream_account_data d ON d.account_id=a.id
+fn week_start(today: NaiveDate) -> NaiveDate {
+    today - Days::new(today.weekday().num_days_from_monday().into())
+}
+
+pub(crate) async fn archived_profit(
+    db: &mut SqliteConnection,
+    id: &str,
+    zone: Tz,
+) -> Option<Value> {
+    let totals = report(db, id, zone, &Params::parse("page_size=1"), true).await.ok()?;
+    Some(json!({
+        "week": totals["week"],
+        "period_30d": totals["period_30d"],
+        "lifetime": totals["lifetime"],
+    }))
+}
+
+async fn report(
+    db: &mut SqliteConnection,
+    id: &str,
+    zone: Tz,
+    p: &Params<'_>,
+    archived: bool,
+) -> Result<Value> {
+    let (name,created,source_us): (String,String,Option<i64>)=sqlx::query_as(
+        "SELECT a.name,d.created_at,c.created_us FROM upstream_accounts a JOIN upstream_account_data d ON d.account_id=a.id
          LEFT JOIN bound_account_creation_times c ON c.account_id=a.id
-         LEFT JOIN account_profit_settings s ON s.account_id=a.id WHERE a.id=? AND a.deleted_at IS NULL")
-        .bind(id).fetch_optional(&mut *db).await?.ok_or(Error::Http(404,"","Account not found"))?;
+         WHERE a.id=? AND (a.deleted_at IS NOT NULL)=?")
+        .bind(id).bind(archived).fetch_optional(&mut *db).await?.ok_or(Error::Http(404,"","Account not found"))?;
     let created = creation_time(&created, source_us)?
         .with_timezone(&zone)
         .date_naive();
@@ -227,7 +237,11 @@ async fn report(db: &mut SqliteConnection, id: &str, zone: Tz, p: &Params<'_>) -
     let tomorrow = today + Days::new(1);
     let page = integer(p.raw("page"), 1, i64::MAX, "Invalid page")?;
     let size = integer(p.raw("page_size"), 30, 100, "Invalid page_size")?;
-    let from = date(p.raw("from"), "Invalid from date")?;
+    let from = date(p.raw("from"), "Invalid from date")?.or_else(|| match p.raw("period") {
+        "week" => Some(week_start(today)),
+        "period_30d" => Some(today - Days::new(29)),
+        _ => None,
+    });
     let to = date(p.raw("to"), "Invalid to date")?.unwrap_or(today) + Days::new(1);
     if from.is_some_and(|s| s >= to) {
         return Err(Error::Http(400, "", "from must be earlier than to"));
@@ -238,7 +252,7 @@ async fn report(db: &mut SqliteConnection, id: &str, zone: Tz, p: &Params<'_>) -
     }
     let starts = [
         today,
-        today - Days::new(today.weekday().num_days_from_monday().into()),
+        week_start(today),
         today.with_day(1).ok_or(Error::Storage)?,
         today - Days::new(6),
         today - Days::new(29),
@@ -258,7 +272,7 @@ async fn report(db: &mut SqliteConnection, id: &str, zone: Tz, p: &Params<'_>) -
             Period::default(),
         );
     }
-    let mut periods = periods(db, id, first..end, tomorrow, starts, &mut history).await?;
+    let periods = periods(db, id, first..end, tomorrow, starts, &mut history).await?;
     let history: Vec<_> = history
         .into_iter()
         .rev()
@@ -270,11 +284,6 @@ async fn report(db: &mut SqliteConnection, id: &str, zone: Tz, p: &Params<'_>) -
         })
         .collect();
     let mut data = json!({"page":page,"page_size":size,"total":total,"has_more":page.saturating_mul(size)<total,"history":history});
-    if let Some(cost) = cost {
-        let cost = cost.parse::<i128>().map_err(|_| Error::Storage)?;
-        periods[4].profit = periods[4].revenue.checked_sub(cost).ok_or(Error::Storage)?;
-        data["subscription_cost_points"] = json!(signed(cost));
-    }
     for (key, period) in [
         "today",
         "week",
@@ -287,9 +296,6 @@ async fn report(db: &mut SqliteConnection, id: &str, zone: Tz, p: &Params<'_>) -
     .zip(periods)
     {
         data[key] = period.json();
-    }
-    if let Some(cost) = data.get("subscription_cost_points").cloned() {
-        data["period_30d"]["subscription_cost_points"] = cost;
     }
     Ok(data)
 }
@@ -304,11 +310,11 @@ async fn periods<const N: usize>(
 ) -> Result<[Period; N]> {
     let mut periods = [Period::default(); N];
     // Refreshed days already include all available receipts. Only fill missing days from the snapshot.
-    let mut rows=sqlx::query_as::<_,(String,String,String,String,i64,i64,bool)>(
-        "SELECT bucket_date,revenue_e10,cost_e10,profit_e10,requests,tokens,0 FROM account_profit_daily_rollups
+    let mut rows=sqlx::query_as::<_,(String,String,String,i64,i64,bool)>(
+        "SELECT bucket_date,revenue_e10,cost_e10,requests,tokens,0 FROM account_profit_daily_rollups
          WHERE account_id=?1 AND bucket_date>=?2 AND bucket_date<?3
          UNION ALL
-         SELECT d.bucket_date,d.revenue_points,d.cost_usd,d.profit_points,d.request_count,d.total_tokens,1
+         SELECT d.bucket_date,d.revenue_points,d.cost_usd,d.request_count,d.total_tokens,1
          FROM account_import_origins b JOIN legacy_account_profit_days d ON d.account_id=b.source_account_id
          JOIN legacy_account_profit_manifest p ON p.source_id=b.source_id
          JOIN legacy_usage_manifest u ON u.source_id=p.source_id
@@ -316,7 +322,7 @@ async fn periods<const N: usize>(
            AND NOT EXISTS(SELECT 1 FROM account_profit_daily_rollups r
                           WHERE r.account_id=b.account_id AND r.bucket_date=d.bucket_date)")
         .bind(id).bind(dates.start.to_string()).bind(dates.end.to_string()).fetch(&mut *db);
-    while let Some((day, revenue, cost, profit, requests, tokens, archived)) =
+    while let Some((day, revenue, cost, requests, tokens, archived)) =
         rows.try_next().await?
     {
         let units = |s: String| {
@@ -331,7 +337,6 @@ async fn periods<const N: usize>(
         let value = Period {
             revenue: units(revenue)?,
             cost: units(cost)?,
-            profit: units(profit)?,
             requests,
             tokens,
         };
@@ -363,6 +368,7 @@ pub(super) async fn detail(
         &id,
         zone,
         &Params::parse(query.as_deref().unwrap_or("")),
+        false,
     )
     .await?;
     tx.commit().await?;

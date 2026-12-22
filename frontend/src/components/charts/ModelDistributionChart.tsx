@@ -2,8 +2,11 @@ import { LiquidButton } from '@/components/liquid'
 import LoadingState from '@/components/common/LoadingState'
 import { computed, ref } from '@/ui/state'
 import { useI18n } from '@/i18n'
-import LoadingSpinner from '@/components/common/LoadingSpinner'
-import D3DonutChart from '@/components/charts/d3/D3DonutChart'
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@asukacc/liquid-sc/table'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@asukacc/liquid-sc/tooltip'
+import { useThemeColors } from '@/composables/useThemeColors'
+import { chartPalette } from './d3/chartPalette'
+import Icon from '@/components/icons/Icon'
 import UserBreakdownSubTable from './UserBreakdownSubTable'
 import type { ModelStat, UserSpendingRankingItem, UserBreakdownItem } from '@/types'
 import { getUserBreakdown } from '@/api/admin/dashboard'
@@ -16,6 +19,8 @@ export default ui.view(
   'ModelDistributionChart',
   [
     'modelStats',
+    'enableRankingView',
+    'showAccountCost',
     'upstreamModelStats',
     'mappingModelStats',
     'source',
@@ -122,20 +127,8 @@ export default ui.view(
     const distributionColspan = computed(() => (showAccountCost.value ? 6 : 5))
     const activeView = ref<'model_distribution' | 'spending_ranking'>('model_distribution')
 
-    const chartColors = [
-      '#3b82f6',
-      '#10b981',
-      '#f59e0b',
-      '#ef4444',
-      '#8b5cf6',
-      '#ec4899',
-      '#14b8a6',
-      '#f97316',
-      '#6366f1',
-      '#84cc16',
-      '#06b6d4',
-      '#a855f7',
-    ]
+    const theme = useThemeColors()
+    const barColor = computed(() => chartPalette(theme.value.dark)[0])
 
     const displayModelStats = computed(() => {
       const sourceStats =
@@ -148,48 +141,6 @@ export default ui.view(
 
       const metricKey = props.metric === 'actual_cost' ? 'actual_cost' : 'total_tokens'
       return [...sourceStats].sort((a, b) => toFiniteNumber(b[metricKey]) - toFiniteNumber(a[metricKey]))
-    })
-
-    const chartData = computed(() => {
-      if (!displayModelStats.value.length) return null
-
-      return {
-        labels: displayModelStats.value.map((m) => m.model),
-        datasets: [
-          {
-            data: displayModelStats.value.map((m) =>
-              toFiniteNumber(props.metric === 'actual_cost' ? m.actual_cost : m.total_tokens),
-            ),
-            backgroundColor: chartColors.slice(0, displayModelStats.value.length),
-            borderWidth: 0,
-          },
-        ],
-      }
-    })
-
-    const rankingChartData = computed(() => {
-      if (!props.rankingItems?.length) return null
-
-      const labels = props.rankingItems.map((item, index) => `#${index + 1} ${getRankingUserLabel(item)}`)
-      const data = props.rankingItems.map((item) => toFiniteNumber(item.actual_cost))
-      const backgroundColor = chartColors.slice(0, props.rankingItems.length)
-
-      if (otherRankingItem.value) {
-        labels.push(t('admin.dashboard.spendingRankingOther'))
-        data.push(otherRankingItem.value.actual_cost)
-        backgroundColor.push('#94a3b8')
-      }
-
-      return {
-        labels,
-        datasets: [
-          {
-            data,
-            backgroundColor,
-            borderWidth: 0,
-          },
-        ],
-      }
     })
 
     const otherRankingItem = computed<RankingDisplayItem | null>(() => {
@@ -225,48 +176,6 @@ export default ui.view(
         ? [...props.rankingItems, otherRankingItem.value]
         : [...props.rankingItems]
     })
-
-    const doughnutOptions = computed(() => ({
-      responsive: true,
-      maintainAspectRatio: false,
-      plugins: {
-        legend: {
-          display: false,
-        },
-        tooltip: {
-          callbacks: {
-            label: (context: any) => {
-              const value = context.raw as number
-              const total = context.dataset.data.reduce((a: number, b: number) => a + b, 0)
-              const percentage = total > 0 ? ((value / total) * 100).toFixed(1) : '0.0'
-              const formattedValue =
-                props.metric === 'actual_cost' ? formatPoints(value) : formatTokens(value)
-              return `${context.label}: ${formattedValue} (${percentage}%)`
-            },
-          },
-        },
-      },
-    }))
-
-    const rankingDoughnutOptions = computed(() => ({
-      responsive: true,
-      maintainAspectRatio: false,
-      plugins: {
-        legend: {
-          display: false,
-        },
-        tooltip: {
-          callbacks: {
-            label: (context: any) => {
-              const value = context.raw as number
-              const total = context.dataset.data.reduce((a: number, b: number) => a + b, 0)
-              const percentage = total > 0 ? ((value / total) * 100).toFixed(1) : '0.0'
-              return `${context.label}: ${formatPoints(value)} (${percentage}%)`
-            },
-          },
-        },
-      },
-    }))
 
     const formatTokens = (value: number): string => {
       if (value >= 1_000_000_000) {
@@ -311,29 +220,28 @@ export default ui.view(
       return safeValue.toFixed(4)
     }
 
-    const $ = ui.bindings({
-      enableRankingView,
-      activeView,
-      t,
-      emit,
-      chartData,
-      doughnutOptions,
-      showAccountCost,
-      displayModelStats,
-      toggleBreakdown,
-      expandedKey,
-      formatNumber,
-      formatTokens,
-      formatPoints,
-      formatCost,
-      distributionColspan,
-      breakdownItems,
-      breakdownLoading,
-      rankingChartData,
-      rankingDoughnutOptions,
-      rankingDisplayItems,
-      getRankingRowLabel,
-    })
+    const modelValue = (model: ModelStat) => toFiniteNumber(props.metric === 'actual_cost' ? model.actual_cost : model.total_tokens)
+    const modelTotal = computed(() => displayModelStats.value.reduce((sum, model) => sum + modelValue(model), 0))
+    const rankingTotal = computed(() => rankingDisplayItems.value.reduce((sum, item) => sum + toFiniteNumber(item.actual_cost), 0))
+
+    // A common zero baseline keeps the shares comparable without displacing the value columns.
+    function share(label: string, value: number, total: number) {
+      const percent = total > 0 ? Math.max(0, Math.min(100, value / total * 100)) : 0
+      const detail = label + ': ' + value.toLocaleString(undefined, { maximumSignificantDigits: 15 }) + ' (' + percent.toFixed(1) + '%)'
+      return (
+        <Tooltip>
+          <TooltipTrigger render={<span tabIndex={0} aria-label={detail} className="model-share" />}>
+            <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
+              <span className="block h-full rounded-full" style={{ width: percent + '%', backgroundColor: barColor.value }} />
+            </span>
+            <span className="w-12 text-end text-xs text-muted-foreground">{percent.toFixed(1)}%</span>
+          </TooltipTrigger>
+          <TooltipContent><span className="me-2 inline-block size-2 rounded-full" style={{ backgroundColor: barColor.value }} />{detail}</TooltipContent>
+        </Tooltip>
+      )
+    }
+
+    const $ = ui.bindings({ enableRankingView, activeView, t, emit })
     return () => (
       <div data-s-3f54e5f47="" className="components-charts-model-distribution-chart__panel card">
         {
@@ -505,409 +413,88 @@ export default ui.view(
             }
           </div>
         }
-        {$.activeView === 'model_distribution' && ctx.props.loading ? (
-          <LoadingState
-            {...ui.props({
-              'data-s-3f54e5f47': '',
-              variant: 'section',
-              className: 'components-charts-model-distribution-chart__panel-6',
-            })}
-          />
-        ) : $.activeView === 'model_distribution' && $.displayModelStats.length > 0 && $.chartData ? (
-          <div data-s-3f54e5f47="" className="components-charts-model-distribution-chart__panel-7">
-            {
-              <div data-s-3f54e5f47="" className="components-charts-model-distribution-chart__panel-8">
-                {
-                  <D3DonutChart
-                    {...ui.props({ 'data-s-3f54e5f47': '', data: $.chartData, options: $.doughnutOptions })}
-                  />
-                }
-              </div>
-            }
-            {
-              <div data-s-3f54e5f47="" className="components-charts-model-distribution-chart__panel-9">
-                {
-                  <table data-s-3f54e5f47="" className="components-charts-model-distribution-chart__table">
-                    {
-                      <thead data-s-3f54e5f47="">
-                        {
-                          <tr data-s-3f54e5f47="" className="components-charts-model-distribution-chart__row">
-                            {
-                              <th
-                                data-s-3f54e5f47=""
-                                className="components-charts-model-distribution-chart__heading-2"
-                              >
-                                {ui.text($.t('admin.dashboard.model'))}
-                              </th>
-                            }
-                            {
-                              <th
-                                data-s-3f54e5f47=""
-                                className="components-charts-model-distribution-chart__heading-3"
-                              >
-                                {ui.text($.t('admin.dashboard.requests'))}
-                              </th>
-                            }
-                            {
-                              <th
-                                data-s-3f54e5f47=""
-                                className="components-charts-model-distribution-chart__heading-3"
-                              >
-                                {ui.text($.t('admin.dashboard.tokens'))}
-                              </th>
-                            }
-                            {
-                              <th
-                                data-s-3f54e5f47=""
-                                className="components-charts-model-distribution-chart__heading-3"
-                              >
-                                {ui.text($.t('admin.dashboard.actual'))}
-                              </th>
-                            }
-                            {$.showAccountCost ? (
-                              <th
-                                data-s-3f54e5f47=""
-                                className="components-charts-model-distribution-chart__heading-3"
-                              >
-                                {ui.text($.t('admin.dashboard.accountCost'))}
-                              </th>
-                            ) : null}
-                            {
-                              <th
-                                data-s-3f54e5f47=""
-                                className="components-charts-model-distribution-chart__heading-3"
-                              >
-                                {ui.text($.t('admin.dashboard.standard'))}
-                              </th>
-                            }
-                          </tr>
-                        }
-                      </thead>
-                    }
-                    {
-                      <tbody data-s-3f54e5f47="">
-                        {ui.list($.displayModelStats, (model) => (
-                          <ui.Fragment key={model.model}>
-                            {
-                              <>
-                                {
-                                  <tr
-                                    {...ui.dom({
-                                      'data-s-3f54e5f47': '',
-                                      className: [
-                                        'components-charts-model-distribution-chart__row-2',
-                                        ctx.props.enableBreakdown
-                                          ? 'components-charts-model-distribution-chart__row-3'
-                                          : '',
-                                      ],
-                                      onClick: () => {
-                                        ctx.props.enableBreakdown && $.toggleBreakdown('model', model.model)
-                                      },
-                                    })}
-                                  >
-                                    {
-                                      <td
-                                        {...ui.dom({
-                                          'data-s-3f54e5f47': '',
-                                          className: [
-                                            'components-charts-model-distribution-chart__cell',
-                                            ctx.props.enableBreakdown
-                                              ? 'components-charts-model-distribution-chart__cell-8'
-                                              : 'components-charts-model-distribution-chart__cell-9',
-                                          ],
-                                          title: model.model,
-                                        })}
-                                      >
-                                        {
-                                          <span
-                                            data-s-3f54e5f47=""
-                                            className="components-charts-model-distribution-chart__text"
-                                          >
-                                            {ctx.props.enableBreakdown &&
-                                            $.expandedKey === `model-${model.model}` ? (
-                                              <svg
-                                                data-s-3f54e5f47=""
-                                                className="components-charts-model-distribution-chart__icon"
-                                                fill="none"
-                                                stroke="currentColor"
-                                                viewBox="0 0 24 24"
-                                              >
-                                                {
-                                                  <path
-                                                    {...ui.dom({
-                                                      'data-s-3f54e5f47': '',
-                                                      strokeLinecap: 'round',
-                                                      strokeLinejoin: 'round',
-                                                      strokeWidth: '2',
-                                                      d: 'M19 9l-7 7-7-7',
-                                                    })}
-                                                  />
-                                                }
-                                              </svg>
-                                            ) : ctx.props.enableBreakdown ? (
-                                              <svg
-                                                data-s-3f54e5f47=""
-                                                className="components-charts-model-distribution-chart__icon"
-                                                fill="none"
-                                                stroke="currentColor"
-                                                viewBox="0 0 24 24"
-                                              >
-                                                {
-                                                  <path
-                                                    {...ui.dom({
-                                                      'data-s-3f54e5f47': '',
-                                                      strokeLinecap: 'round',
-                                                      strokeLinejoin: 'round',
-                                                      strokeWidth: '2',
-                                                      d: 'M9 5l7 7-7 7',
-                                                    })}
-                                                  />
-                                                }
-                                              </svg>
-                                            ) : null}{' '}
-                                            {ui.text(model.model)}
-                                          </span>
-                                        }
-                                      </td>
-                                    }
-                                    {
-                                      <td
-                                        data-s-3f54e5f47=""
-                                        className="components-charts-model-distribution-chart__cell-2"
-                                      >
-                                        {ui.text($.formatNumber(model.requests))}
-                                      </td>
-                                    }
-                                    {
-                                      <td
-                                        data-s-3f54e5f47=""
-                                        className="components-charts-model-distribution-chart__cell-2"
-                                      >
-                                        {ui.text($.formatTokens(model.total_tokens))}
-                                      </td>
-                                    }
-                                    {
-                                      <td
-                                        data-s-3f54e5f47=""
-                                        className="components-charts-model-distribution-chart__cell-3"
-                                      >
-                                        {ui.text($.formatPoints(model.actual_cost))}
-                                      </td>
-                                    }
-                                    {$.showAccountCost ? (
-                                      <td
-                                        data-s-3f54e5f47=""
-                                        className="components-charts-model-distribution-chart__cell-4"
-                                      >
-                                        {' $'}
-                                        {ui.text($.formatCost(model.account_cost))}
-                                      </td>
-                                    ) : null}
-                                    {
-                                      <td
-                                        data-s-3f54e5f47=""
-                                        className="components-charts-model-distribution-chart__cell-5"
-                                      >
-                                        {' $'}
-                                        {ui.text($.formatCost(model.cost))}
-                                      </td>
-                                    }
-                                  </tr>
-                                }
-                                {$.expandedKey === `model-${model.model}` ? (
-                                  <tr data-s-3f54e5f47="">
-                                    {
-                                      <td
-                                        {...ui.dom({
-                                          'data-s-3f54e5f47': '',
-                                          colSpan: $.distributionColspan,
-                                          className: 'components-charts-model-distribution-chart__cell-6',
-                                        })}
-                                      >
-                                        {
-                                          <UserBreakdownSubTable
-                                            {...ui.props({
-                                              'data-s-3f54e5f47': '',
-                                              items: $.breakdownItems,
-                                              loading: $.breakdownLoading,
-                                              showAccountCost: $.showAccountCost,
-                                            })}
-                                          />
-                                        }
-                                      </td>
-                                    }
-                                  </tr>
-                                ) : null}
-                              </>
-                            }
-                          </ui.Fragment>
-                        ))}
-                      </tbody>
-                    }
-                  </table>
-                }
-              </div>
-            }
-          </div>
-        ) : $.activeView === 'model_distribution' ? (
-          <div data-s-3f54e5f47="" className="components-charts-model-distribution-chart__panel-10">
-            {ui.text($.t('admin.dashboard.noDataAvailable'))}
-          </div>
-        ) : ctx.props.rankingLoading ? (
-          <div data-s-3f54e5f47="" className="components-charts-model-distribution-chart__panel-6">
-            {<LoadingSpinner {...ui.props({ 'data-s-3f54e5f47': '' })} />}
-          </div>
-        ) : ctx.props.rankingError ? (
-          <div data-s-3f54e5f47="" className="components-charts-model-distribution-chart__panel-10">
-            {ui.text($.t('admin.dashboard.failedToLoad'))}
-          </div>
-        ) : $.rankingDisplayItems.length > 0 && $.rankingChartData ? (
-          <div data-s-3f54e5f47="" className="components-charts-model-distribution-chart__panel-7">
-            {
-              <div data-s-3f54e5f47="" className="components-charts-model-distribution-chart__panel-8">
-                {
-                  <D3DonutChart
-                    {...ui.props({
-                      'data-s-3f54e5f47': '',
-                      data: $.rankingChartData,
-                      options: $.rankingDoughnutOptions,
-                    })}
-                  />
-                }
-              </div>
-            }
-            {
-              <div data-s-3f54e5f47="" className="components-charts-model-distribution-chart__panel-9">
-                {
-                  <table data-s-3f54e5f47="" className="components-charts-model-distribution-chart__table">
-                    {
-                      <thead data-s-3f54e5f47="">
-                        {
-                          <tr data-s-3f54e5f47="" className="components-charts-model-distribution-chart__row">
-                            {
-                              <th
-                                data-s-3f54e5f47=""
-                                className="components-charts-model-distribution-chart__heading-2"
-                              >
-                                {ui.text($.t('admin.dashboard.spendingRankingUser'))}
-                              </th>
-                            }
-                            {
-                              <th
-                                data-s-3f54e5f47=""
-                                className="components-charts-model-distribution-chart__heading-3"
-                              >
-                                {ui.text($.t('admin.dashboard.spendingRankingRequests'))}
-                              </th>
-                            }
-                            {
-                              <th
-                                data-s-3f54e5f47=""
-                                className="components-charts-model-distribution-chart__heading-3"
-                              >
-                                {ui.text($.t('admin.dashboard.spendingRankingTokens'))}
-                              </th>
-                            }
-                            {
-                              <th
-                                data-s-3f54e5f47=""
-                                className="components-charts-model-distribution-chart__heading-3"
-                              >
-                                {ui.text($.t('admin.dashboard.spendingRankingSpend'))}
-                              </th>
-                            }
-                          </tr>
-                        }
-                      </thead>
-                    }
-                    {
-                      <tbody data-s-3f54e5f47="">
-                        {ui.list($.rankingDisplayItems, (item, index) => (
-                          <tr
-                            key={item.isOther ? 'others' : `${item.user_id}-${index}`}
-                            {...ui.dom({
-                              'data-s-3f54e5f47': '',
-                              className: [
-                                'components-charts-model-distribution-chart__row-2',
-                                item.isOther
-                                  ? 'components-charts-model-distribution-chart__row-4'
-                                  : 'components-charts-model-distribution-chart__row-3',
-                              ],
-                              onClick: () => {
-                                item.isOther ? undefined : $.emit('ranking-click', item)
-                              },
-                            })}
-                          >
-                            {
-                              <td
-                                data-s-3f54e5f47=""
-                                className="components-charts-model-distribution-chart__cell-7"
-                              >
-                                {
-                                  <div
-                                    data-s-3f54e5f47=""
-                                    className="components-charts-model-distribution-chart__panel-11"
-                                  >
-                                    {
-                                      <span
-                                        data-s-3f54e5f47=""
-                                        className="components-charts-model-distribution-chart__text-2"
-                                      >
-                                        {ui.text(item.isOther ? 'Σ' : `#${index + 1}`)}
-                                      </span>
-                                    }
-                                    {
-                                      <span
-                                        {...ui.dom({
-                                          'data-s-3f54e5f47': '',
-                                          className: 'components-charts-model-distribution-chart__text-3',
-                                          title: $.getRankingRowLabel(item),
-                                        })}
-                                      >
-                                        {ui.text($.getRankingRowLabel(item))}
-                                      </span>
-                                    }
-                                  </div>
-                                }
-                              </td>
-                            }
-                            {
-                              <td
-                                data-s-3f54e5f47=""
-                                className="components-charts-model-distribution-chart__cell-2"
-                              >
-                                {ui.text($.formatNumber(item.requests))}
-                              </td>
-                            }
-                            {
-                              <td
-                                data-s-3f54e5f47=""
-                                className="components-charts-model-distribution-chart__cell-2"
-                              >
-                                {ui.text($.formatTokens(item.tokens))}
-                              </td>
-                            }
-                            {
-                              <td
-                                data-s-3f54e5f47=""
-                                className="components-charts-model-distribution-chart__cell-3"
-                              >
-                                {ui.text($.formatPoints(item.actual_cost))}
-                              </td>
-                            }
-                          </tr>
-                        ))}
-                      </tbody>
-                    }
-                  </table>
-                }
-              </div>
-            }
-          </div>
+        {(activeView.value === 'model_distribution' ? props.loading : props.rankingLoading) ? (
+          <LoadingState variant="section" />
+        ) : activeView.value === 'spending_ranking' && props.rankingError ? (
+          <p role="alert" className="py-8 text-center text-sm text-destructive">{t('admin.dashboard.failedToLoad')}</p>
+        ) : activeView.value === 'model_distribution' && displayModelStats.value.length > 0 ? (
+          <Table glass={false} density="compact" stickyHeader containerClassName="mt-3 max-h-64" className="text-end tabular-nums">
+            <TableHeader>
+              <TableRow>
+                <TableHead>{t('admin.dashboard.model')}</TableHead>
+                <TableHead className="text-end">{t('admin.dashboard.requests')}</TableHead>
+                <TableHead className="text-end">{t('admin.dashboard.tokens')}</TableHead>
+                <TableHead className="text-end">{t('admin.dashboard.actual')}</TableHead>
+                {showAccountCost.value && <TableHead className="text-end">{t('admin.dashboard.accountCost')}</TableHead>}
+                <TableHead className="text-end">{t('admin.dashboard.standard')}</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {displayModelStats.value.map(model => {
+                const expanded = expandedKey.value === 'model-' + model.model
+                return (
+                  <ui.Fragment key={model.model}>
+                    <TableRow className={props.enableBreakdown ? 'cursor-pointer' : ''}
+                      onClick={() => props.enableBreakdown && toggleBreakdown('model', model.model)}>
+                      <TableCell className="text-start">
+                        {props.enableBreakdown ? (
+                          <LiquidButton type="button" variant="link" size="sm" aria-expanded={expanded}
+                            className="h-auto max-w-52 justify-start p-0 text-xs" title={model.model}>
+                            <Icon name={expanded ? 'chevronDown' : 'chevronRight'} size="xs" />
+                            <span className="truncate">{model.model}</span>
+                          </LiquidButton>
+                        ) : <span className="block max-w-52 truncate font-semibold" title={model.model}>{model.model}</span>}
+                        {share(model.model, modelValue(model), modelTotal.value)}
+                      </TableCell>
+                      <TableCell>{formatNumber(model.requests)}</TableCell>
+                      <TableCell>{formatTokens(model.total_tokens)}</TableCell>
+                      <TableCell>{formatPoints(model.actual_cost)}</TableCell>
+                      {showAccountCost.value && <TableCell>${formatCost(model.account_cost)}</TableCell>}
+                      <TableCell>${formatCost(model.cost)}</TableCell>
+                    </TableRow>
+                    {expanded && (
+                      <TableRow>
+                        <TableCell colSpan={distributionColspan.value} className="text-start">
+                          <UserBreakdownSubTable items={breakdownItems.value} loading={breakdownLoading.value} showAccountCost={showAccountCost.value} />
+                        </TableCell>
+                      </TableRow>
+                    )}
+                  </ui.Fragment>
+                )
+              })}
+            </TableBody>
+          </Table>
+        ) : activeView.value === 'spending_ranking' && rankingDisplayItems.value.length > 0 ? (
+          <Table glass={false} density="compact" stickyHeader containerClassName="mt-3 max-h-64" className="text-end tabular-nums">
+            <TableHeader>
+              <TableRow>
+                <TableHead>{t('admin.dashboard.spendingRankingUser')}</TableHead>
+                <TableHead className="text-end">{t('admin.dashboard.spendingRankingRequests')}</TableHead>
+                <TableHead className="text-end">{t('admin.dashboard.spendingRankingTokens')}</TableHead>
+                <TableHead className="text-end">{t('admin.dashboard.spendingRankingSpend')}</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {rankingDisplayItems.value.map((item, index) => (
+                <TableRow key={item.isOther ? 'others' : item.user_id} className={item.isOther ? '' : 'cursor-pointer'}
+                  onClick={() => !item.isOther && emit('ranking-click', item)}>
+                  <TableCell className="text-start">
+                    {item.isOther ? getRankingRowLabel(item) : (
+                      <LiquidButton type="button" variant="link" size="sm" className="h-auto max-w-52 p-0 text-xs" title={getRankingRowLabel(item)}>
+                        <span className="truncate">#{index + 1} {getRankingRowLabel(item)}</span>
+                      </LiquidButton>
+                    )}
+                    {share(getRankingRowLabel(item), toFiniteNumber(item.actual_cost), rankingTotal.value)}
+                  </TableCell>
+                  <TableCell>{formatNumber(item.requests)}</TableCell>
+                  <TableCell>{formatTokens(item.tokens)}</TableCell>
+                  <TableCell>{formatPoints(item.actual_cost)}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
         ) : (
-          <div data-s-3f54e5f47="" className="components-charts-model-distribution-chart__panel-10">
-            {ui.text($.t('admin.dashboard.noDataAvailable'))}
-          </div>
+          <p className="py-8 text-center text-sm text-muted-foreground">{t('admin.dashboard.noDataAvailable')}</p>
         )}
       </div>
     )

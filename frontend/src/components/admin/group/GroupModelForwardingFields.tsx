@@ -1,4 +1,4 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidInput } from '@/components/liquid'
 import { computed, useId } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import Icon from '@/components/icons/Icon'
@@ -49,7 +49,7 @@ export default ui.view(
         {ui.list(ctx.props.modelValue, (row, index) => (
           <div key={index} data-s-32e0e5a70="" className="model-forwarding__row">
             {
-              <input
+              <LiquidInput
                 {...ui.dom({
                   'data-s-32e0e5a70': '',
                   value: row.from,
@@ -71,7 +71,7 @@ export default ui.view(
               </span>
             }
             {
-              <input
+              <LiquidInput
                 {...ui.dom({
                   'data-s-32e0e5a70': '',
                   value: row.to,
@@ -93,7 +93,7 @@ export default ui.view(
                   'data-s-32e0e5a70': '',
                   variant: 'outline',
                   type: 'button',
-                  className: 'btn btn-secondary',
+                  className: '',
                   'aria-label': $.t('common.delete'),
                   onClick: () => {
                     $.removeRow(index)
@@ -118,7 +118,7 @@ export default ui.view(
               'data-s-32e0e5a70': '',
               variant: 'outline',
               type: 'button',
-              className: 'btn btn-secondary',
+              className: '',
               'data-testid': 'add-forwarding',
               onClick: () => {
                 $.emit('update:modelValue', [

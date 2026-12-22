@@ -430,7 +430,6 @@ pub async fn inspect(
                 for (name, count) in stage.collect_mcp_credentials(&mut src).await? {
                     report.linked_rows.insert(name.to_owned(), count);
                 }
-                stage.collect_usage_guide(&mut src).await?;
                 let aggregates = stage.collect_dashboard_aggregation(&mut src).await?;
                 report
                     .linked_rows
@@ -495,22 +494,6 @@ pub async fn inspect(
                 report
                     .linked_rows
                     .insert("group_duplicate_replays".into(), duplicates);
-                let scope = easyapi::Store::LEGACY_ACCOUNT_DUPLICATE_SCOPE;
-                let copies = stage
-                    .collect_keyed_replays_with(
-                        &mut src,
-                        "account-duplicate-receipt",
-                        scope,
-                        |id, policy| easyapi::Store::legacy_system_namespace(scope, id, policy),
-                        |body| {
-                            body.as_deref()
-                                .and_then(easyapi::Store::account_duplicate_confirmation)
-                        },
-                    )
-                    .await?;
-                report
-                    .linked_rows
-                    .insert("account_duplicate_replays".into(), copies);
                 let restarts = stage.collect_restart_replays(&mut src).await?;
                 report
                     .linked_rows
@@ -553,18 +536,6 @@ pub async fn inspect(
                 report
                     .linked_rows
                     .insert("soft_deleted_accounts".into(), deleted);
-                let (plans, results, deleted_plans) =
-                    stage.collect_scheduled_tests(&mut src).await?;
-                report
-                    .linked_rows
-                    .insert("scheduled_test_plans".into(), plans);
-                report
-                    .linked_rows
-                    .insert("scheduled_test_results".into(), results);
-                report.linked_rows.insert(
-                    "scheduled_test_plans_on_deleted_accounts".into(),
-                    deleted_plans,
-                );
                 for archive in super::fingerprint_history::Archive::ALL {
                     let count = archive.collect(stage, &mut src).await?;
                     report.linked_rows.insert(archive.table().into(), count);
@@ -588,7 +559,6 @@ pub async fn inspect(
                 for (archive, name) in [
                     (Observations::Ollama, "ollama_account_usage"),
                     (Observations::Billing, "account_billing_probes"),
-                    (Observations::Protection, "account_protection_snapshots"),
                     (Observations::Fingerprint, "account_fingerprint_snapshots"),
                 ] {
                     let rows = archive.collect(stage, &mut src).await?;
@@ -612,13 +582,9 @@ pub async fn inspect(
                     stage.live_cache_audit =
                         Some(super::live_cache::audit(&mut src, cache, stage).await?);
                 }
-                stage
-                    .collect_prompt_history(
-                        &mut src,
-                        &mut report.linked_rows,
-                        redis_snapshot.as_mut(),
-                    )
-                    .await?;
+            stage
+                .collect_moderation_hashes(redis_snapshot.as_mut())
+                .await?;
                 stage.collect_monitor_config(&mut src).await?;
                 stage
                     .collect_monitor_errors(&mut src, &mut report.linked_rows)

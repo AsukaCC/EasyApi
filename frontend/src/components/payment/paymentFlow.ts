@@ -61,7 +61,6 @@ export interface PaymentLaunchContext {
   forceQRCode?: boolean
   /** When true, the new mobile Alipay precreate flow takes priority over forceQRCode */
 	mobilePrecreateDeepLink?: boolean
-	useBalance?: boolean
   now?: number
   stripePopupUrl?: string
   stripeRouteUrl?: string
@@ -81,7 +80,6 @@ export interface BuildCreateOrderPayloadInput {
   amount: number
   paymentType: string
   orderType: OrderType
-  planId?: string
   origin?: string
   isMobile: boolean
   isWechatBrowser: boolean
@@ -89,7 +87,6 @@ export interface BuildCreateOrderPayloadInput {
   forceQRCode?: boolean
   /** When true, keep the real mobile signal so the backend can select precreate */
   mobilePrecreateDeepLink?: boolean
-	useBalance?: boolean
 }
 
 type CreateOrderFlowResult = CreateOrderResult & {
@@ -131,19 +128,12 @@ export function buildCreateOrderPayload(input: BuildCreateOrderPayloadInput): Cr
   const payload: CreateOrderRequest = {
     amount: input.amount,
     payment_type: visibleMethod,
-    order_type: input.orderType,
+    order_type: 'balance',
     is_mobile: effectiveMobile,
 		payment_source: visibleMethod === 'wxpay' && input.isWechatBrowser
       ? 'wechat_in_app_resume'
       : 'hosted_redirect',
 	}
-	if (input.orderType === 'subscription') {
-		payload.use_balance = input.useBalance !== false
-	}
-
-  if (input.planId) {
-    payload.plan_id = input.planId
-  }
   if (normalizedOrigin) {
     payload.return_url = `${normalizedOrigin}/payment/result`
   }
@@ -286,6 +276,7 @@ export function readPaymentRecoverySnapshot(
     const parsed = JSON.parse(raw) as Partial<PaymentRecoverySnapshot>
     if (
       typeof parsed.orderId !== 'string'
+      || (parsed.orderType && parsed.orderType !== 'balance')
       || typeof parsed.amount !== 'number'
       || typeof parsed.qrCode !== 'string'
       || typeof parsed.expiresAt !== 'string'
@@ -329,7 +320,7 @@ export function readPaymentRecoverySnapshot(
       countryCode: parsed.countryCode || '',
       paymentEnv: parsed.paymentEnv || '',
       payAmount: parsed.payAmount,
-      orderType: parsed.orderType === 'subscription' ? 'subscription' : 'balance',
+      orderType: 'balance',
       paymentMode: parsed.paymentMode,
       resumeToken: parsed.resumeToken,
       alipayMobilePrecreateDeepLink: parsed.alipayMobilePrecreateDeepLink === true,

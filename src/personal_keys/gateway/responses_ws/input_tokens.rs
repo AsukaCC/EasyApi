@@ -123,8 +123,8 @@ async fn selected(
                 &g.store,
                 &pool,
                 openai_ws::Target {
-                    oauth_only: !provider && group.config["require_oauth_only"] == true,
-                    require_privacy: group.config["require_privacy_set"] == true,
+                oauth_only: false,
+                require_privacy: false,
                     image: None,
                     standalone: None,
                     profit_gate: None,
@@ -153,12 +153,12 @@ async fn selected(
                     compact: false,
                 },
                 openai_ws::Transport::Http(
-                    g.ws.config
+                    g.openai.ws.config
                         .explicit_origin
-                        .then_some(g.ws.config.origin.as_str()),
+                        .then_some(g.openai.ws.config.origin.as_str()),
                     &excluded,
                 ),
-                &g.ws.transient,
+                &g.openai.ws.transient,
             )
             .await?
             .0;
@@ -314,7 +314,7 @@ impl Request {
         let failure = || Error::new(502, "upstream_error", "Upstream request failed");
         let destination = &account.destination;
         let addresses = destination.addresses().await.map_err(|_| failure())?;
-        let client = g.dispatch.account_client(
+        let client = g.openai.dispatch.account_client(
             &account.id,
             account.proxy.as_ref(),
             &destination.url,
@@ -343,7 +343,7 @@ impl Request {
             .body(serde_json::to_vec(&request)?)
             .build()
             .map_err(|_| failure())?;
-        account.started(&g.ws.transient);
+        account.started(&g.openai.ws.transient);
         let send = client.execute(&g.store, upstream);
         let timeout = g.store.8.stream_timing.response_header_timeout;
         let mut response = if timeout == 0 {

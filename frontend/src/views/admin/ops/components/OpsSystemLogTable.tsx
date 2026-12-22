@@ -1,8 +1,9 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidBadge, LiquidButton, LiquidInput, LiquidCheckboxField } from '@/components/liquid'
 import DateTimePicker from '@/components/common/DateTimePicker'
 import { formatDateWithOptions } from '@/utils/datetime'
 import { computed, onMounted, reactive, ref, watch } from '@/ui/state'
-import { useMediaQuery } from '@/ui/browser'
+import DataTable from '@/components/common/DataTable'
+import type { Column } from '@/components/common/types'
 import { useI18n } from '@/i18n'
 import {
   opsAPI,
@@ -21,9 +22,6 @@ import * as ui from '@/ui/view'
 export default ui.view('OpsSystemLogTable', ['platformFilter', 'refreshToken'], [], [], (ctx) => {
   const appStore = useAppStore()
   const { t } = useI18n()
-
-  // 与 DataTable 一致：< 768px 切换为卡片视图，避免宽表在移动端被截断。
-  const isDesktopViewport = useMediaQuery('(min-width: 768px)')
 
   const props = ctx.defaults<{
     platformFilter?: string
@@ -109,12 +107,12 @@ export default ui.view('OpsSystemLogTable', ['platformFilter', 'refreshToken'], 
     { value: 'error', label: 'error' },
   ])
 
-  const levelBadgeClass = (level: string) => {
+  const levelBadgeVariant = (level: string) => {
     const v = String(level || '').toLowerCase()
-    if (v === 'error' || v === 'fatal') return 'views-admin-ops-components-ops-system-log-table__state'
-    if (v === 'warn' || v === 'warning') return 'views-admin-ops-components-ops-system-log-table__state-2'
-    if (v === 'debug') return 'views-admin-ops-components-ops-system-log-table__state-3'
-    return 'views-admin-ops-components-ops-system-log-table__state-4'
+    if (v === 'error' || v === 'fatal') return 'destructive'
+    if (v === 'warn' || v === 'warning') return 'warning'
+    if (v === 'debug') return 'secondary'
+    return 'info'
   }
 
   const formatTime = (value: string) => {
@@ -387,7 +385,12 @@ export default ui.view('OpsSystemLogTable', ['platformFilter', 'refreshToken'], 
     fetchLogs()
   }
 
-  const hasData = computed(() => logs.value.length > 0)
+  const columns = computed<Column[]>(() => [
+    { key: 'created_at', label: t('admin.ops.systemLogs.time'), formatter: formatTime },
+    { key: 'host', label: t('admin.ops.systemLogs.host') },
+    { key: 'level', label: t('admin.ops.systemLogs.level') },
+    { key: 'message', label: t('admin.ops.systemLogs.logDetails'), minWidth: '18rem' },
+  ])
 
   onMounted(async () => {
     if (props.platformFilter) {
@@ -414,12 +417,8 @@ export default ui.view('OpsSystemLogTable', ['platformFilter', 'refreshToken'], 
     cleanupCurrentFilter,
     fetchHealth,
     loading,
-    hasData,
+    columns,
     logs,
-    levelBadgeClass,
-    formatTime,
-    formatSystemLogDetail,
-    isDesktopViewport,
     total,
     page,
     pageSize,
@@ -533,7 +532,7 @@ export default ui.view('OpsSystemLogTable', ['platformFilter', 'refreshToken'], 
                 <label data-s-9874f9f58="" className="views-admin-ops-components-ops-system-log-table__label">
                   {ui.text($.t('admin.ops.systemLogs.samplingInitial'))}{' '}
                   {
-                    <input
+                    <LiquidInput
                       {...ui.dom(
                         {
                           'data-s-9874f9f58': '',
@@ -560,7 +559,7 @@ export default ui.view('OpsSystemLogTable', ['platformFilter', 'refreshToken'], 
                 <label data-s-9874f9f58="" className="views-admin-ops-components-ops-system-log-table__label">
                   {ui.text($.t('admin.ops.systemLogs.samplingThereafter'))}{' '}
                   {
-                    <input
+                    <LiquidInput
                       {...ui.dom(
                         {
                           'data-s-9874f9f58': '',
@@ -587,7 +586,7 @@ export default ui.view('OpsSystemLogTable', ['platformFilter', 'refreshToken'], 
                 <label data-s-9874f9f58="" className="views-admin-ops-components-ops-system-log-table__label">
                   {ui.text($.t('admin.ops.systemLogs.retentionDays'))}{' '}
                   {
-                    <input
+                    <LiquidInput
                       {...ui.dom(
                         {
                           'data-s-9874f9f58': '',
@@ -634,8 +633,8 @@ export default ui.view('OpsSystemLogTable', ['platformFilter', 'refreshToken'], 
                               className="views-admin-ops-components-ops-system-log-table__label-2"
                             >
                               {
-                                <input
-                                  {...ui.dom(
+                                <LiquidCheckboxField
+                                  {...ui.props(
                                     { 'data-s-9874f9f58': '', type: 'checkbox' },
                                     ui.control(
                                       'input',
@@ -659,8 +658,8 @@ export default ui.view('OpsSystemLogTable', ['platformFilter', 'refreshToken'], 
                               className="views-admin-ops-components-ops-system-log-table__label-2"
                             >
                               {
-                                <input
-                                  {...ui.dom(
+                                <LiquidCheckboxField
+                                  {...ui.props(
                                     { 'data-s-9874f9f58': '', type: 'checkbox' },
                                     ui.control(
                                       'input',
@@ -684,8 +683,8 @@ export default ui.view('OpsSystemLogTable', ['platformFilter', 'refreshToken'], 
                               className="inline-flex items-center gap-2 text-xs text-gray-600 dark:text-gray-300"
                             >
                               {
-                                <input
-                                  {...ui.dom(
+                                <LiquidCheckboxField
+                                  {...ui.props(
                                     { 'data-s-9874f9f58': '', type: 'checkbox' },
                                     ui.control(
                                       'input',
@@ -716,7 +715,7 @@ export default ui.view('OpsSystemLogTable', ['platformFilter', 'refreshToken'], 
                                 'data-s-9874f9f58': '',
                                 size: 'sm',
                                 type: 'button',
-                                className: 'btn btn-primary btn-sm',
+                                className: '',
                                 disabled: $.runtimeSaving,
                                 onClick: $.saveRuntimeConfig,
                               })}
@@ -735,7 +734,7 @@ export default ui.view('OpsSystemLogTable', ['platformFilter', 'refreshToken'], 
                                 variant: 'outline',
                                 size: 'sm',
                                 type: 'button',
-                                className: 'btn btn-secondary btn-sm',
+                                className: '',
                                 disabled: $.runtimeSaving,
                                 onClick: $.resetRuntimeConfig,
                               })}
@@ -841,7 +840,7 @@ export default ui.view('OpsSystemLogTable', ['platformFilter', 'refreshToken'], 
             <label data-s-9874f9f58="" className="views-admin-ops-components-ops-system-log-table__label">
               {ui.text($.t('admin.ops.systemLogs.component'))}{' '}
               {
-                <input
+                <LiquidInput
                   {...ui.dom(
                     {
                       'data-s-9874f9f58': '',
@@ -868,7 +867,7 @@ export default ui.view('OpsSystemLogTable', ['platformFilter', 'refreshToken'], 
             <label data-s-9874f9f58="" className="views-admin-ops-components-ops-system-log-table__label">
               {ui.text($.t('admin.ops.systemLogs.host'))}{' '}
               {
-                <input
+                <LiquidInput
                   {...ui.dom(
                     {
                       'data-s-9874f9f58': '',
@@ -894,7 +893,7 @@ export default ui.view('OpsSystemLogTable', ['platformFilter', 'refreshToken'], 
             <label data-s-9874f9f58="" className="views-admin-ops-components-ops-system-log-table__label">
               {' request_id '}
               {
-                <input
+                <LiquidInput
                   {...ui.dom(
                     {
                       'data-s-9874f9f58': '',
@@ -920,7 +919,7 @@ export default ui.view('OpsSystemLogTable', ['platformFilter', 'refreshToken'], 
             <label data-s-9874f9f58="" className="views-admin-ops-components-ops-system-log-table__label">
               {' client_request_id '}
               {
-                <input
+                <LiquidInput
                   {...ui.dom(
                     {
                       'data-s-9874f9f58': '',
@@ -946,7 +945,7 @@ export default ui.view('OpsSystemLogTable', ['platformFilter', 'refreshToken'], 
             <label data-s-9874f9f58="" className="views-admin-ops-components-ops-system-log-table__label">
               {' user_id '}
               {
-                <input
+                <LiquidInput
                   {...ui.dom(
                     {
                       'data-s-9874f9f58': '',
@@ -972,7 +971,7 @@ export default ui.view('OpsSystemLogTable', ['platformFilter', 'refreshToken'], 
             <label data-s-9874f9f58="" className="views-admin-ops-components-ops-system-log-table__label">
               {ui.text($.t('admin.ops.systemLogs.keyId'))}{' '}
               {
-                <input
+                <LiquidInput
                   {...ui.dom(
                     {
                       'data-s-9874f9f58': '',
@@ -998,7 +997,7 @@ export default ui.view('OpsSystemLogTable', ['platformFilter', 'refreshToken'], 
             <label data-s-9874f9f58="" className="views-admin-ops-components-ops-system-log-table__label">
               {' account_id '}
               {
-                <input
+                <LiquidInput
                   {...ui.dom(
                     {
                       'data-s-9874f9f58': '',
@@ -1024,7 +1023,7 @@ export default ui.view('OpsSystemLogTable', ['platformFilter', 'refreshToken'], 
             <label data-s-9874f9f58="" className="views-admin-ops-components-ops-system-log-table__label">
               {ui.text($.t('admin.ops.systemLogs.platform'))}{' '}
               {
-                <input
+                <LiquidInput
                   {...ui.dom(
                     {
                       'data-s-9874f9f58': '',
@@ -1050,7 +1049,7 @@ export default ui.view('OpsSystemLogTable', ['platformFilter', 'refreshToken'], 
             <label data-s-9874f9f58="" className="views-admin-ops-components-ops-system-log-table__label">
               {ui.text($.t('admin.ops.systemLogs.model'))}{' '}
               {
-                <input
+                <LiquidInput
                   {...ui.dom(
                     {
                       'data-s-9874f9f58': '',
@@ -1076,7 +1075,7 @@ export default ui.view('OpsSystemLogTable', ['platformFilter', 'refreshToken'], 
             <label data-s-9874f9f58="" className="views-admin-ops-components-ops-system-log-table__label">
               {ui.text($.t('admin.ops.systemLogs.keyword'))}{' '}
               {
-                <input
+                <LiquidInput
                   {...ui.dom(
                     {
                       'data-s-9874f9f58': '',
@@ -1109,7 +1108,7 @@ export default ui.view('OpsSystemLogTable', ['platformFilter', 'refreshToken'], 
                 'data-s-9874f9f58': '',
                 size: 'sm',
                 type: 'button',
-                className: 'btn btn-primary btn-sm',
+                className: '',
                 onClick: $.applyFilters,
               })}
             >
@@ -1123,7 +1122,7 @@ export default ui.view('OpsSystemLogTable', ['platformFilter', 'refreshToken'], 
                 variant: 'outline',
                 size: 'sm',
                 type: 'button',
-                className: 'btn btn-secondary btn-sm',
+                className: '',
                 onClick: $.resetFilters,
               })}
             >
@@ -1137,7 +1136,7 @@ export default ui.view('OpsSystemLogTable', ['platformFilter', 'refreshToken'], 
                 variant: 'destructive',
                 size: 'sm',
                 type: 'button',
-                className: 'btn btn-danger btn-sm',
+                className: '',
                 onClick: $.cleanupCurrentFilter,
               })}
             >
@@ -1151,7 +1150,7 @@ export default ui.view('OpsSystemLogTable', ['platformFilter', 'refreshToken'], 
                 variant: 'outline',
                 size: 'sm',
                 type: 'button',
-                className: 'btn btn-secondary btn-sm',
+                className: '',
                 onClick: $.fetchHealth,
               })}
             >
@@ -1160,208 +1159,38 @@ export default ui.view('OpsSystemLogTable', ['platformFilter', 'refreshToken'], 
           }
         </div>
       }
-      {
-        <div data-s-9874f9f58="" className="views-admin-ops-components-ops-system-log-table__panel-13">
-          {$.loading ? (
-            <div data-s-9874f9f58="" className="views-admin-ops-components-ops-system-log-table__panel-14">
-              {ui.text($.t('common.loading'))}
-            </div>
-          ) : !$.hasData ? (
-            <div data-s-9874f9f58="" className="views-admin-ops-components-ops-system-log-table__panel-14">
-              {ui.text($.t('admin.ops.systemLogs.empty'))}
-            </div>
-          ) : !$.isDesktopViewport ? (
-            <div data-s-9874f9f58="" className="views-admin-ops-components-ops-system-log-table__panel-15">
-              {ui.list($.logs, (row) => (
-                <div
-                  key={row.id}
-                  data-s-9874f9f58=""
-                  className="views-admin-ops-components-ops-system-log-table__panel-16"
-                >
-                  {
-                    <div
-                      data-s-9874f9f58=""
-                      className="views-admin-ops-components-ops-system-log-table__panel-17"
-                    >
-                      {
-                        <span
-                          {...ui.dom({
-                            'data-s-9874f9f58': '',
-                            className: [
-                              'views-admin-ops-components-ops-system-log-table__text-5',
-                              $.levelBadgeClass(row.level),
-                            ],
-                          })}
-                        >
-                          {ui.text(row.level)}
-                        </span>
-                      }
-                      {
-                        <span
-                          data-s-9874f9f58=""
-                          className="views-admin-ops-components-ops-system-log-table__text-6"
-                        >
-                          {ui.text($.formatTime(row.created_at))}
-                        </span>
-                      }
-                    </div>
-                  }
-                  {row.host ? (
-                    <div
-                      {...ui.dom({
-                        'data-s-9874f9f58': '',
-                        className: 'views-admin-ops-components-ops-system-log-table__panel-18',
-                        title: row.host,
-                      })}
-                    >
-                      {ui.text(row.host)}
-                    </div>
-                  ) : null}
-                  {
-                    <div
-                      data-s-9874f9f58=""
-                      className="views-admin-ops-components-ops-system-log-table__panel-19"
-                    >
-                      {ui.text($.formatSystemLogDetail(row))}
-                    </div>
-                  }
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div data-s-9874f9f58="" className="views-admin-ops-components-ops-system-log-table__panel-20">
-              {
-                <table data-s-9874f9f58="" className="views-admin-ops-components-ops-system-log-table__table">
-                  {
-                    <thead
-                      data-s-9874f9f58=""
-                      className="views-admin-ops-components-ops-system-log-table__header"
-                    >
-                      {
-                        <tr data-s-9874f9f58="">
-                          {
-                            <th
-                              data-s-9874f9f58=""
-                              className="views-admin-ops-components-ops-system-log-table__heading-2"
-                            >
-                              {ui.text($.t('admin.ops.systemLogs.time'))}
-                            </th>
-                          }
-                          {
-                            <th
-                              data-s-9874f9f58=""
-                              className="views-admin-ops-components-ops-system-log-table__heading-3"
-                            >
-                              {ui.text($.t('admin.ops.systemLogs.host'))}
-                            </th>
-                          }
-                          {
-                            <th
-                              data-s-9874f9f58=""
-                              className="views-admin-ops-components-ops-system-log-table__heading-4"
-                            >
-                              {ui.text($.t('admin.ops.systemLogs.level'))}
-                            </th>
-                          }
-                          {
-                            <th
-                              data-s-9874f9f58=""
-                              className="views-admin-ops-components-ops-system-log-table__heading-5"
-                            >
-                              {ui.text($.t('admin.ops.systemLogs.logDetails'))}
-                            </th>
-                          }
-                        </tr>
-                      }
-                    </thead>
-                  }
-                  {
-                    <tbody
-                      data-s-9874f9f58=""
-                      className="views-admin-ops-components-ops-system-log-table__panel-15"
-                    >
-                      {ui.list($.logs, (row) => (
-                        <tr
-                          key={row.id}
-                          data-s-9874f9f58=""
-                          className="views-admin-ops-components-ops-system-log-table__row"
-                        >
-                          {
-                            <td
-                              data-s-9874f9f58=""
-                              className="views-admin-ops-components-ops-system-log-table__cell"
-                            >
-                              {ui.text($.formatTime(row.created_at))}
-                            </td>
-                          }
-                          {
-                            <td
-                              data-s-9874f9f58=""
-                              className="views-admin-ops-components-ops-system-log-table__cell"
-                            >
-                              {
-                                <span
-                                  {...ui.dom({
-                                    'data-s-9874f9f58': '',
-                                    className: 'views-admin-ops-components-ops-system-log-table__text-7',
-                                    title: row.host || '-',
-                                  })}
-                                >
-                                  {ui.text(row.host || '-')}
-                                </span>
-                              }
-                            </td>
-                          }
-                          {
-                            <td
-                              data-s-9874f9f58=""
-                              className="views-admin-ops-components-ops-system-log-table__cell-2"
-                            >
-                              {
-                                <span
-                                  {...ui.dom({
-                                    'data-s-9874f9f58': '',
-                                    className: [
-                                      'views-admin-ops-components-ops-system-log-table__text-8',
-                                      $.levelBadgeClass(row.level),
-                                    ],
-                                  })}
-                                >
-                                  {ui.text(row.level)}
-                                </span>
-                              }
-                            </td>
-                          }
-                          {
-                            <td
-                              data-s-9874f9f58=""
-                              className="views-admin-ops-components-ops-system-log-table__cell-3"
-                            >
-                              {ui.text($.formatSystemLogDetail(row))}
-                            </td>
-                          }
-                        </tr>
-                      ))}
-                    </tbody>
-                  }
-                </table>
-              }
-            </div>
-          )}
-          {
-            <Pagination
-              {...ui.props({
-                'data-s-9874f9f58': '',
-                total: $.total,
-                page: $.page,
-                pageSize: $.pageSize,
-                onUpdatePage: $.onPageChange,
-                onUpdatePageSize: $.onPageSizeChange,
-              })}
-            />
-          }
-        </div>
-      }
+      <div className="min-w-0">
+        <DataTable
+          columns={$.columns}
+          data={$.logs}
+          loading={$.loading}
+          rowKey="id"
+          stickyFirstColumn={false}
+          slots={{
+            empty: () => t('admin.ops.systemLogs.empty'),
+            'cell-host': ({ row }: { row: OpsSystemLog }) => (
+              <span className="block max-w-44 truncate" title={row.host || '-'}>{row.host || '-'}</span>
+            ),
+            'cell-level': ({ row }: { row: OpsSystemLog }) => (
+              <LiquidBadge size="sm" variant={levelBadgeVariant(row.level)}>{row.level}</LiquidBadge>
+            ),
+            'cell-message': ({ row }: { row: OpsSystemLog }) => (
+              <span className="block whitespace-pre-wrap text-start font-mono text-xs [overflow-wrap:anywhere]">
+                {formatSystemLogDetail(row)}
+              </span>
+            ),
+          }}
+        />
+        {$.total > 0 && (
+          <Pagination
+            total={$.total}
+            page={$.page}
+            pageSize={$.pageSize}
+            onUpdatePage={$.onPageChange}
+            onUpdatePageSize={$.onPageSizeChange}
+          />
+        )}
+      </div>
     </section>
   )
 })

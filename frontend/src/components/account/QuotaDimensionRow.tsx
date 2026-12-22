@@ -1,3 +1,4 @@
+import { LiquidInput } from '@/components/liquid'
 import { useI18n } from '@/i18n'
 import { formatDateValue } from '@/utils/datetime'
 import QuotaNotifyToggle from './QuotaNotifyToggle'
@@ -127,7 +128,7 @@ export default ui.view(
               >
                 {<span className="components-account-quota-dimension-row__text-2">{'$'}</span>}
                 {
-                  <input
+                  <LiquidInput
                     {...ui.dom({
                       value: ctx.props.limit,
                       onInput: $.onLimitInput,

@@ -1,4 +1,6 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidInput } from '@/components/liquid'
+import FeatureClosed from '@/components/common/FeatureClosed'
+import { useAdminSettingsStore } from '@/stores/adminSettings'
 import LoadingState from '@/components/common/LoadingState'
 import { computed, onMounted, ref } from '@/ui/state'
 import { useI18n } from '@/i18n'
@@ -22,6 +24,8 @@ export default ui.view('AffiliateView', [], [], [], (_ctx) => {
   const authStore = useAuthStore()
   const { copyToClipboard } = useClipboard()
 
+  const adminSettings = useAdminSettingsStore()
+  const closed = ref(false)
   const loading = ref(true)
   const transferring = ref(false)
   const regenerating = ref(false)
@@ -155,11 +159,23 @@ export default ui.view('AffiliateView', [], [], [], (_ctx) => {
     }
   }
 
-  onMounted(() => {
-    void loadAffiliateDetail()
+  onMounted(async () => {
+    if (authStore.isAdmin) {
+      await adminSettings.fetch()
+      closed.value = adminSettings.loaded && !adminSettings.affiliateEnabled
+    } else {
+      const settings = await appStore.fetchPublicSettings()
+      closed.value = settings?.affiliate_enabled === false
+    }
+    if (closed.value) {
+      loading.value = false
+      return
+    }
+    await loadAffiliateDetail()
   })
 
   const $ = ui.bindings({
+    closed,
     loading,
     t,
     binding,
@@ -187,7 +203,9 @@ export default ui.view('AffiliateView', [], [], [], (_ctx) => {
     <AppLayout {...ui.props({ 'data-s-e66f84f34': '' })}>
       {
         <div data-s-e66f84f34="" className="page-stack">
-          {$.loading ? (
+          {$.closed ? (
+            <FeatureClosed />
+          ) : $.loading ? (
             <LoadingState {...ui.props({ 'data-s-e66f84f34': '', variant: 'page' })} />
           ) : $.detail ? (
             <>
@@ -226,7 +244,7 @@ export default ui.view('AffiliateView', [], [], [], (_ctx) => {
                             </span>
                           }
                           {
-                            <input
+                            <LiquidInput
                               {...ui.dom(
                                 {
                                   'data-s-e66f84f34': '',
@@ -259,7 +277,7 @@ export default ui.view('AffiliateView', [], [], [], (_ctx) => {
                           {...ui.props({
                             'data-s-e66f84f34': '',
                             type: 'button',
-                            className: 'btn btn-primary affiliate-bind__action',
+                            className: 'affiliate-bind__action',
                             disabled: $.binding || !$.canSubmitInviteCode,
                             onClick: $.openBindConfirm,
                           })}
@@ -441,7 +459,7 @@ export default ui.view('AffiliateView', [], [], [], (_ctx) => {
                                     'data-s-e66f84f34': '',
                                     variant: 'outline',
                                     size: 'sm',
-                                    className: 'views-user-affiliate-view__action btn btn-secondary btn-sm',
+                                    className: 'views-user-affiliate-view__action',
                                     onClick: $.copyCode,
                                   })}
                                 >
@@ -459,7 +477,7 @@ export default ui.view('AffiliateView', [], [], [], (_ctx) => {
                                     'data-s-e66f84f34': '',
                                     variant: 'outline',
                                     size: 'sm',
-                                    className: 'views-user-affiliate-view__action btn btn-secondary btn-sm',
+                                    className: 'views-user-affiliate-view__action',
                                     disabled: $.regenerating || $.detail.code_regeneration_remaining <= 0,
                                     onClick: () => {
                                       $.showRegenerateConfirm = true
@@ -513,7 +531,7 @@ export default ui.view('AffiliateView', [], [], [], (_ctx) => {
                                     'data-s-e66f84f34': '',
                                     variant: 'outline',
                                     size: 'sm',
-                                    className: 'views-user-affiliate-view__action btn btn-secondary btn-sm',
+                                    className: 'views-user-affiliate-view__action',
                                     onClick: $.copyInviteLink,
                                   })}
                                 >
@@ -601,7 +619,7 @@ export default ui.view('AffiliateView', [], [], [], (_ctx) => {
                         <LiquidButton
                           {...ui.props({
                             'data-s-e66f84f34': '',
-                            className: 'btn btn-primary',
+                            className: '',
                             disabled: $.transferring || $.detail.aff_quota <= 0,
                             onClick: $.transferQuota,
                           })}

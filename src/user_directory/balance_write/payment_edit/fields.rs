@@ -11,7 +11,6 @@ enum Kind {
     Bool,
     Multiplier,
     Tiers,
-    Rate,
     Fee,
     Text,
     Source,
@@ -56,12 +55,6 @@ const FIELDS: &[(&str, &str, &str, Kind)] = &[
         Methods,
     ),
     (
-        "balance_disabled",
-        "payment_balance_disabled",
-        "BALANCE_PAYMENT_DISABLED",
-        Bool,
-    ),
-    (
         "balance_recharge_multiplier",
         "payment_balance_recharge_multiplier",
         "BALANCE_RECHARGE_MULTIPLIER",
@@ -72,12 +65,6 @@ const FIELDS: &[(&str, &str, &str, Kind)] = &[
         "payment_recharge_bonus_tiers",
         "recharge_bonus_percent_tiers",
         Tiers,
-    ),
-    (
-        "subscription_usd_to_cny_rate",
-        "payment_subscription_usd_to_cny_rate",
-        "SUBSCRIPTION_USD_TO_CNY_RATE",
-        Rate,
     ),
     (
         "recharge_fee_rate",
@@ -286,7 +273,7 @@ fn encode(api: &str, kind: Kind, value: &Value, panel: bool) -> Result<String> {
                 })?;
             Ok(serde_json::json!(crate::wallet::tier_values(rows)).to_string())
         }
-        Amount | Multiplier | Rate | Fee => {
+        Amount | Multiplier | Fee => {
             let number = value.as_number().ok_or_else(invalid)?;
             let n = number
                 .as_f64()
@@ -303,15 +290,6 @@ fn encode(api: &str, kind: Kind, value: &Value, panel: bool) -> Result<String> {
                     "INVALID_BALANCE_RECHARGE_MULTIPLIER",
                     "balance recharge multiplier is permanently fixed at 1",
                 )),
-                Rate if n < 0.0 => Err(Error::Protected(
-                    "INVALID_SUBSCRIPTION_USD_TO_CNY_RATE",
-                    "legacy subscription USD to CNY rate must be non-negative",
-                )),
-                Rate => Ok(if n > 0.0 {
-                    number.to_string()
-                } else {
-                    String::new()
-                }),
                 Fee => {
                     let (reason, range, precision) = if api == "refund_fee_rate" {
                         (

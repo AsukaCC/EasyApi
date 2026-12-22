@@ -1,5 +1,4 @@
-// Disposable installation only. The pinned payment routes use admin auth and
-// compliance but do not participate in the main admin group's panel RPM limit.
+// Payment routes use admin auth with a separate rate limit.
 const assert = require('node:assert/strict')
 const { randomUUID } = require('node:crypto')
 const { site, docker, request } = require('./local-proxy-site.cjs')
@@ -28,10 +27,10 @@ async function run(image) {
     enabled: true, user_rpm: 1, exempt_admin: false, heavy_rpm: 1, public_ip_rpm: 0
   })
   await call('admin/compliance', 'GET')
-  await request(base, '/api/v1/admin/announcements', 'GET', auth.access_token, undefined, 429)
+  await request(base, '/api/v1/admin/users', 'GET', auth.access_token, undefined, 429)
   await call('admin/payment/config', 'GET')
   console.log('PASS admin session retains payment access after panel limit')
-  assert.equal(await status('/api/v1/admin/announcements', full.key), 429)
+  assert.equal(await status('/api/v1/admin/users', full.key), 429)
   assert.equal(await status(config, full.key), 200)
   assert.equal(await status(config, restricted.key), 403)
   console.log('PASS admin key respects scope and independent payment routes')

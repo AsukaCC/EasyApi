@@ -1,6 +1,4 @@
-use super::super::{
-    Error, Result, Store, balance_write::read_config, payment_owner_role, payment_plans,
-};
+use super::super::{Error, Result, Store, payment_owner_role, payment_plans};
 use crate::decimal::Decimal;
 use axum::{
     Json,
@@ -49,13 +47,6 @@ pub(super) fn cents_text(n: &Number) -> Result<String> {
 }
 
 fn recharge(amount: &Number, cfg: &Value) -> Result<()> {
-    if cfg["balance_disabled"] == true {
-        return Err(Error::OrderCreate(
-            StatusCode::FORBIDDEN,
-            "BALANCE_PAYMENT_DISABLED",
-            "balance recharge has been disabled",
-        ));
-    }
     let d = magnitude(amount)?;
     if d.digits.is_empty() || amount.as_str().starts_with('-') {
         return Err(Error::Protected(
@@ -83,60 +74,6 @@ fn recharge(amount: &Number, cfg: &Value) -> Result<()> {
         {
             return Err(Error::RechargeRange(cents_text(min)?, cents_text(max)?));
         }
-    }
-    Ok(())
-}
-
-async fn subscription(
-    db: &mut SqliteConnection,
-    form: &Input,
-    cfg: &Value,
-    method: &str,
-) -> Result<()> {
-    if cfg["subscription_enabled"] != true {
-        return Err(Error::OrderCreate(
-            StatusCode::FORBIDDEN,
-            "SUBSCRIPTION_PAYMENT_DISABLED",
-            "subscription purchases have been disabled",
-        ));
-    }
-    if form.use_balance != Some(true) {
-        return Err(Error::Protected(
-            "SUBSCRIPTION_POINTS_PAYMENT_REQUIRED",
-            "subscription orders must be paid fully with platform points",
-        ));
-    }
-    if !method.trim().is_empty() && !method.trim().eq_ignore_ascii_case("wallet") {
-        return Err(Error::Protected(
-            "SUBSCRIPTION_EXTERNAL_PAYMENT_DISABLED",
-            "external or mixed payment is not supported for subscriptions",
-        ));
-    }
-    let id = form
-        .plan_id
-        .as_deref()
-        .filter(|s| !s.is_empty())
-        .ok_or(Error::Protected(
-            "INVALID_INPUT",
-            "subscription order requires a plan",
-        ))?;
-    payment_plans::ready(db).await?;
-    let (status,kind)=sqlx::query_as::<_,(Option<String>,Option<String>)>(
-        "SELECT g.status,g.subscription_type FROM admin_payment_plan_catalog p
-         LEFT JOIN managed_groups g ON g.id=p.group_id AND g.deleted_at IS NULL WHERE p.id=? AND p.for_sale=1")
-        .bind(id).fetch_optional(&mut *db).await?.ok_or(Error::OrderCreate(StatusCode::NOT_FOUND,"PLAN_NOT_AVAILABLE","plan not found or not for sale"))?;
-    if status.as_deref() != Some("active") {
-        return Err(Error::OrderCreate(
-            StatusCode::NOT_FOUND,
-            "GROUP_NOT_FOUND",
-            "subscription group is no longer available",
-        ));
-    }
-    if kind.as_deref() != Some("subscription") {
-        return Err(Error::Protected(
-            "GROUP_TYPE_MISMATCH",
-            "group is not a subscription type",
-        ));
     }
     Ok(())
 }
@@ -206,7 +143,7 @@ pub(in crate::user_directory) async fn submit(
         .get(axum::http::header::ACCEPT_LANGUAGE)
         .and_then(|v| v.to_str().ok());
     let cfg = loop {
-        let cfg = read_config(&mut tx).await?;
+        let cfg = payment_plans::member::checkout_config(&mut tx).await?;
         if cfg["enabled"] != true {
             return Err(Error::OrderCreate(
                 StatusCode::FORBIDDEN,
@@ -214,16 +151,13 @@ pub(in crate::user_directory) async fn submit(
                 "payment system is disabled",
             ));
         }
-        match form.order_type.as_deref().unwrap_or("") {
-            "" | "balance" => recharge(form.principal_amount.as_ref().unwrap_or(&amount), &cfg)?,
-            "subscription" => subscription(&mut tx, &form, &cfg, method).await?,
-            _ => {
-                return Err(Error::Protected(
-                    "INVALID_ORDER_TYPE",
-                    "order type must be balance or subscription",
-                ));
-            }
+        if !matches!(form.order_type.as_deref(), None | Some("" | "balance"))
+            || form.plan_id.as_deref().is_some_and(|id| !id.is_empty())
+            || form.use_balance == Some(true)
+        {
+            return Err(Error::Protected("INVALID_ORDER_TYPE", "only balance recharge is supported"));
         }
+        recharge(form.principal_amount.as_ref().unwrap_or(&amount), &cfg)?;
         super::cancel_limit::check(&store, &mut tx, &owner, &cfg, zone).await?;
         let Some(header) = language.take() else {
             break cfg;
@@ -242,14 +176,6 @@ pub(in crate::user_directory) async fn submit(
         tx = store.0.begin_with("BEGIN IMMEDIATE").await?;
         (owner, _) = payment_owner_role(&store, &mut tx, &request.headers).await?;
     };
-    if form.order_type.as_deref() == Some("subscription") {
-        let plan = form.plan_id.as_deref().ok_or(Error::Data)?;
-        let (receipt, doc) =
-            super::purchase::buy(&store, &mut tx, &owner, plan, &cfg, zone, &request).await?;
-        tx.commit().await?;
-        super::notice::dispatch(&store, doc, super::notice::Event::Subscription(zone));
-        return Ok(super::success(receipt));
-    }
     if method.trim().is_empty() {
         return Err(Error::Protected(
             "PAYMENT_METHOD_REQUIRED",
@@ -384,9 +310,6 @@ pub(in crate::user_directory) async fn submit(
             q.append_pair("amount", quote.principal_amount.as_str())
                 .append_pair("order_type", "balance")
                 .append_pair("payment_type", method);
-            if let Some(plan) = form.plan_id.as_deref().filter(|v| !v.is_empty()) {
-                q.append_pair("plan_id", plan);
-            }
             q.append_pair("redirect", &super::wxpay::oauth_redirect(src))
                 .append_pair("scope", "snsapi_base");
             let mut reply = serde_json::json!({"order_id":"","wallet_amount":0,"wallet_bonus_amount":0,"wallet_recharge_amount":0,"gateway_base_amount":0,"wallet_only":false,"affiliate_rebate_points":0,"status":"","expires_at":"0001-01-01T00:00:00Z","fee_rate":cfg["recharge_fee_rate"],"result_type":"oauth_required","payment_type":method,"currency":"CNY","oauth":{"authorize_url":format!("/api/v1/auth/oauth/wechat/payment/start?{}",q.finish()),"appid":app,"scope":"snsapi_base","redirect_url":"/auth/wechat/payment/callback"}});

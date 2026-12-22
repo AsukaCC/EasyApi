@@ -97,57 +97,6 @@ fn forwarding_rules(req: &mut Fields) -> Result<Option<String>> {
     Ok(Some(serde_json::to_string(&normalized)?))
 }
 
-fn reasoning_policy(req: &mut Fields, platform: &str, cfg: &mut Value) -> Result<()> {
-    use super::reasoning::{PLATFORM_ERROR, effort, rules, sanitize};
-    let supported = matches!(platform, "openai");
-    if let Some(raw) = take::<String>(req, "max_reasoning_effort")? {
-        let cap = if raw.trim().is_empty() {
-            ""
-        } else if !supported {
-            return Err(Error::Policy(
-                "INVALID_MAX_REASONING_EFFORT",
-                PLATFORM_ERROR,
-            ));
-        } else {
-            effort(&raw).ok_or_else(|| Error::ReasoningPolicy(
-                "INVALID_MAX_REASONING_EFFORT",
-                format!("reasoning effort {raw:?} is not supported for platform {platform:?}; allowed values: minimal, low, medium, high, xhigh, max, ultra"),
-            ))?
-        };
-        cfg["max_reasoning_effort"] = json!(cap);
-    }
-    if let Some(raw) = take::<String>(req, "max_reasoning_effort_over_limit")? {
-        let action = match raw.trim().to_ascii_lowercase().as_str() {
-            "" | "downgrade" => "downgrade",
-            "deny" if supported => "deny",
-            "deny" => {
-                return Err(Error::Policy(
-                    "INVALID_MAX_REASONING_EFFORT_OVER_LIMIT",
-                    PLATFORM_ERROR,
-                ));
-            }
-            _ => {
-                return Err(Error::ReasoningPolicy(
-                    "INVALID_MAX_REASONING_EFFORT_OVER_LIMIT",
-                    format!(
-                        "reasoning effort over-limit action {raw:?} is not supported; allowed values: downgrade, deny"
-                    ),
-                ));
-            }
-        };
-        cfg["max_reasoning_effort_over_limit"] = json!(action);
-    }
-    if let Some(raw) = take::<Vec<Option<super::dto::Mapping>>>(req, "reasoning_effort_mappings")? {
-        let items: Vec<_> = raw.into_iter().map(|rule| json!(rule)).collect();
-        cfg["reasoning_effort_mappings"] = json!(
-            rules(&items, supported)
-                .map_err(|msg| Error::ReasoningPolicy("INVALID_REASONING_EFFORT_MAPPING", msg))?
-        );
-    }
-    sanitize(platform, cfg);
-    Ok(())
-}
-
 #[derive(sqlx::FromRow)]
 struct Stored {
     name: String,
@@ -187,9 +136,8 @@ async fn write(
         take::<Vec<Option<String>>>(&mut req, "copy_accounts_from_group_ids")?.unwrap_or_default();
     let i18n = translations(&mut req)?;
     let forwarding = forwarding_rules(&mut req)?;
-    if !cfg.is_object() || !operator.is_object() {
-        return Err(Error::Data);
-    }
+    super::remove_retired_fields(&mut cfg)?;
+    super::remove_retired_fields(&mut operator)?;
     if let Some(s) = take::<String>(&mut req, "name")?.filter(|s| !s.is_empty()) {
         if s.chars().count() > 100 {
             return Err(BAD);
@@ -198,6 +146,16 @@ async fn write(
     }
     if let Some(s) = take(&mut req, "description")? {
         row.description = s;
+    }
+    if let Some(color) = take::<String>(&mut req, "color")? {
+        let color = color.trim();
+        if color.len() != 7
+            || !color.starts_with('#')
+            || !color[1..].bytes().all(|b| b.is_ascii_hexdigit())
+        {
+            return Err(Error::BadUpdate("Invalid group color, expected #RRGGBB"));
+        }
+        cfg["color"] = color.to_ascii_uppercase().into();
     }
     if let Some(s) = take::<String>(&mut req, "status")?.filter(|s| !s.is_empty()) {
         if !matches!(s.as_str(), "active" | "inactive") {
@@ -212,7 +170,7 @@ async fn write(
         row.platform = platform;
     }
     if let Some(s) = take::<String>(&mut req, "subscription_type")?.filter(|s| !s.is_empty()) {
-        if !matches!(s.as_str(), "standard" | "subscription") {
+        if s != "standard" {
             return Err(BAD);
         }
         row.subscription_type = s;
@@ -224,13 +182,6 @@ async fn write(
         row.rate_units = account_rate(&n).ok_or(BAD)?;
     }
     money::merge(&mut req, &mut cfg)?;
-    money::profit(&mut req, &mut operator, &row.platform).map_err(|e| match (&mode, &e) {
-        (Mode::Create, Error::UpdateService) => Error::BadUpdate("Invalid profit control ratios"),
-        _ => e,
-    })?;
-    if let Some(prices) = req.remove("model_pricing").filter(|v| !v.is_null()) {
-        operator["model_pricing"] = super::admin_config::normalize(prices, &row.platform)?;
-    }
     if let Some(rpm) = take::<i32>(&mut req, "rpm_limit")? {
         if rpm < 0 {
             return Err(BAD);
@@ -238,26 +189,17 @@ async fn write(
         cfg["rpm_limit"] = json!(rpm);
     }
     for key in [
-        "long_context_pricing_enabled",
         "allow_image_generation",
-        "image_count_billing",
-        "image_rate_independent",
         "video_rate_independent",
         "claude_code_only",
-        "require_oauth_only",
-        "require_privacy_set",
     ] {
         if let Some(v) = take::<bool>(&mut req, key)? {
             cfg[key] = json!(v);
         }
     }
-    if cfg["allow_image_generation"] != true || !matches!(row.platform.as_str(), "openai") {
-        cfg["image_count_billing"] = json!(false);
-    }
-    for key in ["image_rate_multiplier", "video_rate_multiplier"] {
-        if let Some(n) = take(&mut req, key)? {
-            cfg[key] = json!(super::account_rate_number(account_rate(&n).ok_or(BAD)?));
-        }
+    if let Some(n) = take(&mut req, "video_rate_multiplier")? {
+        cfg["video_rate_multiplier"] =
+            json!(super::account_rate_number(account_rate(&n).ok_or(BAD)?));
     }
     fallback::merge(
         db,
@@ -269,7 +211,6 @@ async fn write(
     )
     .await?;
     dispatch_config::merge(&mut req, &row.platform, &mut cfg, &mut operator)?;
-    reasoning_policy(&mut req, &row.platform, &mut cfg)?;
     if let Some(prices) = take::<super::dto::VideoPrices>(&mut req, "video_model_prices")? {
         if prices.is_empty() {
             cfg.as_object_mut()
@@ -279,22 +220,11 @@ async fn write(
             cfg["video_model_prices"] = serde_json::to_value(prices)?;
         }
     }
-    selection::merge(db, id, &row.platform, &mut req, &mut operator).await?;
+    selection::merge(&mut req, &mut operator)?;
     peak(&mut req, &mut cfg, &row.subscription_type).map_err(|e| match (&mode, &e) {
         (Mode::Create, Error::Policy(_, msg)) => Error::BadUpdate(msg),
         _ => e,
     })?;
-    // The Go DTO still binds the retired level rates as numbers, but the
-    // service does not write them. Unknown editor/response fields are ignored.
-    if let Some(rates) =
-        take::<BTreeMap<String, Option<serde_json::Number>>>(&mut req, "level_rate_multipliers")?
-        && rates
-            .values()
-            .flatten()
-            .any(|n| n.as_f64().is_none_or(|v| !v.is_finite()))
-    {
-        return Err(BAD);
-    }
     let rules = take::<Vec<Value>>(&mut req, "dynamic_rate_rules")?;
     let edited_rules = rules.is_some();
     if let Some(rules) = rules {
@@ -349,14 +279,7 @@ async fn write(
         batch = Some(copy_accounts::validate(db, id, &row.platform, sources).await?);
     }
     if let Some(batch) = batch {
-        let inserted = copy_accounts::replace(
-            db,
-            id,
-            &row.platform,
-            cfg["require_oauth_only"] == true,
-            batch,
-        )
-        .await?;
+        let inserted = copy_accounts::replace(db, id, batch).await?;
         if matches!(mode, Mode::Create) && inserted > 0 {
             value["account_count"] = json!(inserted);
         }

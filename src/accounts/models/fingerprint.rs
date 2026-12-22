@@ -156,22 +156,6 @@ async fn load(
         authorize(&mut tx, actor, id, key).await?;
         let row = ModelAccount::load(&mut tx, id).await?;
         let private = crypto::open(&store.1, id, &row.envelope)?;
-        if selection.is_some() {
-            super::super::protection::validate_integrity(private.extra.as_ref())
-                .map_err(super::super::protection::invalid_integrity)?;
-        }
-        if selection.is_some()
-            && private.extra.as_ref().is_some_and(|extra| {
-                super::super::connection_test::requires_protection(&row.platform, &row.kind, extra)
-            })
-        {
-            return Err(Error::ProxyFailure(
-                StatusCode::NOT_IMPLEMENTED,
-                "",
-                "This account protection mode is not yet supported for model fingerprinting",
-            )
-            .into());
-        }
         let api = matches!(row.kind.as_str(), "apikey" | "upstream");
         if !matches!(row.platform.as_str(), "openai" | "anthropic")
             || private

@@ -22,6 +22,7 @@ COPY --from=build /usr/local/bin/easyapi /usr/local/lib/easyapi/easyapi
 RUN sha256sum /usr/local/lib/easyapi/easyapi | cut -d' ' -f1 > /usr/local/lib/easyapi/image.sha256
 COPY --chmod=0755 scripts/docker-entrypoint.sh /usr/local/bin/easyapi
 COPY src/personal_keys/gateway/model_list/profiles/LICENSE src/personal_keys/gateway/model_list/profiles/NOTICE /usr/share/doc/easyapi/openai-codex/
+COPY src/gateway-core/LICENSE src/gateway-core/NOTICE /usr/share/doc/easyapi/codex-proxy-rs/
 COPY src/modeltrace/LICENSE /usr/share/doc/easyapi/modeltrace/LICENSE
 COPY --from=web /project/frontend/dist /srv/web
 ENV EASYAPI_DATA_DIR=/data EASYAPI_WEB_DIR=/srv/web EASYAPI_BIND=0.0.0.0:8080

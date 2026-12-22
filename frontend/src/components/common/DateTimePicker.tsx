@@ -1,4 +1,4 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidInput, LiquidNativeSelect, LiquidNativeSelectOption } from '@/components/liquid'
 import {
   computed,
   getCurrentInstance,
@@ -323,7 +323,7 @@ export default ui.view(
           })}
         >
           {
-            <input
+            <LiquidInput
               {...ui.dom(
                 {
                   'data-s-2341e664b': '',
@@ -440,7 +440,7 @@ export default ui.view(
                             </LiquidButton>
                           }
                           {
-                            <input
+                            <LiquidInput
                               {...ui.dom({
                                 'data-s-2341e664b': '',
                                 type: 'number',
@@ -455,7 +455,7 @@ export default ui.view(
                             />
                           }
                           {
-                            <select
+                            <LiquidNativeSelect
                               {...ui.dom({
                                 'data-s-2341e664b': '',
                                 value: $.cursor.month(),
@@ -468,11 +468,11 @@ export default ui.view(
                               })}
                             >
                               {ui.list($.months, (month, index) => (
-                                <option key={index} {...ui.dom({ 'data-s-2341e664b': '', value: index })}>
+                                <LiquidNativeSelectOption key={index} {...ui.dom({ 'data-s-2341e664b': '', value: index })}>
                                   {ui.text(month)}
-                                </option>
+                                </LiquidNativeSelectOption>
                               ))}
-                            </select>
+                            </LiquidNativeSelect>
                           }
                           {
                             <LiquidButton
@@ -559,7 +559,7 @@ export default ui.view(
                         <label data-s-2341e664b="">
                           {<span data-s-2341e664b="">{ui.text($.t('dates.hour'))}</span>}
                           {
-                            <input
+                            <LiquidInput
                               {...ui.dom(
                                 {
                                   'data-s-2341e664b': '',
@@ -588,7 +588,7 @@ export default ui.view(
                         <label data-s-2341e664b="">
                           {<span data-s-2341e664b="">{ui.text($.t('dates.minute'))}</span>}
                           {
-                            <input
+                            <LiquidInput
                               {...ui.dom(
                                 {
                                   'data-s-2341e664b': '',
@@ -619,7 +619,7 @@ export default ui.view(
                             <label data-s-2341e664b="">
                               {<span data-s-2341e664b="">{ui.text($.t('dates.second'))}</span>}
                               {
-                                <input
+                                <LiquidInput
                                   {...ui.dom(
                                     {
                                       'data-s-2341e664b': '',

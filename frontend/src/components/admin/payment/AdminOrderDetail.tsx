@@ -1,10 +1,10 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidBadge, LiquidButton } from '@/components/liquid'
 import { computed } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import BaseDialog from '@/components/common/BaseDialog'
 import type { PaymentOrder } from '@/types/payment'
 import {
-  statusBadgeClass,
+  statusBadgeVariant,
   canDirectRefund,
   formatOrderDateTime,
   rechargeBasePoints,
@@ -67,7 +67,7 @@ export default ui.view(
     const $ = ui.bindings({
       t,
       emit,
-      statusBadgeClass,
+      statusBadgeVariant,
       formatCNY,
       baseAmount,
       localeCode,
@@ -121,14 +121,14 @@ export default ui.view(
                       </p>
                     }
                     {
-                      <span {...ui.dom({ className: ['badge', $.statusBadgeClass(ctx.props.order.status)] })}>
+                      <LiquidBadge size="sm" variant={$.statusBadgeVariant(ctx.props.order.status)}>
                         {ui.text(
                           $.t(
                             'payment.status.' + ctx.props.order.status.toLowerCase(),
                             ctx.props.order.status,
                           ),
                         )}
-                      </span>
+                      </LiquidBadge>
                     }
                   </div>
                 }
@@ -430,7 +430,7 @@ export default ui.view(
                       onClick: () => {
                         $.emit('cancel', ctx.props.order)
                       },
-                      className: 'components-admin-payment-admin-order-detail__action btn btn-sm',
+                      size: 'sm', className: 'components-admin-payment-admin-order-detail__action',
                     })}
                   >
                     {ui.text($.t('payment.orders.cancel'))}
@@ -444,7 +444,7 @@ export default ui.view(
                       onClick: () => {
                         $.emit('retry', ctx.props.order)
                       },
-                      className: 'btn btn-sm btn-secondary',
+                      className: '',
                     })}
                   >
                     {ui.text($.t('payment.admin.retry'))}
@@ -457,7 +457,7 @@ export default ui.view(
                       onClick: () => {
                         $.emit('refund', ctx.props.order)
                       },
-                      className: 'components-admin-payment-admin-order-detail__action-2 btn btn-sm',
+                      size: 'sm', className: 'components-admin-payment-admin-order-detail__action-2',
                     })}
                   >
                     {ui.text($.t('payment.admin.refund'))}

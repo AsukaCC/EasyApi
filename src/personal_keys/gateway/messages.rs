@@ -851,19 +851,9 @@ pub(super) async fn prepare(
         serde_json::from_str(auth.row.group_config.as_deref().unwrap_or("{}"))?;
     // The scheduling plan has already resolved the Claude Code restriction.
     config.remove("claude_code_only");
-    // Antigravity applies its privacy check during selection. Native Anthropic
-    // accounts meet this requirement by definition in the pinned provider.
-    config.remove("require_privacy_set");
-    if route.oauth_messages.is_some() || route.direct_oauth.is_some() {
-        config.remove("require_oauth_only");
-    }
     config.remove("fallback_group_id");
     // The pinned Messages handler stores this setting but never uses it for dispatch.
     config.remove("fallback_group_id_on_invalid_request");
-    let group_long_context = match config.remove("long_context_pricing_enabled") {
-        None => true,
-        Some(value) => value.as_bool().ok_or_else(unsupported)?,
-    };
     if !crate::groups::basic_text_config(&config) {
         return Err(unsupported());
     }
@@ -874,13 +864,9 @@ pub(super) async fn prepare(
         Some(price) => price,
         None => pricing.user(&mut auth.tx, &auth.row).await?,
     };
-    let tiers = if prior_price.is_none() && auth.row.group_id.is_some() {
-        auth.row
-            .dispatch_tiers(true, true)?
-            .ok_or_else(unsupported)?
-    } else {
-        usage::GroupTiers::default()
-    };
+    if prior_price.is_none() && auth.row.group_id.is_some() {
+        auth.row.dispatch_tiers(true)?.ok_or_else(unsupported)?;
+    }
     let claim = admit_request(
         &g.store,
         g.zone,
@@ -908,8 +894,8 @@ pub(super) async fn prepare(
             allow_response_price: !outbound.web_search,
             requested_effort: effort,
             effective_effort: effort,
-            group_rules: tiers.model_pricing.as_deref().unwrap_or_default(),
-            group_long_context,
+            group_rules: &[],
+            group_long_context: true,
             channel,
             missing_price: false,
             quote_model,
@@ -1438,7 +1424,6 @@ pub(super) async fn admit_request(
             .and_then(Value::as_str);
         Some(super::images::GeminiImagePrice::resolve(
             model_price,
-            &serde_json::from_str(auth.row.group_config.as_deref().unwrap_or("{}"))?,
             group::matched(group_rules, billed),
             channel_price(billed),
             size,
@@ -1464,13 +1449,7 @@ pub(super) async fn admit_request(
     let (quote, configured_price) = if native_search {
         (price.resolve(model_price)?.0, true)
     } else if search {
-        (
-            Quote::alpha_search(
-                auth.row.group_config.as_deref(),
-                previous_price.map(|p| &p.quote),
-            )?,
-            true,
-        )
+        (Quote::alpha_search(previous_price.map(|p| &p.quote))?, true)
     } else if missing_price {
         (Quote::unmetered_tokens()?, false)
     } else if web_search {
@@ -1659,13 +1638,6 @@ pub(super) async fn admit_request(
                 "gpt-image-2"
             }
         });
-        let image_model = match channel.as_ref().map(|c| c.source) {
-            Some(crate::model_channels::BillingSource::Requested) => model,
-            Some(crate::model_channels::BillingSource::ChannelMapped) => {
-                channel_model.filter(|m| *m != model).unwrap_or(image_model)
-            }
-            _ => image_model,
-        };
         let size = super::responses_ws::image_intent::hosted_size(payload, tool);
         let image_target = group::TextModel {
             name: image_model,
@@ -1677,9 +1649,6 @@ pub(super) async fn admit_request(
         let customer = super::images::Schedule::resolve(
             image_target,
             pricing_at,
-            &serde_json::from_str(auth.row.group_config.as_deref().unwrap_or("{}"))?,
-            group::matched(group_rules, image_model),
-            channel_price(image_model),
             super::images::ImagePricing::Responses {
                 tier: tier.filter(|_| !priority_at_standard),
                 effort: effective_effort,
@@ -2095,7 +2064,7 @@ pub(super) async fn forward(
         biased;
         _ = sender.closed() => Err(Error::new(499,"api_error","Client disconnected")),
         transport = async {
-            let client = g.dispatch.anthropic_client(route).await?;
+            let client = g.openai.dispatch.anthropic_client(route).await?;
             let url = route.messages_destination(&g.store, streaming, &mut outbound).await.map_err(|_| upstream())?;
             Ok((client, url))
         } => transport,

@@ -11,7 +11,7 @@ import * as ui from '@/ui/view'
 
 export default ui.view(
   'UpstreamBillingRateCell',
-  ['account', 'now', 'probing', 'globalProbeEnabled'],
+  ['account', 'now', 'probing'],
   ['onProbe'],
   ['probing'],
   (ctx) => {
@@ -19,10 +19,7 @@ export default ui.view(
       account: Account
       now: number
       probing?: boolean
-      globalProbeEnabled?: boolean
-    }>({
-      globalProbeEnabled: true,
-    })
+      }>({})
 
     ctx.events<{
       (event: 'probe'): void
@@ -36,11 +33,6 @@ export default ui.view(
       () => props.account.extra?.upstream_billing_probe,
     )
     const data = computed(() => snapshot.value?.data)
-    const probeEnabled = computed(() => props.account.extra?.upstream_billing_probe_enabled === true)
-    const nextProbeAt = computed(() => {
-      const value = snapshot.value?.next_probe_at
-      return typeof value === 'string' && Number.isFinite(Date.parse(value)) ? value : ''
-    })
     const receivedAt = computed(() =>
       typeof snapshot.value?.received_at === 'string' ? Date.parse(snapshot.value.received_at) : Number.NaN,
     )
@@ -143,8 +135,6 @@ export default ui.view(
       elapsedSinceLastSuccess,
       stale,
       statusLabel,
-      nextProbeAt,
-      probeEnabled,
       eligible,
     })
     return () =>
@@ -263,51 +253,6 @@ export default ui.view(
                   ) : (
                     <p>{ui.text($.statusLabel || '-')}</p>
                   )}
-                  {$.probeEnabled && ctx.props.globalProbeEnabled !== false && $.nextProbeAt ? (
-                    <p data-testid="upstream-billing-next-probe">
-                      {ui.text(
-                        $.t('admin.accounts.upstreamBilling.nextProbeAt', {
-                          value: $.formatDate($.nextProbeAt),
-                        }),
-                      )}
-                    </p>
-                  ) : null}
-                  {
-                    <p
-                      className="components-account-upstream-billing-rate-cell__description"
-                      data-testid="upstream-billing-probe-state"
-                    >
-                      {ui.text($.t('admin.accounts.upstreamBilling.accountProbeState'))}{' '}
-                      {
-                        <span
-                          {...ui.dom({
-                            className: $.probeEnabled
-                              ? 'status-text--success'
-                              : 'components-account-upstream-billing-rate-cell__text-2',
-                          })}
-                        >
-                          {ui.text(
-                            $.probeEnabled
-                              ? $.t('admin.accounts.upstreamBilling.enabled')
-                              : $.t('admin.accounts.upstreamBilling.disabled'),
-                          )}
-                        </span>
-                      }
-                    </p>
-                  }
-                  {ctx.props.globalProbeEnabled === false ? (
-                    <p
-                      className="components-account-upstream-billing-rate-cell__description-2"
-                      data-testid="upstream-billing-global-probe-state"
-                    >
-                      {ui.text($.t('admin.accounts.upstreamBilling.globalProbeState'))}{' '}
-                      {
-                        <span className="components-account-upstream-billing-rate-cell__text-2">
-                          {ui.text($.t('admin.accounts.upstreamBilling.disabled'))}
-                        </span>
-                      }
-                    </p>
-                  ) : null}
                 </div>
               }
             </HelpTooltip>

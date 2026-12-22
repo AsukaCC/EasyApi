@@ -5,7 +5,7 @@ const ACCEPT: &str = "admin/compliance/accept";
 const EN: &str = "I have read, understood, and agree to the EasySub2api Deployment and Operation Compliance Commitment";
 const ZH: &str = "我已阅读、理解并同意 EasySub2api 部署与运营合规承诺";
 
-pub(super) async fn acknowledge_fixture(app: &Router, jwt: Option<&str>) {
+async fn acknowledge_fixture(app: &Router, jwt: Option<&str>) {
     let (code, body) = api(app, "POST", ACCEPT, Some(json!({"phrase":EN})), jwt).await;
     assert_eq!(code, 200);
     assert_eq!(body["data"]["required"], false);
@@ -113,10 +113,7 @@ async fn receipt_records_connection_peer_and_survives_new_session_without_renewa
     .execute(&db)
     .await
     .unwrap();
-    assert_eq!(
-        api(&app, "GET", "admin/payment/orders", None, jwt).await.0,
-        423
-    );
+    assert_eq!(api(&app, "GET", "admin/settings", None, jwt).await.0, 200);
     acknowledge_fixture(&app, jwt).await;
     let renewed = api(&app, "GET", STATUS, None, jwt).await.1;
     for k in ["ip_address", "user_agent"] {
@@ -130,8 +127,8 @@ async fn receipt_records_connection_peer_and_survives_new_session_without_renewa
 }
 
 #[tokio::test]
-async fn per_admin_gate_covers_payment_and_writes_but_not_user_routes() {
-    let (_dir, app, db) = fixture().await;
+async fn admin_operations_do_not_require_or_create_a_receipt() {
+    let (_dir, app, db) = native_fixture().await;
     let a = login_only(&app, "a").await;
     let b = login_only(&app, "b").await;
     let (admin, other) = (a["access_token"].as_str(), b["access_token"].as_str());
@@ -148,7 +145,7 @@ async fn per_admin_gate_covers_payment_and_writes_but_not_user_routes() {
     assert_eq!(code, 200);
     let status = &status["data"];
     assert_eq!(status["version"], "v2026.06.10");
-    assert_eq!(status["required"], true);
+    assert_eq!(status["required"], false);
     assert!(status.get("acknowledgement").is_none());
     assert_eq!(
         (
@@ -161,29 +158,20 @@ async fn per_admin_gate_covers_payment_and_writes_but_not_user_routes() {
         (
             "PUT",
             "admin/settings",
-            Some(json!({"backend_mode_enabled":true})),
+            Some(json!({"site_name":"Receipt test"})),
         ),
         ("GET", "admin/payment/orders", None),
-        ("GET", "admin/accounts/data", None),
+        ("GET", "admin/users", None),
     ] {
-        let (code, body) = api(&app, verb, path, data, admin).await;
-        assert_eq!(code, 423);
-        assert_eq!(body["code"], "ADMIN_COMPLIANCE_ACK_REQUIRED");
-        for k in [
-            "version",
-            "document_path_zh",
-            "document_path_en",
-            "document_url_zh",
-            "document_url_en",
-        ] {
-            assert_eq!(body["metadata"][k], status[k]);
-        }
+        assert_eq!(api(&app, verb, path, data, admin).await.0, 200, "{path}");
     }
     assert_eq!(request(&app, "me", None, other).await.0, 200);
     assert_eq!(
-        api(&app, "GET", "settings/public", None, None).await.1["data"]["backend_mode_enabled"],
-        false
+        api(&app, "GET", "settings/public", None, None).await.1["data"]["site_name"],
+        "Receipt test"
     );
+    let fresh = api(&app, "GET", STATUS, None, admin).await.1;
+    assert!(fresh["data"].get("acknowledgement").is_none());
     let wrong = api(
         &app,
         "POST",
@@ -196,7 +184,7 @@ async fn per_admin_gate_covers_payment_and_writes_but_not_user_routes() {
         (wrong.0, wrong.1["reason"].as_str()),
         (400, Some("ADMIN_COMPLIANCE_INVALID_PHRASE"))
     );
-    assert_eq!(api(&app, "GET", "admin/settings", None, admin).await.0, 423);
+    assert_eq!(api(&app, "GET", "admin/settings", None, admin).await.0, 200);
     let ok = api(
         &app,
         "POST",
@@ -228,7 +216,7 @@ async fn per_admin_gate_covers_payment_and_writes_but_not_user_routes() {
         )
         .await
         .0,
-        423
+        200
     );
     sqlx::query("UPDATE admin_compliance_receipts SET version='older' WHERE admin_user_id='a'")
         .execute(&db)
@@ -236,9 +224,9 @@ async fn per_admin_gate_covers_payment_and_writes_but_not_user_routes() {
         .unwrap();
     assert_eq!(
         api(&app, "GET", STATUS, None, admin).await.1["data"]["required"],
-        true
+        false
     );
-    assert_eq!(api(&app, "GET", "admin/settings", None, admin).await.0, 423);
+    assert_eq!(api(&app, "GET", "admin/settings", None, admin).await.0, 200);
     acknowledge_fixture(&app, admin).await;
     assert_eq!(
         request(&app, "revoke-all-sessions", None, admin).await.0,

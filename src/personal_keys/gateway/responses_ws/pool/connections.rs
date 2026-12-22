@@ -19,11 +19,12 @@ use tokio::{
 };
 use tokio_tungstenite::tungstenite::Message;
 
-const MAX_AGE: Duration = Duration::from_secs(3600);
 type Handoff = oneshot::Sender<(Remote, Slot)>;
 
 #[derive(PartialEq, Eq)]
 struct Binding {
+    max_age: Duration,
+    idle_timeout: Duration,
     key_id: String,
     group: Option<String>,
     billing_group: Option<String>,
@@ -86,7 +87,6 @@ struct AccountPool {
 #[derive(Default)]
 struct State {
     accounts: HashMap<String, AccountPool>,
-    reserved: usize,
     open: usize,
     next_id: u64,
     history: ResponseHistory,
@@ -150,10 +150,11 @@ impl Connections {
         ingress: &Ingress,
         continuation: Option<&Arc<Continuation>>,
         limits: &crate::gemini_config::OpenAiWs,
-        global: usize,
     ) -> Result<(Slot, Option<Remote>)> {
         let account = &route.account;
         let binding = Arc::new(Binding {
+            max_age: Duration::from_millis(account.upstream_settings.max_age_ms),
+            idle_timeout: Duration::from_millis(account.upstream_settings.idle_timeout_ms),
             billing_group: route.billing_group.clone(),
             key_id: ingress.key.clone(),
             group: ingress.group.clone(),
@@ -175,7 +176,7 @@ impl Connections {
             queue_limit: limits.queue_limit_per_conn,
         };
         loop {
-            let action = self.reserve(&request, global, continuation);
+            let action = self.reserve(&request, continuation);
             match action {
                 Acquire::Busy => return Err(pool_busy()),
                 Acquire::Missing => return Err(missing_connection()),
@@ -217,25 +218,19 @@ impl Connections {
             .get_mut(account)
             .expect("live account pool")
             .slots += 1;
-        state.reserved += 1;
         state.next_id = state.next_id.wrapping_add(1);
         Slot {
             pool: Arc::downgrade(&self.0),
             account: account.to_owned(),
             id: state.next_id,
-            expires: Instant::now() + MAX_AGE,
+            expires: Instant::now() + binding.max_age,
             binding,
             open: false,
             max_idle,
         }
     }
 
-    fn reserve(
-        &self,
-        request: &Request<'_>,
-        global: usize,
-        continuation: Option<&Arc<Continuation>>,
-    ) -> Acquire {
+    fn reserve(&self, request: &Request<'_>, continuation: Option<&Arc<Continuation>>) -> Acquire {
         if request.capacity == 0 {
             return Acquire::Busy;
         }
@@ -267,32 +262,14 @@ impl Connections {
                 Acquire::Wait(pool.changed.subscribe())
             };
         }
-        let reserved = state.reserved;
         if let Some(pool) = state.accounts.get_mut(request.account)
-            && (pool.slots >= request.capacity || reserved >= global)
+            && pool.slots >= request.capacity
             && pool.idle.is_empty()
             && pool
                 .warm
                 .cancel_incompatible(&request.binding, request.dedicated)
         {
             return Acquire::Wait(pool.changed.subscribe());
-        }
-        // A spare handshake must yield its instance slot to a real request.
-        if reserved >= global
-            && state.accounts.get(request.account).is_none_or(|pool| {
-                pool.slots < request.capacity
-                    && !pool
-                        .idle
-                        .iter()
-                        .any(|i| !request.dedicated && i.binding == request.binding)
-            })
-        {
-            if let Some(changes) = prewarm::reclaim(&mut state, request.account) {
-                return Acquire::Wait(changes);
-            }
-            if !state.accounts.contains_key(request.account) {
-                return Acquire::Busy;
-            }
         }
         let pool = state.accounts.entry(request.account.into()).or_default();
         let compatible = pool
@@ -305,7 +282,7 @@ impl Connections {
             let idle = pool.idle.swap_remove(index);
             pool_changed(&state, request.account);
             Acquire::Reuse(idle.take)
-        } else if pool.slots < request.capacity && reserved < global {
+        } else if pool.slots < request.capacity {
             Acquire::Dial(self.new_slot(
                 &mut state,
                 request.account,
@@ -321,8 +298,7 @@ impl Connections {
             let changes = pool.changed.subscribe();
             pool.idle.remove(0);
             Acquire::Wait(changes)
-        } else if pool.slots < request.capacity
-            || request.dedicated
+        } else if request.dedicated
             || pool.changed.receiver_count() >= pool.slots.saturating_mul(request.queue_limit)
         {
             Acquire::Busy
@@ -425,7 +401,12 @@ impl Slot {
         }
         tokio::spawn(async move {
             let parked_at = Instant::now();
-            let expiry = tokio::time::sleep_until(self.expires);
+            let deadline = if self.binding.idle_timeout.is_zero() {
+                self.expires
+            } else {
+                self.expires.min(parked_at + self.binding.idle_timeout)
+            };
+            let expiry = tokio::time::sleep_until(deadline);
             tokio::pin!(expiry);
             loop {
                 tokio::select! {
@@ -482,7 +463,6 @@ impl Drop for Slot {
         };
         let mut state = state.lock().unwrap();
         state.history.remove_slot(self.id);
-        state.reserved -= 1;
         state.open -= usize::from(self.open);
         let pool = state.accounts.get_mut(&self.account).expect("live slot");
         pool.slots -= 1;
@@ -505,6 +485,8 @@ mod tests {
         let request = Request {
             account: "one",
             binding: Arc::new(Binding {
+                max_age: Duration::from_secs(3600),
+                idle_timeout: Duration::ZERO,
                 key_id: "fixture".into(),
                 group: None,
                 billing_group: None,
@@ -519,16 +501,16 @@ mod tests {
             max_idle: 1,
             queue_limit: 1,
         };
-        let Acquire::Dial(mut first) = pool.reserve(&request, 2, None) else {
+        let Acquire::Dial(mut first) = pool.reserve(&request, None) else {
             panic!("expected first slot")
         };
         first.connected();
-        let Acquire::Wait(cancelled) = pool.reserve(&request, 2, None) else {
+        let Acquire::Wait(cancelled) = pool.reserve(&request, None) else {
             panic!("expected queue")
         };
-        assert!(matches!(pool.reserve(&request, 2, None), Acquire::Busy));
+        assert!(matches!(pool.reserve(&request, None), Acquire::Busy));
         drop(cancelled);
-        let Acquire::Wait(mut waiting) = pool.reserve(&request, 2, None) else {
+        let Acquire::Wait(mut waiting) = pool.reserve(&request, None) else {
             panic!("expected released queue place")
         };
         assert_eq!(pool.open(), 1);
@@ -537,7 +519,7 @@ mod tests {
             .await
             .expect("released slot must wake waiter");
         assert_eq!(pool.open(), 0);
-        let Acquire::Dial(mut replacement) = pool.reserve(&request, 2, None) else {
+        let Acquire::Dial(mut replacement) = pool.reserve(&request, None) else {
             panic!("expected replacement slot")
         };
         assert!(matches!(
@@ -546,16 +528,14 @@ mod tests {
                     dedicated: true,
                     ..request
                 },
-                2,
                 None
             ),
             Acquire::Busy
         ));
 
-        // A foreground request for a different account can reclaim the only
-        // instance slot while the first account has an unused spare handshake.
+        // Another account can dial without displacing this spare.
         replacement.connected();
-        let (take, retire) = oneshot::channel();
+        let (take, mut retire) = oneshot::channel();
         pool.0
             .lock()
             .unwrap()
@@ -577,12 +557,10 @@ mod tests {
             max_idle: 1,
             queue_limit: 1,
         };
-        let Acquire::Wait(mut release) = pool.reserve(&other, 1, None) else {
-            panic!("foreground demand must reclaim the spare");
-        };
-        assert!(retire.await.is_err());
-        drop(replacement);
-        release.changed().await.unwrap();
-        assert!(matches!(pool.reserve(&other, 1, None), Acquire::Dial(_)));
+        assert!(matches!(pool.reserve(&other, None), Acquire::Dial(_)));
+        assert!(matches!(
+            retire.try_recv(),
+            Err(oneshot::error::TryRecvError::Empty)
+        ));
     }
 }

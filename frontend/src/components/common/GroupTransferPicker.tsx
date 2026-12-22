@@ -1,4 +1,4 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidInput } from '@/components/liquid'
 import { computed, ref } from '@/ui/state'
 import type { GroupPlatform, SubscriptionType } from '@/types'
 import GroupBadge from './GroupBadge'
@@ -82,7 +82,7 @@ export default ui.view(
               />
             }
             {
-              <input
+              <LiquidInput
                 {...ui.dom(
                   {
                     type: 'search',

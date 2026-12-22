@@ -92,9 +92,6 @@ pub(super) fn normalize(input: Vec<Value>) -> Result<Value> {
         fields.retain(|_, v| !v.is_null());
         fields.entry("id").or_insert(json!(""));
         fields.entry("enabled").or_insert(json!(false));
-        if let Some(old) = fields.remove("level_tier_ids") {
-            serde_json::from_value::<Vec<Option<String>>>(old).map_err(|_| BAD)?;
-        }
         let mut rule: Discount = serde_json::from_value(row).map_err(|_| BAD)?;
         rule.model = rule.model.trim().to_owned();
         if rule.model.len() > 512 || rule.model.contains(['\0', '\r', '\n', '*']) {
@@ -123,10 +120,7 @@ pub(super) fn normalize(input: Vec<Value>) -> Result<Value> {
         };
         rule.shared_quota_amount = 0.into();
         rule.discount_coefficient = coefficient(&rule)?;
-        let mut stored = serde_json::to_value(rule)?;
-        // Imported groups use this private field to distinguish a checked source projection.
-        stored["levels"] = json!([]);
-        rows.push(stored);
+        rows.push(serde_json::to_value(rule)?);
     }
     Ok(Value::Array(rows))
 }

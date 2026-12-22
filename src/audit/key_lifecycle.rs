@@ -73,9 +73,7 @@ impl Event {
         const PROXIES: &str = "/api/v1/admin/proxies";
         const BACKUPS: &str = "/api/v1/admin/backups";
         const PANEL_RATE_LIMIT: &str = "/api/v1/admin/settings/panel-rate-limit";
-        const PROMPT: &str = "/api/v1/admin/prompt-audit";
         let root = [
-            PROMPT,
             KEYS,
             GLOBAL,
             PROMOS,
@@ -90,15 +88,14 @@ impl Event {
         .into_iter()
         .find(|root| path.starts_with(root))?;
         let action = match (root, req.method(), path.strip_prefix(root)?) {
-            (ACCOUNTS, &Method::POST, "/anti-degrade/enable-batch") => {
-                "account.protection.enable_batch"
-            }
-            (ACCOUNTS, &Method::PUT, "/{id}/anti-degrade") => "account.protection.update",
-            (ACCOUNTS, &Method::POST, "/{id}/anti-degrade/apply") => "account.protection.apply",
-            (ACCOUNTS, &Method::POST, "/{id}/anti-degrade/revert") => "account.protection.disable",
-            (ACCOUNTS, &Method::PUT, "/{id}/anti-degrade/integrity") => {
-                "account.protection.integrity"
-            }
+            (ACCOUNTS, &Method::POST, "/batch-logout") => "admin.accounts.batch_logout",
+            (ACCOUNTS, &Method::POST, "/monitor") => "admin.accounts.inspect",
+            (ACCOUNTS, &Method::PUT, "/monitor") => "admin.accounts.monitor.update",
+            (ACCOUNTS, &Method::POST, "/{id}/archive")
+            | (ACCOUNTS, &Method::DELETE, "/{id}") => "admin.accounts.archive",
+            (ACCOUNTS, &Method::POST, "/batch-archive" | "/batch-delete") => "admin.accounts.batch_archive",
+            (ACCOUNTS, &Method::POST, "/archive/{id}/restore") => "admin.accounts.restore",
+            (ACCOUNTS, &Method::DELETE, "/archive/{id}") => "admin.accounts.purge",
             (ACCOUNTS, &Method::GET, "/data") => "admin.accounts.export",
             (ACCOUNTS, &Method::POST, "/data") => "admin.accounts.import",
             (ACCOUNTS, &Method::POST, "/data/preflight") => "admin.accounts.data.preflight.create",
@@ -108,18 +105,6 @@ impl Event {
                 "admin.accounts.login_credentials.read"
             }
             (USERS, &Method::POST, "/{id}/auth-identities") => "admin.users.auth_identities.create",
-            (PROMPT, &Method::POST, "/events/delete-preview") => {
-                "admin.prompt_audit.events.delete_preview"
-            }
-            (PROMPT, &Method::POST, "/events/delete-by-filter") => {
-                "admin.prompt_audit.events.filter_delete"
-            }
-            (PROMPT, &Method::DELETE, "/events/{id}") => "admin.prompt_audit.event.delete",
-            (PROMPT, &Method::POST, "/events/batch-delete") => {
-                "admin.prompt_audit.events.batch_delete"
-            }
-            (PROMPT, &Method::PUT, "/config") => "admin.prompt_audit.config.update",
-            (PROMPT, &Method::POST, "/endpoints/probe") => "admin.prompt_audit.endpoint.probe",
             (BACKUPS, &Method::PUT, "/schedule") => "admin.backups.schedule.update",
             (BACKUPS, &Method::POST, "/{id}/restore") => "admin.backups.restore",
             (BACKUPS, &Method::POST, "") => "admin.backups.create",
@@ -193,7 +178,7 @@ impl Event {
             path: path.replace("{id}", ":id"),
             method: req.method().clone(),
             params,
-            query: if is_backup_transfer(action) || action == "account.protection.apply" {
+            query: if is_backup_transfer(action) {
                 None
             } else {
                 req.uri()
@@ -218,8 +203,6 @@ impl Event {
     pub(crate) async fn capture_body(&mut self, req: &mut Request) {
         if self.method != Method::GET
             && !is_backup_transfer(self.action)
-            && !self.action.starts_with("admin.prompt_audit.")
-            && !self.action.starts_with("account.protection.")
             && self.action != "admin.users.auth_identities.create"
         {
             self.body = super::body::capture(req).await;
@@ -233,17 +216,7 @@ impl Event {
         ip: Option<IpAddr>,
         res: &mut Response,
     ) -> Result<(), sqlx::Error> {
-        let mut extra = res
-            .extensions_mut()
-            .remove::<crate::settings::prompt_audit::AuditFields>()
-            .map(|f| f.0)
-            .unwrap_or_else(Map::new);
-        if let Some(fields) = res
-            .extensions_mut()
-            .remove::<crate::accounts::protection::Audit>()
-        {
-            extra.extend(fields.0);
-        }
+        let mut extra = Map::new();
         if let Some(run) = res
             .extensions_mut()
             .remove::<crate::affiliates::CreatedRun>()

@@ -394,7 +394,13 @@ impl Turn {
             super::astra::prepare(&mut payload, &account.model).map_err(|_| invalid())?;
             if account.oauth.is_some() {
                 super::astra::codex_input(&mut payload);
+                if account.upstream_settings.guardian_review
+                    && headers.get("x-codex-guardian").is_some_and(|v| v == "reviewer") {
+                    payload.insert("model".into(), Value::String("codex-auto-review".into()));
+                }
             }
+            account.upstream_settings.apply_body(&mut payload)
+                .map_err(|reason| Error::new(400, "privacy_policy", reason))?;
         }
         let mut names = super::http::ToolNames::default();
         let grok_effort = if let Some(seed) = seed {
@@ -428,28 +434,9 @@ impl Turn {
         self.requested_effort = apply_effort(
             &self.model,
             &mut self.reasoning,
-            &mut self.reasoning_effort,
+            self.reasoning_effort.as_deref(),
             selection,
-        )?;
-        if astra {
-            let mut fields = self.payload(&selection.account.model);
-            super::astra::apply_ceiling(
-                &mut fields,
-                &selection.account.model,
-                &selection.reasoning,
-            )?;
-            self.input = fields.remove("input");
-            self.reasoning = fields
-                .remove("reasoning")
-                .and_then(|v| v.as_object().cloned());
-            self.reasoning_effort = fields
-                .remove("reasoning_effort")
-                .and_then(|v| v.as_str().map(str::to_owned));
-            if let Some(output) = fields.remove("output_config") {
-                self.passthrough_fields
-                    .insert("output_config".into(), output);
-            }
-        }
+        );
         Ok(())
     }
 }
@@ -516,11 +503,7 @@ impl PreparedTurn {
             Admission {
                 grok_search_endpoint: None,
                 search_query: None,
-                frozen_price: pricing
-                    .frozen()
-                    .filter(|f| f.price.belongs_to(&auth.row))
-                    .map(|gate| &gate.price)
-                    .or(selection.ranked_price.as_ref()),
+                frozen_price: selection.ranked_price.as_ref(),
                 image_input: prior_images
                     || account.platform == "grok"
                         && super::http::grok::message_images(self.payload.get("input"))
@@ -542,11 +525,7 @@ impl PreparedTurn {
                     self.turn.effective_effort(&account.model)
                 },
                 group_long_context: selection.group_long_context,
-                group_rules: selection
-                    .group_tiers
-                    .model_pricing
-                    .as_deref()
-                    .unwrap_or_default(),
+                group_rules: &[],
                 chat_platform: (account.platform == "grok").then_some("grok"),
                 chat_upstream: None,
                 responses_upstream: None,
@@ -602,27 +581,18 @@ fn usage_effort(
     })
 }
 pub(super) fn apply_effort(
-    original: &str,
+    model: &str,
     reasoning: &mut Option<Map<String, Value>>,
-    legacy: &mut Option<String>,
+    legacy: Option<&str>,
     selection: &super::Selection,
-) -> std::result::Result<Option<&'static str>, String> {
-    let model = original;
-    let requested = usage_effort(reasoning.as_ref(), legacy.as_deref(), &[model]);
+) -> Option<&'static str> {
+    let requested = usage_effort(reasoning.as_ref(), legacy, &[model]);
     if let Some(effort) = selection.account.effort(model) {
         reasoning
             .get_or_insert_with(Map::new)
             .insert("effort".into(), json!(effort));
     }
-    if let Some(reasoning) = reasoning.as_mut()
-        && let Some(Value::String(value)) = reasoning.get_mut("effort")
-    {
-        *value = selection.reasoning.apply(value, model)?.to_owned();
-    }
-    if let Some(value) = legacy.as_mut() {
-        *value = selection.reasoning.apply(value, model)?.to_owned();
-    }
-    Ok(requested)
+    requested
 }
 #[derive(Clone)]
 pub(super) struct Anchor {
@@ -1228,11 +1198,11 @@ pub(super) async fn persist(
     }
     if m.completed {
         if account.platform == "openai" {
-            g.ws.transient
+            g.openai.ws.transient
                 .report(&g.store, &account.id, true, first_token_ms)
                 .await;
         }
-        g.ws.transient.success(&account.transient_key);
+        g.openai.ws.transient.success(&account.transient_key);
     }
     settlement::settle(&g.store, &claim.id)
         .await
@@ -1593,7 +1563,10 @@ pub(super) async fn forward(
     (attempt, session): (&Attempt, &mut super::wire::SessionControl<'_>),
 ) -> Result<Forward> {
     let mut first_token_ms = None;
-    let read = Duration::from_secs(g.store.8.openai_ws.read_timeout_seconds);
+    let read = match live.route.account.upstream_settings.stream_idle_ms {
+        0 => Duration::from_secs(g.store.8.openai_ws.read_timeout_seconds),
+        ms => Duration::from_millis(ms),
+    };
     let write = Duration::from_secs(g.store.8.openai_ws.write_timeout_seconds);
     let mut delivered = false;
     let mut created_at = None;
@@ -1627,7 +1600,7 @@ pub(super) async fn forward(
         .await
         .map_err(|_| upstream())?
         .map_err(|_| upstream())?;
-        route.account.started(&g.ws.transient);
+        route.account.started(&g.openai.ws.transient);
         None
     } else {
         let opened = super::http_bridge::Events::start(
@@ -1640,7 +1613,7 @@ pub(super) async fn forward(
             live.encrypted_session.as_ref(),
         )
         .await?;
-        route.account.started(&g.ws.transient);
+        route.account.started(&g.openai.ws.transient);
         match opened {
             super::http_bridge::Start::Streaming(events) => Some(events),
             super::http_bridge::Start::Rejected {
@@ -1938,7 +1911,7 @@ pub(super) async fn forward(
         {
             let signal = super::signals::Signals::new(text.as_bytes(), &raw);
             if let Some(status) = signal.ws_status() {
-                advice = super::super::recovery::Advice::read(
+                advice = super::super::recovery::read(
                     status,
                     &raw,
                     signal.capacity,
@@ -2251,7 +2224,7 @@ pub(super) async fn forward(
                         .as_ref()
                         .and_then(super::http_bridge::Events::turn_state)
                 {
-                    g.ws.turn_states.remember(
+                    g.openai.ws.turn_states.remember(
                         &mut live.turn_state,
                         state,
                         &live.route.account,

@@ -1,5 +1,5 @@
 import { shallowRef as handleRef } from '@/ui/state'
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidInput } from '@/components/liquid'
 import { computed, onMounted, ref, watch } from '@/ui/state'
 import TotpLoginModal from '@/components/auth/TotpLoginModal'
 import { useI18n } from '@/i18n'
@@ -375,7 +375,7 @@ export default ui.view('OAuthCallbackView', [], [], [], (ctx) => {
                     <div>
                       {<label className="input-label">{ui.text($.t('auth.emailLabel'))}</label>}
                       {
-                        <input
+                        <LiquidInput
                           {...ui.dom({
                             className: 'views-auth-oauth-callback-view__field input',
                             type: 'email',
@@ -391,7 +391,7 @@ export default ui.view('OAuthCallbackView', [], [], [], (ctx) => {
                     <div>
                       {<label className="input-label">{ui.text($.t('auth.passwordLabel'))}</label>}
                       {
-                        <input
+                        <LiquidInput passwordToggle={false}
                           {...ui.dom(
                             {
                               type: 'password',
@@ -420,7 +420,7 @@ export default ui.view('OAuthCallbackView', [], [], [], (ctx) => {
                     <div>
                       {<label className="input-label">{ui.text($.t('auth.confirmPassword'))}</label>}
                       {
-                        <input
+                        <LiquidInput passwordToggle={false}
                           {...ui.dom(
                             {
                               type: 'password',
@@ -449,7 +449,7 @@ export default ui.view('OAuthCallbackView', [], [], [], (ctx) => {
                     <div>
                       {<label className="input-label">{ui.text($.t('auth.invitationCodeLabel'))}</label>}
                       {
-                        <input
+                        <LiquidInput
                           {...ui.dom(
                             {
                               type: 'text',
@@ -481,7 +481,7 @@ export default ui.view('OAuthCallbackView', [], [], [], (ctx) => {
                   {
                     <LiquidButton
                       {...ui.props({
-                        className: 'views-auth-oauth-callback-view__field btn btn-primary',
+                        className: 'views-auth-oauth-callback-view__field',
                         type: 'button',
                         disabled: $.isSubmitting || !$.canSubmitRegistration,
                         onClick: $.handleSubmitRegistration,
@@ -510,7 +510,7 @@ export default ui.view('OAuthCallbackView', [], [], [], (ctx) => {
               {
                 <LiquidButton
                   {...ui.props({
-                    className: 'views-auth-oauth-callback-view__action btn btn-primary',
+                    className: 'views-auth-oauth-callback-view__action',
                     type: 'button',
                     onClick: () => {
                       $.router.replace('/login')
@@ -541,7 +541,7 @@ export default ui.view('OAuthCallbackView', [], [], [], (ctx) => {
                       {
                         <div className="views-auth-oauth-callback-view__panel-7">
                           {
-                            <input
+                            <LiquidInput
                               {...ui.dom({
                                 className: 'views-auth-oauth-callback-view__field-2 input',
                                 value: $.code,
@@ -553,7 +553,7 @@ export default ui.view('OAuthCallbackView', [], [], [], (ctx) => {
                             <LiquidButton
                               {...ui.props({
                                 variant: 'outline',
-                                className: 'btn btn-secondary',
+                                className: '',
                                 type: 'button',
                                 disabled: !$.code,
                                 onClick: () => {
@@ -574,7 +574,7 @@ export default ui.view('OAuthCallbackView', [], [], [], (ctx) => {
                       {
                         <div className="views-auth-oauth-callback-view__panel-7">
                           {
-                            <input
+                            <LiquidInput
                               {...ui.dom({
                                 className: 'views-auth-oauth-callback-view__field-2 input',
                                 value: $.state,
@@ -586,7 +586,7 @@ export default ui.view('OAuthCallbackView', [], [], [], (ctx) => {
                             <LiquidButton
                               {...ui.props({
                                 variant: 'outline',
-                                className: 'btn btn-secondary',
+                                className: '',
                                 type: 'button',
                                 disabled: !$.state,
                                 onClick: () => {
@@ -607,7 +607,7 @@ export default ui.view('OAuthCallbackView', [], [], [], (ctx) => {
                       {
                         <div className="views-auth-oauth-callback-view__panel-7">
                           {
-                            <input
+                            <LiquidInput
                               {...ui.dom({
                                 className: 'views-auth-oauth-callback-view__field-3 input',
                                 value: $.fullUrl,
@@ -619,7 +619,7 @@ export default ui.view('OAuthCallbackView', [], [], [], (ctx) => {
                             <LiquidButton
                               {...ui.props({
                                 variant: 'outline',
-                                className: 'btn btn-secondary',
+                                className: '',
                                 type: 'button',
                                 disabled: !$.fullUrl,
                                 onClick: () => {

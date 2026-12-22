@@ -67,7 +67,7 @@ def main():
                    '--tmpfs', f'/var/lib/easyapi-runtime:exec,uid={os.getuid()},gid={os.getgid()},mode=0700',
                    '--user', f'{os.getuid()}:{os.getgid()}', '--mount', f'type=bind,src={tmp},dst=/data',
                    '-e','RUST_MIN_STACK=33554432',
-                   '-e',f'EASYAPI_OPENAI_WS_WARMUP={int(not paid)}','-e',f'EASYAPI_OPENAI_WS_MAX_TOTAL={4 if paid else 1}',
+                   '-e',f'EASYAPI_OPENAI_WS_WARMUP={int(not paid)}','-e',f'GATEWAY_OPENAI_WS_MIN_IDLE_PER_ACCOUNT={4 if paid else 1}',
                    '-e',f'EASYAPI_OPENAI_WS_PAID_TEXT={int(paid)}',
                    '-e','EASYAPI_OPENAI_ORIGIN=http://127.0.0.1:19095',name)
             base=address()

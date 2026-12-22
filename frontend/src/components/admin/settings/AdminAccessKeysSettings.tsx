@@ -1,4 +1,4 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidInput, LiquidTextarea, LiquidNativeSelect, LiquidNativeSelectOption, LiquidCheckboxField } from '@/components/liquid'
 import { useAdminAccessKeyPermissions } from '@/composables/useAdminAccessKeyPermissions'
 import { computed, onMounted, ref, watch } from '@/ui/state'
 import { useI18n } from '@/i18n'
@@ -349,7 +349,7 @@ export default ui.view('AdminAccessKeysSettings', [], [], [], (_ctx) => {
                 variant: 'outline',
                 size: 'sm',
                 type: 'button',
-                className: 'btn btn-secondary btn-sm',
+                className: '',
                 onClick: $.copySecret,
               })}
             >
@@ -363,7 +363,7 @@ export default ui.view('AdminAccessKeysSettings', [], [], [], (_ctx) => {
                 size: 'sm',
                 type: 'button',
                 'data-test': 'dismiss-secret',
-                className: 'btn btn-secondary btn-sm',
+                className: '',
                 onClick: () => {
                   $.secret = ''
                 },
@@ -381,7 +381,7 @@ export default ui.view('AdminAccessKeysSettings', [], [], [], (_ctx) => {
               {...ui.props({
                 type: 'button',
                 'data-test': 'create',
-                className: 'btn btn-primary',
+                className: '',
                 disabled: $.busy || $.loading || !$.loaded,
                 onClick: () => {
                   $.edit()
@@ -396,7 +396,7 @@ export default ui.view('AdminAccessKeysSettings', [], [], [], (_ctx) => {
               {...ui.props({
                 variant: 'outline',
                 type: 'button',
-                className: 'btn btn-secondary',
+                className: '',
                 disabled: $.busy || $.loading,
                 onClick: $.load,
               })}
@@ -485,7 +485,7 @@ export default ui.view('AdminAccessKeysSettings', [], [], [], (_ctx) => {
                     variant: 'outline',
                     size: 'sm',
                     type: 'button',
-                    className: 'btn btn-secondary btn-sm',
+                    className: '',
                     disabled: $.busy,
                     onClick: () => {
                       $.edit(item)
@@ -501,7 +501,7 @@ export default ui.view('AdminAccessKeysSettings', [], [], [], (_ctx) => {
                     variant: 'outline',
                     size: 'sm',
                     type: 'button',
-                    className: 'btn btn-secondary btn-sm',
+                    className: '',
                     disabled: $.busy,
                     onClick: () => {
                       $.toggle(item)
@@ -517,7 +517,7 @@ export default ui.view('AdminAccessKeysSettings', [], [], [], (_ctx) => {
                     variant: 'outline',
                     size: 'sm',
                     type: 'button',
-                    className: 'btn btn-secondary btn-sm',
+                    className: '',
                     disabled: $.busy,
                     onClick: () => {
                       $.rotateKey(item)
@@ -533,7 +533,7 @@ export default ui.view('AdminAccessKeysSettings', [], [], [], (_ctx) => {
                     variant: 'outline',
                     size: 'sm',
                     type: 'button',
-                    className: 'btn btn-secondary btn-sm text-red-600',
+                    className: 'text-red-600',
                     disabled: $.busy,
                     onClick: () => {
                       $.revokeKey(item)
@@ -552,7 +552,7 @@ export default ui.view('AdminAccessKeysSettings', [], [], [], (_ctx) => {
                     variant: 'outline',
                     size: 'sm',
                     type: 'button',
-                    className: 'btn btn-secondary btn-sm text-red-600',
+                    className: 'text-red-600',
                     disabled: $.busy,
                     onClick: () => {
                       $.deleteRecord(item)
@@ -577,7 +577,7 @@ export default ui.view('AdminAccessKeysSettings', [], [], [], (_ctx) => {
             <label className="block">
               {ui.text($.t('adminAccessKeys.name'))}
               {
-                <input
+                <LiquidInput
                   {...ui.dom(
                     { 'data-test': 'name', className: 'input mt-1', maxLength: '100' },
                     ui.control(
@@ -599,7 +599,7 @@ export default ui.view('AdminAccessKeysSettings', [], [], [], (_ctx) => {
             <label className="block">
               {ui.text($.t('adminAccessKeys.description'))}
               {
-                <textarea
+                <LiquidTextarea
                   {...ui.dom(
                     { className: 'input mt-1', maxLength: '1000' },
                     ui.control(
@@ -621,7 +621,7 @@ export default ui.view('AdminAccessKeysSettings', [], [], [], (_ctx) => {
             <label className="block">
               {ui.text($.t('adminAccessKeys.expiration'))}
               {
-                <input
+                <LiquidInput
                   {...ui.dom(
                     { type: 'datetime-local', className: 'input mt-1' },
                     ui.control(
@@ -643,7 +643,7 @@ export default ui.view('AdminAccessKeysSettings', [], [], [], (_ctx) => {
             <label className="block">
               {ui.text($.t('adminAccessKeys.allowedIps'))}
               {
-                <textarea
+                <LiquidTextarea
                   {...ui.dom(
                     { className: 'input mt-1', placeholder: '192.0.2.1\n2001:db8::/32' },
                     ui.control(
@@ -664,8 +664,8 @@ export default ui.view('AdminAccessKeysSettings', [], [], [], (_ctx) => {
           {
             <label className="flex gap-2">
               {
-                <input
-                  {...ui.dom(
+                <LiquidCheckboxField
+                  {...ui.props(
                     { type: 'checkbox' },
                     ui.control(
                       'input',
@@ -688,8 +688,8 @@ export default ui.view('AdminAccessKeysSettings', [], [], [], (_ctx) => {
               {
                 <label className="flex gap-2">
                   {
-                    <input
-                      {...ui.dom({
+                    <LiquidCheckboxField
+                      {...ui.props({
                         'data-test': 'full-access',
                         type: 'checkbox',
                         checked: $.draft.policy.full_access || $.fullAccessPrompt,
@@ -732,8 +732,8 @@ export default ui.view('AdminAccessKeysSettings', [], [], [], (_ctx) => {
                   {
                     <label className="flex gap-2">
                       {
-                        <input
-                          {...ui.dom(
+                        <LiquidCheckboxField
+                          {...ui.props(
                             { type: 'checkbox' },
                             ui.control(
                               'input',
@@ -755,7 +755,7 @@ export default ui.view('AdminAccessKeysSettings', [], [], [], (_ctx) => {
                     <label className="block">
                       {ui.text($.t('adminAccessKeys.groups'))}
                       {
-                        <select
+                        <LiquidNativeSelect
                           {...ui.dom(
                             {
                               'data-test': `groups-${index}`,
@@ -776,19 +776,19 @@ export default ui.view('AdminAccessKeysSettings', [], [], [], (_ctx) => {
                           )}
                         >
                           {ui.list($.groups, (group) => (
-                            <option key={group.id} {...ui.dom({ value: group.id })}>
+                            <LiquidNativeSelectOption key={group.id} {...ui.dom({ value: group.id })}>
                               {ui.text(group.name)}
-                            </option>
+                            </LiquidNativeSelectOption>
                           ))}
-                        </select>
+                        </LiquidNativeSelect>
                       }
                     </label>
                   }
                   {
                     <label className="flex gap-2">
                       {
-                        <input
-                          {...ui.dom(
+                        <LiquidCheckboxField
+                          {...ui.props(
                             { type: 'checkbox' },
                             ui.control(
                               'input',
@@ -814,8 +814,8 @@ export default ui.view('AdminAccessKeysSettings', [], [], [], (_ctx) => {
                           {ui.list($.accountTypes, (type) => (
                             <label key={type} className="flex gap-2">
                               {
-                                <input
-                                  {...ui.dom(
+                                <LiquidCheckboxField
+                                  {...ui.props(
                                     { type: 'checkbox', value: type },
                                     ui.control(
                                       'input',
@@ -841,7 +841,7 @@ export default ui.view('AdminAccessKeysSettings', [], [], [], (_ctx) => {
                     <label className="block">
                       {ui.text($.t('adminAccessKeys.platforms'))}
                       {
-                        <select
+                        <LiquidNativeSelect
                           {...ui.dom(
                             { multiple: true, className: 'input mt-1' },
                             ui.control(
@@ -857,11 +857,11 @@ export default ui.view('AdminAccessKeysSettings', [], [], [], (_ctx) => {
                           )}
                         >
                           {ui.list($.CONCRETE_PLATFORM_OPTIONS, (platform) => (
-                            <option key={platform.value} {...ui.dom({ value: platform.value })}>
+                            <LiquidNativeSelectOption key={platform.value} {...ui.dom({ value: platform.value })}>
                               {ui.text(platform.label)}
-                            </option>
+                            </LiquidNativeSelectOption>
                           ))}
-                        </select>
+                        </LiquidNativeSelect>
                       }
                     </label>
                   }
@@ -873,8 +873,8 @@ export default ui.view('AdminAccessKeysSettings', [], [], [], (_ctx) => {
                           {ui.list($.accountPermissions, (permission) => (
                             <label key={permission.id} className="flex gap-2">
                               {
-                                <input
-                                  {...ui.dom(
+                                <LiquidCheckboxField
+                                  {...ui.props(
                                     { type: 'checkbox', value: permission.id },
                                     ui.control(
                                       'input',
@@ -910,8 +910,8 @@ export default ui.view('AdminAccessKeysSettings', [], [], [], (_ctx) => {
                           {ui.list($.groupPermissions, (permission) => (
                             <label key={permission.id} className="flex gap-2">
                               {
-                                <input
-                                  {...ui.dom(
+                                <LiquidCheckboxField
+                                  {...ui.props(
                                     { type: 'checkbox', value: permission.id },
                                     ui.control(
                                       'input',
@@ -940,7 +940,7 @@ export default ui.view('AdminAccessKeysSettings', [], [], [], (_ctx) => {
                         variant: 'outline',
                         size: 'sm',
                         type: 'button',
-                        className: 'btn btn-secondary btn-sm',
+                        className: '',
                         onClick: () => {
                           $.draft!.policy.rules.splice(index, 1)
                         },
@@ -958,7 +958,7 @@ export default ui.view('AdminAccessKeysSettings', [], [], [], (_ctx) => {
                     size: 'sm',
                     type: 'button',
                     'data-test': 'add-rule',
-                    className: 'btn btn-secondary btn-sm',
+                    className: '',
                     onClick: () => {
                       $.draft!.policy.rules.push($.emptyRule())
                     },
@@ -979,8 +979,8 @@ export default ui.view('AdminAccessKeysSettings', [], [], [], (_ctx) => {
                       {ui.list(category.permissions, (permission) => (
                         <label key={permission.id} className="flex gap-2">
                           {
-                            <input
-                              {...ui.dom(
+                            <LiquidCheckboxField
+                              {...ui.props(
                                 { type: 'checkbox', value: permission.id },
                                 ui.control(
                                   'input',
@@ -1012,7 +1012,7 @@ export default ui.view('AdminAccessKeysSettings', [], [], [], (_ctx) => {
                   {...ui.props({
                     type: 'button',
                     'data-test': 'save',
-                    className: 'btn btn-primary',
+                    className: '',
                     disabled: $.busy || $.fullAccessPrompt,
                     onClick: $.save,
                   })}
@@ -1025,7 +1025,7 @@ export default ui.view('AdminAccessKeysSettings', [], [], [], (_ctx) => {
                   {...ui.props({
                     variant: 'outline',
                     type: 'button',
-                    className: 'btn btn-secondary',
+                    className: '',
                     disabled: $.busy,
                     onClick: () => {
                       $.draft = null
@@ -1055,7 +1055,7 @@ export default ui.view('AdminAccessKeysSettings', [], [], [], (_ctx) => {
                         variant: 'outline',
                         type: 'button',
                         'data-test': 'full-access-cancel',
-                        className: 'btn btn-secondary',
+                        className: '',
                         onClick: $.cancelFullAccess,
                       })}
                     >
@@ -1068,7 +1068,7 @@ export default ui.view('AdminAccessKeysSettings', [], [], [], (_ctx) => {
                         variant: 'destructive',
                         type: 'button',
                         'data-test': 'full-access-confirm',
-                        className: 'btn btn-danger',
+                        className: '',
                         disabled: $.fullAccessPhrase !== $.t('adminAccessKeys.fullAccessPhrase'),
                         onClick: $.confirmFullAccess,
                       })}
@@ -1094,7 +1094,7 @@ export default ui.view('AdminAccessKeysSettings', [], [], [], (_ctx) => {
                 }),
               )}
               {
-                <input
+                <LiquidInput
                   {...ui.dom(
                     { 'data-test': 'full-access-phrase', className: 'input mt-1', autoComplete: 'off' },
                     ui.control(

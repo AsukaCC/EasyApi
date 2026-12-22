@@ -1,6 +1,9 @@
 import { area, curveLinear, curveMonotoneX, line, pointer, range, scaleLinear, scalePoint } from 'd3'
 import { computed, getCurrentInstance, ref, watch, type CSSProperties } from '@/ui/state'
 import type { ScaleLinear } from 'd3'
+import type { KeyboardEvent } from 'react'
+import { useThemeColors } from '@/composables/useThemeColors'
+import { chartPalette } from './chartPalette'
 import type { D3ChartData, D3ChartDataset, D3ChartOptions, D3LineTooltipItem } from './chartTypes'
 import { useChartSize } from './useChartSize'
 import './D3LineChart.css'
@@ -92,12 +95,20 @@ export default ui.view('D3LineChart', ['data', 'options', 'ariaLabel'], [], [], 
     ariaLabel: 'Line chart',
   })
 
-  const palette = ['#2563eb', '#059669', '#d97706', '#dc2626', '#7c3aed', '#0891b2', '#db2777']
+  const theme = useThemeColors()
+  const palette = computed(() => chartPalette(theme.value.dark))
   const clipId = `d3-line-clip-${getCurrentInstance()!.uid}`
   const frameRef = ref<HTMLElement | null>(null)
   const svgRef = ref<SVGSVGElement | null>(null)
   const { width, height } = useChartSize(frameRef)
-  const hoverIndex = ref<number | null>(null)
+  const keyboardIndex = ref<number | null>(null)
+  const keyboardSeries = ref<number | null>(null)
+  const pointerIndex = ref<number | null>(null)
+  const pointerSeries = ref<number | null>(null)
+  const hoverIndex = computed(() => pointerIndex.value ?? keyboardIndex.value)
+  const activeSeries = computed(() =>
+    pointerIndex.value === null ? pointerSeries.value ?? keyboardSeries.value : pointerSeries.value,
+  )
   const tooltipX = ref(0)
   const tooltipY = ref(0)
   const zoomStart = ref(0)
@@ -194,12 +205,9 @@ export default ui.view('D3LineChart', ['data', 'options', 'ariaLabel'], [], [], 
     const indices = visibleIndices.value
     if (indices.length <= 1) return indices
     const configured = scalesOptions.value.x?.ticks?.maxTicksLimit
-    const maximum = Math.max(2, configured ?? Math.floor((plot.value.right - plot.value.left) / 72))
-    const step = Math.max(1, Math.ceil(indices.length / maximum))
-    const ticks = indices.filter((_, index) => index % step === 0)
-    const last = indices[indices.length - 1]
-    if (ticks[ticks.length - 1] !== last) ticks.push(last)
-    return ticks
+    const capacity = Math.max(2, Math.floor((plot.value.right - plot.value.left) / 72) + 1)
+    const count = Math.min(indices.length, capacity, Math.max(2, Math.floor(configured ?? capacity)))
+    return range(count).map(i => indices[Math.round(i * (indices.length - 1) / (count - 1))])
   })
 
   const seriesModels = computed<SeriesModel[]>(() =>
@@ -232,7 +240,7 @@ export default ui.view('D3LineChart', ['data', 'options', 'ariaLabel'], [], [], 
             .y1((point) => point.y)
             .curve(curve)(points) ?? '')
         : ''
-      const color = dataset.borderColor || palette[datasetIndex % palette.length]
+      const color = dataset.borderColor || palette.value[datasetIndex % palette.value.length]
       const background = typeof dataset.backgroundColor === 'string' ? dataset.backgroundColor : `${color}20`
 
       return {
@@ -244,7 +252,7 @@ export default ui.view('D3LineChart', ['data', 'options', 'ariaLabel'], [], [], 
         areaPath: fillPath,
         dash: dataset.borderDash?.join(' '),
         lineWidth: Number(dataset.borderWidth ?? 2),
-        pointRadius: Number(dataset.pointRadius ?? 2.5),
+        pointRadius: Number(dataset.pointRadius ?? (points.length === 1 ? 2.5 : 0)),
         points,
       }
     }),
@@ -253,7 +261,19 @@ export default ui.view('D3LineChart', ['data', 'options', 'ariaLabel'], [], [], 
   const primaryAxis = computed(
     () => axisModels.value.find((axis) => axis.position === 'left') ?? axisModels.value[0],
   )
-  const showLegend = computed(() => chartOptions.value.plugins?.legend?.display !== false)
+  const showLegend = computed(() => chartOptions.value.plugins?.legend?.display ?? props.data.datasets.length > 1)
+  const drawOrder = computed(() => {
+    const active = activeSeries.value
+    const series = seriesModels.value
+    if (active === null || !series[active]) return series
+    return [...series.filter(item => item.datasetIndex !== active), series[active]]
+  })
+
+  function isDimmed(index: number) {
+    const active = activeSeries.value
+    return active !== null && active < props.data.datasets.length && active !== index
+  }
+
   const legendStyle = computed<CSSProperties>(() => ({
     color: chartOptions.value.plugins?.legend?.labels?.color ?? 'var(--color-text-tertiary)',
     justifyContent: chartOptions.value.plugins?.legend?.align === 'end' ? 'flex-end' : 'center',
@@ -289,10 +309,10 @@ export default ui.view('D3LineChart', ['data', 'options', 'ariaLabel'], [], [], 
     const lines = items.map((item) => {
       const custom = normalizeText(callbacks?.label?.(item))
       return {
-        color: item.dataset.borderColor || palette[item.datasetIndex % palette.length],
+        color: seriesModels.value[item.datasetIndex].color,
         text: custom.length
           ? custom
-          : [`${item.dataset.label || 'Value'}: ${formatDefault(item.parsed.y ?? 0)}`],
+          : [`${item.dataset.label || 'Value'}: ${exactNumber.format(item.parsed.y!)}`],
       }
     })
     return {
@@ -305,9 +325,15 @@ export default ui.view('D3LineChart', ['data', 'options', 'ariaLabel'], [], [], 
 
   const tooltipStyle = computed<CSSProperties>(() => {
     const options = chartOptions.value.plugins?.tooltip
+    const keyboard = pointerIndex.value === null
+    const x = keyboard ? hoverX.value ?? 0 : tooltipX.value
+    const y = keyboard ? height.value / 2 : tooltipY.value
+    const rightHalf = x > width.value / 2
     return {
-      left: `${tooltipX.value}px`,
-      top: `${tooltipY.value}px`,
+      left: `${(x / width.value) * 100}%`,
+      top: `${(y / height.value) * 100}%`,
+      transform: `translate(${rightHalf ? 'calc(-100% - 12px)' : '12px'}, -${(y / height.value) * 100}%)`,
+      maxWidth: `min(240px, calc(${Math.max(x, width.value - x) / width.value * 100}% - 16px))`,
       color: 'var(--color-text-secondary)',
       borderColor: options?.borderColor ?? 'var(--glass-border-hover)',
       borderWidth: `${options?.borderWidth ?? 1}px`,
@@ -338,6 +364,8 @@ export default ui.view('D3LineChart', ['data', 'options', 'ariaLabel'], [], [], 
     return [String(value)]
   }
 
+  const exactNumber = new Intl.NumberFormat(undefined, { maximumSignificantDigits: 21 })
+
   function formatDefault(value: number) {
     return new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(value)
   }
@@ -353,52 +381,143 @@ export default ui.view('D3LineChart', ['data', 'options', 'ariaLabel'], [], [], 
     return callback ? String(callback(value)) : formatDefault(value)
   }
 
+  function clearPointer() {
+    pointerIndex.value = null
+    pointerSeries.value = null
+  }
+
+  function clearFocus() {
+    keyboardIndex.value = null
+    keyboardSeries.value = null
+  }
+
+  function focusPoint(series: number | null, start = zoomBounds.value.start, step = 1) {
+    clearPointer()
+    const { start: first, end } = zoomBounds.value
+    for (let i = start; i >= first && i <= end; i += step) {
+      if (props.data.datasets.some((dataset, index) =>
+        (series === null || index === series) && numericValue(dataset.data[i]) !== null,
+      )) {
+        keyboardIndex.value = i
+        keyboardSeries.value = series
+        return
+      }
+    }
+  }
+
+  function onKeyDown(event: KeyboardEvent, series = keyboardSeries.value) {
+    if (event.altKey || event.ctrlKey || event.metaKey) return
+    const { start, end } = zoomBounds.value
+    const index = keyboardIndex.value
+    switch (event.key) {
+      case 'Home': focusPoint(series); break
+      case 'End': focusPoint(series, end, -1); break
+      case 'ArrowLeft': focusPoint(series, index === null ? end : index - 1, -1); break
+      case 'ArrowRight': focusPoint(series, index === null ? start : index + 1); break
+      case 'ArrowUp':
+      case 'ArrowDown': {
+        if (event.currentTarget !== svgRef.value || props.data.datasets.length < 2) return
+        const step = event.key === 'ArrowDown' ? 1 : -1
+        const count = props.data.datasets.length
+        let next = series ?? (step === 1 ? -1 : count)
+        for (let i = 0; i < count; i++) {
+          next = (next + step + count) % count
+          if (index !== null && numericValue(props.data.datasets[next].data[index]) === null) continue
+          focusPoint(next, index ?? start)
+          break
+        }
+        break
+      }
+      case 'Escape':
+        if (hoverIndex.value === null && activeSeries.value === null) return
+        clearPointer()
+        clearFocus()
+        break
+      case '+':
+      case '-':
+      case '=':
+        if (!canZoom.value) return
+        zoom(event.key !== '-', index === null ? 0.5 : (index - start) / Math.max(end - start, 1))
+        break
+      default: return
+    }
+    event.preventDefault()
+    event.stopPropagation()
+  }
+
   function onPointerMove(event: MouseEvent) {
     if (!svgRef.value || !visibleIndices.value.length) return
     const [x, y] = pointer(event, svgRef.value)
     if (x < plot.value.left || x > plot.value.right || y < plot.value.top || y > plot.value.bottom) {
-      hoverIndex.value = null
+      clearPointer()
       return
     }
-    let nearest = visibleIndices.value[0]
-    let distance = Number.POSITIVE_INFINITY
-    for (const index of visibleIndices.value) {
-      const position = xScale.value(index)
-      if (position === undefined) continue
-      const nextDistance = Math.abs(position - x)
-      if (nextDistance < distance) {
-        distance = nextDistance
-        nearest = index
-      }
-    }
-    hoverIndex.value = nearest
-    tooltipX.value = Math.max(8, Math.min(width.value - 210, x + 12))
-    tooltipY.value = Math.max(8, Math.min(height.value - 80, y - 18))
+    const { start, end } = zoomBounds.value
+    const offset = Math.round((x - xScale.value(start)!) / xScale.value.step())
+    pointerIndex.value = Math.max(start, Math.min(end, start + offset))
+    const series = (event.target as Element).closest('[data-series]')
+    pointerSeries.value = series ? Number(series.getAttribute('data-series')) : null
+    tooltipX.value = x
+    tooltipY.value = y
   }
 
+  const canZoom = computed(() => chartOptions.value.plugins?.zoom?.zoom?.wheel?.enabled && props.data.labels.length >= 4)
+
   function onWheel(event: WheelEvent) {
-    if (!chartOptions.value.plugins?.zoom?.zoom?.wheel?.enabled || props.data.labels.length < 4) return
+    if (!canZoom.value) return
     event.preventDefault()
+    const rect = svgRef.value?.getBoundingClientRect()
+    const ratio = rect?.width ? Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width)) : 0.5
+    zoom(event.deltaY < 0, ratio)
+  }
+
+  function zoom(inward: boolean, ratio: number) {
     const current = zoomBounds.value
     const currentCount = current.end - current.start + 1
     const nextCount = Math.max(
       3,
-      Math.min(props.data.labels.length, Math.round(currentCount * (event.deltaY < 0 ? 0.8 : 1.25))),
+      Math.min(props.data.labels.length, Math.round(currentCount * (inward ? 0.8 : 1.25))),
     )
-    const rect = svgRef.value?.getBoundingClientRect()
-    const ratio = rect?.width ? Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width)) : 0.5
+    clearPointer()
     const anchor = current.start + Math.round((currentCount - 1) * ratio)
     let start = Math.round(anchor - (nextCount - 1) * ratio)
     start = Math.max(0, Math.min(props.data.labels.length - nextCount, start))
     zoomStart.value = start
     zoomEnd.value = start + nextCount - 1
+    const index = keyboardIndex.value
+    if (index !== null && (index < start || index > zoomEnd.value)) clearFocus()
   }
 
   function resetZoom() {
     zoomStart.value = 0
     zoomEnd.value = Number.MAX_SAFE_INTEGER
-    hoverIndex.value = null
+    clearFocus()
+    clearPointer()
   }
+
+  // Do not rebuild the accessible table on every pointer move.
+  const dataTable = computed(() => (
+    <table className="sr-only">
+      <caption>{props.ariaLabel}</caption>
+      <thead>
+        <tr>
+          <td />
+          {props.data.datasets.map((dataset, i) => <th key={i} scope="col">{dataset.label || 'Value'}</th>)}
+        </tr>
+      </thead>
+      <tbody>
+        {props.data.labels.map((label, index) => (
+          <tr key={index}>
+            <th scope="row">{label}</th>
+            {props.data.datasets.map((dataset, i) => {
+              const value = numericValue(dataset.data[index])
+              return <td key={i}>{value === null ? '—' : exactNumber.format(value)}</td>
+            })}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  ))
 
   function toDataUrl() {
     if (!svgRef.value || typeof XMLSerializer === 'undefined') return null
@@ -418,7 +537,7 @@ export default ui.view('D3LineChart', ['data', 'options', 'ariaLabel'], [], [], 
     width,
     height,
     onPointerMove,
-    hoverIndex,
+    drawOrder,
     onWheel,
     clipId,
     plot,
@@ -426,7 +545,6 @@ export default ui.view('D3LineChart', ['data', 'options', 'ariaLabel'], [], [], 
     hoverX,
     hoverItems,
     axisModels,
-    palette,
     xTicks,
     xScale,
     xAxisOptions,
@@ -444,7 +562,18 @@ export default ui.view('D3LineChart', ['data', 'options', 'ariaLabel'], [], [], 
             {...ui.dom({ 'data-s-1c3e8b3fe': '', className: 'd3-line-chart__legend', style: $.legendStyle })}
           >
             {ui.list($.seriesModels, (series) => (
-              <span key={series.datasetIndex} data-s-1c3e8b3fe="" className="d3-line-chart__legend-item">
+              <span
+                key={series.datasetIndex}
+                className="d3-line-chart__legend-item"
+                tabIndex={0}
+                data-dimmed={isDimmed(series.datasetIndex)}
+                aria-describedby={keyboardSeries.value === series.datasetIndex && $.tooltipContent ? `${clipId}-tooltip` : undefined}
+                onMouseEnter={() => { pointerSeries.value = series.datasetIndex }}
+                onMouseLeave={clearPointer}
+                onFocus={() => focusPoint(series.datasetIndex)}
+                onBlur={clearFocus}
+                onKeyDown={event => onKeyDown(event, series.datasetIndex)}
+              >
                 {
                   <span
                     {...ui.dom({
@@ -478,11 +607,15 @@ export default ui.view('D3LineChart', ['data', 'options', 'ariaLabel'], [], [], 
                   viewBox: `0 0 ${$.width} ${$.height}`,
                   preserveAspectRatio: 'none',
                   role: 'img',
-                  'aria-label': ctx.props.ariaLabel,
+                  'aria-label': props.ariaLabel,
+                  tabIndex: visibleIndices.value.length && $.seriesModels.length ? 0 : undefined,
+                  'aria-keyshortcuts': 'ArrowLeft ArrowRight ArrowUp ArrowDown Home End Escape',
+                  'aria-describedby': $.tooltipContent ? `${clipId}-tooltip` : undefined,
+                  onFocus: () => focusPoint(null),
+                  onBlur: clearFocus,
+                  onKeyDown,
                   onMouseMove: $.onPointerMove,
-                  onMouseLeave: () => {
-                    $.hoverIndex = null
-                  },
+                  onMouseLeave: clearPointer,
                   onWheel: $.onWheel,
                 })}
               >
@@ -530,31 +663,33 @@ export default ui.view('D3LineChart', ['data', 'options', 'ariaLabel'], [], [], 
                 {
                   <g {...ui.dom({ 'data-s-1c3e8b3fe': '', clipPath: `url(#${$.clipId})` })}>
                     {ui.list(
-                      $.seriesModels.filter((item) => item.areaPath),
+                      $.drawOrder.filter((item) => item.areaPath),
                       (series) => (
                         <path
                           key={`area-${series.datasetIndex}`}
-                          {...ui.dom({ 'data-s-1c3e8b3fe': '', d: series.areaPath, fill: series.fillColor })}
+                          data-series={series.datasetIndex}
+                          opacity={isDimmed(series.datasetIndex) ? 0.2 : 1}
+                          d={series.areaPath}
+                          fill={series.fillColor}
                         />
                       ),
                     )}
-                    {ui.list($.seriesModels, (series) => (
-                      <path
-                        key={`line-${series.datasetIndex}`}
-                        {...ui.dom({
-                          'data-s-1c3e8b3fe': '',
-                          d: series.linePath,
-                          fill: 'none',
-                          stroke: series.color,
-                          strokeWidth: series.lineWidth,
-                          strokeDasharray: series.dash,
-                          strokeLinecap: 'round',
-                          strokeLinejoin: 'round',
-                        })}
-                      />
-                    ))}
-                    {ui.list($.seriesModels, (series) => (
-                      <ui.Fragment key={`points-${series.datasetIndex}`}>
+                    {ui.list($.drawOrder, (series) => (
+                      <g
+                        key={series.datasetIndex}
+                        data-series={series.datasetIndex}
+                        opacity={isDimmed(series.datasetIndex) ? 0.2 : 1}
+                      >
+                        <path
+                          d={series.linePath}
+                          fill="none"
+                          stroke={series.color}
+                          strokeWidth={series.lineWidth}
+                          strokeDasharray={series.dash}
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        />
+                        <path d={series.linePath} fill="none" stroke="transparent" strokeWidth={12} />
                         {ui.list(
                           series.points.filter((item) => item.value !== null && series.pointRadius > 0),
                           (point) => (
@@ -572,7 +707,7 @@ export default ui.view('D3LineChart', ['data', 'options', 'ariaLabel'], [], [], 
                             />
                           ),
                         )}
-                      </ui.Fragment>
+                      </g>
                     ))}
                     {$.hoverX !== null && $.hoverX !== undefined ? (
                       <line
@@ -599,8 +734,9 @@ export default ui.view('D3LineChart', ['data', 'options', 'ariaLabel'], [], [], 
                             .find((axis) => axis.key === (item.dataset.yAxisID || 'y'))
                             ?.scale(item.parsed.y ?? 0),
                           r: '4',
-                          fill: item.dataset.borderColor || $.palette[item.datasetIndex % $.palette.length],
-                          stroke: '#ffffff',
+                          fill: $.seriesModels[item.datasetIndex].color,
+                          opacity: isDimmed(item.datasetIndex) ? 0.2 : 1,
+                          stroke: theme.value.dark ? '#18181b' : '#ffffff',
                           strokeWidth: '2',
                           pointerEvents: 'none',
                         })}
@@ -728,6 +864,10 @@ export default ui.view('D3LineChart', ['data', 'options', 'ariaLabel'], [], [], 
                 {...ui.dom({
                   'data-s-1c3e8b3fe': '',
                   className: 'd3-line-chart__tooltip',
+                  role: 'tooltip',
+                  id: `${clipId}-tooltip`,
+                  'aria-live': pointerIndex.value === null ? 'polite' : 'off',
+                  'aria-atomic': true,
                   style: $.tooltipStyle,
                 })}
               >
@@ -776,6 +916,7 @@ export default ui.view('D3LineChart', ['data', 'options', 'ariaLabel'], [], [], 
             ) : null}
           </div>
         }
+        {dataTable.value}
       </div>
     ),
     { handle: exposedHandle },

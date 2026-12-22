@@ -40,12 +40,24 @@ struct Input {
     rate_multiplier: Option<Number>,
     load_factor: Option<i32>,
     expires_at: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    subscription_deadline_at: Option<i64>,
     auto_pause_on_expired: Option<bool>,
     upstream_billing_probe_enabled: Option<bool>,
 }
 
 impl Input {
     fn normalize_fields(&mut self) -> Result<()> {
+        if self.platform == "openai" && self.kind == "apikey" {
+            super::retired_fields::api_credentials(&mut self.credentials);
+            if let Some(extra) = &mut self.extra {
+                super::retired_fields::api_extra(extra);
+            }
+            self.auto_pause_on_expired = Some(false);
+            self.upstream_billing_probe_enabled = None;
+        } else {
+            super::bulk_openai::prepare_billing_flag(&self.platform, &mut self.extra)?;
+        }
         super::model_forwarding::normalize(&self.platform, &mut self.credentials)
             .map_err(super::model_forwarding::account_error)?;
         login_records::normalize(&mut self.credentials)?;
@@ -53,7 +65,6 @@ impl Input {
             Error::ProxyFailure(StatusCode::BAD_REQUEST, "INVALID_HEADER_OVERRIDE", m)
         })?;
         dto::sanitize_credentials(&mut self.credentials);
-        super::bulk_openai::prepare_billing_flag(&self.platform, &mut self.extra)?;
         if let Some(extra) = self.extra.as_mut() {
             super::bulk_openai::validate_tier(
                 &self.platform,
@@ -105,6 +116,10 @@ impl Input {
                 .ok_or(Error::Bad("invalid rate_multiplier precision or range"))
         })?;
         self.normalize_fields()?;
+        let deadline = super::subscription_deadline::initial(
+            &self.credentials,
+            self.subscription_deadline_at.or(self.expires_at),
+        )?;
         if self.upstream_billing_probe_enabled == Some(true) {
             if !super::billing_probe::eligible(&self.platform, &self.kind) {
                 return Err(Error::ProxyFailure(
@@ -117,12 +132,11 @@ impl Input {
                 .get_or_insert_with(Map::new)
                 .insert("upstream_billing_probe_enabled".into(), true.into());
         }
-        let concurrency = super::protection::prepare_new(
-            &self.platform,
-            &self.kind,
-            &mut self.extra,
-            i64::from(self.concurrency),
-        )?;
+        if let Some(extra) = &mut self.extra {
+            super::retired_fields::discard(extra);
+            extra.remove("codex_fingerprint_seed");
+        }
+        let concurrency = i64::from(self.concurrency);
         let mut groups = self.group_ids.unwrap_or_default();
         if groups.is_empty() && !skip_default_group {
             groups = bulk_groups::default_group(db, &self.platform).await?;
@@ -169,7 +183,7 @@ impl Input {
         let stamp:String=sqlx::query_scalar("INSERT INTO upstream_account_data(account_id,envelope,credential_tag,batch_id,row_index,concurrency,priority,rate_units,expires_at,auto_pause,load_factor)
             VALUES(?1,?2,?3,?1,0,?4,?5,?6,?7,?8,?9) RETURNING updated_at")
             .bind(&id).bind(crypto::seal(&store.1,&id,&fields)?).bind(crypto::credential_tag(&store.1,&self.platform,&self.kind,&fields.credentials)?)
-            .bind(concurrency).bind(self.priority).bind(rate).bind(self.expires_at.filter(|v|*v>0)).bind(self.auto_pause_on_expired.unwrap_or(true))
+            .bind(concurrency).bind(self.priority).bind(rate).bind(deadline).bind(self.auto_pause_on_expired.unwrap_or(true))
             .bind(self.load_factor.filter(|v|*v>0)).fetch_one(&mut *db).await?;
         let tier = super::tiers::resolve(&self.platform, &fields, &stamp);
         sqlx::query("UPDATE upstream_account_data SET subscription_tier=?,opencode_usage_group=?,ollama_usage_group=? WHERE account_id=?")
@@ -285,13 +299,6 @@ pub(super) async fn handle(
         async |db| Ok((input.insert(db, &store, false).await?, ())),
     )
     .await?;
-    if created.is_some()
-        && reply["platform"] == "openai"
-        && reply["type"] == "apikey"
-        && let Some(id) = reply["id"].as_str()
-    {
-        super::responses_probe::schedule(&store, id.into());
-    }
     let mut response = proxies::success(reply);
     if created.is_none() {
         response
@@ -309,7 +316,6 @@ struct Batch {
 #[derive(Default)]
 struct AfterCreate {
     openai_privacy: Vec<String>,
-    responses_probe: Vec<String>,
 }
 
 impl Batch {
@@ -336,7 +342,6 @@ impl Batch {
             item.load_factor = None;
             item.upstream_billing_probe_enabled = None;
             let openai_privacy = item.platform == "openai" && item.kind == "oauth";
-            let probe_responses = item.platform == "openai" && item.kind == "apikey";
             let mut row = db.begin().await?;
             match item.insert(&mut row, store, false).await {
                 Ok(detail) => {
@@ -346,8 +351,6 @@ impl Batch {
                     results.push(serde_json::json!({"name":name,"id":id,"success":true}));
                     if openai_privacy {
                         tasks.openai_privacy.push(id.to_owned());
-                    } else if probe_responses {
-                        tasks.responses_probe.push(id.to_owned());
                     }
                 }
                 Err(error) => {
@@ -414,9 +417,6 @@ pub(super) async fn batch(
                 .insert("x-idempotency-replayed", HeaderValue::from_static("true"));
         }
         Some(tasks) => {
-            for id in tasks.responses_probe {
-                super::responses_probe::schedule(&store, id);
-            }
             if !tasks.openai_privacy.is_empty() {
                 tokio::spawn(async move {
                     for id in tasks.openai_privacy {

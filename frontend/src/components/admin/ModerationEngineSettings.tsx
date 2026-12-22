@@ -1,4 +1,4 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidInput, LiquidCheckboxField } from '@/components/liquid'
 import { computed, onMounted, reactive, ref } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import Icon from '@/components/icons/Icon'
@@ -151,7 +151,7 @@ export default ui.view('ModerationEngineSettings', [], ['onSaved'], [], (ctx) =>
                 role: 'tab',
                 'aria-selected': $.selected === engine,
                 disabled: $.busy,
-                className: 'btn btn-secondary',
+                className: '',
                 onClick: () => {
                   $.selected = engine
                 },
@@ -168,7 +168,7 @@ export default ui.view('ModerationEngineSettings', [], ['onSaved'], [], (ctx) =>
             <label data-s-151d9f6bf="">
               {ui.text($.t('upstreamUpdate.endpoint'))}
               {
-                <input
+                <LiquidInput
                   {...ui.dom(
                     { 'data-s-151d9f6bf': '', type: 'url', className: 'input' },
                     ui.control(
@@ -190,7 +190,7 @@ export default ui.view('ModerationEngineSettings', [], ['onSaved'], [], (ctx) =>
             <label data-s-151d9f6bf="">
               {ui.text($.t('upstreamUpdate.model'))}
               {
-                <input
+                <LiquidInput
                   {...ui.dom(
                     { 'data-s-151d9f6bf': '', className: 'input' },
                     ui.control(
@@ -230,7 +230,7 @@ export default ui.view('ModerationEngineSettings', [], ['onSaved'], [], (ctx) =>
             <label data-s-151d9f6bf="">
               {ui.text($.t('upstreamUpdate.timeout'))}
               {
-                <input
+                <LiquidInput
                   {...ui.dom(
                     { 'data-s-151d9f6bf': '', type: 'number', min: '100', max: '60000', className: 'input' },
                     ui.control(
@@ -252,7 +252,7 @@ export default ui.view('ModerationEngineSettings', [], ['onSaved'], [], (ctx) =>
             <label data-s-151d9f6bf="">
               {ui.text($.t('upstreamUpdate.retries'))}
               {
-                <input
+                <LiquidInput
                   {...ui.dom(
                     { 'data-s-151d9f6bf': '', type: 'number', min: '0', max: '5', className: 'input' },
                     ui.control(
@@ -274,7 +274,7 @@ export default ui.view('ModerationEngineSettings', [], ['onSaved'], [], (ctx) =>
             <label data-s-151d9f6bf="">
               {ui.text($.t('upstreamUpdate.key'))}
               {
-                <input
+                <LiquidInput passwordToggle={false}
                   {...ui.dom(
                     {
                       'data-s-151d9f6bf': '',
@@ -308,8 +308,8 @@ export default ui.view('ModerationEngineSettings', [], ['onSaved'], [], (ctx) =>
           {
             <label data-s-151d9f6bf="">
               {
-                <input
-                  {...ui.dom(
+                <LiquidCheckboxField
+                  {...ui.props(
                     { 'data-s-151d9f6bf': '', type: 'checkbox' },
                     ui.control(
                       'input',
@@ -336,7 +336,7 @@ export default ui.view('ModerationEngineSettings', [], ['onSaved'], [], (ctx) =>
                     <label key={category} data-s-151d9f6bf="">
                       {ui.text(category)}
                       {
-                        <input
+                        <LiquidInput
                           {...ui.dom(
                             {
                               'data-s-151d9f6bf': '',
@@ -369,7 +369,7 @@ export default ui.view('ModerationEngineSettings', [], ['onSaved'], [], (ctx) =>
             <label data-s-151d9f6bf="">
               {ui.text($.t('upstreamUpdate.testPrompt'))}
               {
-                <input
+                <LiquidInput
                   {...ui.dom(
                     { 'data-s-151d9f6bf': '', className: 'input' },
                     ui.control(
@@ -395,7 +395,7 @@ export default ui.view('ModerationEngineSettings', [], ['onSaved'], [], (ctx) =>
                     'data-s-151d9f6bf': '',
                     variant: 'outline',
                     type: 'button',
-                    className: 'btn btn-secondary',
+                    className: '',
                     disabled: $.busy || !$.testPrompt.trim(),
                     onClick: $.test,
                   })}
@@ -408,7 +408,7 @@ export default ui.view('ModerationEngineSettings', [], ['onSaved'], [], (ctx) =>
                   {...ui.props({
                     'data-s-151d9f6bf': '',
                     type: 'button',
-                    className: 'btn btn-primary',
+                    className: '',
                     disabled: $.busy,
                     onClick: $.save,
                   })}
@@ -424,7 +424,7 @@ export default ui.view('ModerationEngineSettings', [], ['onSaved'], [], (ctx) =>
           {...ui.props({
             'data-s-151d9f6bf': '',
             variant: 'outline',
-            className: 'btn btn-secondary',
+            className: '',
             disabled: $.busy,
             onClick: $.load,
           })}

@@ -3,47 +3,14 @@ use crate::groups::{Error, Result, fixed};
 use serde_json::{Value, json};
 
 const PRICES: &[&str] = &[
-    "image_price_1k",
-    "image_price_2k",
-    "image_price_4k",
     "video_price_480p",
     "video_price_720p",
     "video_price_1080p",
-    "web_search_price_per_call",
     "search_price_per_1k",
     "audio_realtime_price_per_min",
     "audio_tts_price_per_million_chars",
     "audio_stt_price_per_hour",
 ];
-
-pub(super) fn profit(req: &mut Fields, operator: &mut Value, platform: &str) -> Result<()> {
-    if let Some(v) = super::take::<bool>(req, "profit_control_enabled")? {
-        operator["profit_control_enabled"] = json!(v);
-    }
-    let supported = platform == "openai";
-    let active = supported && operator["profit_control_enabled"] == true;
-    let mut sum = 0;
-    for k in ["profit_min_margin", "profit_safety_buffer"] {
-        let input = super::take::<serde_json::Number>(req, k)?;
-        let ratio = input
-            .as_ref()
-            .or_else(|| operator[k].as_number())
-            .ok_or(Error::Data)?;
-        let v = fixed::units(ratio.as_str(), 4).map_err(|_| BAD)?;
-        let valid = (0..10000).contains(&v);
-        if active && !valid {
-            return Err(Error::UpdateService);
-        }
-        let units = if supported && valid { v } else { 0 };
-        sum += units;
-        operator[k] = json!(fixed::number(units, 4));
-    }
-    if active && sum >= 10000 {
-        return Err(Error::UpdateService);
-    }
-    operator["profit_control_enabled"] = json!(active);
-    Ok(())
-}
 
 fn limit(v: Value) -> Result<Option<i128>> {
     let raw = match &v {

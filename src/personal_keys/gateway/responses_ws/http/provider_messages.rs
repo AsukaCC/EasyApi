@@ -28,7 +28,7 @@ pub(in crate::personal_keys::gateway) async fn routes(
     let platform = auth.row.group_platform.as_deref().unwrap_or_default();
     let target = platform.to_owned();
     resolved_platform.clone_from(&target);
-    let compatible = provider(&target) || matches!(target.as_str(), "openai" | "grok");
+    let compatible = target == crate::personal_keys::gateway::openai::NAME;
     if compatible {
         if let Some(attempt) = attempt {
             attempt.http_platform = Some(target.clone());

@@ -1,5 +1,6 @@
 import { computed } from '@/ui/state'
-import { LiquidEmpty } from '@/components/liquid'
+import { LiquidButton, LiquidEmpty, buttonVariants } from '@/components/liquid'
+import { RouterLink } from '@/router/navigation'
 import { useI18n } from '@/i18n'
 import type { Component } from '@/ui/state'
 import Icon from '@/components/icons/Icon'
@@ -32,84 +33,43 @@ export default ui.view(
 
     const displayTitle = computed(() => props.title || t('common.noData'))
 
-    ctx.emit
-
     const $ = ui.bindings({ displayTitle })
     return () => (
-      <LiquidEmpty {...ui.props({ 'data-s-d7b94c6fd': '' })}>
-        {
-          <div data-s-d7b94c6fd="" className="empty-state__icon-surface">
-            {ctx.slot('icon', { 'data-s-d7b94c6fd': '' }, () =>
-              ctx.props.icon ? (
-                <ui.Dynamic
-                  {...ui.props({
-                    'data-s-d7b94c6fd': '',
-                    is: ctx.props.icon,
-                    className: 'empty-state__icon empty-state-icon',
-                    'aria-hidden': 'true',
-                  })}
-                />
-              ) : (
-                <svg
-                  {...ui.dom({
-                    'data-s-d7b94c6fd': '',
-                    className: 'empty-state__icon empty-state-icon',
-                    fill: 'none',
-                    stroke: 'currentColor',
-                    viewBox: '0 0 24 24',
-                    strokeWidth: '1.5',
-                  })}
-                >
-                  {
-                    <path
-                      data-s-d7b94c6fd=""
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      d="M20 13V6a2 2 0 00-2-2H6a2 2 0 00-2 2v7m16 0v5a2 2 0 01-2 2H6a2 2 0 01-2-2v-5m16 0h-2.586a1 1 0 00-.707.293l-2.414 2.414a1 1 0 01-.707.293h-3.172a1 1 0 01-.707-.293l-2.414-2.414A1 1 0 006.586 13H4"
-                    />
-                  }
-                </svg>
-              ),
-            )}
-          </div>
-        }
-        {
-          <h3 data-s-d7b94c6fd="" className="empty-state-title">
-            {ui.text($.displayTitle)}
-          </h3>
-        }
+      <LiquidEmpty>
+        <div className="empty-state__icon-surface">
+          {ctx.slot('icon', {}, () =>
+            ctx.props.icon ? (
+              <ui.Dynamic
+                {...ui.props({
+                  is: ctx.props.icon,
+                  className: 'empty-state__icon empty-state-icon',
+                  'aria-hidden': 'true',
+                })}
+              />
+            ) : (
+              <Icon name="inbox" size="xl" className="empty-state__icon text-muted-foreground" />
+            ),
+          )}
+        </div>
+        <h3 className="empty-state-title">{ui.text($.displayTitle)}</h3>
         {ctx.props.description ? (
-          <p data-s-d7b94c6fd="" className="empty-state-description">
-            {ui.text(ctx.props.description)}
-          </p>
+          <p className="empty-state-description">{ui.text(ctx.props.description)}</p>
         ) : null}
         {ctx.props.actionText || ctx.slots.action ? (
-          <div data-s-d7b94c6fd="" className="empty-state__actions">
-            {ctx.slot('action', { 'data-s-d7b94c6fd': '' }, () =>
+          <div className="empty-state__actions">
+            {ctx.slot('action', {}, () =>
               ctx.props.actionText ? (
-                <ui.Dynamic
-                  {...ui.props({
-                    'data-s-d7b94c6fd': '',
-                    is: ctx.props.actionTo ? 'RouterLink' : 'button',
-                    to: ctx.props.actionTo,
-                    onClick: () => {
-                      !ctx.props.actionTo && ctx.emit('action')
-                    },
-                    className: 'btn btn-primary',
-                  })}
-                >
-                  {ctx.props.actionIcon ? (
-                    <Icon
-                      {...ui.props({
-                        'data-s-d7b94c6fd': '',
-                        name: 'plus',
-                        size: 'md',
-                        className: 'empty-state__action-icon',
-                      })}
-                    />
-                  ) : null}{' '}
-                  {ui.text(ctx.props.actionText)}
-                </ui.Dynamic>
+                ctx.props.actionTo ? (
+                  <RouterLink to={ctx.props.actionTo} className={buttonVariants()}>
+                    {ctx.props.actionIcon ? <Icon name="plus" size="sm" /> : null}
+                    <span>{ui.text(ctx.props.actionText)}</span>
+                  </RouterLink>
+                ) : (
+                  <LiquidButton type="button" onClick={() => ctx.emit('action')}>
+                    {ctx.props.actionIcon ? <Icon name="plus" size="sm" /> : null}
+                    <span>{ui.text(ctx.props.actionText)}</span>
+                  </LiquidButton>
+                )
               ) : null,
             )}
           </div>

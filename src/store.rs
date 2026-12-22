@@ -44,7 +44,6 @@ pub struct Store(
     pub(crate) Arc<crate::accounts::grok_quota::import_probe::Queue>,
     pub(crate) Arc<crate::accounts::grok_quota::team::Limits>,
     pub(crate) Arc<crate::settings::risk_control::Runtime>,
-    pub(crate) Arc<crate::settings::prompt_audit::Runtime>,
     pub(crate) Arc<crate::auth::dingtalk::AppTokenCache>,
 );
 
@@ -118,7 +117,6 @@ impl Store {
                 Default::default(),
                 Default::default(),
                 Default::default(),
-                Default::default(),
             ),
             pool,
         ))
@@ -174,8 +172,10 @@ impl Store {
                 .await?;
         }
         tx.commit().await?;
+        crate::accounts::purge_retired_fields(&pool, &keys).await?;
         crate::accounts::weekly::backfill(&pool, &keys).await?;
         crate::accounts::tiers::backfill(&pool, &keys).await?;
+        crate::accounts::subscription_deadline::backfill(&pool, &keys).await?;
         let store = Self(
             pool,
             Arc::new(keys),
@@ -186,7 +186,6 @@ impl Store {
             captcha_required,
             Default::default(),
             Arc::new(deployment),
-            Default::default(),
             Default::default(),
             Default::default(),
             Default::default(),

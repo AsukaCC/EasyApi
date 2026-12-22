@@ -1,3 +1,4 @@
+import { LiquidInput, LiquidCheckboxField } from '@/components/liquid'
 import { useI18n } from '@/i18n'
 import type { BackupMonthlyArchiveConfig } from '@/api/admin/backup'
 import './BackupArchiveSettings.css'
@@ -28,8 +29,8 @@ export default ui.view('BackupArchiveSettings', ['modelValue'], ['onUpdateModelV
           {
             <label data-s-3500d2ef2="">
               {
-                <input
-                  {...ui.dom({
+                <LiquidCheckboxField
+                  {...ui.props({
                     'data-s-3500d2ef2': '',
                     type: 'checkbox',
                     checked: ctx.props.modelValue.enabled,
@@ -56,8 +57,8 @@ export default ui.view('BackupArchiveSettings', ['modelValue'], ['onUpdateModelV
                   {ui.list(31, (day) => (
                     <label key={day} data-s-3500d2ef2="">
                       {
-                        <input
-                          {...ui.dom({
+                        <LiquidCheckboxField
+                          {...ui.props({
                             'data-s-3500d2ef2': '',
                             type: 'checkbox',
                             checked: ctx.props.modelValue.days.includes(day),
@@ -78,8 +79,8 @@ export default ui.view('BackupArchiveSettings', ['modelValue'], ['onUpdateModelV
               {
                 <label data-s-3500d2ef2="">
                   {
-                    <input
-                      {...ui.dom({
+                    <LiquidCheckboxField
+                      {...ui.props({
                         'data-s-3500d2ef2': '',
                         type: 'checkbox',
                         checked: ctx.props.modelValue.include_month_end,
@@ -101,8 +102,8 @@ export default ui.view('BackupArchiveSettings', ['modelValue'], ['onUpdateModelV
               {
                 <label data-s-3500d2ef2="">
                   {
-                    <input
-                      {...ui.dom({
+                    <LiquidCheckboxField
+                      {...ui.props({
                         'data-s-3500d2ef2': '',
                         type: 'checkbox',
                         checked: ctx.props.modelValue.retain_count === 0,
@@ -121,7 +122,7 @@ export default ui.view('BackupArchiveSettings', ['modelValue'], ['onUpdateModelV
                 <label data-s-3500d2ef2="">
                   {ui.text($.t('admin.backup.archive.count'))}
                   {
-                    <input
+                    <LiquidInput
                       {...ui.dom({
                         'data-s-3500d2ef2': '',
                         value: ctx.props.modelValue.retain_count,

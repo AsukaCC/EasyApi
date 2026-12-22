@@ -18,6 +18,7 @@ pub(super) fn units(extra: &Extra, key: &str) -> Option<i128> {
     match extra.get(key) {
         None | Some(Value::Null) => Some(0),
         Some(Value::Number(n)) => key_limit_units(n.as_str()),
+        Some(Value::String(s)) if key.ends_with("_limit") && s.trim().is_empty() => Some(0),
         Some(Value::String(s)) => key_limit_units(s.trim()),
         _ => None,
     }

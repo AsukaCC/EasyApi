@@ -1,6 +1,6 @@
 import { computed, onMounted, onUnmounted, ref } from '@/ui/state'
 import { useI18n } from '@/i18n'
-import { getDynamicRateOffers } from '@/api/userLevel'
+import { getDynamicRateOffers } from '@/api/dynamicRateOffers'
 import Icon from '@/components/icons/Icon'
 import type { DynamicRateOffer } from '@/types'
 import { formatDateTimeToMinute } from '@/utils/format'
@@ -55,8 +55,6 @@ export default ui.view('UserDashboardDynamicRateOffer', [], [], [], (_ctx) => {
               amount: formatAmount(offer.personal_quota_amount),
             })
           : ''
-      case 'level_required':
-        return t(`dashboard.dynamicRateOffer.requirement.${offer.status}`)
       default:
         return ''
     }
@@ -114,29 +112,29 @@ export default ui.view('UserDashboardDynamicRateOffer', [], [], [], (_ctx) => {
       <section
         {...ui.dom({
           'data-s-c8ca6ef20': '',
-          className: 'dashboard-dynamic-rate-offer card',
+          className: 'rate-offer card',
           'aria-label': $.t('dashboard.dynamicRateOffer.title'),
         })}
       >
         {
-          <header data-s-c8ca6ef20="" className="dashboard-dynamic-rate-offer__header">
+          <header data-s-c8ca6ef20="" className="rate-offer__header">
             {
               <Icon
                 {...ui.props({
                   'data-s-c8ca6ef20': '',
                   name: 'sparkles',
                   size: 'sm',
-                  className: 'dashboard-dynamic-rate-offer__icon',
+                  className: 'rate-offer__icon',
                 })}
               />
             }
             {
-              <h2 data-s-c8ca6ef20="" className="dashboard-dynamic-rate-offer__title">
+              <h2 data-s-c8ca6ef20="" className="rate-offer__title">
                 {ui.text($.t('dashboard.dynamicRateOffer.title'))}
               </h2>
             }
             {
-              <span data-s-c8ca6ef20="" className="dashboard-dynamic-rate-offer__count">
+              <span data-s-c8ca6ef20="" className="rate-offer__count">
                 {ui.text(
                   $.t('dashboard.dynamicRateOffer.groups', {
                     count: $.activeGroupCount,
@@ -147,18 +145,18 @@ export default ui.view('UserDashboardDynamicRateOffer', [], [], [], (_ctx) => {
           </header>
         }
         {
-          <ul data-s-c8ca6ef20="" className="dashboard-dynamic-rate-offer__list">
+          <ul data-s-c8ca6ef20="" className="rate-offer__list">
             {ui.list($.activeOffers, (offer) => (
               <li
                 key={`${offer.group_id}:${offer.rule_id}`}
                 data-s-c8ca6ef20=""
-                className="dashboard-dynamic-rate-offer__item"
+                className="rate-offer__item"
               >
                 {
-                  <strong data-s-c8ca6ef20="" className="dashboard-dynamic-rate-offer__group">
+                  <strong data-s-c8ca6ef20="" className="rate-offer__group">
                     {ui.text(offer.group_name || offer.rule_name)}{' '}
                     {
-                      <span data-s-c8ca6ef20="" className="dashboard-dynamic-rate-offer__model">
+                      <span data-s-c8ca6ef20="" className="rate-offer__model">
                         {ui.text(offer.model || $.t('dashboard.dynamicRateOffer.groupDefault'))}
                       </span>
                     }
@@ -168,11 +166,9 @@ export default ui.view('UserDashboardDynamicRateOffer', [], [], [], (_ctx) => {
                   <span
                     {...ui.dom({
                       'data-s-c8ca6ef20': '',
-                      className: 'dashboard-dynamic-rate-offer__discount',
+                      className: 'rate-offer__discount',
                       title: $.t(
-                        offer.apply_user_multiplier
-                          ? 'dashboard.dynamicRateOffer.stackedDiscountDetail'
-                          : 'dashboard.dynamicRateOffer.discountDetail',
+                        'dashboard.dynamicRateOffer.discountDetail',
                         $.discountValues(offer),
                       ),
                     })}
@@ -181,15 +177,15 @@ export default ui.view('UserDashboardDynamicRateOffer', [], [], [], (_ctx) => {
                   </span>
                 }
                 {
-                  <div data-s-c8ca6ef20="" className="dashboard-dynamic-rate-offer__participation">
+                  <div data-s-c8ca6ef20="" className="rate-offer__participation">
                     {
                       <span
                         {...ui.dom({
                           'data-s-c8ca6ef20': '',
                           className: [
-                            'dashboard-dynamic-rate-offer__status',
+                            'rate-offer__status',
                             {
-                              'dashboard-dynamic-rate-offer__status--active':
+                              'rate-offer__status--active':
                                 offer.status === 'participating',
                             },
                           ],
@@ -204,7 +200,7 @@ export default ui.view('UserDashboardDynamicRateOffer', [], [], [], (_ctx) => {
                   </div>
                 }
                 {
-                  <div data-s-c8ca6ef20="" className="dashboard-dynamic-rate-offer__expiry">
+                  <div data-s-c8ca6ef20="" className="rate-offer__expiry">
                     {<Icon {...ui.props({ 'data-s-c8ca6ef20': '', name: 'clock', size: 'xs' })} />}
                     {<span data-s-c8ca6ef20="">{ui.text($.t('dashboard.dynamicRateOffer.endsAt'))}</span>}
                     {

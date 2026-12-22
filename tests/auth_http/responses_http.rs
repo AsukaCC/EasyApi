@@ -777,26 +777,6 @@ async fn responses_http_accounts_for_unary_and_stream_without_enabling_ws() {
         .unwrap(),
         0
     );
-    assert_eq!(api(&app, "POST", "admin/error-passthrough-rules",
-        Some(json!({"name":"OpenAI parameter policy","error_codes":[400],"platforms":["OpenAI"],
-          "passthrough_code":false,"response_code":422,"passthrough_body":false,"custom_message":"Check the effort","skip_monitoring":true})),
-        admin["access_token"].as_str()).await.0,200);
-    let error_count = || {
-        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM user_error_events WHERE status_code=422")
-            .fetch_one(&db)
-    };
-    let before = error_count().await.unwrap();
-    let mapped = send("/responses", "mapped", payload("bad-param", false))
-        .await
-        .unwrap();
-    assert_eq!(mapped.status(), 422);
-    let mapped: Value =
-        serde_json::from_slice(&to_bytes(mapped.into_body(), 4096).await.unwrap()).unwrap();
-    assert_eq!(
-        mapped,
-        json!({"error":{"type":"upstream_error","message":"Check the effort"}})
-    );
-    assert_eq!(error_count().await.unwrap(), before);
     // Both streams have billable usage and only a completion event with empty output.
     for mode in ["visible", "semantic"] {
         let (status, settings) = api(
@@ -1102,7 +1082,7 @@ async fn responses_http_accounts_for_unary_and_stream_without_enabling_ws() {
             .status(),
         409
     );
-    assert_eq!(calls.load(Ordering::SeqCst), 33);
+    assert_eq!(calls.load(Ordering::SeqCst), 32);
     let (status, configured) = api(&app,"POST","admin/channels",Some(json!({"name":"response catalog",
         "billing_model_source":"response_model","group_ids":[group],"apply_pricing_to_account_stats":true})),jwt).await;
     assert_eq!(status, 200, "{configured}");
@@ -3766,17 +3746,8 @@ async fn codex_text_limit_retry_and_concurrent_recovery_use_one_versioned_debit(
     )
     .await;
     assert_eq!(s, 200, "{v}");
-    let (s, v) = api(
-        &app,
-        "PUT",
-        &format!("admin/groups/{group}"),
-        Some(json!({"reasoning_effort_mappings":[{"from":"low","to":"max"}]})),
-        jwt,
-    )
-    .await;
-    assert_eq!(s, 200, "{v}");
     assert_eq!(
-        call_effort(128000, "staged-policy", "low").await.status(),
+        call(128000, "staged-policy").await.status(),
         200
     );
     let before = hits.load(Ordering::SeqCst);

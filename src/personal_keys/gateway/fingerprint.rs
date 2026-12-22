@@ -98,14 +98,7 @@ impl Sample {
         let at = pricing.at.timestamp();
         let plan = pricing.user(&mut auth.tx, &auth.row).await?;
         let channel = messages::price_channel(&mut auth.tx, Some(&self.group), None).await?;
-        let rules: usage::GroupTiers =
-            serde_json::from_str(auth.row.group_admin_config.as_deref().unwrap_or("{}"))?;
-        let cfg: Value = serde_json::from_str(auth.row.group_config.as_deref().unwrap_or("{}"))?;
         eligibility::recheck(&mut auth, 1, self.platform, zone).await?;
-        let long = cfg
-            .get("long_context_pricing_enabled")
-            .and_then(Value::as_bool)
-            .unwrap_or(true);
         let native_id = self.native_model.as_ref().map(NativeModel::id);
         let wire_model = match &self.native_model {
             Some(model) => model.price_id().ok_or_else(Error::storage)?,
@@ -116,7 +109,7 @@ impl Sample {
         } else {
             Tariff::responses(wire_model)
                 .ok_or_else(Error::storage)?
-                .with_long_context(long)
+                .with_long_context(true)
                 .at_request_time(at, None)
         };
         let max = match max {
@@ -151,12 +144,12 @@ impl Sample {
                 search_query: None,
                 grok_search_endpoint: None,
                 image_input: false,
-                group_long_context: long,
+                group_long_context: true,
                 pricing_at: at,
                 account_long_context: true,
                 allow_response_price: true,
                 channel,
-                group_rules: rules.model_pricing.as_deref().unwrap_or_default(),
+                group_rules: &[],
                 tariff,
                 tier: None,
                 requested_effort: effort,

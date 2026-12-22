@@ -1,4 +1,4 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidCheckboxField } from '@/components/liquid'
 import { computed, ref, watch } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import Icon from '@/components/icons/Icon'
@@ -96,7 +96,7 @@ export default ui.view('OpenCodeGoUsageCell', ['account'], ['onUpdated'], [], (c
                 'data-s-b043b917c': '',
                 variant: 'outline',
                 type: 'button',
-                className: 'btn btn-secondary btn-xs',
+                size: 'xs', className: '',
                 title: $.t('upstreamUpdate.refresh'),
                 'aria-label': $.t('upstreamUpdate.refresh'),
                 disabled: $.busy,
@@ -109,8 +109,8 @@ export default ui.view('OpenCodeGoUsageCell', ['account'], ['onUpdated'], [], (c
           {
             <label data-s-b043b917c="">
               {
-                <input
-                  {...ui.dom({
+                <LiquidCheckboxField
+                  {...ui.props({
                     'data-s-b043b917c': '',
                     type: 'checkbox',
                     checked: $.state?.auto_refresh_enabled,

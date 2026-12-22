@@ -1,59 +1,59 @@
 
-.dashboard-dynamic-rate-offer[data-s-c8ca6ef20] { overflow: hidden;
+.rate-offer[data-s-c8ca6ef20] { overflow: hidden;
 }
-.dashboard-dynamic-rate-offer__header[data-s-c8ca6ef20] {
+.rate-offer__header[data-s-c8ca6ef20] {
   display: flex;
   align-items: center;
   gap: 0.5rem;
   padding: 0.625rem 1rem;
   border-bottom: 1px solid var(--color-border-subtle);
 }
-.dashboard-dynamic-rate-offer__icon[data-s-c8ca6ef20] { flex: 0 0 auto; color: var(--color-text-success);
+.rate-offer__icon[data-s-c8ca6ef20] { flex: 0 0 auto; color: var(--color-text-success);
 }
-.dashboard-dynamic-rate-offer__title[data-s-c8ca6ef20] {
+.rate-offer__title[data-s-c8ca6ef20] {
   margin: 0;
   color: var(--color-text-primary);
   font-size: var(--font-size-sm);
   font-weight: 650;
 }
-.dashboard-dynamic-rate-offer__count[data-s-c8ca6ef20] {
+.rate-offer__count[data-s-c8ca6ef20] {
   margin-left: auto;
   color: var(--color-text-tertiary);
   font-size: var(--font-size-xs);
   white-space: nowrap;
 }
-.dashboard-dynamic-rate-offer__list[data-s-c8ca6ef20] { margin: 0; padding: 0; list-style: none;
+.rate-offer__list[data-s-c8ca6ef20] { margin: 0; padding: 0; list-style: none;
 }
-.dashboard-dynamic-rate-offer__item[data-s-c8ca6ef20] {
+.rate-offer__item[data-s-c8ca6ef20] {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: baseline;
   gap: 0.25rem 0.75rem;
   padding: 0.625rem 1rem;
 }
-.dashboard-dynamic-rate-offer__item + .dashboard-dynamic-rate-offer__item[data-s-c8ca6ef20] { border-top: 1px solid var(--color-border-subtle);
+.rate-offer__item + .rate-offer__item[data-s-c8ca6ef20] { border-top: 1px solid var(--color-border-subtle);
 }
-.dashboard-dynamic-rate-offer__group[data-s-c8ca6ef20] {
+.rate-offer__group[data-s-c8ca6ef20] {
   min-width: 0;
   overflow-wrap: anywhere;
   color: var(--color-text-primary);
   font-size: var(--font-size-sm);
   font-weight: 600;
 }
-.dashboard-dynamic-rate-offer__model[data-s-c8ca6ef20] {
+.rate-offer__model[data-s-c8ca6ef20] {
   display: block;
   font-size: var(--font-size-xs);
   font-weight: 400;
   color: var(--color-text-secondary);
 }
-.dashboard-dynamic-rate-offer__discount[data-s-c8ca6ef20] {
+.rate-offer__discount[data-s-c8ca6ef20] {
   color: var(--color-text-success);
   font-size: var(--font-size-sm);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.dashboard-dynamic-rate-offer__expiry[data-s-c8ca6ef20] {
+.rate-offer__expiry[data-s-c8ca6ef20] {
   grid-column: 1 / -1;
   display: flex;
   flex-wrap: wrap;
@@ -62,7 +62,7 @@
   color: var(--color-text-tertiary);
   font-size: var(--font-size-xs);
 }
-.dashboard-dynamic-rate-offer__participation[data-s-c8ca6ef20] {
+.rate-offer__participation[data-s-c8ca6ef20] {
   grid-column: 1 / -1;
   display: flex;
   flex-wrap: wrap;
@@ -72,13 +72,13 @@
   color: var(--color-text-secondary);
   font-size: var(--font-size-xs);
 }
-.dashboard-dynamic-rate-offer__status[data-s-c8ca6ef20] {
+.rate-offer__status[data-s-c8ca6ef20] {
   color: var(--color-text-warning);
   font-weight: 600;
 }
-.dashboard-dynamic-rate-offer__status--active[data-s-c8ca6ef20] { color: var(--color-text-success);
+.rate-offer__status--active[data-s-c8ca6ef20] { color: var(--color-text-success);
 }
-.dashboard-dynamic-rate-offer__expiry time[data-s-c8ca6ef20] {
+.rate-offer__expiry time[data-s-c8ca6ef20] {
   color: var(--color-text-secondary);
   font-variant-numeric: tabular-nums;
 }

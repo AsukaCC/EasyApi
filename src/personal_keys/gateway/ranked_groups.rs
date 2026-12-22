@@ -1,7 +1,6 @@
 //! Rank eligible billing groups on the same SQLite snapshot used to select the upstream.
 use super::{Error, Result, usage};
 use crate::groups;
-use crate::personal_keys::gateway::admission::exceeded_subscription_window;
 use serde_json::Value;
 
 #[derive(sqlx::FromRow)]
@@ -11,10 +10,6 @@ struct Row {
     id: String,
     config: String,
     admin_config: Option<String>,
-    subscription_id: Option<String>,
-    daily_usage: Option<String>,
-    weekly_usage: Option<String>,
-    monthly_usage: Option<String>,
 }
 
 pub(super) struct Candidate {
@@ -69,16 +64,13 @@ async fn eligible_at(
 ) -> Result<Vec<Candidate>> {
     let bound = serde_json::to_string(&auth.row.bound_groups()?)?;
     let rows: Vec<Row> = sqlx::query_as(
-        "SELECT g.platform,g.model_forwarding,g.id,g.config,g.admin_config,s.id AS subscription_id,s.daily_usage,s.weekly_usage,s.monthly_usage
-         FROM managed_groups g LEFT JOIN user_subscriptions s ON g.subscription_type='subscription'
-            AND s.user_id=?1 AND s.group_id=g.id AND s.deleted_at IS NULL
-            AND s.status='active' AND s.expires_at_us>?2
-         WHERE g.id IN (SELECT value FROM json_each(?3)) AND (?4 IS NULL OR g.platform=?4)
-            AND g.deleted_at IS NULL AND g.status='active' AND
-            CASE WHEN g.subscription_type='subscription' THEN s.id IS NOT NULL
-                ELSE NOT g.is_exclusive OR EXISTS (SELECT 1 FROM user_allowed_groups a
-                    WHERE a.user_id=?1 AND a.group_id=g.id) END",
-    ).bind(&auth.row.user_id).bind(auth.now.timestamp_micros()).bind(bound).bind(platform)
+        "SELECT g.platform,g.model_forwarding,g.id,g.config,g.admin_config
+         FROM managed_groups g
+         WHERE g.id IN (SELECT value FROM json_each(?2)) AND (?3 IS NULL OR g.platform=?3)
+         AND g.deleted_at IS NULL AND g.status='active' AND g.subscription_type='standard'
+         AND (NOT g.is_exclusive OR EXISTS (SELECT 1 FROM user_allowed_groups a
+             WHERE a.user_id=?1 AND a.group_id=g.id))",
+    ).bind(&auth.row.user_id).bind(bound).bind(platform)
         .fetch_all(&mut *auth.tx).await?;
     let profile = groups::rate_profile(
         &mut auth.tx,
@@ -90,19 +82,6 @@ async fn eligible_at(
     let mut candidates = Vec::new();
     for row in rows {
         let config: Value = serde_json::from_str(&row.config)?;
-        if row.subscription_id.is_some()
-            && exceeded_subscription_window(
-                &config,
-                [
-                    row.daily_usage.as_deref().ok_or_else(Error::storage)?,
-                    row.weekly_usage.as_deref().ok_or_else(Error::storage)?,
-                    row.monthly_usage.as_deref().ok_or_else(Error::storage)?,
-                ],
-            )?
-            .is_some()
-        {
-            continue;
-        }
         let rules = serde_json::from_str(row.model_forwarding.as_deref().unwrap_or("{}"))?;
         let target = groups::forwarded_model(&rules, requested_model).unwrap_or(requested_model);
         let plan = groups::rate_plan_for_profile(
@@ -121,7 +100,7 @@ async fn eligible_at(
             platform: row.platform,
             config,
             admin_config: row.admin_config,
-            subscription_id: row.subscription_id,
+            subscription_id: None,
             plan,
         });
     }

@@ -101,7 +101,7 @@ impl Store {
             {
                 path = tokio::time::timeout(
                     Duration::from_secs(30),
-                    department_path(&cfg, &self.19, profile.sync_dept_id),
+                    department_path(&cfg, &self.18, profile.sync_dept_id),
                 )
                 .await
                 .ok()

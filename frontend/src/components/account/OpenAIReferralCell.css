@@ -1,9 +1,9 @@
 
-.codex-capabilities[data-s-b61e61ed4] { font-size: 11px;
+.codex-capabilities[data-s-b61e61ed4] { font-size: var(--font-size-2xs);
 }
 .codex-capabilities__row[data-s-b61e61ed4] { display: flex; align-items: center; flex-wrap: wrap; gap: 6px;
 }
-.codex-capabilities__dialog[data-s-b61e61ed4] { display: grid; gap: 12px; font-size: 13px;
+.codex-capabilities__dialog[data-s-b61e61ed4] { display: grid; gap: 12px; font-size: var(--font-size-sm);
 }
 .codex-capabilities__dialog label[data-s-b61e61ed4] { display: flex; gap: 8px; align-items: center; flex-wrap: wrap;
 }

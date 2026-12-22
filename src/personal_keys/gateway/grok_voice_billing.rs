@@ -153,11 +153,10 @@ impl Receipt {
         if operation.customer.is_none() {
             let cfg: Value =
                 serde_json::from_str(auth.row.group_config.as_deref().unwrap_or("{}"))?;
-            let tiers = auth.row.grok_media_tiers()?;
-
             let find_price = |model: &str| {
-                groups::matched_price(tiers.model_pricing.as_deref().unwrap_or_default(), model)
-                    .or_else(|| channel.as_ref()?.price("grok", model))
+                channel
+                    .as_ref()?
+                    .price("grok", model)
                     .filter(|r| r.billing_mode == "per_request")
             };
             let group_unit = input.mode.group_unit(&cfg)?;
@@ -186,16 +185,7 @@ impl Receipt {
             } else {
                 group_unit.clone()
             };
-            let (rate, rule) = if let Some(plan) = pricing.frozen() {
-                (
-                    plan.price.rate_e8,
-                    plan.price
-                        .rule
-                        .as_ref()
-                        .map(serde_json::to_string)
-                        .transpose()?,
-                )
-            } else {
+            let (rate, rule) = {
                 let (rate, rule) = groups::message_rate(
                     &mut auth.tx,
                     &auth.row.user_id,

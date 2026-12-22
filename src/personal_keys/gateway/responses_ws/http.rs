@@ -286,7 +286,7 @@ async fn process(g: Gateway, req: Request, attempt: &mut Option<Attempt>) -> Res
     }
     let handler_start = Instant::now();
     let mut compact = compact?;
-    let slot = g
+    let slot = g.openai
         .dispatch
         .slots
         .clone()
@@ -483,7 +483,7 @@ async fn process(g: Gateway, req: Request, attempt: &mut Option<Attempt>) -> Res
     }
     let principal = &admission.principal;
     principal
-        .check(&g, audit_path, "http", audit_model, audit_body)
+        .check(&g, audit_path, audit_model, audit_body)
         .await?;
     if compact.is_some() {
         Compact::normalize(body);

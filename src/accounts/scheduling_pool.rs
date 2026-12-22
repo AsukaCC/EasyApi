@@ -25,7 +25,7 @@ impl Pool {
         scheduling_group: Option<&str>,
         user: &str,
         simple: bool,
-        now_us: i64,
+        _now_us: i64,
     ) -> sqlx::Result<Self> {
         if groups.len() <= 1 {
             return Ok(Self::for_mode(scheduling_group, simple));
@@ -33,12 +33,9 @@ impl Pool {
         let eligible: String = sqlx::query_scalar(
             "SELECT json_group_array(g.id) FROM managed_groups g
              WHERE g.id IN (SELECT value FROM json_each(?1)) AND g.status='active' AND g.deleted_at IS NULL
-               AND CASE WHEN g.subscription_type='subscription' THEN ?2 OR EXISTS (
-                    SELECT 1 FROM user_subscriptions s WHERE s.user_id=?3 AND s.group_id=g.id
-                      AND s.deleted_at IS NULL AND s.status='active' AND s.expires_at_us>?4)
-                   ELSE NOT g.is_exclusive OR EXISTS (
-                    SELECT 1 FROM user_allowed_groups a WHERE a.user_id=?3 AND a.group_id=g.id) END")
-            .bind(serde_json::json!(groups).to_string()).bind(simple).bind(user).bind(now_us)
+             AND g.subscription_type='standard' AND (NOT g.is_exclusive OR EXISTS (
+                 SELECT 1 FROM user_allowed_groups a WHERE a.user_id=?2 AND a.group_id=g.id))")
+            .bind(serde_json::json!(groups).to_string()).bind(user)
             .fetch_one(db).await?;
         Ok(Self {
             group_ids_json: Some(eligible),
@@ -63,20 +60,15 @@ impl Pool {
              WHERE k.id=?1 AND k.group_id=?2 AND k.deleted_at IS NULL
                AND (g.id=k.group_id OR g.id IN (SELECT value FROM json_each(k.ordered_groups)))
                AND k.status IN ('active','expired','quota_exhausted')
-               AND (p.subscription_type='subscription' OR NOT p.is_exclusive OR EXISTS (
+             AND p.subscription_type='standard' AND g.subscription_type='standard'
+             AND (NOT p.is_exclusive OR EXISTS (
                  SELECT 1 FROM user_allowed_groups a WHERE a.user_id=u.id AND a.group_id=p.id))
-               AND CASE WHEN g.subscription_type='subscription' THEN EXISTS (
-                 SELECT 1 FROM user_subscriptions s WHERE s.user_id=u.id AND s.group_id=g.id
-                     AND s.deleted_at IS NULL AND s.status='active' AND s.expires_at_us>?4)
-                 ELSE NOT g.is_exclusive OR EXISTS (SELECT 1 FROM user_allowed_groups a
-                     WHERE a.user_id=u.id AND a.group_id=g.id) END)",
+             AND (NOT g.is_exclusive OR EXISTS (SELECT 1 FROM user_allowed_groups a
+                 WHERE a.user_id=u.id AND a.group_id=g.id)))",
         )
         .bind(key)
         .bind(primary)
         .bind(selected)
-        .bind(
-            chrono::DateTime::<chrono::Utc>::from(std::time::SystemTime::now()).timestamp_micros(),
-        )
         .fetch_one(db)
         .await?;
         if !eligible {

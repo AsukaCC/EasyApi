@@ -1,4 +1,4 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidInput } from '@/components/liquid'
 import { getCurrentInstance } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import Select from '@/components/common/Select'
@@ -186,7 +186,7 @@ export default ui.view('TimePricingSection', ['modelValue'], ['onUpdateModelValu
                     </label>
                   }
                   {
-                    <input
+                    <LiquidInput
                       {...ui.dom({
                         id: `${$.inputIdPrefix}-multiplier-${index}`,
                         value: period.multiplier,

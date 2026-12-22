@@ -3,13 +3,11 @@ import { useI18n } from '@/i18n'
 import { LiquidButton } from '@/components/liquid'
 import Icon from '@/components/icons/Icon'
 import { useAuthStore } from '@/stores/auth'
-import { keysAPI, usageAPI, userLevelAPI } from '@/api'
+import { keysAPI, usageAPI } from '@/api'
 import type { UserDashboardStats as UserStatsType } from '@/api/usage'
-import type { UserLevelDashboard } from '@/api/userLevel'
 import AppLayout from '@/components/layout/AppLayout'
 import LoadingState from '@/components/common/LoadingState'
 import UserDashboardDynamicRateOffer from '@/components/user/dashboard/UserDashboardDynamicRateOffer'
-import UserDashboardLevel from '@/components/user/dashboard/UserDashboardLevel'
 import UserDashboardStats from '@/components/user/dashboard/UserDashboardStats'
 import UserDashboardQuickActions from '@/components/user/dashboard/UserDashboardQuickActions'
 import UserDashboardApiKeyUsage from '@/components/user/dashboard/UserDashboardApiKeyUsage'
@@ -29,8 +27,6 @@ export default ui.view('DashboardView', [], [], [], (_ctx) => {
   const selectedApiKeyId = ref<string | null>(null)
   const loading = ref(false)
   const loadingApiKeys = ref(false)
-  const levelProfile = ref<UserLevelDashboard | null>(null)
-  const loadingLevel = ref(false)
 
   const startDate = formatDateLocalInput(new Date(Date.now() - 6 * 86400000))
   const endDate = formatDateLocalInput(new Date())
@@ -95,23 +91,10 @@ export default ui.view('DashboardView', [], [], [], (_ctx) => {
     void loadApiKeyUsage(apiKeyId)
   }
 
-  async function loadLevel() {
-    loadingLevel.value = true
-    try {
-      levelProfile.value = await userLevelAPI.getCurrent()
-    } catch (error) {
-      console.error('Failed to load user level:', error)
-      levelProfile.value = null
-    } finally {
-      loadingLevel.value = false
-    }
-  }
-
   function refreshAll() {
     void loadStats()
     void loadApiKeys()
     void loadApiKeyUsage()
-    void loadLevel()
   }
 
   onMounted(refreshAll)
@@ -128,32 +111,14 @@ export default ui.view('DashboardView', [], [], [], (_ctx) => {
     selectedApiKeyId,
     loadingApiKeys,
     handleApiKeySelection,
-    levelProfile,
-    loadingLevel,
   })
   return () => (
-    <AppLayout
-      {...ui.props({
-        'data-s-6b7424f80': '',
-        slots: {
-          'header-actions': () => (
-            <LiquidButton
-              {...ui.props({
-                'data-s-6b7424f80': '',
-                variant: 'outline',
-                size: 'sm',
-                className: 'btn btn-secondary btn-sm',
-                disabled: $.loading,
-                onClick: $.refreshAll,
-              })}
-            >
-              {<Icon {...ui.props({ 'data-s-6b7424f80': '', name: 'refresh', size: 'sm' })} />}{' '}
-              {ui.text($.t('common.refresh'))}
-            </LiquidButton>
-          ),
-        },
-      })}
-    >
+    <AppLayout>
+      <div className="page-actions">
+        <LiquidButton variant="outline" size="sm" disabled={$.loading} onClick={$.refreshAll}>
+          <Icon name="refresh" size="sm" />{' '}{ui.text($.t('common.refresh'))}
+        </LiquidButton>
+      </div>
       {
         <div data-s-6b7424f80="" className="dashboard-page">
           {
@@ -200,15 +165,6 @@ export default ui.view('DashboardView', [], [], [], (_ctx) => {
               {
                 <div data-s-6b7424f80="" className="dashboard-page__side">
                   {<UserDashboardDynamicRateOffer {...ui.props({ 'data-s-6b7424f80': '' })} />}
-                  {
-                    <UserDashboardLevel
-                      {...ui.props({
-                        'data-s-6b7424f80': '',
-                        profile: $.levelProfile,
-                        loading: $.loadingLevel,
-                      })}
-                    />
-                  }
                   {<UserDashboardQuickActions {...ui.props({ 'data-s-6b7424f80': '' })} />}
                 </div>
               }

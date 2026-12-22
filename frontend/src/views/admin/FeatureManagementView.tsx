@@ -1,20 +1,14 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, buttonVariants } from '@/components/liquid'
 import LoadingState from '@/components/common/LoadingState'
-import { computed, onMounted, reactive, ref } from '@/ui/state'
+import { onMounted, reactive, ref } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import AppLayout from '@/components/layout/AppLayout'
+import AdminPageLayout from '@/components/layout/AdminPageLayout'
 import Toggle from '@/components/common/Toggle'
-import Select, { type SelectOption } from '@/components/common/Select'
 import Icon from '@/components/icons/Icon'
 import { adminAPI } from '@/api'
 import type { UpdateSettingsRequest } from '@/api/admin/settings'
 import { useAdminSettingsStore, useAppStore } from '@/stores'
-import {
-  SITE_BILLING_MODES,
-  SITE_BILLING_MODE_I18N_KEYS,
-  resolveSiteBillingMode,
-  type SiteBillingMode,
-} from '@/utils/siteBillingMode'
 import { RouterLink } from '@/router/navigation'
 import './FeatureManagementView.css'
 
@@ -22,11 +16,7 @@ import * as ui from '@/ui/view'
 
 export default ui.view('FeatureManagementView', [], [], [], (_ctx) => {
   type EnabledKey =
-    | 'channel_monitor_enabled'
     | 'available_channels_enabled'
-    | 'model_plaza_enabled'
-    | 'usage_guide_enabled'
-    | 'image_workbench_enabled'
     | 'payment_enabled'
     | 'affiliate_enabled'
     | 'risk_control_enabled'
@@ -35,9 +25,7 @@ export default ui.view('FeatureManagementView', [], [], [], (_ctx) => {
     | 'support_ticket_account_enabled'
     | 'support_ticket_refund_enabled'
   type VisibleKey =
-    | 'channel_monitor_user_visible'
     | 'available_channels_user_visible'
-    | 'model_plaza_user_visible'
     | 'payment_user_visible'
     | 'affiliate_user_visible'
     | 'support_tickets_user_visible'
@@ -49,8 +37,8 @@ export default ui.view('FeatureManagementView', [], [], [], (_ctx) => {
     enabledKey: EnabledKey
     visibleKey?: VisibleKey
     secondaryKeys?: Array<{ key: EnabledKey; labelKey: string }>
-    configPath: string
-    icon: 'chart' | 'globe' | 'grid' | 'creditCard' | 'gift' | 'shield' | 'server' | 'clipboard' | 'document'
+    configPath?: string
+    icon: 'chart' | 'globe' | 'creditCard' | 'gift' | 'shield' | 'server' | 'clipboard' | 'document'
   }
 
   const { t } = useI18n()
@@ -59,16 +47,9 @@ export default ui.view('FeatureManagementView', [], [], [], (_ctx) => {
   const loading = ref(false)
   const loaded = ref(false)
   const saving = ref(new Set<string>())
-  const siteBillingMode = ref<SiteBillingMode>('recharge_and_subscription')
   const state = reactive<FeatureState>({
-    channel_monitor_enabled: true,
-    channel_monitor_user_visible: true,
     available_channels_enabled: false,
     available_channels_user_visible: false,
-    model_plaza_enabled: false,
-    usage_guide_enabled: false,
-    image_workbench_enabled: false,
-    model_plaza_user_visible: false,
     payment_enabled: false,
     payment_user_visible: false,
     affiliate_enabled: false,
@@ -83,47 +64,12 @@ export default ui.view('FeatureManagementView', [], [], [], (_ctx) => {
 
   const features: FeatureDefinition[] = [
     {
-      id: 'channel-monitor',
-      titleKey: 'admin.settings.features.channelMonitor.title',
-      descriptionKey: 'admin.settings.features.channelMonitor.description',
-      enabledKey: 'channel_monitor_enabled',
-      visibleKey: 'channel_monitor_user_visible',
-      configPath: '/admin/channels/monitor/settings',
-      icon: 'chart',
-    },
-    {
       id: 'available-channels',
       titleKey: 'admin.settings.features.availableChannels.title',
       descriptionKey: 'admin.settings.features.availableChannels.description',
       enabledKey: 'available_channels_enabled',
       visibleKey: 'available_channels_user_visible',
-      configPath: '/admin/channels/pricing',
       icon: 'globe',
-    },
-    {
-      id: 'model-plaza',
-      titleKey: 'admin.settings.features.modelPlaza.title',
-      descriptionKey: 'admin.settings.features.modelPlaza.description',
-      enabledKey: 'model_plaza_enabled',
-      visibleKey: 'model_plaza_user_visible',
-      configPath: '/admin/model-plaza/settings',
-      icon: 'grid',
-    },
-    {
-      id: 'usage-guide',
-      titleKey: 'admin.settings.features.usageGuide.title',
-      descriptionKey: 'admin.settings.features.usageGuide.description',
-      enabledKey: 'usage_guide_enabled',
-      configPath: '/admin/usage-guide/settings',
-      icon: 'document',
-    },
-    {
-      id: 'image-workbench',
-      titleKey: 'admin.settings.features.imageWorkbench.title',
-      descriptionKey: 'admin.settings.features.imageWorkbench.description',
-      enabledKey: 'image_workbench_enabled',
-      configPath: '/image-workbench',
-      icon: 'grid',
     },
     {
       id: 'payment',
@@ -170,26 +116,10 @@ export default ui.view('FeatureManagementView', [], [], [], (_ctx) => {
     },
   ]
 
-  const siteBillingModeOptions = computed<SelectOption[]>(() =>
-    SITE_BILLING_MODES.map((mode) => ({
-      value: mode,
-      label: t(`admin.settings.features.siteBillingMode.options.${SITE_BILLING_MODE_I18N_KEYS[mode]}`),
-    })),
-  )
-  const siteBillingModeLabel = computed(() =>
-    t(
-      `admin.settings.features.siteBillingMode.options.${SITE_BILLING_MODE_I18N_KEYS[siteBillingMode.value]}`,
-    ),
-  )
-  const siteBillingModeHint = computed(() =>
-    t(`admin.settings.features.siteBillingMode.hints.${SITE_BILLING_MODE_I18N_KEYS[siteBillingMode.value]}`),
-  )
-
   async function load() {
     loading.value = true
     try {
       const settings = await adminSettingsStore.loadSettings()
-      siteBillingMode.value = resolveSiteBillingMode(settings)
       for (const feature of features) {
         state[feature.enabledKey] = Boolean(settings[feature.enabledKey])
         if (feature.visibleKey) state[feature.visibleKey] = Boolean(settings[feature.visibleKey])
@@ -202,31 +132,6 @@ export default ui.view('FeatureManagementView', [], [], [], (_ctx) => {
     } finally {
       loading.value = false
     }
-  }
-
-  async function updateSiteBillingMode(next: SiteBillingMode) {
-    if (saving.value.has('site-billing-mode')) return
-    const previous = siteBillingMode.value
-    siteBillingMode.value = next
-    saving.value = new Set(saving.value).add('site-billing-mode')
-    try {
-      const updated = await adminAPI.settings.updateSettings({ site_billing_mode: next })
-      siteBillingMode.value = resolveSiteBillingMode(updated)
-      await Promise.all([appStore.fetchPublicSettings(true), adminSettingsStore.fetch(true)])
-    } catch {
-      siteBillingMode.value = previous
-      appStore.showError(t('admin.settings.featureManagement.saveFailed'))
-    } finally {
-      const nextSaving = new Set(saving.value)
-      nextSaving.delete('site-billing-mode')
-      saving.value = nextSaving
-    }
-  }
-
-  function onSiteBillingModeChange(value: string | number | boolean | null) {
-    const next = value as SiteBillingMode
-    if (!SITE_BILLING_MODES.includes(next)) return
-    void updateSiteBillingMode(next)
   }
 
   async function updateFeature(
@@ -289,41 +194,25 @@ export default ui.view('FeatureManagementView', [], [], [], (_ctx) => {
     load,
     t,
     loaded,
-    siteBillingModeLabel,
-    siteBillingModeHint,
-    siteBillingMode,
-    siteBillingModeOptions,
     saving,
-    onSiteBillingModeChange,
     features,
     state,
     updateFeature,
   })
   return () => (
-    <AppLayout
-      {...ui.props({
-        'data-s-063598b8d': '',
-        slots: {
-          'header-actions': () => (
-            <LiquidButton
-              {...ui.props({
-                'data-s-063598b8d': '',
-                variant: 'outline',
-                className: 'btn btn-secondary',
-                type: 'button',
-                disabled: $.loading,
-                onClick: $.load,
-              })}
-            >
-              {<Icon {...ui.props({ 'data-s-063598b8d': '', name: 'refresh', size: 'sm' })} />}{' '}
+    <AppLayout>
+      <AdminPageLayout
+        table={false}
+        slots={{
+          actions: () => (
+            <LiquidButton variant="outline" type="button" disabled={$.loading} onClick={$.load}>
+              <Icon name="refresh" size="sm" />{' '}
               {ui.text($.t('common.refresh'))}
             </LiquidButton>
           ),
-        },
-      })}
-    >
-      {
-        <main data-s-063598b8d="" className="feature-management page-stack">
+        }}
+      >
+        <div data-s-063598b8d="" className="feature-management page-stack">
           {$.loading && !$.loaded ? (
             <LoadingState {...ui.props({ 'data-s-063598b8d': '', variant: 'page' })} />
           ) : (
@@ -334,74 +223,6 @@ export default ui.view('FeatureManagementView', [], [], [], (_ctx) => {
                 'aria-busy': $.loading,
               })}
             >
-              {
-                <article data-s-063598b8d="" className="feature-management__row">
-                  {
-                    <div data-s-063598b8d="" className="feature-management__identity">
-                      {
-                        <span data-s-063598b8d="" className="feature-management__icon">
-                          {<Icon {...ui.props({ 'data-s-063598b8d': '', name: 'creditCard', size: 'md' })} />}
-                        </span>
-                      }
-                      {
-                        <div data-s-063598b8d="">
-                          {
-                            <div data-s-063598b8d="" className="feature-management__title-line">
-                              {
-                                <h2 data-s-063598b8d="">
-                                  {ui.text($.t('admin.settings.features.siteBillingMode.title'))}
-                                </h2>
-                              }
-                              {
-                                <span data-s-063598b8d="" className="feature-management__status is-on">
-                                  {ui.text($.siteBillingModeLabel)}
-                                </span>
-                              }
-                            </div>
-                          }
-                          {
-                            <p data-s-063598b8d="">
-                              {ui.text($.t('admin.settings.features.siteBillingMode.description'))}
-                            </p>
-                          }
-                          {
-                            <p data-s-063598b8d="" className="feature-management__hint">
-                              {ui.text($.siteBillingModeHint)}
-                            </p>
-                          }
-                        </div>
-                      }
-                    </div>
-                  }
-                  {
-                    <div
-                      data-s-063598b8d=""
-                      className="feature-management__controls feature-management__controls--billing-mode"
-                    >
-                      {
-                        <label data-s-063598b8d="" className="feature-management__select-label">
-                          {
-                            <span data-s-063598b8d="">
-                              {ui.text($.t('admin.settings.features.siteBillingMode.label'))}
-                            </span>
-                          }
-                          {
-                            <Select
-                              {...ui.props({
-                                'data-s-063598b8d': '',
-                                modelValue: $.siteBillingMode,
-                                options: $.siteBillingModeOptions,
-                                disabled: $.saving.has('site-billing-mode'),
-                                onUpdateModelValue: $.onSiteBillingModeChange,
-                              })}
-                            />
-                          }
-                        </label>
-                      }
-                    </div>
-                  }
-                </article>
-              }
               {ui.list($.features, (feature) => (
                 <article key={feature.id} data-s-063598b8d="" className="feature-management__row">
                   {
@@ -518,26 +339,26 @@ export default ui.view('FeatureManagementView', [], [], [], (_ctx) => {
                           }
                         </label>
                       ))}
-                      {
+                      {feature.configPath ? (
                         <RouterLink
                           {...ui.props({
                             'data-s-063598b8d': '',
-                            className: 'btn btn-secondary feature-management__configure',
+                            className: buttonVariants({ variant: 'outline', className: 'feature-management__configure' }),
                             to: feature.configPath,
                           })}
                         >
                           {<Icon {...ui.props({ 'data-s-063598b8d': '', name: 'cog', size: 'sm' })} />}{' '}
                           {ui.text($.t('admin.settings.featureManagement.configure'))}
                         </RouterLink>
-                      }
+                      ) : null}
                     </div>
                   }
                 </article>
               ))}
             </section>
           )}
-        </main>
-      }
+        </div>
+      </AdminPageLayout>
     </AppLayout>
   )
 })

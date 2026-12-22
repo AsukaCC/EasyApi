@@ -33,6 +33,8 @@ struct Receipt {
 #[derive(Default)]
 struct Report {
     total: Bucket,
+    five_hour: Bucket,
+    seven_day: Bucket,
     days: BTreeMap<NaiveDate, Bucket>,
     models: BTreeMap<String, Bucket>,
     endpoints: BTreeMap<String, Bucket>,
@@ -41,13 +43,20 @@ struct Report {
     timed: i64,
 }
 impl Report {
-    fn add(&mut self, row: Receipt, zone: Tz, archive: bool) -> Result<()> {
+    fn add(&mut self, row: Receipt, zone: Tz, archive: bool, now_us: i64) -> Result<()> {
         let date = DateTime::from_timestamp_micros(row.measured_us)
             .ok_or(Error::Storage)?
             .with_timezone(&zone)
             .date_naive();
         let (base, paid) = row.amounts.usage_costs(archive)?;
         let cost = row.amounts.account_cost(base, archive)?;
+        let age = now_us.saturating_sub(row.measured_us);
+        if (0..604_800_000_000).contains(&age) {
+            self.seven_day.add(&row.amounts, (base, paid, cost))?;
+            if age < 18_000_000_000 {
+                self.five_hour.add(&row.amounts, (base, paid, cost))?;
+            }
+        }
         for bucket in [
             &mut self.total,
             self.days.entry(date).or_default(),
@@ -74,6 +83,10 @@ impl Report {
             "avg_daily_cost":(self.total.account as f64/1e14)/active as f64,"avg_daily_user_cost":(total.paid as f64/1e10)/active as f64,
             "avg_daily_requests":total.requests as f64/active as f64,"avg_daily_tokens":total.tokens as f64/active as f64,
             "avg_duration_ms":self.duration as f64/self.timed.max(1) as f64,"today":null,"highest_cost_day":null,"highest_request_day":null});
+        if days >= 8 {
+            summary["five_hour"] = self.five_hour.window();
+            summary["seven_day"] = self.seven_day.window();
+        }
         let mut history = Vec::new();
         let mut highest_cost = None;
         let mut highest_requests = None;
@@ -126,9 +139,8 @@ fn distribution(groups: BTreeMap<String, Bucket>, models: bool) -> Vec<Value> {
 
 async fn report(db: &mut SqliteConnection, id: &str, zone: Tz, days: u64) -> Result<Value> {
     let archive = source(db).await?;
-    let today = DateTime::<Utc>::from(SystemTime::now())
-        .with_timezone(&zone)
-        .date_naive();
+    let now = DateTime::<Utc>::from(SystemTime::now());
+    let today = now.with_timezone(&zone).date_naive();
     let start = midnight(today - Days::new(days - 1), zone);
     let end = midnight(today + Days::new(1), zone);
     let mut report = Report::default();
@@ -151,7 +163,7 @@ async fn report(db: &mut SqliteConnection, id: &str, zone: Tz, days: u64) -> Res
             .bind(end)
             .fetch(&mut *db);
         while let Some(row) = rows.try_next().await? {
-            report.add(row, zone, archive)?;
+            report.add(row, zone, archive, now.timestamp_micros())?;
         }
     }
     // The pinned repository includes one extra day in the displayed duration.

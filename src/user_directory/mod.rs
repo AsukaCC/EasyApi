@@ -12,8 +12,6 @@ pub(crate) use edit::{replace_email_identity, valid_email};
 pub(crate) use restore::require_email_source;
 pub(crate) mod email_blacklist;
 mod grants;
-mod levels;
-pub(crate) use levels::{read_tiers, select_default_rule};
 mod mcp_grants;
 mod payment_orders;
 pub(crate) use payment_orders::RebateOrder;
@@ -81,14 +79,6 @@ pub(crate) enum Error {
     BatchWrite,
     BatchUsageRead,
     DeprecatedRates,
-    InvalidLevelAssignment,
-    InvalidLevelRule,
-    LevelRuleNotFound,
-    LevelRuleDisabled,
-    LevelRuleReferenced,
-    LevelRuleHasMembers,
-    LevelDefaultProtected,
-    LevelData,
     BalanceHistoryData,
     PointHistoryData,
     WalletPolicyUnavailable,
@@ -201,42 +191,7 @@ impl IntoResponse for Error {
             Self::DeprecatedRates => (
                 StatusCode::BAD_REQUEST,
                 "USER_GROUP_RATE_DEPRECATED",
-                "user group rate overrides are retired; assign a user level rule instead",
-            ),
-            Self::InvalidLevelAssignment => (
-                StatusCode::BAD_REQUEST,
-                "USER_LEVEL_RULE_ASSIGNMENT_INVALID",
-                "invalid user level rule assignment",
-            ),
-            Self::InvalidLevelRule => (
-                StatusCode::BAD_REQUEST,
-                "USER_LEVEL_RULE_INVALID",
-                "invalid user level rule",
-            ),
-            Self::LevelRuleNotFound => (
-                StatusCode::NOT_FOUND,
-                "USER_LEVEL_RULE_NOT_FOUND",
-                "user level rule not found",
-            ),
-            Self::LevelRuleDisabled => (
-                StatusCode::CONFLICT,
-                "USER_LEVEL_RULE_DISABLED",
-                "the user level rule is disabled",
-            ),
-            Self::LevelRuleReferenced => (
-                StatusCode::CONFLICT,
-                "USER_LEVEL_RULE_REFERENCED",
-                "user level rule is still referenced",
-            ),
-            Self::LevelRuleHasMembers => (
-                StatusCode::CONFLICT,
-                "USER_LEVEL_RULE_HAS_MEMBERS",
-                "move assigned users before disabling or deleting this rule",
-            ),
-            Self::LevelDefaultProtected => (
-                StatusCode::CONFLICT,
-                "USER_LEVEL_DEFAULT_PROTECTED",
-                "the default user level rule cannot be disabled or deleted",
+                "user group rate overrides are retired",
             ),
             Self::BalanceHistoryData => (
                 StatusCode::SERVICE_UNAVAILABLE,
@@ -293,11 +248,6 @@ impl IntoResponse for Error {
                 "IDEMPOTENCY_KEY_CONFLICT",
                 "idempotency key reused with different payload",
             ),
-            Self::LevelData => (
-                StatusCode::SERVICE_UNAVAILABLE,
-                "USER_LEVEL_RULES_UNAVAILABLE",
-                "user level rule data is incomplete",
-            ),
             Self::InvalidGroupReference => {
                 (StatusCode::INTERNAL_SERVER_ERROR, "", "internal error")
             }
@@ -332,6 +282,13 @@ pub(crate) fn router(store: Store, timezone: chrono_tz::Tz) -> Router {
     let payment_cycle = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
     Router::new()
         .merge(email_blacklist::router())
+        .merge(tickets::router())
+        .route("/api/v1/user/mcp/config", get(mcp_grants::connection))
+        .route("/api/v1/user/mcp/grants", get(mcp_grants::list))
+        .route(
+            "/api/v1/user/mcp/grants/{id}",
+            axum::routing::delete(mcp_grants::revoke),
+        )
         .merge(redeem::router(timezone))
         .route(
             "/api/v1/auth/oauth/wechat/payment/start",
@@ -420,15 +377,6 @@ pub(crate) fn router(store: Store, timezone: chrono_tz::Tz) -> Router {
             get(payment_plans::member::checkout),
         )
         .route("/api/v1/payment/limits", get(payment_plans::member::limits))
-        .route("/api/v1/payment/plans", get(payment_plans::member::list))
-        .route(
-            "/api/v1/admin/payment/plans",
-            get(payment_plans::list).post(payment_plans::write::create),
-        )
-        .route(
-            "/api/v1/admin/payment/plans/{id}",
-            put(payment_plans::write::update).delete(payment_plans::write::delete),
-        )
         .route(
             "/api/v1/payment/orders/{id}/cancel",
             post(move |s, p, h| payment_orders::cancel::member(s, p, h, timezone)),
@@ -475,32 +423,6 @@ pub(crate) fn router(store: Store, timezone: chrono_tz::Tz) -> Router {
             get(user_detail).put(update_user).delete(delete_user),
         )
         .route(
-            "/api/v1/admin/users/level-rules",
-            get(levels::list_rules).post(levels::create_rule),
-        )
-        .route(
-            "/api/v1/admin/users/{id}/level-rules",
-            get(levels::user_rules).put(levels::replace_user_rules),
-        )
-        .route(
-            "/api/v1/admin/users/level-rules/{id}",
-            get(levels::get_rule)
-                .put(levels::update_rule)
-                .delete(levels::delete_rule),
-        )
-        .route(
-            "/api/v1/admin/users/level-rules/{id}/default",
-            put(levels::set_default_rule),
-        )
-        .route(
-            "/api/v1/admin/users/level-rules/{id}/members",
-            get(levels::list_rule_members),
-        )
-        .route(
-            "/api/v1/admin/users/level-rules/assignments/batch",
-            post(levels::batch_assign_rules),
-        )
-        .route(
             "/api/v1/admin/users/{id}/auth-identities",
             post(bind_identity),
         )
@@ -518,10 +440,6 @@ pub(crate) fn router(store: Store, timezone: chrono_tz::Tz) -> Router {
         .route(
             "/api/v1/user/platform-quotas",
             get(move |s, h| platform_quotas::member(s, h, timezone)),
-        )
-        .route(
-            "/api/v1/admin/users/level-profiles/batch",
-            post(move |s, h, b| levels::batch_profiles(s, h, b, timezone)),
         )
         .route(
             "/api/v1/admin/users/{id}/balance-history",
@@ -708,10 +626,7 @@ async fn list(
     let raw = raw.as_deref().unwrap_or("");
     let params = ListParams::parse(raw);
     let (page, size) = list_pagination(&params, 1000);
-    let mut filters = repo::Query::parse(&params, raw, archived)?;
-    if fields.is_some() {
-        filters.subscriptions = false;
-    }
+    let filters = repo::Query::parse(&params, raw, archived)?;
     let mut data = repo::read(&mut tx, &store, &filters, page, size, timezone).await?;
     tx.commit().await?;
     if let Some(fields) = fields {

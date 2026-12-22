@@ -1,36 +1,32 @@
-
-.app-layout[data-s-48c563978] {
-  min-height: 100vh;
+.app-layout,
+.app-layout__content {
   height: 100dvh;
   overflow: hidden;
 }
-.app-layout__content[data-s-48c563978] {
+.app-layout__content {
   position: relative;
   display: flex;
   flex-direction: column;
-  min-height: 100vh;
-  height: 100dvh;
-  overflow: hidden;
 }
-.app-layout__main[data-s-48c563978] {
-  --app-page-padding-top: 1.25rem;
-  --app-page-padding-bottom: 2.5rem;
+.app-layout__main {
+  --app-page-padding-top: var(--page-gap);
+  --app-page-padding-bottom: max(var(--page-gap), env(safe-area-inset-bottom));
 
   display: flex;
   align-items: stretch;
-  gap: clamp(.75rem, 1.5vw, 1.5rem);
+  gap: var(--page-gap);
   flex: 1 1 auto;
   width: 100%;
   min-height: 0;
-  padding-inline: clamp(.75rem, 2vw, 2rem);
+  padding-inline: var(--page-inset);
   overflow: hidden;
 }
 #admin-sidebar {
   align-self: stretch;
   min-height: 0;
-  margin-block: 1rem;
+  margin-block: var(--page-gap);
 }
-.app-layout__page[data-s-48c563978] {
+.app-layout__page {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
@@ -42,12 +38,15 @@
   scroll-padding-block: var(--app-page-padding-top) var(--app-page-padding-bottom);
   scrollbar-width: thin;
 }
-.app-layout__page[data-s-48c563978]::-webkit-scrollbar {
+.app-layout__page::-webkit-scrollbar {
   width: 0.5rem;
 }
+.page-shell > .page-shell__content.admin-page {
+  max-width: none;
+  gap: var(--page-gap);
+}
 @media (max-width: 1023px) {
-#admin-sidebar {
+  #admin-sidebar {
     margin-block: 0;
+  }
 }
-}
-

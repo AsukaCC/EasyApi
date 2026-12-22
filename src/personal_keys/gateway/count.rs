@@ -253,7 +253,7 @@ pub(super) async fn process(g: Gateway, req: Request, paid: bool) -> Result<Resp
     };
     let store = g.store.clone();
     let result = async {
-        let slot = g
+        let slot = g.openai
             .dispatch
             .slots
             .clone()
@@ -402,7 +402,6 @@ pub(super) async fn process(g: Gateway, req: Request, paid: bool) -> Result<Resp
                 .check(
                     &g,
                     "/v1/messages",
-                    "http",
                     model,
                     crate::settings::risk_control::Body::Messages(&payload),
                 )
@@ -840,7 +839,7 @@ impl Selection {
             eligibility::simple_windows(g, auth)?;
             return Ok(None);
         }
-        let rpm = eligibility::evaluate(auth, g.dispatch.reserve, platform, g.zone, count_request)
+        let rpm = eligibility::evaluate(auth, g.openai.dispatch.reserve, platform, g.zone, count_request)
             .await?;
         Ok(rpm.pending_commit().map(Self::CommitRpm))
     }
@@ -953,7 +952,7 @@ async fn plan_with_slot(
             }
         };
         if paid && bedrock_profile::needs_lookup(&selected.route) {
-            let profiles = &g.dispatch.profiles;
+            let profiles = &g.openai.dispatch.profiles;
             selected.route.profile_meter = profiles.get(&selected.route);
             if selected.route.profile_meter.is_none()
                 && warmup(&selected, bytes, payload, model, cli).is_none()
@@ -969,7 +968,7 @@ async fn plan_with_slot(
                         return Err(capacity());
                     }
                     lookups += 1;
-                    profiles.fetch(&g.dispatch, &selected.route).await?;
+                    profiles.fetch(&g.openai.dispatch, &selected.route).await?;
                     continue;
                 }
             }
@@ -1090,7 +1089,7 @@ async fn send(
     mut outbound: HeaderMap,
     mut payload: Map<String, Value>,
 ) -> Result<Response> {
-    let client = g.dispatch.anthropic_client(&route).await?;
+    let client = g.openai.dispatch.anthropic_client(&route).await?;
     if route.is_vertex() {
         route
             .authorize_vertex(&g.store, &mut outbound)

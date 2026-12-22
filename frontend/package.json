@@ -16,12 +16,12 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest",
     "test:run": "vitest run",
-    "test:ci": "vitest run src/router src/api/__tests__/admin.proxies.spec.ts src/api/__tests__/imageWorkbench.spec.ts src/api/__tests__/tokenRefresh.spec.ts src/api/__tests__/keys.bulkUpdate.spec.ts src/api/admin/__tests__/users.bulkDelete.spec.ts",
+    "test:ci": "vitest run src/router src/api/__tests__/admin.proxies.spec.ts src/api/__tests__/tokenRefresh.spec.ts src/api/__tests__/keys.bulkUpdate.spec.ts src/api/admin/__tests__/users.bulkDelete.spec.ts",
     "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
     "@airwallex/components-sdk": "^1.30.2",
-    "@asukacc/liquid-sc": "0.2.0",
+    "@asukacc/liquid-sc": "0.5.0",
     "@stripe/stripe-js": "^9.0.1",
     "axios": "^1.20.0",
     "d3": "^7.9.0",

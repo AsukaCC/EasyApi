@@ -1,4 +1,4 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidInput, LiquidTextarea } from '@/components/liquid'
 import { reactive, computed, ref } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import BaseDialog from '@/components/common/BaseDialog'
@@ -603,23 +603,23 @@ export default ui.view(
                         onClick: () => {
                           $.emit('close')
                         },
-                        className: 'btn btn-secondary',
+                        className: '',
                       })}
                     >
                       {ui.text($.t('common.cancel'))}
                     </LiquidButton>
                   }
                   {
-                    <button
-                      {...ui.dom({
+                    <LiquidButton
+                      {...ui.props({
                         type: 'submit',
                         form: 'provider-form',
                         disabled: ctx.props.saving,
-                        className: 'btn btn-primary',
+                        className: '',
                       })}
                     >
                       {ui.text(ctx.props.saving ? $.t('common.saving') : $.t('common.save'))}
-                    </button>
+                    </LiquidButton>
                   }
                 </div>
               ),
@@ -645,7 +645,7 @@ export default ui.view(
                         </label>
                       }
                       {
-                        <input
+                        <LiquidInput
                           {...ui.dom(
                             { type: 'text', className: 'input', required: true },
                             ui.control(
@@ -818,7 +818,7 @@ export default ui.view(
                             variant: 'outline',
                             size: 'sm',
                             type: 'button',
-                            className: 'btn btn-secondary btn-sm',
+                            className: '',
                             onClick: $.addEasyPayCustomMethod,
                           })}
                         >
@@ -839,7 +839,7 @@ export default ui.view(
                                 </label>
                               }
                               {
-                                <input
+                                <LiquidInput
                                   {...ui.dom(
                                     {
                                       type: 'text',
@@ -869,7 +869,7 @@ export default ui.view(
                                 </label>
                               }
                               {
-                                <input
+                                <LiquidInput
                                   {...ui.dom(
                                     {
                                       type: 'text',
@@ -899,7 +899,7 @@ export default ui.view(
                                 </label>
                               }
                               {
-                                <input
+                                <LiquidInput
                                   {...ui.dom(
                                     {
                                       type: 'text',
@@ -1061,7 +1061,7 @@ export default ui.view(
                           {field.sensitive &&
                           field.key.toLowerCase().includes('key') &&
                           field.key !== 'pkey' ? (
-                            <textarea
+                            <LiquidTextarea
                               {...ui.dom(
                                 {
                                   rows: '3',
@@ -1090,7 +1090,7 @@ export default ui.view(
                           ) : field.sensitive ? (
                             <div className="components-payment-payment-provider-dialog__panel-14">
                               {
-                                <input
+                                <LiquidInput passwordToggle={false}
                                   {...ui.dom(
                                     {
                                       type: $.visibleFields[field.key] ? 'text' : 'password',
@@ -1190,7 +1190,7 @@ export default ui.view(
                               })}
                             />
                           ) : (
-                            <input
+                            <LiquidInput
                               {...ui.dom(
                                 { type: 'text', className: 'input', placeholder: field.defaultValue || '' },
                                 ui.control(
@@ -1232,7 +1232,7 @@ export default ui.view(
                           {
                             <div className="components-payment-payment-provider-dialog__panel-16">
                               {
-                                <input
+                                <LiquidInput
                                   {...ui.dom(
                                     {
                                       type: 'text',
@@ -1276,7 +1276,7 @@ export default ui.view(
                           {
                             <div className="components-payment-payment-provider-dialog__panel-16">
                               {
-                                <input
+                                <LiquidInput
                                   {...ui.dom(
                                     {
                                       type: 'text',
@@ -1400,7 +1400,7 @@ export default ui.view(
                                     </label>
                                   }
                                   {
-                                    <input
+                                    <LiquidInput
                                       {...ui.dom({
                                         type: 'number',
                                         value: $.getLimitVal(lt.value, 'singleMin'),
@@ -1428,7 +1428,7 @@ export default ui.view(
                                     </label>
                                   }
                                   {
-                                    <input
+                                    <LiquidInput
                                       {...ui.dom({
                                         type: 'number',
                                         value: $.getLimitVal(lt.value, 'singleMax'),
@@ -1456,7 +1456,7 @@ export default ui.view(
                                     </label>
                                   }
                                   {
-                                    <input
+                                    <LiquidInput
                                       {...ui.dom({
                                         type: 'number',
                                         value: $.getLimitVal(lt.value, 'dailyLimit'),

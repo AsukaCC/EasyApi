@@ -1,3 +1,4 @@
+import { Progress } from '@asukacc/liquid-sc/progress'
 import { computed, onMounted, onUnmounted, ref, watch } from '@/ui/state'
 import { useIntervalFn } from '@/ui/browser'
 import { useI18n } from '@/i18n'
@@ -11,6 +12,7 @@ export default ui.view(
   'UsageProgressBar',
   [
     'label',
+    'compact',
     'utilization',
     'utilizationUnknown',
     'resetsAt',
@@ -25,6 +27,7 @@ export default ui.view(
   (ctx) => {
     const props = ctx.inputs<{
       label: string
+      compact?: boolean
       utilization: number // Percentage (0-100+)
       utilizationUnknown?: boolean
       resetsAt?: string | null
@@ -146,6 +149,7 @@ export default ui.view(
 
       const date = new Date(props.resetsAt)
       const diffMs = date.getTime() - now.value.getTime()
+      if (!Number.isFinite(diffMs)) return '—'
 
       // resetsAt 已过期：utilization>0 说明后端窗口数据还没刷新（active poll 没回写），
       // 显示「待刷新」以区别于真正可用的「现在」。
@@ -200,7 +204,21 @@ export default ui.view(
       formatResetTime,
       shouldShowResetTime,
     })
-    return () => (
+    return () => props.compact ? (
+      <div className="grid grid-cols-[1.5rem_minmax(2rem,1fr)_2.5rem_3.75rem] items-center gap-1.5">
+        <span className="text-muted-foreground">{props.label}</span>
+        {props.utilizationUnknown ? <span /> : (
+          <Progress size="sm" glass={false} aria-label={props.label}
+            value={Math.max(0, Math.min(100, props.utilization))}
+            variant={props.utilization >= 100 ? 'destructive' : props.utilization >= 80 ? 'warning' : 'success'} />
+        )}
+        <span className="text-right">{$.displayPercent}</span>
+        <span className="whitespace-nowrap text-right text-muted-foreground"
+          title={props.resetsAt ? new Date(props.resetsAt).toLocaleString() : undefined}>
+          {$.shouldShowResetTime ? $.formatResetTime : '—'}
+        </span>
+      </div>
+    ) : (
       <div data-s-b760e075e="">
         {ctx.props.windowStats && (ctx.props.windowStats.requests > 0 || ctx.props.windowStats.tokens > 0) ? (
           <div data-s-b760e075e="" className="components-account-usage-progress-bar__panel">

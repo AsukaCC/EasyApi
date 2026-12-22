@@ -1,6 +1,5 @@
 //! Keep the inbound mapping on the request while ranking eligible billing groups.
 use super::*;
-use crate::accounts::profit_control::Gate;
 use crate::model_channels::{BillingChannel, BillingSource};
 use crate::personal_keys::gateway::{profit::UserPrice, ranked_groups};
 use std::sync::Arc;
@@ -9,7 +8,6 @@ pub(super) struct Group {
     pub id: String,
     pub subscription: Option<String>,
     pub price: UserPrice,
-    pub gate: Option<Gate>,
 }
 
 pub(super) struct Scheduled {
@@ -22,6 +20,7 @@ pub(super) struct Scheduled {
 
 pub(super) struct Request<'a> {
     pub requested_model: &'a str,
+    pub requires_images: bool,
     pub credits: &'a mut scheduling_threshold::CreditPass,
     pub before_dial: Option<&'a Selection>,
     pub connected_group: Option<&'a str>,
@@ -50,6 +49,7 @@ impl Request<'_> {
             ranked_groups::candidates_at(auth, platform, self.pricing_at, self.requested_model)
                 .await?
                 .into_iter()
+                .filter(|group| !self.requires_images || group.config["allow_image_generation"] == true)
                 .map(Some)
                 .collect()
         } else {
@@ -139,12 +139,6 @@ impl Request<'_> {
             } else {
                 None
             };
-            let oauth_only = candidate.as_ref().map_or(self.target.oauth_only, |c| {
-                c.config["require_oauth_only"] == true
-            });
-            let require_privacy = candidate.as_ref().map_or(self.target.require_privacy, |c| {
-                c.config["require_privacy_set"] == true
-            });
             let previous_account = self.first_response.preferred(id);
             let snapshot = self
                 .before_dial
@@ -153,25 +147,10 @@ impl Request<'_> {
                 let price = snapshot
                     .and_then(|r| r.ranked_price.clone())
                     .unwrap_or_else(|| UserPrice::ranked(&auth.row.user_id, &c.id, &c.plan));
-                let gate = if let Some(snapshot) = snapshot {
-                    snapshot.profit_gate.clone()
-                } else if Some(c.id.as_str()) == primary.as_deref() {
-                    self.target.profit_gate.cloned()
-                } else if matches!(c.platform.as_str(), "openai" | "grok") {
-                    price.ranked_gate(
-                        &g.store,
-                        &c.id,
-                        &c.platform,
-                        c.admin_config.as_deref().ok_or_else(Error::storage)?,
-                    )?
-                } else {
-                    None
-                };
                 Some(Group {
                     id: c.id,
                     subscription: c.subscription_id,
                     price,
-                    gate,
                 })
             } else {
                 None
@@ -182,12 +161,7 @@ impl Request<'_> {
                     previous_account,
                 }),
                 session_preference: preference.as_ref(),
-                oauth_only,
-                require_privacy,
                 channel: policy,
-                profit_gate: group
-                    .as_ref()
-                    .map_or(self.target.profit_gate, |c| c.gate.as_ref()),
                 use_result_price: self.target.use_result_price
                     || matches!(
                         channel.as_ref().map(|c| c.source),
@@ -205,7 +179,7 @@ impl Request<'_> {
                 &pool,
                 target,
                 self.transport,
-                &g.ws.transient,
+                &g.openai.ws.transient,
             )
             .await?;
             compact_blocked |= blocked;

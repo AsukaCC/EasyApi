@@ -1,4 +1,4 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidInput } from '@/components/liquid'
 import { ref, computed, watch } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import { useAppStore } from '@/stores/app'
@@ -315,7 +315,7 @@ export default ui.view('OpsSettingsDialog', ['show'], ['onClose', 'onSaved'], ['
                   {...ui.props({
                     'data-s-0f2db7886': '',
                     variant: 'outline',
-                    className: 'btn btn-secondary',
+                    className: '',
                     onClick: () => {
                       $.emit('close')
                     },
@@ -328,7 +328,7 @@ export default ui.view('OpsSettingsDialog', ['show'], ['onClose', 'onSaved'], ['
                 <LiquidButton
                   {...ui.props({
                     'data-s-0f2db7886': '',
-                    className: 'btn btn-primary',
+                    className: '',
                     disabled: $.loading || !$.settingsLoaded || $.saving || !$.validation.valid,
                     onClick: $.saveAllSettings,
                   })}
@@ -416,7 +416,7 @@ export default ui.view('OpsSettingsDialog', ['show'], ['onClose', 'onSaved'], ['
                     </label>
                   }
                   {
-                    <input
+                    <LiquidInput
                       {...ui.dom(
                         {
                           'data-s-0f2db7886': '',
@@ -508,7 +508,7 @@ export default ui.view('OpsSettingsDialog', ['show'], ['onClose', 'onSaved'], ['
                           className="views-admin-ops-components-ops-settings-dialog__panel-8"
                         >
                           {
-                            <input
+                            <LiquidInput
                               {...ui.dom(
                                 {
                                   'data-s-0f2db7886': '',
@@ -538,7 +538,7 @@ export default ui.view('OpsSettingsDialog', ['show'], ['onClose', 'onSaved'], ['
                                 'data-s-0f2db7886': '',
                                 variant: 'outline',
                                 className:
-                                  'views-admin-ops-components-ops-settings-dialog__action btn btn-secondary',
+                                  'views-admin-ops-components-ops-settings-dialog__action',
                                 type: 'button',
                                 onClick: () => {
                                   $.addRecipient('alert')
@@ -674,7 +674,7 @@ export default ui.view('OpsSettingsDialog', ['show'], ['onClose', 'onSaved'], ['
                           className="views-admin-ops-components-ops-settings-dialog__panel-8"
                         >
                           {
-                            <input
+                            <LiquidInput
                               {...ui.dom(
                                 {
                                   'data-s-0f2db7886': '',
@@ -704,7 +704,7 @@ export default ui.view('OpsSettingsDialog', ['show'], ['onClose', 'onSaved'], ['
                                 'data-s-0f2db7886': '',
                                 variant: 'outline',
                                 className:
-                                  'views-admin-ops-components-ops-settings-dialog__action btn btn-secondary',
+                                  'views-admin-ops-components-ops-settings-dialog__action',
                                 type: 'button',
                                 onClick: () => {
                                   $.addRecipient('report')
@@ -791,7 +791,7 @@ export default ui.view('OpsSettingsDialog', ['show'], ['onClose', 'onSaved'], ['
                       {$.emailConfig.report.daily_summary_enabled ? (
                         <div data-s-0f2db7886="">
                           {
-                            <input
+                            <LiquidInput
                               {...ui.dom(
                                 {
                                   'data-s-0f2db7886': '',
@@ -843,7 +843,7 @@ export default ui.view('OpsSettingsDialog', ['show'], ['onClose', 'onSaved'], ['
                       {$.emailConfig.report.weekly_summary_enabled ? (
                         <div data-s-0f2db7886="">
                           {
-                            <input
+                            <LiquidInput
                               {...ui.dom(
                                 {
                                   'data-s-0f2db7886': '',
@@ -903,7 +903,7 @@ export default ui.view('OpsSettingsDialog', ['show'], ['onClose', 'onSaved'], ['
                         </label>
                       }
                       {
-                        <input
+                        <LiquidInput
                           {...ui.dom(
                             {
                               'data-s-0f2db7886': '',
@@ -944,7 +944,7 @@ export default ui.view('OpsSettingsDialog', ['show'], ['onClose', 'onSaved'], ['
                         </label>
                       }
                       {
-                        <input
+                        <LiquidInput
                           {...ui.dom(
                             {
                               'data-s-0f2db7886': '',
@@ -984,7 +984,7 @@ export default ui.view('OpsSettingsDialog', ['show'], ['onClose', 'onSaved'], ['
                         </label>
                       }
                       {
-                        <input
+                        <LiquidInput
                           {...ui.dom(
                             {
                               'data-s-0f2db7886': '',
@@ -1025,7 +1025,7 @@ export default ui.view('OpsSettingsDialog', ['show'], ['onClose', 'onSaved'], ['
                         </label>
                       }
                       {
-                        <input
+                        <LiquidInput
                           {...ui.dom(
                             {
                               'data-s-0f2db7886': '',
@@ -1113,7 +1113,7 @@ export default ui.view('OpsSettingsDialog', ['show'], ['onClose', 'onSaved'], ['
                             </label>
                           }
                           {
-                            <input
+                            <LiquidInput
                               {...ui.dom(
                                 {
                                   'data-s-0f2db7886': '',
@@ -1157,7 +1157,7 @@ export default ui.view('OpsSettingsDialog', ['show'], ['onClose', 'onSaved'], ['
                                 </label>
                               }
                               {
-                                <input
+                                <LiquidInput
                                   {...ui.dom(
                                     {
                                       'data-s-0f2db7886': '',
@@ -1189,7 +1189,7 @@ export default ui.view('OpsSettingsDialog', ['show'], ['onClose', 'onSaved'], ['
                                 </label>
                               }
                               {
-                                <input
+                                <LiquidInput
                                   {...ui.dom(
                                     {
                                       'data-s-0f2db7886': '',
@@ -1222,7 +1222,7 @@ export default ui.view('OpsSettingsDialog', ['show'], ['onClose', 'onSaved'], ['
                                 </label>
                               }
                               {
-                                <input
+                                <LiquidInput
                                   {...ui.dom(
                                     {
                                       'data-s-0f2db7886': '',
@@ -1346,7 +1346,7 @@ export default ui.view('OpsSettingsDialog', ['show'], ['onClose', 'onSaved'], ['
                                 </label>
                               }
                               {
-                                <input
+                                <LiquidInput
                                   {...ui.dom(
                                     {
                                       'data-s-0f2db7886': '',
@@ -1380,7 +1380,7 @@ export default ui.view('OpsSettingsDialog', ['show'], ['onClose', 'onSaved'], ['
                                 </label>
                               }
                               {
-                                <input
+                                <LiquidInput
                                   {...ui.dom(
                                     {
                                       'data-s-0f2db7886': '',

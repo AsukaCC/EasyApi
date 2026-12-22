@@ -57,7 +57,7 @@ pub(super) async fn handle(
     State(store): State<Store>,
     h: HeaderMap,
     body: std::result::Result<Json<Request>, JsonRejection>,
-    zone: chrono_tz::Tz,
+    _zone: chrono_tz::Tz,
 ) -> Result<Response> {
     let claims = store.admin_claims(&h)?;
     let mut req = {
@@ -75,14 +75,8 @@ pub(super) async fn handle(
     let hash = edit::hash_password(&store, std::mem::take(&mut req.password)).await?;
     let mut tx = store.0.begin_with("BEGIN IMMEDIATE").await?;
     let who = Store::admin_on(&mut tx, &claims).await?;
-    let (data, id, count) = insert(&mut tx, &who, req, hash).await?;
+    let data = insert(&mut tx, &who, req, hash).await?;
     tx.commit().await?;
-    if crate::subscription_defaults::drain(&store, &id, count, zone)
-        .await
-        .is_err()
-    {
-        eprintln!("Created user; unfinished default subscriptions remain queued for recovery");
-    }
     Ok(success(data))
 }
 
@@ -91,20 +85,18 @@ async fn insert(
     who: &Subject,
     req: Request,
     hash: String,
-) -> Result<(Value, String, usize)> {
+) -> Result<Value> {
     let role = req.role();
     if role == "admin" {
         crate::proxies::require_admin_step_up(db, who)
             .await
             .map_err(Error::StepUp)?;
     }
-    let (default, subs): (String, String) =
-        sqlx::query_as("SELECT default_balance,subscriptions FROM effective_user_creation_policy")
+    let default: String =
+        sqlx::query_scalar("SELECT default_balance FROM effective_user_creation_policy")
             .fetch_optional(&mut *db)
             .await?
             .ok_or(Error::CreatePolicyUnavailable)?;
-    let count =
-        crate::subscription_defaults::valid_count(&subs).ok_or(Error::CreatePolicyUnavailable)?;
     let default = Amount::canonical(&default)
         .filter(|v| *v >= Amount::default())
         .ok_or(Error::CreatePolicyUnavailable)?;
@@ -147,9 +139,6 @@ async fn insert(
         None
     };
     sqlx::query("INSERT INTO user_creation_audit(user_id,actor_id,role,created_at,initial_event_id) VALUES(?,?,?,?,?)").bind(&id).bind(&who.id).bind(role).bind(now).bind(event).execute(&mut *db).await?;
-    if count > 0 {
-        crate::subscription_defaults::enqueue(db, &id, &subs, false).await?;
-    }
     let groups = match req.allowed_groups {
         Some(raw) => Some(grants::replace(db, &id, raw).await?),
         None => None,
@@ -159,7 +148,7 @@ async fn insert(
     data["balance_notify_enabled"] = json!(false);
     data["balance_notify_threshold_type"] = json!("");
     data["allowed_groups"] = json!(groups);
-    Ok((data, id, count))
+    Ok(data)
 }
 
 async fn credit(

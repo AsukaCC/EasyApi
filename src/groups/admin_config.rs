@@ -9,7 +9,6 @@ mod display;
 mod pricing;
 pub(crate) use display::DisplayPrice;
 pub(crate) use pricing::matched;
-pub(super) use pricing::normalize;
 
 type Strings = BTreeMap<String, String>;
 type Time = chrono::DateTime<chrono::FixedOffset>;
@@ -21,35 +20,16 @@ fn zero_time() -> Time {
         .and_utc()
         .fixed_offset()
 }
-fn no(v: &bool) -> bool {
-    !v
-}
-
 #[derive(Deserialize, Serialize)]
 pub(super) struct Config {
     force_openai_fast: bool,
     force_openai_ultrafast: bool,
     free_openai_fast: bool,
-    profit_control_enabled: bool,
-    profit_min_margin: Number,
-    profit_safety_buffer: Number,
-    model_pricing: Option<Vec<Pricing>>,
     model_routing: Option<BTreeMap<String, Vec<String>>>,
     model_routing_enabled: bool,
     default_mapped_model: String,
     messages_dispatch_model_config: Dispatch,
     models_list_config: Models,
-    codex_models_manifest_config: Manifest,
-}
-impl Config {
-    pub(super) fn validate(&self) -> Result<()> {
-        for p in self.model_pricing.iter().flatten() {
-            if !p.valid_efforts() {
-                return Err(Error::Data);
-            }
-        }
-        Ok(())
-    }
 }
 #[derive(Deserialize, Serialize, Default)]
 #[serde(default)]
@@ -122,16 +102,6 @@ pub(super) struct Models {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     models: Vec<String>,
 }
-#[derive(Deserialize, Serialize, Default)]
-#[serde(default)]
-struct Manifest {
-    enabled: bool,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    account_ids: Vec<String>,
-    #[serde(skip_serializing_if = "no")]
-    fallback_to_scheduler: bool,
-}
-
 #[derive(Clone, Deserialize, Serialize)]
 pub(crate) struct Pricing {
     #[serde(default, skip_serializing_if = "String::is_empty")]

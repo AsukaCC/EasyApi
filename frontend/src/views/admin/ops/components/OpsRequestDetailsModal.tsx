@@ -1,7 +1,7 @@
-import { LiquidButton } from '@/components/liquid'
-import LoadingSpinner from '@/components/common/LoadingSpinner'
+import { LiquidBadge, LiquidButton } from '@/components/liquid'
 import { computed, onBeforeUnmount, ref, watch } from '@/ui/state'
-import { useMediaQuery } from '@/ui/browser'
+import DataTable from '@/components/common/DataTable'
+import type { Column } from '@/components/common/types'
 import { useI18n } from '@/i18n'
 import BaseDialog from '@/components/common/BaseDialog'
 import Pagination from '@/components/common/Pagination'
@@ -43,9 +43,6 @@ export default ui.view(
     const { t } = useI18n()
     const appStore = useAppStore()
     const { copyToClipboard } = useClipboard()
-
-    // 与 DataTable 一致：< 768px 切换为卡片视图，避免宽表在移动端被截断。
-    const isDesktopViewport = useMediaQuery('(min-width: 768px)')
 
     const loading = ref(false)
     const items = ref<OpsRequestDetail[]>([])
@@ -183,416 +180,106 @@ export default ui.view(
       emit('openErrorDetail', errorId)
     }
 
-    const kindBadgeClass = (kind: string) => {
-      if (kind === 'error') return 'views-admin-ops-components-ops-request-details-modal__state'
-      return 'views-admin-ops-components-ops-request-details-modal__state-2'
-    }
+    const columns = computed<Column[]>(() => [
+      { key: 'created_at', label: t('admin.ops.requestDetails.table.time'), formatter: formatDateTime },
+      { key: 'kind', label: t('admin.ops.requestDetails.table.kind') },
+      {
+        key: 'platform',
+        label: t('admin.ops.requestDetails.table.platform'),
+        formatter: (value) => (value || 'unknown').toUpperCase(),
+      },
+      { key: 'model', label: t('admin.ops.requestDetails.table.model') },
+      {
+        key: 'duration_ms',
+        label: t('admin.ops.requestDetails.table.duration'),
+        align: 'end',
+        formatter: (value) => typeof value === 'number' ? `${value} ms` : '-',
+      },
+      {
+        key: 'status_code',
+        label: t('admin.ops.requestDetails.table.status'),
+        formatter: (value) => String(value ?? '-'),
+      },
+      { key: 'request_id', label: t('admin.ops.requestDetails.table.requestId') },
+      { key: 'actions', label: t('admin.ops.requestDetails.table.actions'), align: 'end' },
+    ])
 
-    const $ = ui.bindings({
-      props,
-      t,
-      close,
-      rangeLabel,
-      fetchData,
-      loading,
-      items,
-      kindBadgeClass,
-      formatDateTime,
-      accountLabel,
-      handleCopyRequestId,
-      openErrorDetail,
-      isDesktopViewport,
-      total,
-      page,
-      pageSize,
-      handlePageChange,
-      handlePageSizeChange,
-    })
     return () => (
       <BaseDialog
-        {...ui.props({
-          show: ctx.props.modelValue,
-          title: $.props.preset.title || $.t('admin.ops.requestDetails.title'),
-          width: 'full',
-          onClose: $.close,
-          slots: {
-            default: () => (
-              <div className="views-admin-ops-components-ops-request-details-modal__panel">
-                {
-                  <div className="views-admin-ops-components-ops-request-details-modal__panel-2">
-                    {
-                      <div className="views-admin-ops-components-ops-request-details-modal__panel-3">
-                        {ui.text(
-                          $.t('admin.ops.requestDetails.rangeLabel', {
-                            range: $.rangeLabel,
-                          }),
-                        )}
-                      </div>
-                    }
-                    {
-                      <LiquidButton
-                        {...ui.props({
-                          variant: 'outline',
-                          size: 'sm',
-                          type: 'button',
-                          className: 'btn btn-secondary btn-sm',
-                          onClick: $.fetchData,
-                        })}
-                      >
-                        {ui.text($.t('common.refresh'))}
-                      </LiquidButton>
-                    }
+        show={props.modelValue}
+        title={props.preset.title || t('admin.ops.requestDetails.title')}
+        width="full"
+        onClose={close}
+      >
+        <div className="flex h-full min-h-0 flex-col">
+          <div className="mb-4 flex shrink-0 items-center justify-between gap-2">
+            <span className="text-xs text-muted-foreground">
+              {t('admin.ops.requestDetails.rangeLabel', { range: rangeLabel.value })}
+            </span>
+            <LiquidButton variant="outline" size="sm" type="button" onClick={fetchData}>
+              {t('common.refresh')}
+            </LiquidButton>
+          </div>
+          <div className="flex min-h-0 flex-1 flex-col overflow-auto">
+            {/* Request IDs may repeat or be absent; retain DataTable's index fallback. */}
+            <DataTable
+              columns={columns.value}
+              data={items.value}
+              loading={loading.value}
+              virtualizeThreshold={Number.POSITIVE_INFINITY}
+              stickyFirstColumn={false}
+              expandableActions={false}
+              slots={{
+                empty: () => (
+                  <div className="text-center text-sm">
+                    <p className="font-medium">{t('admin.ops.requestDetails.empty')}</p>
+                    <p className="mt-1 text-xs text-muted-foreground">{t('admin.ops.requestDetails.emptyHint')}</p>
                   </div>
-                }
-                {$.loading ? (
-                  <div className="views-admin-ops-components-ops-request-details-modal__panel-4">
-                    {
-                      <div className="views-admin-ops-components-ops-request-details-modal__panel-5">
-                        {<LoadingSpinner {...ui.props({ size: 'sm', color: 'inherit', decorative: true })} />}
-                        {
-                          <span className="views-admin-ops-components-ops-request-details-modal__text">
-                            {ui.text($.t('common.loading'))}
-                          </span>
-                        }
-                      </div>
-                    }
-                  </div>
-                ) : (
-                  <div className="views-admin-ops-components-ops-request-details-modal__panel-6">
-                    {$.items.length === 0 ? (
-                      <div className="views-admin-ops-components-ops-request-details-modal__panel-7">
-                        {
-                          <div className="views-admin-ops-components-ops-request-details-modal__panel-8">
-                            {ui.text($.t('admin.ops.requestDetails.empty'))}
-                          </div>
-                        }
-                        {
-                          <div className="views-admin-ops-components-ops-request-details-modal__panel-9">
-                            {ui.text($.t('admin.ops.requestDetails.emptyHint'))}
-                          </div>
-                        }
-                      </div>
-                    ) : (
-                      <div className="views-admin-ops-components-ops-request-details-modal__panel-10">
-                        {
-                          <div className="views-admin-ops-components-ops-request-details-modal__panel-11">
-                            {!$.isDesktopViewport ? (
-                              <div className="views-admin-ops-components-ops-request-details-modal__panel-12">
-                                {ui.list($.items, (row, idx) => (
-                                  <div
-                                    key={idx}
-                                    className="views-admin-ops-components-ops-request-details-modal__panel-13"
-                                  >
-                                    {
-                                      <div className="views-admin-ops-components-ops-request-details-modal__panel-14">
-                                        {
-                                          <span
-                                            {...ui.dom({
-                                              className: [
-                                                'views-admin-ops-components-ops-request-details-modal__text-2',
-                                                $.kindBadgeClass(row.kind),
-                                              ],
-                                            })}
-                                          >
-                                            {ui.text(
-                                              row.kind === 'error'
-                                                ? $.t('admin.ops.requestDetails.kind.error')
-                                                : $.t('admin.ops.requestDetails.kind.success'),
-                                            )}
-                                          </span>
-                                        }
-                                        {
-                                          <span className="views-admin-ops-components-ops-request-details-modal__text-3">
-                                            {ui.text((row.platform || 'unknown').toUpperCase())}
-                                          </span>
-                                        }
-                                        {
-                                          <span className="views-admin-ops-components-ops-request-details-modal__text-4">
-                                            {ui.text($.formatDateTime(row.created_at))}
-                                          </span>
-                                        }
-                                      </div>
-                                    }
-                                    {
-                                      <div className="views-admin-ops-components-ops-request-details-modal__panel-15">
-                                        {ui.text(row.model || '-')}
-                                      </div>
-                                    }
-                                    {
-                                      <div
-                                        {...ui.dom({
-                                          className:
-                                            'views-admin-ops-components-ops-request-details-modal__panel-15',
-                                          title: row.account_id || '',
-                                        })}
-                                      >
-                                        {ui.text($.accountLabel(row.account_id))}
-                                      </div>
-                                    }
-                                    {
-                                      <div className="views-admin-ops-components-ops-request-details-modal__panel-16">
-                                        {
-                                          <span>
-                                            {ui.text(
-                                              typeof row.duration_ms === 'number'
-                                                ? `${row.duration_ms} ms`
-                                                : '-',
-                                            )}
-                                          </span>
-                                        }
-                                        {<span>{ui.text(row.status_code ?? '-')}</span>}
-                                      </div>
-                                    }
-                                    {row.request_id ? (
-                                      <div className="views-admin-ops-components-ops-request-details-modal__panel-17">
-                                        {
-                                          <span
-                                            {...ui.dom({
-                                              className:
-                                                'views-admin-ops-components-ops-request-details-modal__text-5',
-                                              title: row.request_id,
-                                            })}
-                                          >
-                                            {ui.text(row.request_id)}
-                                          </span>
-                                        }
-                                        {
-                                          <LiquidButton
-                                            {...ui.props({
-                                              variant: 'ghost',
-                                              className:
-                                                'views-admin-ops-components-ops-request-details-modal__action',
-                                              onClick: () => {
-                                                $.handleCopyRequestId(row.request_id)
-                                              },
-                                            })}
-                                          >
-                                            {ui.text($.t('admin.ops.requestDetails.copy'))}
-                                          </LiquidButton>
-                                        }
-                                      </div>
-                                    ) : null}
-                                    {row.kind === 'error' && row.error_id ? (
-                                      <LiquidButton
-                                        {...ui.props({
-                                          variant: 'ghost',
-                                          className:
-                                            'views-admin-ops-components-ops-request-details-modal__action-2',
-                                          onClick: () => {
-                                            $.openErrorDetail(row.error_id)
-                                          },
-                                        })}
-                                      >
-                                        {ui.text($.t('admin.ops.requestDetails.viewError'))}
-                                      </LiquidButton>
-                                    ) : null}
-                                  </div>
-                                ))}
-                              </div>
-                            ) : (
-                              <table className="views-admin-ops-components-ops-request-details-modal__table">
-                                {
-                                  <thead className="views-admin-ops-components-ops-request-details-modal__header">
-                                    {
-                                      <tr>
-                                        {
-                                          <th className="views-admin-ops-components-ops-request-details-modal__heading">
-                                            {ui.text($.t('admin.ops.requestDetails.table.time'))}
-                                          </th>
-                                        }
-                                        {
-                                          <th className="views-admin-ops-components-ops-request-details-modal__heading">
-                                            {ui.text($.t('admin.ops.requestDetails.table.kind'))}
-                                          </th>
-                                        }
-                                        {
-                                          <th className="views-admin-ops-components-ops-request-details-modal__heading">
-                                            {ui.text($.t('admin.ops.requestDetails.table.platform'))}
-                                          </th>
-                                        }
-                                        {
-                                          <th className="views-admin-ops-components-ops-request-details-modal__heading">
-                                            {ui.text($.t('admin.ops.requestDetails.table.model'))}
-                                          </th>
-                                        }
-                                        {
-                                          <th className="views-admin-ops-components-ops-request-details-modal__heading">
-                                            {ui.text($.t('admin.ops.requestDetails.table.duration'))}
-                                          </th>
-                                        }
-                                        {
-                                          <th className="views-admin-ops-components-ops-request-details-modal__heading">
-                                            {ui.text($.t('admin.ops.requestDetails.table.status'))}
-                                          </th>
-                                        }
-                                        {
-                                          <th className="views-admin-ops-components-ops-request-details-modal__heading">
-                                            {ui.text($.t('admin.ops.requestDetails.table.requestId'))}
-                                          </th>
-                                        }
-                                        {
-                                          <th className="views-admin-ops-components-ops-request-details-modal__heading-2">
-                                            {ui.text($.t('admin.ops.requestDetails.table.actions'))}
-                                          </th>
-                                        }
-                                      </tr>
-                                    }
-                                  </thead>
-                                }
-                                {
-                                  <tbody className="views-admin-ops-components-ops-request-details-modal__body">
-                                    {ui.list($.items, (row, idx) => (
-                                      <tr
-                                        key={idx}
-                                        className="views-admin-ops-components-ops-request-details-modal__row"
-                                      >
-                                        {
-                                          <td className="views-admin-ops-components-ops-request-details-modal__cell">
-                                            {ui.text($.formatDateTime(row.created_at))}
-                                          </td>
-                                        }
-                                        {
-                                          <td className="views-admin-ops-components-ops-request-details-modal__cell-2">
-                                            {
-                                              <span
-                                                {...ui.dom({
-                                                  className: [
-                                                    'views-admin-ops-components-ops-request-details-modal__text-2',
-                                                    $.kindBadgeClass(row.kind),
-                                                  ],
-                                                })}
-                                              >
-                                                {ui.text(
-                                                  row.kind === 'error'
-                                                    ? $.t('admin.ops.requestDetails.kind.error')
-                                                    : $.t('admin.ops.requestDetails.kind.success'),
-                                                )}
-                                              </span>
-                                            }
-                                          </td>
-                                        }
-                                        {
-                                          <td className="views-admin-ops-components-ops-request-details-modal__cell-3">
-                                            {ui.text((row.platform || 'unknown').toUpperCase())}
-                                          </td>
-                                        }
-                                        {
-                                          <td
-                                            {...ui.dom({
-                                              className:
-                                                'views-admin-ops-components-ops-request-details-modal__cell-4',
-                                              title: row.model || '',
-                                            })}
-                                          >
-                                            {ui.text(row.model || '-')}{' '}
-                                            {
-                                              <div {...ui.dom({ title: row.account_id || '' })}>
-                                                {ui.text($.accountLabel(row.account_id))}
-                                              </div>
-                                            }
-                                          </td>
-                                        }
-                                        {
-                                          <td className="views-admin-ops-components-ops-request-details-modal__cell">
-                                            {ui.text(
-                                              typeof row.duration_ms === 'number'
-                                                ? `${row.duration_ms} ms`
-                                                : '-',
-                                            )}
-                                          </td>
-                                        }
-                                        {
-                                          <td className="views-admin-ops-components-ops-request-details-modal__cell">
-                                            {ui.text(row.status_code ?? '-')}
-                                          </td>
-                                        }
-                                        {
-                                          <td className="views-admin-ops-components-ops-request-details-modal__cell-5">
-                                            {row.request_id ? (
-                                              <div className="views-admin-ops-components-ops-request-details-modal__panel-17">
-                                                {
-                                                  <span
-                                                    {...ui.dom({
-                                                      className:
-                                                        'views-admin-ops-components-ops-request-details-modal__text-6',
-                                                      title: row.request_id,
-                                                    })}
-                                                  >
-                                                    {ui.text(row.request_id)}
-                                                  </span>
-                                                }
-                                                {
-                                                  <LiquidButton
-                                                    {...ui.props({
-                                                      variant: 'ghost',
-                                                      className:
-                                                        'views-admin-ops-components-ops-request-details-modal__action-3',
-                                                      onClick: () => {
-                                                        $.handleCopyRequestId(row.request_id)
-                                                      },
-                                                    })}
-                                                  >
-                                                    {ui.text($.t('admin.ops.requestDetails.copy'))}
-                                                  </LiquidButton>
-                                                }
-                                              </div>
-                                            ) : (
-                                              <span className="views-admin-ops-components-ops-request-details-modal__text-7">
-                                                {'-'}
-                                              </span>
-                                            )}
-                                          </td>
-                                        }
-                                        {
-                                          <td className="views-admin-ops-components-ops-request-details-modal__cell-6">
-                                            {row.kind === 'error' && row.error_id ? (
-                                              <LiquidButton
-                                                {...ui.props({
-                                                  variant: 'ghost',
-                                                  className:
-                                                    'views-admin-ops-components-ops-request-details-modal__action-4',
-                                                  onClick: () => {
-                                                    $.openErrorDetail(row.error_id)
-                                                  },
-                                                })}
-                                              >
-                                                {ui.text($.t('admin.ops.requestDetails.viewError'))}
-                                              </LiquidButton>
-                                            ) : (
-                                              <span className="views-admin-ops-components-ops-request-details-modal__text-7">
-                                                {'-'}
-                                              </span>
-                                            )}
-                                          </td>
-                                        }
-                                      </tr>
-                                    ))}
-                                  </tbody>
-                                }
-                              </table>
-                            )}
-                          </div>
-                        }
-                        {
-                          <Pagination
-                            {...ui.props({
-                              total: $.total,
-                              page: $.page,
-                              pageSize: $.pageSize,
-                              onUpdatePage: $.handlePageChange,
-                              onUpdatePageSize: $.handlePageSizeChange,
-                            })}
-                          />
-                        }
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-            ),
-          },
-        })}
-      />
+                ),
+                'cell-kind': ({ row }: { row: OpsRequestDetail }) => (
+                  <LiquidBadge size="sm" variant={row.kind === 'error' ? 'destructive' : 'success'}>
+                    {row.kind === 'error'
+                      ? t('admin.ops.requestDetails.kind.error')
+                      : t('admin.ops.requestDetails.kind.success')}
+                  </LiquidBadge>
+                ),
+                'cell-model': ({ row }: { row: OpsRequestDetail }) => (
+                  <span className="block max-w-60">
+                    <span className="block truncate font-semibold" title={row.model || ''}>{row.model || '-'}</span>
+                    <span className="block truncate text-xs text-muted-foreground" title={row.account_id || ''}>
+                      {accountLabel(row.account_id)}
+                    </span>
+                  </span>
+                ),
+                'cell-request_id': ({ row }: { row: OpsRequestDetail }) => row.request_id ? (
+                  <span className="flex min-w-0 items-center gap-2">
+                    <span className="max-w-48 truncate font-mono text-xs" title={row.request_id}>
+                      {row.request_id}
+                    </span>
+                    <LiquidButton variant="ghost" size="sm" onClick={() => handleCopyRequestId(row.request_id)}>
+                      {t('admin.ops.requestDetails.copy')}
+                    </LiquidButton>
+                  </span>
+                ) : '-',
+                'cell-actions': ({ row }: { row: OpsRequestDetail }) => row.kind === 'error' && row.error_id ? (
+                  <LiquidButton variant="ghost" size="sm" onClick={() => openErrorDetail(row.error_id)}>
+                    {t('admin.ops.requestDetails.viewError')}
+                  </LiquidButton>
+                ) : '-',
+              }}
+            />
+          </div>
+          {!loading.value && items.value.length > 0 && (
+            <Pagination
+              total={total.value}
+              page={page.value}
+              pageSize={pageSize.value}
+              onUpdatePage={handlePageChange}
+              onUpdatePageSize={handlePageSizeChange}
+            />
+          )}
+        </div>
+      </BaseDialog>
     )
   },
 )

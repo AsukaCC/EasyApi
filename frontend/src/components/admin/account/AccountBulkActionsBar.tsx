@@ -7,8 +7,7 @@ export default ui.view(
   'AccountBulkActionsBar',
   ['selectedIds', 'totalResults', 'selectingAll', 'allResultsSelected'],
   [
-    'onDelete',
-    'onFingerprint',
+    'onArchive',
     'onEditSelected',
     'onEditFiltered',
     'onClear',
@@ -34,7 +33,7 @@ export default ui.view(
 
     const $ = ui.bindings({ t })
     return () => (
-      <div className="components-admin-account-account-bulk-actions-bar__panel">
+      <div className="admin-row justify-between">
         {
           <div className="components-admin-account-account-bulk-actions-bar__panel-2">
             {ctx.props.allResultsSelected ? (
@@ -125,15 +124,15 @@ export default ui.view(
                 {
                   <LiquidButton
                     {...ui.props({
-                      variant: 'destructive',
+                      variant: 'outline',
                       size: 'sm',
                       onClick: () => {
-                        ctx.emit('delete')
+                        ctx.emit('archive')
                       },
-                      className: 'btn btn-danger btn-sm',
+                      className: '',
                     })}
                   >
-                    {ui.text($.t('admin.accounts.bulkActions.delete'))}
+                    {ui.text($.t('admin.accounts.bulkActions.archive'))}
                   </LiquidButton>
                 }
                 {
@@ -144,7 +143,7 @@ export default ui.view(
                       onClick: () => {
                         ctx.emit('reset-status')
                       },
-                      className: 'btn btn-secondary btn-sm',
+                      className: '',
                     })}
                   >
                     {ui.text($.t('admin.accounts.bulkActions.resetStatus'))}
@@ -158,7 +157,7 @@ export default ui.view(
                       onClick: () => {
                         ctx.emit('refresh-token')
                       },
-                      className: 'btn btn-secondary btn-sm',
+                      className: '',
                     })}
                   >
                     {ui.text($.t('admin.accounts.bulkActions.refreshToken'))}
@@ -172,7 +171,7 @@ export default ui.view(
                       onClick: () => {
                         ctx.emit('probe-upstream-billing')
                       },
-                      className: 'btn btn-secondary btn-sm',
+                      className: '',
                     })}
                   >
                     {ui.text($.t('admin.accounts.bulkActions.probeUpstreamBilling'))}
@@ -181,11 +180,12 @@ export default ui.view(
                 {
                   <LiquidButton
                     {...ui.props({
-                      variant: 'ghost',
+                      variant: 'outline',
                       onClick: () => {
                         ctx.emit('toggle-schedulable', true)
                       },
-                      className: 'btn btn-success btn-sm',
+                      size: 'sm',
+                      className: 'text-success hover:text-success',
                     })}
                   >
                     {ui.text($.t('admin.accounts.bulkActions.enableScheduling'))}
@@ -194,27 +194,15 @@ export default ui.view(
                 {
                   <LiquidButton
                     {...ui.props({
-                      variant: 'ghost',
+                      variant: 'outline',
                       onClick: () => {
                         ctx.emit('toggle-schedulable', false)
                       },
-                      className: 'btn btn-warning btn-sm',
+                      size: 'sm',
+                      className: 'text-warning hover:text-warning',
                     })}
                   >
                     {ui.text($.t('admin.accounts.bulkActions.disableScheduling'))}
-                  </LiquidButton>
-                }
-                {
-                  <LiquidButton
-                    {...ui.props({
-                      variant: 'outline',
-                      size: 'sm',
-                      onClick: () => {
-                        ctx.emit('fingerprint')
-                      },
-                    })}
-                  >
-                    {ui.text($.t('admin.accounts.fingerprint.bulk.title'))}
                   </LiquidButton>
                 }
                 {
@@ -224,7 +212,7 @@ export default ui.view(
                       onClick: () => {
                         ctx.emit('edit-selected')
                       },
-                      className: 'btn btn-primary btn-sm',
+                      className: '',
                     })}
                   >
                     {ui.text($.t('admin.accounts.bulkActions.edit'))}
@@ -239,7 +227,7 @@ export default ui.view(
                   onClick: () => {
                     ctx.emit('edit-filtered')
                   },
-                  className: 'btn btn-primary btn-sm',
+                  className: '',
                 })}
               >
                 {ui.text($.t('admin.accounts.bulkEdit.submit'))}

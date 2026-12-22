@@ -30,13 +30,12 @@ async fn weekly_mixed_results_preserve_input_order_daily_monthly_and_cards() {
     let t = a["access_token"].as_str();
     let b = login(&app, "b").await;
     let ids = json!({"subscription_ids":[" s ","missing","s","a-sub","unlimited","hidden"]});
-    for (token, code) in [(None, 401), (b["access_token"].as_str(), 403), (t, 423)] {
+    for (token, code) in [(None, 401), (b["access_token"].as_str(), 403)] {
         assert_eq!(
             api(&app, "POST", PATH, Some(ids.clone()), token).await.0,
             code
         );
     }
-    admin_compliance::acknowledge_fixture(&app, t).await;
     for body in [
         json!({}),
         json!({"subscription_ids":[]}),

@@ -181,16 +181,8 @@ pub(super) async fn finish_grants(
     id: &str,
     defaults: &crate::EmailSignupDefaults,
     promo: Option<&str>,
-    zone: chrono_tz::Tz,
+    _zone: chrono_tz::Tz,
 ) {
-    let count = defaults.subscriptions.as_array().map_or(0, Vec::len);
-    if count > 0
-        && crate::subscription_defaults::drain(store, id, count, zone)
-            .await
-            .is_err()
-    {
-        eprintln!("Signup subscription work deferred");
-    }
     if defaults.snapshot_quotas(store, id).await.is_err() {
         eprintln!("Signup platform quota snapshot failed");
     }

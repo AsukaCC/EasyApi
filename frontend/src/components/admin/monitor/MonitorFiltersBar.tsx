@@ -1,4 +1,4 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidInput } from '@/components/liquid'
 import { computed } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import type { Provider } from '@/api/admin/channelMonitor'
@@ -67,7 +67,7 @@ export default ui.view(
                   />
                 }
                 {
-                  <input
+                  <LiquidInput
                     {...ui.dom(
                       {
                         type: 'text',
@@ -136,7 +136,7 @@ export default ui.view(
                     ctx.emit('reload')
                   },
                   disabled: ctx.props.loading,
-                  className: 'btn btn-secondary',
+                  className: '',
                   title: $.t('common.refresh'),
                 })}
               >
@@ -160,7 +160,7 @@ export default ui.view(
                   onClick: () => {
                     ctx.emit('manage-templates')
                   },
-                  className: 'btn btn-secondary',
+                  className: '',
                   title: $.t('admin.channelMonitor.template.manageButton'),
                 })}
               >
@@ -182,7 +182,7 @@ export default ui.view(
                   onClick: () => {
                     ctx.emit('create')
                   },
-                  className: 'btn btn-primary',
+                  className: '',
                 })}
               >
                 {

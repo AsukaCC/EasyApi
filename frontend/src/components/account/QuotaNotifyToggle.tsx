@@ -1,4 +1,4 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidSwitch, LiquidInput } from '@/components/liquid'
 import {
   QUOTA_THRESHOLD_TYPE_FIXED,
   QUOTA_THRESHOLD_TYPE_PERCENTAGE,
@@ -30,37 +30,17 @@ export default ui.view(
     return () => (
       <div className="components-account-quota-notify-toggle__panel">
         {
-          <LiquidButton
-            {...ui.props({
-              variant: 'ghost',
-              type: 'button',
-              onClick: () => {
+          <LiquidSwitch
+            checked={Boolean(ctx.props.enabled)}
+            onCheckedChange={() => {
                 $.emit('update:enabled', !ctx.props.enabled)
-              },
-              className: [
-                'components-account-quota-notify-toggle__action',
-                ctx.props.enabled
-                  ? 'components-account-quota-notify-toggle__action-2'
-                  : 'components-account-quota-notify-toggle__action-3',
-              ],
-            })}
-          >
-            {
-              <span
-                {...ui.dom({
-                  className: [
-                    'components-account-quota-notify-toggle__text',
-                    ctx.props.enabled ? 'toggle-thumb--on' : 'components-account-quota-notify-toggle__text-2',
-                  ],
-                })}
-              />
-            }
-          </LiquidButton>
+              }}
+          />
         }
         {ctx.props.enabled ? (
           <>
             {
-              <input
+              <LiquidInput
                 {...ui.dom({
                   value: ctx.props.threshold,
                   onInput: ($event: any) => {

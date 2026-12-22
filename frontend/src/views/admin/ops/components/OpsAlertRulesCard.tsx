@@ -1,6 +1,7 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidBadge, LiquidButton, LiquidInput, LiquidCheckboxField } from '@/components/liquid'
 import { computed, onMounted, ref } from '@/ui/state'
-import { useMediaQuery } from '@/ui/browser'
+import DataTable from '@/components/common/DataTable'
+import type { Column } from '@/components/common/types'
 import { useI18n } from '@/i18n'
 import { useAppStore } from '@/stores/app'
 import BaseDialog from '@/components/common/BaseDialog'
@@ -17,9 +18,6 @@ import * as ui from '@/ui/view'
 export default ui.view('OpsAlertRulesCard', [], [], [], (_ctx) => {
   const { t } = useI18n()
   const appStore = useAppStore()
-
-  // 与 DataTable 一致：< 768px 切换为卡片视图，避免宽表在移动端被截断。
-  const isDesktopViewport = useMediaQuery('(min-width: 768px)')
 
   const loading = ref(false)
   const rules = ref<AlertRule[]>([])
@@ -407,16 +405,21 @@ export default ui.view('OpsAlertRulesCard', [], [], [], (_ctx) => {
     pendingDelete.value = null
   }
 
+  const columns = computed<Column[]>(() => [
+    { key: 'name', label: t('admin.ops.alertRules.table.name') },
+    { key: 'metric_type', label: t('admin.ops.alertRules.table.metric') },
+    { key: 'severity', label: t('admin.ops.alertRules.table.severity') },
+    { key: 'enabled', label: t('admin.ops.alertRules.table.enabled') },
+    { key: 'actions', label: t('admin.ops.alertRules.table.actions'), align: 'end' },
+  ])
+
   const $ = ui.bindings({
     t,
     loading,
     openCreate,
     load,
     sortedRules,
-    openEdit,
-    requestDelete,
-    formatDateTime,
-    isDesktopViewport,
+    columns,
     showEditor,
     editingId,
     saving,
@@ -459,7 +462,7 @@ export default ui.view('OpsAlertRulesCard', [], [], [], (_ctx) => {
                 <LiquidButton
                   {...ui.props({
                     size: 'sm',
-                    className: 'btn btn-sm btn-primary',
+                    className: '',
                     disabled: $.loading,
                     onClick: $.openCreate,
                   })}
@@ -509,243 +512,58 @@ export default ui.view('OpsAlertRulesCard', [], [], [], (_ctx) => {
           }
         </div>
       }
-      {$.loading ? (
-        <div className="views-admin-ops-components-ops-alert-rules-card__panel-4">
-          {ui.text($.t('admin.ops.alertRules.loading'))}
-        </div>
-      ) : $.sortedRules.length === 0 ? (
-        <div className="views-admin-ops-components-ops-alert-rules-card__panel-5">
-          {ui.text($.t('admin.ops.alertRules.empty'))}
-        </div>
-      ) : (
-        <div className="views-admin-ops-components-ops-alert-rules-card__panel-6">
-          {
-            <div className="views-admin-ops-components-ops-alert-rules-card__panel-7">
-              {!$.isDesktopViewport ? (
-                <div className="views-admin-ops-components-ops-alert-rules-card__panel-8">
-                  {ui.list($.sortedRules, (row) => (
-                    <div key={row.id} className="views-admin-ops-components-ops-alert-rules-card__panel-9">
-                      {
-                        <div className="views-admin-ops-components-ops-alert-rules-card__panel-10">
-                          {
-                            <div className="views-admin-ops-components-ops-alert-rules-card__panel-11">
-                              {
-                                <div className="views-admin-ops-components-ops-alert-rules-card__panel-12">
-                                  {ui.text(row.name)}
-                                </div>
-                              }
-                              {row.description ? (
-                                <div className="views-admin-ops-components-ops-alert-rules-card__panel-13">
-                                  {ui.text(row.description)}
-                                </div>
-                              ) : null}
-                            </div>
-                          }
-                          {
-                            <span className="views-admin-ops-components-ops-alert-rules-card__text">
-                              {ui.text(row.severity)}
-                            </span>
-                          }
-                        </div>
-                      }
-                      {
-                        <div className="views-admin-ops-components-ops-alert-rules-card__panel-14">
-                          {
-                            <span className="views-admin-ops-components-ops-alert-rules-card__text-2">
-                              {ui.text(row.metric_type)}
-                            </span>
-                          }
-                          {
-                            <span className="views-admin-ops-components-ops-alert-rules-card__text-3">
-                              {ui.text(row.operator)}
-                            </span>
-                          }
-                          {
-                            <span className="views-admin-ops-components-ops-alert-rules-card__text-2">
-                              {ui.text(row.threshold)}
-                            </span>
-                          }
-                        </div>
-                      }
-                      {
-                        <div className="views-admin-ops-components-ops-alert-rules-card__panel-15">
-                          {
-                            <span className="views-admin-ops-components-ops-alert-rules-card__panel-14">
-                              {ui.text(row.enabled ? $.t('common.enabled') : $.t('common.disabled'))}
-                            </span>
-                          }
-                          {
-                            <div className="views-admin-ops-components-ops-alert-rules-card__panel-3">
-                              {
-                                <LiquidButton
-                                  {...ui.props({
-                                    variant: 'outline',
-                                    size: 'sm',
-                                    className: 'btn btn-sm btn-secondary',
-                                    onClick: () => {
-                                      $.openEdit(row)
-                                    },
-                                  })}
-                                >
-                                  {ui.text($.t('common.edit'))}
-                                </LiquidButton>
-                              }
-                              {
-                                <LiquidButton
-                                  {...ui.props({
-                                    variant: 'destructive',
-                                    size: 'sm',
-                                    className: 'btn btn-sm btn-danger',
-                                    onClick: () => {
-                                      $.requestDelete(row)
-                                    },
-                                  })}
-                                >
-                                  {ui.text($.t('common.delete'))}
-                                </LiquidButton>
-                              }
-                            </div>
-                          }
-                        </div>
-                      }
-                      {row.updated_at ? (
-                        <div className="views-admin-ops-components-ops-alert-rules-card__panel-16">
-                          {ui.text($.formatDateTime(row.updated_at))}
-                        </div>
-                      ) : null}
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <table className="views-admin-ops-components-ops-alert-rules-card__table">
-                  {
-                    <thead className="views-admin-ops-components-ops-alert-rules-card__header">
-                      {
-                        <tr>
-                          {
-                            <th className="views-admin-ops-components-ops-alert-rules-card__heading-2">
-                              {ui.text($.t('admin.ops.alertRules.table.name'))}
-                            </th>
-                          }
-                          {
-                            <th className="views-admin-ops-components-ops-alert-rules-card__heading-2">
-                              {ui.text($.t('admin.ops.alertRules.table.metric'))}
-                            </th>
-                          }
-                          {
-                            <th className="views-admin-ops-components-ops-alert-rules-card__heading-2">
-                              {ui.text($.t('admin.ops.alertRules.table.severity'))}
-                            </th>
-                          }
-                          {
-                            <th className="views-admin-ops-components-ops-alert-rules-card__heading-2">
-                              {ui.text($.t('admin.ops.alertRules.table.enabled'))}
-                            </th>
-                          }
-                          {
-                            <th className="views-admin-ops-components-ops-alert-rules-card__heading-3">
-                              {ui.text($.t('admin.ops.alertRules.table.actions'))}
-                            </th>
-                          }
-                        </tr>
-                      }
-                    </thead>
-                  }
-                  {
-                    <tbody className="views-admin-ops-components-ops-alert-rules-card__body">
-                      {ui.list($.sortedRules, (row) => (
-                        <tr key={row.id} className="views-admin-ops-components-ops-alert-rules-card__row">
-                          {
-                            <td className="views-admin-ops-components-ops-alert-rules-card__cell">
-                              {
-                                <div className="views-admin-ops-components-ops-alert-rules-card__panel-12">
-                                  {ui.text(row.name)}
-                                </div>
-                              }
-                              {row.description ? (
-                                <div className="views-admin-ops-components-ops-alert-rules-card__panel-13">
-                                  {ui.text(row.description)}
-                                </div>
-                              ) : null}
-                              {row.updated_at ? (
-                                <div className="views-admin-ops-components-ops-alert-rules-card__panel-17">
-                                  {ui.text($.formatDateTime(row.updated_at))}
-                                </div>
-                              ) : null}
-                            </td>
-                          }
-                          {
-                            <td className="views-admin-ops-components-ops-alert-rules-card__cell-2">
-                              {
-                                <span className="views-admin-ops-components-ops-alert-rules-card__text-2">
-                                  {ui.text(row.metric_type)}
-                                </span>
-                              }
-                              {
-                                <span className="views-admin-ops-components-ops-alert-rules-card__text-3">
-                                  {ui.text(row.operator)}
-                                </span>
-                              }
-                              {
-                                <span className="views-admin-ops-components-ops-alert-rules-card__text-2">
-                                  {ui.text(row.threshold)}
-                                </span>
-                              }
-                            </td>
-                          }
-                          {
-                            <td className="views-admin-ops-components-ops-alert-rules-card__cell-3">
-                              {ui.text(row.severity)}
-                            </td>
-                          }
-                          {
-                            <td className="views-admin-ops-components-ops-alert-rules-card__cell-2">
-                              {ui.text(row.enabled ? $.t('common.enabled') : $.t('common.disabled'))}
-                            </td>
-                          }
-                          {
-                            <td className="views-admin-ops-components-ops-alert-rules-card__cell-4">
-                              {
-                                <LiquidButton
-                                  {...ui.props({
-                                    variant: 'outline',
-                                    size: 'sm',
-                                    className: 'btn btn-sm btn-secondary',
-                                    onClick: () => {
-                                      $.openEdit(row)
-                                    },
-                                  })}
-                                >
-                                  {ui.text($.t('common.edit'))}
-                                </LiquidButton>
-                              }
-                              {
-                                <LiquidButton
-                                  {...ui.props({
-                                    variant: 'destructive',
-                                    size: 'sm',
-                                    className:
-                                      'views-admin-ops-components-ops-alert-rules-card__action-2 btn btn-sm btn-danger',
-                                    onClick: () => {
-                                      $.requestDelete(row)
-                                    },
-                                  })}
-                                >
-                                  {ui.text($.t('common.delete'))}
-                                </LiquidButton>
-                              }
-                            </td>
-                          }
-                        </tr>
-                      ))}
-                    </tbody>
-                  }
-                </table>
-              )}
-            </div>
-          }
-        </div>
-      )}
+      <div className="max-h-[520px] overflow-auto">
+        <DataTable
+          className="md:max-h-[520px]"
+          columns={$.columns}
+          data={$.sortedRules}
+          loading={$.loading}
+          rowKey="id"
+          stickyFirstColumn={false}
+          expandableActions={false}
+          slots={{
+            empty: () => t('admin.ops.alertRules.empty'),
+            'cell-name': ({ row }: { row: AlertRule }) => (
+              <span className="block max-w-64">
+                <span className="block truncate font-semibold" title={row.name}>{row.name}</span>
+                {row.description && (
+                  <span className="block truncate text-xs text-muted-foreground" title={row.description}>
+                    {row.description}
+                  </span>
+                )}
+                {row.updated_at && (
+                  <span className="block text-xs tabular-nums text-muted-foreground">
+                    {formatDateTime(row.updated_at)}
+                  </span>
+                )}
+              </span>
+            ),
+            'cell-metric_type': ({ row }: { row: AlertRule }) => (
+              <span className="font-mono text-xs tabular-nums">
+                {row.metric_type} {row.operator} {row.threshold}
+              </span>
+            ),
+            'cell-severity': ({ row }: { row: AlertRule }) => (
+              <LiquidBadge size="sm" variant="secondary">{row.severity}</LiquidBadge>
+            ),
+            'cell-enabled': ({ row }: { row: AlertRule }) => (
+              <LiquidBadge size="sm" variant={row.enabled ? 'success' : 'secondary'}>
+                {row.enabled ? t('common.enabled') : t('common.disabled')}
+              </LiquidBadge>
+            ),
+            'cell-actions': ({ row }: { row: AlertRule }) => (
+              <span className="inline-flex items-center gap-2">
+                <LiquidButton variant="outline" size="sm" onClick={() => openEdit(row)}>
+                  {t('common.edit')}
+                </LiquidButton>
+                <LiquidButton variant="destructive" size="sm" onClick={() => requestDelete(row)}>
+                  {t('common.delete')}
+                </LiquidButton>
+              </span>
+            ),
+          }}
+        />
+      </div>
       {
         <BaseDialog
           {...ui.props({
@@ -764,7 +582,7 @@ export default ui.view('OpsAlertRulesCard', [], [], [], (_ctx) => {
                     <LiquidButton
                       {...ui.props({
                         variant: 'outline',
-                        className: 'btn btn-secondary',
+                        className: '',
                         disabled: $.saving,
                         onClick: () => {
                           $.showEditor = false
@@ -776,7 +594,7 @@ export default ui.view('OpsAlertRulesCard', [], [], [], (_ctx) => {
                   }
                   {
                     <LiquidButton
-                      {...ui.props({ className: 'btn btn-primary', disabled: $.saving, onClick: $.save })}
+                      {...ui.props({ className: '', disabled: $.saving, onClick: $.save })}
                     >
                       {ui.text($.saving ? $.t('common.saving') : $.t('common.save'))}
                     </LiquidButton>
@@ -814,7 +632,7 @@ export default ui.view('OpsAlertRulesCard', [], [], [], (_ctx) => {
                         </label>
                       }
                       {
-                        <input
+                        <LiquidInput
                           {...ui.dom(
                             { className: 'input', type: 'text' },
                             ui.control(
@@ -840,7 +658,7 @@ export default ui.view('OpsAlertRulesCard', [], [], [], (_ctx) => {
                         </label>
                       }
                       {
-                        <input
+                        <LiquidInput
                           {...ui.dom(
                             { className: 'input', type: 'text' },
                             ui.control(
@@ -959,7 +777,7 @@ export default ui.view('OpsAlertRulesCard', [], [], [], (_ctx) => {
                         </label>
                       }
                       {
-                        <input
+                        <LiquidInput
                           {...ui.dom(
                             { className: 'input', type: 'number' },
                             ui.control(
@@ -1025,7 +843,7 @@ export default ui.view('OpsAlertRulesCard', [], [], [], (_ctx) => {
                         </label>
                       }
                       {
-                        <input
+                        <LiquidInput
                           {...ui.dom(
                             { className: 'input', type: 'number', min: '1', max: '1440' },
                             ui.control(
@@ -1051,7 +869,7 @@ export default ui.view('OpsAlertRulesCard', [], [], [], (_ctx) => {
                         </label>
                       }
                       {
-                        <input
+                        <LiquidInput
                           {...ui.dom(
                             { className: 'input', type: 'number', min: '0', max: '1440' },
                             ui.control(
@@ -1077,8 +895,8 @@ export default ui.view('OpsAlertRulesCard', [], [], [], (_ctx) => {
                         </span>
                       }
                       {
-                        <input
-                          {...ui.dom(
+                        <LiquidCheckboxField
+                          {...ui.props(
                             {
                               type: 'checkbox',
                               className: 'views-admin-ops-components-ops-alert-rules-card__field',
@@ -1106,8 +924,8 @@ export default ui.view('OpsAlertRulesCard', [], [], [], (_ctx) => {
                         </span>
                       }
                       {
-                        <input
-                          {...ui.dom(
+                        <LiquidCheckboxField
+                          {...ui.props(
                             {
                               type: 'checkbox',
                               className: 'views-admin-ops-components-ops-alert-rules-card__field',

@@ -1,4 +1,5 @@
-import { LiquidButton, LiquidEmpty } from '@/components/liquid'
+import AdminPageLayout from '@/components/layout/AdminPageLayout'
+import { LiquidButton, LiquidEmpty, LiquidInput, LiquidTextarea } from '@/components/liquid'
 import { formatDateWithOptions } from '@/utils/datetime'
 import { computed, onMounted, reactive, ref, watch } from '@/ui/state'
 import { useI18n } from '@/i18n'
@@ -394,13 +395,84 @@ export default ui.view('SupportTicketWorkspace', [], [], ['admin'], (ctx) => {
     keyOptions,
     orderOptions,
   })
-  return () => (
-    <div data-s-7553dd9d3="" className="page-stack ticket-workspace">
+  const renderFilters = () => (
+    <div data-s-7553dd9d3="" className={$.admin ? 'admin-row items-end' : 'ticket-workspace__filters'}>
+      {$.admin ? (
+        <SearchInput
+          {...ui.props({
+            'data-s-7553dd9d3': '',
+            className: 'ticket-workspace__search',
+            placeholder: $.t('tickets.searchPlaceholder'),
+            onSearch: $.applyFilters,
+            modelValue: $.filters.search,
+            onUpdateModelValue: ($next: any) => {
+              $.filters.search = $next
+            },
+          })}
+        />
+      ) : null}
       {
-        <header data-s-7553dd9d3="" className="ticket-workspace__toolbar">
+        <div data-s-7553dd9d3="" className="ticket-workspace__selects">
+          {
+            <label data-s-7553dd9d3="">
+              {<span data-s-7553dd9d3="">{ui.text($.t('tickets.category'))}</span>}
+              {
+                <Select
+                  {...ui.props({
+                    'data-s-7553dd9d3': '',
+                    'aria-label': $.t('tickets.category'),
+                    options: $.categoryOptions,
+                    onChange: $.applyFilters,
+                    modelValue: $.filters.category,
+                    onUpdateModelValue: ($next: any) => {
+                      $.filters.category = $next
+                    },
+                  })}
+                />
+              }
+            </label>
+          }
+          {
+            <label data-s-7553dd9d3="">
+              {<span data-s-7553dd9d3="">{ui.text($.t('common.status'))}</span>}
+              {
+                <Select
+                  {...ui.props({
+                    'data-s-7553dd9d3': '',
+                    'aria-label': $.t('common.status'),
+                    options: $.statusOptions,
+                    onChange: $.applyFilters,
+                    modelValue: $.filters.status,
+                    onUpdateModelValue: ($next: any) => {
+                      $.filters.status = $next
+                    },
+                  })}
+                />
+              }
+            </label>
+          }
+        </div>
+      }
+      {$.admin ? (
+        <LiquidButton
+          {...ui.props({
+            'data-s-7553dd9d3': '',
+            variant: 'outline',
+            glass: false,
+            'aria-pressed': $.filters.unread,
+            className: 'ticket-workspace__chip',
+            onClick: $.toggleUnread,
+          })}
+        >
+          {ui.text($.t('tickets.unreadOnly'))}
+        </LiquidButton>
+      ) : null}
+    </div>
+  )
+  const renderActions = () => (
+        <header data-s-7553dd9d3="" className={$.admin ? 'admin-row justify-between' : 'ticket-workspace__toolbar'}>
           {
             <div data-s-7553dd9d3="">
-              {<h1 data-s-7553dd9d3="">{ui.text($.t($.admin ? 'tickets.adminTitle' : 'tickets.title'))}</h1>}
               {$.summary ? (
                 <p data-s-7553dd9d3="">
                   {ui.text($.t('tickets.count', $.summary.total))}
@@ -460,7 +532,9 @@ export default ui.view('SupportTicketWorkspace', [], [], ['admin'], (ctx) => {
             </div>
           }
         </header>
-      }
+  )
+  const renderWorkspace = () => (
+    <>
       {!$.admin && $.summary && !$.summary.feature_enabled && $.summary.total === 0 ? (
         <div data-s-7553dd9d3="" className="ticket-workspace__notice card">
           {ui.text($.t('tickets.disabled'))}
@@ -487,80 +561,7 @@ export default ui.view('SupportTicketWorkspace', [], [], ['admin'], (ctx) => {
                 'aria-label': $.t('tickets.list'),
               })}
             >
-              {
-                <div data-s-7553dd9d3="" className="ticket-workspace__filters">
-                  {$.admin ? (
-                    <SearchInput
-                      {...ui.props({
-                        'data-s-7553dd9d3': '',
-                        className: 'ticket-workspace__search',
-                        placeholder: $.t('tickets.searchPlaceholder'),
-                        onSearch: $.applyFilters,
-                        modelValue: $.filters.search,
-                        onUpdateModelValue: ($next: any) => {
-                          $.filters.search = $next
-                        },
-                      })}
-                    />
-                  ) : null}
-                  {
-                    <div data-s-7553dd9d3="" className="ticket-workspace__selects">
-                      {
-                        <label data-s-7553dd9d3="">
-                          {<span data-s-7553dd9d3="">{ui.text($.t('tickets.category'))}</span>}
-                          {
-                            <Select
-                              {...ui.props({
-                                'data-s-7553dd9d3': '',
-                                'aria-label': $.t('tickets.category'),
-                                options: $.categoryOptions,
-                                onChange: $.applyFilters,
-                                modelValue: $.filters.category,
-                                onUpdateModelValue: ($next: any) => {
-                                  $.filters.category = $next
-                                },
-                              })}
-                            />
-                          }
-                        </label>
-                      }
-                      {
-                        <label data-s-7553dd9d3="">
-                          {<span data-s-7553dd9d3="">{ui.text($.t('common.status'))}</span>}
-                          {
-                            <Select
-                              {...ui.props({
-                                'data-s-7553dd9d3': '',
-                                'aria-label': $.t('common.status'),
-                                options: $.statusOptions,
-                                onChange: $.applyFilters,
-                                modelValue: $.filters.status,
-                                onUpdateModelValue: ($next: any) => {
-                                  $.filters.status = $next
-                                },
-                              })}
-                            />
-                          }
-                        </label>
-                      }
-                    </div>
-                  }
-                  {$.admin ? (
-                    <LiquidButton
-                      {...ui.props({
-                        'data-s-7553dd9d3': '',
-                        variant: 'outline',
-                        glass: false,
-                        'aria-pressed': $.filters.unread,
-                        className: 'ticket-workspace__chip',
-                        onClick: $.toggleUnread,
-                      })}
-                    >
-                      {ui.text($.t('tickets.unreadOnly'))}
-                    </LiquidButton>
-                  ) : null}
-                </div>
-              }
+              {!$.admin && renderFilters()}
               {$.loading && !$.tickets.length ? (
                 <div data-s-7553dd9d3="" className="ticket-workspace__empty" role="status">
                   {ui.text($.t('common.loading'))}
@@ -819,7 +820,7 @@ export default ui.view('SupportTicketWorkspace', [], [], ['admin'], (ctx) => {
                     <label data-s-7553dd9d3="">
                       {<span data-s-7553dd9d3="">{ui.text($.t('tickets.principalAmount'))}</span>}
                       {
-                        <input
+                        <LiquidInput
                           {...ui.dom(
                             {
                               'data-s-7553dd9d3': '',
@@ -849,7 +850,7 @@ export default ui.view('SupportTicketWorkspace', [], [], ['admin'], (ctx) => {
                         <LiquidButton
                           {...ui.props({
                             'data-s-7553dd9d3': '',
-                            className: 'btn btn-primary',
+                            className: '',
                             disabled: $.submitting || !$.validRefundAmount,
                             onClick: () => {
                               $.reviewRefund('APPROVE')
@@ -864,7 +865,7 @@ export default ui.view('SupportTicketWorkspace', [], [], ['admin'], (ctx) => {
                           {...ui.props({
                             'data-s-7553dd9d3': '',
                             variant: 'destructive',
-                            className: 'btn btn-danger',
+                            className: '',
                             disabled: $.submitting,
                             onClick: () => {
                               $.reviewRefund('REJECT')
@@ -879,7 +880,7 @@ export default ui.view('SupportTicketWorkspace', [], [], ['admin'], (ctx) => {
                           {...ui.props({
                             'data-s-7553dd9d3': '',
                             variant: 'outline',
-                            className: 'btn btn-secondary',
+                            className: '',
                             disabled: $.submitting,
                             onClick: () => {
                               $.reviewRefund('RETRY')
@@ -902,7 +903,7 @@ export default ui.view('SupportTicketWorkspace', [], [], ['admin'], (ctx) => {
                   })}
                 >
                   {
-                    <textarea
+                    <LiquidTextarea
                       {...ui.dom(
                         {
                           'data-s-7553dd9d3': '',
@@ -937,7 +938,7 @@ export default ui.view('SupportTicketWorkspace', [], [], ['admin'], (ctx) => {
                         <LiquidButton
                           {...ui.props({
                             'data-s-7553dd9d3': '',
-                            className: 'btn btn-primary',
+                            className: '',
                             disabled: $.submitting || !$.reply.trim(),
                             type: 'submit',
                           })}
@@ -959,7 +960,7 @@ export default ui.view('SupportTicketWorkspace', [], [], ['admin'], (ctx) => {
                           {...ui.props({
                             'data-s-7553dd9d3': '',
                             variant: 'outline',
-                            className: 'btn btn-secondary',
+                            className: '',
                             disabled: $.submitting,
                             onClick: () => {
                               $.setStatus('IN_PROGRESS')
@@ -974,7 +975,7 @@ export default ui.view('SupportTicketWorkspace', [], [], ['admin'], (ctx) => {
                           {...ui.props({
                             'data-s-7553dd9d3': '',
                             variant: 'outline',
-                            className: 'btn btn-secondary',
+                            className: '',
                             disabled: $.submitting,
                             onClick: () => {
                               $.setStatus('RESOLVED')
@@ -989,7 +990,7 @@ export default ui.view('SupportTicketWorkspace', [], [], ['admin'], (ctx) => {
                           {...ui.props({
                             'data-s-7553dd9d3': '',
                             variant: 'outline',
-                            className: 'btn btn-secondary',
+                            className: '',
                             disabled: $.submitting,
                             onClick: () => {
                               $.setStatus('CLOSED')
@@ -1007,7 +1008,7 @@ export default ui.view('SupportTicketWorkspace', [], [], ['admin'], (ctx) => {
                           {...ui.props({
                             'data-s-7553dd9d3': '',
                             variant: 'destructive',
-                            className: 'btn btn-danger',
+                            className: '',
                             disabled: $.submitting,
                             onClick: () => {
                               $.userAction('cancel')
@@ -1022,7 +1023,7 @@ export default ui.view('SupportTicketWorkspace', [], [], ['admin'], (ctx) => {
                           {...ui.props({
                             'data-s-7553dd9d3': '',
                             variant: 'outline',
-                            className: 'btn btn-secondary',
+                            className: '',
                             disabled: $.submitting,
                             onClick: () => {
                               $.userAction('close')
@@ -1036,7 +1037,7 @@ export default ui.view('SupportTicketWorkspace', [], [], ['admin'], (ctx) => {
                         <LiquidButton
                           {...ui.props({
                             'data-s-7553dd9d3': '',
-                            className: 'btn btn-primary',
+                            className: '',
                             disabled: $.submitting,
                             onClick: () => {
                               $.userAction('reopen')
@@ -1090,7 +1091,7 @@ export default ui.view('SupportTicketWorkspace', [], [], ['admin'], (ctx) => {
                       {...ui.props({
                         'data-s-7553dd9d3': '',
                         variant: 'outline',
-                        className: 'btn btn-secondary',
+                        className: '',
                         onClick: () => {
                           $.showCreate = false
                         },
@@ -1100,16 +1101,16 @@ export default ui.view('SupportTicketWorkspace', [], [], ['admin'], (ctx) => {
                     </LiquidButton>
                   }
                   {
-                    <button
-                      {...ui.dom({
+                    <LiquidButton
+                      {...ui.props({
                         'data-s-7553dd9d3': '',
-                        className: 'btn btn-primary',
+                        className: '',
                         form: 'ticket-create-form',
                         disabled: $.submitting || !$.createValid,
                       })}
                     >
                       {ui.text($.t('tickets.submit'))}
-                    </button>
+                    </LiquidButton>
                   }
                 </>
               ),
@@ -1146,7 +1147,7 @@ export default ui.view('SupportTicketWorkspace', [], [], ['admin'], (ctx) => {
                 <label data-s-7553dd9d3="">
                   {<span data-s-7553dd9d3="">{ui.text($.t('tickets.subject'))}</span>}
                   {
-                    <input
+                    <LiquidInput
                       {...ui.dom(
                         { 'data-s-7553dd9d3': '', className: 'input', maxLength: '120', required: true },
                         ui.control(
@@ -1212,7 +1213,7 @@ export default ui.view('SupportTicketWorkspace', [], [], ['admin'], (ctx) => {
                     </span>
                   }
                   {
-                    <textarea
+                    <LiquidTextarea
                       {...ui.dom(
                         {
                           'data-s-7553dd9d3': '',
@@ -1240,6 +1241,16 @@ export default ui.view('SupportTicketWorkspace', [], [], ['admin'], (ctx) => {
           }
         </BaseDialog>
       }
+    </>
+  )
+  return () => $.admin ? (
+    <AdminPageLayout table={false} className="ticket-workspace" slots={{ filters: renderFilters, actions: renderActions }}>
+      {renderWorkspace()}
+    </AdminPageLayout>
+  ) : (
+    <div data-s-7553dd9d3="" className="page-stack ticket-workspace">
+      {renderActions()}
+      {renderWorkspace()}
     </div>
   )
 })

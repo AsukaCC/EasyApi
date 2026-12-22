@@ -158,7 +158,7 @@ async fn process(g: &Gateway, req: Request, attempt: &mut Option<Attempt>) -> Re
         return Err(platform_error());
     }
     auth.finish(g).await?;
-    let permit = g
+    let permit = g.openai
         .dispatch
         .slots
         .clone()
@@ -207,7 +207,6 @@ async fn process(g: &Gateway, req: Request, attempt: &mut Option<Attempt>) -> Re
         .check(
             g,
             path,
-            "http",
             &request.model,
             crate::settings::risk_control::Body::Images(&request),
         )
@@ -335,7 +334,7 @@ async fn forward(
         };
         crate::settings::ops::system_logs::access::timings::upstream_finished(start);
         if received.is_ok() {
-            account.started(&g.ws.transient);
+            account.started(&g.openai.ws.transient);
         }
         let response = received.inspect_err(|_| observer.transport_failure(&account))?;
         if !bridge
@@ -516,7 +515,7 @@ async fn forward(
     };
     let (reply, output, usage) = if request.grok {
         let reply: Value = serde_json::from_slice(&raw).unwrap_or_default();
-        let output = ImageOutput::from_json(&reply, 0, &size, false);
+        let output = ImageOutput::from_json(&reply, 0, &size);
         if output.count == 0 {
             let error = Error::new(
                 502,
@@ -584,12 +583,12 @@ async fn forward(
                 }
             }
         } else {
-            ImageOutput::from_json(&reply, requested, &size, receipt.count_billing)
+            ImageOutput::from_json(&reply, requested, &size)
         };
         (reply, output, usage)
     };
     if account.platform == "openai" {
-        g.ws.transient
+        g.openai.ws.transient
             .report(&g.store, &account.id, true, None)
             .await;
     }

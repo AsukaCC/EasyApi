@@ -95,14 +95,8 @@ export default ui.view('PaymentResultView', [], [], [], (_ctx) => {
     return isPendingStatus(order.value?.status)
   })
 
-  function isSubscriptionOrder(value: ResolvedOrder | null): boolean {
-    return !!value && 'order_type' in value && value.order_type === 'subscription'
-  }
-
-  const backDestination = computed(() => (isSubscriptionOrder(order.value) ? '/subscriptions' : '/purchase'))
-  const backLabelKey = computed(() =>
-    isSubscriptionOrder(order.value) ? 'payment.result.backToSubscriptions' : 'payment.result.backToRecharge',
-  )
+  const backDestination = '/purchase'
+  const backLabelKey = 'payment.result.backToRecharge'
 
   const statusTitle = computed(() => {
     if (isSuccess.value) {
@@ -694,7 +688,7 @@ export default ui.view('PaymentResultView', [], [], [], (_ctx) => {
                     <LiquidButton
                       {...ui.props({
                         variant: 'outline',
-                        className: 'views-user-payment-result-view__action btn btn-secondary',
+                        className: 'views-user-payment-result-view__action',
                         onClick: () => {
                           $.router.push($.backDestination)
                         },
@@ -706,7 +700,7 @@ export default ui.view('PaymentResultView', [], [], [], (_ctx) => {
                   {
                     <LiquidButton
                       {...ui.props({
-                        className: 'views-user-payment-result-view__action btn btn-primary',
+                        className: 'views-user-payment-result-view__action',
                         onClick: () => {
                           $.router.push('/orders')
                         },

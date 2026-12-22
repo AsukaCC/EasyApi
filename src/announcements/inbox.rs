@@ -8,21 +8,16 @@ use axum::{
 use chrono::{DateTime, Utc};
 use serde_json::{Value, json};
 use sqlx::{Row, SqliteConnection, sqlite::SqliteRow};
-use std::collections::HashSet;
 
 pub(super) struct Audience {
     user: String,
-    subscriptions: HashSet<String>,
     pub(super) balance: serde_json::Number,
-    pub(super) tier: Option<(String, i64)>,
 }
 
 impl Audience {
     pub(super) async fn load(
         db: &mut SqliteConnection,
         user: String,
-        now: i64,
-        zone: chrono_tz::Tz,
     ) -> Result<Self, ItemError> {
         let wallet = sqlx::query_as::<_, crate::wallet::Balances>(
             "SELECT * FROM wallet_balances WHERE user_id=?",
@@ -34,21 +29,9 @@ impl Audience {
             .summary()
             .and_then(|v| v["available_balance"].as_number().cloned())
             .ok_or(Error::Unavailable)?;
-        let subscriptions=sqlx::query_scalar("SELECT group_id FROM user_subscriptions WHERE user_id=? AND deleted_at IS NULL AND status='active' AND expires_at_us>?")
-            .bind(&user).bind(now).fetch_all(&mut *db).await?.into_iter().collect();
-        let tier = crate::groups::current_tier(
-            db,
-            &user,
-            DateTime::from_timestamp_micros(now)
-                .ok_or(Error::Unavailable)?
-                .with_timezone(&zone),
-        )
-        .await;
         Ok(Self {
             user,
-            subscriptions,
             balance,
-            tier,
         })
     }
 
@@ -62,8 +45,6 @@ impl Audience {
         Ok(target.matches(
             &self.user,
             self.balance.as_f64().ok_or(Error::Unavailable)?,
-            &self.subscriptions,
-            self.tier.as_ref().map(|t| t.0.as_str()),
         ))
     }
 }
@@ -74,7 +55,6 @@ pub(super) async fn list(
     State(store): State<Store>,
     headers: HeaderMap,
     RawQuery(raw): RawQuery,
-    zone: chrono_tz::Tz,
 ) -> Result<Json<Value>, ItemError> {
     let params = ListParams::parse(raw.as_deref().unwrap_or(""));
     let unread = matches!(
@@ -85,7 +65,7 @@ pub(super) async fn list(
             .as_str(),
         "1" | "true" | "yes" | "y" | "on"
     );
-    let items = visible_items(&store, &headers, unread, zone).await?;
+    let items = visible_items(&store, &headers, unread).await?;
     Ok(Json(json!({"code":0,"message":"success","data":items})))
 }
 
@@ -93,7 +73,6 @@ async fn visible_items(
     store: &Store,
     headers: &HeaderMap,
     unread: bool,
-    zone: chrono_tz::Tz,
 ) -> Result<Vec<Value>, ItemError> {
     let mut tx = store.0.begin().await?;
     let owner = store.panel_owner_on(&mut tx, headers).await?;
@@ -109,7 +88,7 @@ async fn visible_items(
         .await?;
     let mut items = Vec::with_capacity(rows.len());
     if !rows.is_empty() {
-        let audience = Audience::load(&mut tx, owner, now, zone).await?;
+        let audience = Audience::load(&mut tx, owner).await?;
         for row in rows {
             if audience.visible(&row)? {
                 let mut item = json!(repo::announcement(&row)?);
@@ -128,9 +107,8 @@ pub(super) async fn mark(
     State(store): State<Store>,
     headers: HeaderMap,
     Path(raw): Path<String>,
-    zone: chrono_tz::Tz,
 ) -> Result<Json<Value>, ItemError> {
-    record_read(&store, &headers, &raw, zone).await?;
+    record_read(&store, &headers, &raw).await?;
     Ok(Json(
         json!({"code":0,"message":"success","data":{"message":"ok"}}),
     ))
@@ -140,7 +118,6 @@ async fn record_read(
     store: &Store,
     headers: &HeaderMap,
     raw: &str,
-    zone: chrono_tz::Tz,
 ) -> Result<(), ItemError> {
     let mut tx = store.0.begin_with("BEGIN IMMEDIATE").await?;
     let owner = store.panel_owner_on(&mut tx, headers).await?;
@@ -153,7 +130,7 @@ async fn record_read(
         .fetch_optional(&mut *tx)
         .await?
         .ok_or(ItemError::Missing)?;
-    let audience = Audience::load(&mut tx, owner, now, zone).await?;
+    let audience = Audience::load(&mut tx, owner).await?;
     if !audience.visible(&row)? {
         return Err(ItemError::Missing);
     }

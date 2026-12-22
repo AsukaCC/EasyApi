@@ -1,5 +1,6 @@
 mod anthropic_apikey;
 mod archive;
+mod pool_monitor;
 pub(crate) mod availability;
 mod batch_credential_field;
 mod batch_ids;
@@ -35,7 +36,6 @@ mod crs;
 mod crypto;
 pub(crate) mod dispatch;
 mod dto;
-mod duplicate;
 mod edit;
 mod export;
 mod fingerprint;
@@ -52,14 +52,12 @@ mod openai_claims;
 mod openai_image_sizes;
 mod openai_oauth;
 mod openai_quota;
-mod scheduled_tests;
 mod scheduler_outbox;
 pub(crate) mod scheduling_pool;
 pub(crate) use gemini_oauth::canonical_quota_tier;
 pub(crate) use gemini_oauth::quota_tier as gemini_quota_tier;
 pub(crate) use openai_oauth::OpenAiSessions;
 pub(crate) use openai_quota::{UsageProbeTimes, openai_usage};
-pub use scheduled_tests::run_scheduled_account_tests;
 mod grok_editor;
 mod grok_media;
 pub(crate) mod grok_quota;
@@ -87,8 +85,7 @@ pub(crate) use models::{
 mod privacy;
 mod probe_settings;
 pub(crate) mod profit_control;
-mod profit_settings;
-pub(crate) mod protection;
+mod retired_fields;
 mod proxy_change;
 mod proxy_fallback;
 mod proxy_selection;
@@ -103,9 +100,10 @@ pub(crate) mod scheduling_threshold;
 pub(crate) mod session_window;
 mod shadow;
 mod source_snapshot;
+pub(crate) use retired_fields::purge_retired_fields;
 pub(crate) mod stream_timeout;
+pub(crate) mod subscription_deadline;
 mod temp_rules;
-pub(crate) mod tls_profiles;
 pub(crate) use temp_rules::sanitize_provider_message;
 pub(crate) mod tiers;
 pub(crate) use list::linked_to_proxy;
@@ -224,11 +222,24 @@ pub(crate) fn managed_platform(platform: &str) -> bool {
 
 pub(crate) fn router(store: Store) -> Router {
     Router::new()
-        .merge(protection::router())
-        .merge(tls_profiles::router())
-        .merge(scheduled_tests::router())
         .merge(fingerprint::router())
         .route("/api/v1/admin/accounts", get(list).post(create::handle))
+        .route(
+            "/api/v1/admin/accounts/monitor",
+            get(pool_monitor::status).put(pool_monitor::configure).post(pool_monitor::inspect),
+        )
+        .route("/api/v1/admin/accounts/batch-logout", post(pool_monitor::logout))
+        .route("/api/v1/admin/accounts/{id}/archive", post(archive::single))
+        .route("/api/v1/admin/accounts/batch-archive", post(archive::batch))
+        .route("/api/v1/admin/accounts/archive", get(archive::list))
+        .route(
+            "/api/v1/admin/accounts/archive/{id}/restore",
+            post(archive::restore),
+        )
+        .route(
+            "/api/v1/admin/accounts/archive/{id}",
+            get(archive::profile).delete(archive::purge),
+        )
         .route(
             "/api/v1/admin/accounts/import/codex-session",
             post(create::codex::handle),
@@ -264,21 +275,12 @@ pub(crate) fn router(store: Store) -> Router {
             get(login_records::read),
         )
         .route(
-            "/api/v1/admin/accounts/{id}/profit-settings",
-            axum::routing::put(profit_settings::update),
-        )
-        .route(
             "/api/v1/admin/accounts/{id}/models/sync-upstream",
             post(models::sync),
         )
         .route(
             "/api/v1/admin/accounts/models/sync-upstream-preview",
             post(models::preview),
-        )
-        .route("/api/v1/admin/accounts/{id}/shadow", post(shadow::create))
-        .route(
-            "/api/v1/admin/accounts/{id}/duplicate",
-            post(duplicate::handle),
         )
         .route(
             "/api/v1/admin/accounts/{id}",

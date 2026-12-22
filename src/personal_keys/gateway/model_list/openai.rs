@@ -63,12 +63,8 @@ pub(super) fn public_manifest(ids: &[String], validator: &str) -> Result<Respons
     ))
 }
 
-fn no_accounts(pinned: bool) -> Response {
-    let message = if pinned {
-        "No available pinned OpenAI accounts"
-    } else {
-        "No available OpenAI accounts"
-    };
+fn no_accounts() -> Response {
+    let message = "No available OpenAI accounts";
     (
         StatusCode::SERVICE_UNAVAILABLE,
         Json(json!({"error":{"type":"upstream_error","message":message}})),
@@ -89,7 +85,7 @@ pub(super) async fn response(
     routed: bool,
     version: &str,
 ) -> Result<Response> {
-    let prepared = prepare(g, &mut auth, group, validator, routed, version).await;
+    let prepared = prepare(g, &mut auth, group, validator, routed).await;
     auth.finish(g).await?;
     match prepared? {
         Prepared::Local(resp) => Ok(resp),
@@ -103,7 +99,6 @@ async fn prepare(
     group: &Group,
     validator: &str,
     routed: bool,
-    version: &str,
 ) -> Result<Prepared> {
     let members = codex_catalog::members(&mut auth.tx, &g.store.1, &group.id, &group.platform)
         .await
@@ -151,50 +146,12 @@ async fn prepare(
             validator,
         )));
     }
-    let pinned: Value = serde_json::from_str(group.pinned.as_deref().ok_or_else(incomplete)?)?;
-    let scheduler_available = members.iter().any(|m| m.visible);
-    let mut fixed = None;
-    if pinned["enabled"] == true
-        && pinned["account_ids"]
-            .as_array()
-            .is_some_and(|ids| !ids.is_empty())
-    {
-        let mut projections = [json!({"id":group.id,"codex_models_manifest_config":pinned})];
-        crate::groups::routing_ids::resolve(&mut auth.tx, &mut projections).await?;
-        let cfg = &projections[0]["codex_models_manifest_config"];
-        let ids: Vec<String> = serde_json::from_value(cfg["account_ids"].clone())?;
-        let mut eligible: BTreeMap<_, _> = members
-            .into_iter()
-            .filter(|m| m.pin_eligible)
-            .map(|m| (m.id.clone(), m))
-            .collect();
-        let mut requests = Vec::new();
-        for id in super::unique(ids) {
-            let Some(member) = eligible.remove(&id) else {
-                continue;
-            };
-            let request = codex_catalog::manifest_request(&mut auth.tx, &g.store, &id, version)
-                .await
-                .map_err(|_| Error::storage())?;
-            requests.push((member, request));
-        }
-        if requests.is_empty() && cfg["fallback_to_scheduler"] != true {
-            return Ok(Prepared::Local(no_accounts(true)));
-        }
-        if !requests.is_empty() {
-            fixed = Some(remote::Pinned {
-                requests,
-                fallback: cfg["fallback_to_scheduler"] == true,
-            });
-        }
-    }
-    if fixed.is_none() && !scheduler_available {
-        return Ok(Prepared::Local(no_accounts(false)));
+    if !members.iter().any(|member| member.visible) {
+        return Ok(Prepared::Local(no_accounts()));
     }
     let forwarding =
         serde_json::from_str(group.model_forwarding.as_deref().ok_or_else(incomplete)?)?;
     Ok(Prepared::Remote(remote::Plan {
-        fixed,
         selected,
         forwarding,
     }))
@@ -210,7 +167,6 @@ mod tests {
             platform: "openai".into(),
             openai_official: true,
             grok_official: None,
-            pin_eligible: true,
             visible,
             api_key: true,
             raw_chat: false,

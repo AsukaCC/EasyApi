@@ -1,4 +1,4 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidInput } from '@/components/liquid'
 import { onBeforeUnmount, onMounted, ref } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import { mcpAPI, type MCPGrant } from '@/api/mcp'
@@ -172,7 +172,7 @@ export default ui.view('MCPView', [], [], [], (_ctx) => {
                   {
                     <div className="flex flex-col gap-2 sm:flex-row">
                       {
-                        <input
+                        <LiquidInput
                           {...ui.dom({
                             id: 'mcp-endpoint',
                             value: $.endpoint,
@@ -187,7 +187,7 @@ export default ui.view('MCPView', [], [], [], (_ctx) => {
                           {...ui.props({
                             variant: 'outline',
                             'data-testid': 'copy-endpoint',
-                            className: 'btn btn-secondary shrink-0',
+                            className: 'shrink-0',
                             type: 'button',
                             disabled: !$.endpoint || $.connectionLoading,
                             onClick: () => {
@@ -213,7 +213,7 @@ export default ui.view('MCPView', [], [], [], (_ctx) => {
                             variant: 'outline',
                             size: 'sm',
                             'data-testid': 'retry-connection',
-                            className: 'btn btn-secondary btn-sm',
+                            className: '',
                             type: 'button',
                             disabled: $.connectionLoading,
                             onClick: $.loadConnection,
@@ -267,7 +267,7 @@ export default ui.view('MCPView', [], [], [], (_ctx) => {
                         variant: 'outline',
                         'data-testid': 'refresh-grants',
                         type: 'button',
-                        className: 'btn btn-secondary',
+                        className: '',
                         disabled: $.loading || $.revoking,
                         onClick: $.loadGrants,
                       })}
@@ -392,7 +392,7 @@ export default ui.view('MCPView', [], [], [], (_ctx) => {
                                 size: 'sm',
                                 type: 'button',
                                 className:
-                                  'btn btn-ghost btn-sm shrink-0 text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/20',
+                                  'shrink-0 text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-950/20',
                                 'aria-label': `${$.t('mcp.revoke')} ${grant.client_name}`,
                                 onClick: () => {
                                   $.revokeTarget = grant
@@ -429,7 +429,7 @@ export default ui.view('MCPView', [], [], [], (_ctx) => {
                       {...ui.props({
                         variant: 'outline',
                         type: 'button',
-                        className: 'btn btn-secondary',
+                        className: '',
                         disabled: $.revoking,
                         onClick: $.closeRevoke,
                       })}
@@ -443,7 +443,7 @@ export default ui.view('MCPView', [], [], [], (_ctx) => {
                         variant: 'destructive',
                         'data-testid': 'confirm-revoke',
                         type: 'button',
-                        className: 'btn btn-danger',
+                        className: '',
                         disabled: $.revoking || $.loading,
                         onClick: $.revokeGrant,
                       })}

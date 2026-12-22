@@ -1018,19 +1018,13 @@ def verify_candidate(docker, invoke, sql, target, source, env, seed, passwords,
     assert invoke(0,*check,settings=fallback_env)['creation_defaults_audit']==dict(balance_origin='pg',subscriptions=0,creation_enabled=True)
     payment_config.put(sql,{'default_balance':'invalid'})
     proof.write_text(json.dumps(dict(source_id=source,user_balance='2.12345678')))
-    payment_config.put(sql, {'usage_guide_enabled':'false','usage_guide_content_md':''})
     rate_key='panel_rate_limit_settings'
     payment_config.put(sql,{rate_key:''})
     sql("UPDATE settings SET value=repeat('x',1048577) WHERE key='panel_rate_limit_settings'")
     assert 'panel rate limit setting exceeds' in invoke(1,'build-candidate',target,source,off,'--include-admins',settings=fallback_env)
     assert not off.exists()
     sql("DELETE FROM settings WHERE key='panel_rate_limit_settings'")
-    sql("UPDATE settings SET value=repeat('a',1048577) WHERE key='usage_guide_content_md'")
-    assert 'usage guide exceeds 1 MiB' in invoke(1,'build-candidate',target,source,off,'--include-admins',settings=fallback_env)
-    assert not off.exists()
-    sql("UPDATE settings SET value=repeat('a',1048576) WHERE key='usage_guide_content_md'")
     invoke(0,*check,settings=fallback_env)
-    payment_config.put(sql, {'usage_guide_content_md':''})
     payment_config.put(sql, {'balance_low_notify_enabled':'TRUE','balance_low_notify_threshold':'-1','balance_low_notify_recharge_url':''})
     sql("UPDATE settings SET value=repeat('a',1048577) WHERE key='balance_low_notify_recharge_url'")
     assert 'balance notice setting exceeds' in invoke(1,'build-candidate',target,source,off,'--include-admins',settings=fallback_env)
@@ -1055,7 +1049,6 @@ def verify_candidate(docker, invoke, sql, target, source, env, seed, passwords,
     with sqlite3.connect((off/'data/easyapi.sqlite').as_uri()+'?mode=ro',uri=True) as db:
         assert db.execute("SELECT panel_rate_limit_settings FROM panel_settings").fetchone()==(None,)
         assert db.execute("SELECT totp_enabled,step_up_enabled FROM panel_settings").fetchone()==(0,1)
-        assert db.execute("SELECT usage_guide_enabled,usage_guide_content_md,guide_updated_at IS NOT NULL FROM panel_settings").fetchone()==(0,'',1)
         assert db.execute("SELECT balance_low_notify_enabled,balance_low_notify_threshold,balance_low_notify_recharge_url FROM panel_settings").fetchone()==(0,'-1','')
         assert db.execute("SELECT oidc_connect_enabled,oidc_connect_provider_name FROM panel_settings").fetchone()==(0,'')
         off_enabled,off_emails = db.execute("SELECT account_quota_notify_enabled,account_quota_notify_emails FROM panel_settings").fetchone()
@@ -1099,7 +1092,6 @@ def verify_candidate(docker, invoke, sql, target, source, env, seed, passwords,
         'dingtalk_connect_sync_display_name': 'true',
     })
     payment_config.put(sql,{'oidc_connect_enabled':'true','oidc_connect_provider_name':'  Example Identity  '})
-    payment_config.put(sql, {'usage_guide_enabled':'true','usage_guide_content_md':'# Migrated guide\n\nOriginal Markdown.'})
     # Migration 240 hides tickets on fresh installations. This scenario explicitly publishes them.
     payment_config.put(sql, {'support_tickets_enabled':'true','support_tickets_user_visible':'true','support_ticket_account_enabled':' off ','support_ticket_refund_enabled':'1'})
     ticket_id = sql(f"INSERT INTO support_tickets(user_id,category,title,status,origin,refund_decision,last_admin_activity_at) VALUES('{ordinary_id}','ACCOUNT','Synthetic history','PENDING_USER','USER','NONE','2025-05-14T07:16:17Z') RETURNING id")
@@ -1108,7 +1100,6 @@ def verify_candidate(docker, invoke, sql, target, source, env, seed, passwords,
     rate_settings=dict(enabled=False,user_rpm=73,heavy_rpm=9,exempt_admin=False,public_ip_rpm=17)
     source_rate=json.dumps(rate_settings,indent=2)
     payment_config.put(sql,{rate_key:source_rate})
-    sql("UPDATE settings SET updated_at='2025-05-14 15:16:17.543210+08' WHERE key='usage_guide_content_md'")
     source_frontend = sql("SELECT value FROM settings WHERE key='frontend_url'")
     avatar_fields = 'storage_provider,storage_key,url,content_type,byte_size,sha256'
     sql(f"""INSERT INTO user_avatars(user_id,{avatar_fields},created_at,updated_at) VALUES
@@ -1326,7 +1317,6 @@ def verify_candidate(docker, invoke, sql, target, source, env, seed, passwords,
         avatars = db.execute(f'SELECT source_id,user_id,{avatar_fields},created_at,updated_at FROM user_avatars ORDER BY source_id').fetchall()
         assert [list(row) for row in avatars] == source_avatars
         assert db.execute('SELECT '+','.join(notice_keys)+' FROM panel_settings WHERE singleton=1').fetchone() == (notice_source[0]=='true', *notice_source[1:])
-        assert db.execute('SELECT usage_guide_enabled,usage_guide_content_md,guide_updated_at FROM panel_settings WHERE singleton=1').fetchone() == (1,'# Migrated guide\n\nOriginal Markdown.','2025-05-14T07:16:17Z')
         assert db.execute('SELECT support_tickets_enabled,support_tickets_user_visible,support_ticket_account_enabled,support_ticket_refund_enabled FROM panel_settings WHERE singleton=1').fetchone() == (1,1,0,1)
         assert db.execute("SELECT t.user_id,t.admin_activity_us=r.read_us FROM support_tickets t JOIN support_ticket_reads r ON r.ticket_id=t.id WHERE t.id=? AND r.reader_id=?", (ticket_id,ordinary_id)).fetchone() == (ordinary_id,1)
         assert db.execute("SELECT document->>'body',document->>'author_id' FROM support_ticket_messages WHERE ticket_id=?", (ticket_id,)).fetchone() == ('Synthetic question',ordinary_id)
@@ -1769,10 +1759,10 @@ def verify_candidate(docker, invoke, sql, target, source, env, seed, passwords,
         admin=call(login+'/2fa',200,{'temp_token':prompt['temp_token'],'totp_code':code})['data']['access_token']
         route='/api/v1/admin/compliance'
         status=call(route,200,token=admin)['data']
-        assert status['required'] is fresh
+        assert not status['required']
         if fresh:
             assert 'acknowledgement' not in status
-            assert call('/api/v1/admin/payment/orders',423,token=admin)['code']=='ADMIN_COMPLIANCE_ACK_REQUIRED'
+            call('/api/v1/admin/payment/orders',200,token=admin)
             assert call(route+'/accept',400,{'phrase':'wrong'},admin)['reason']=='ADMIN_COMPLIANCE_INVALID_PHRASE'
             if ui:
                 name,width=ui
@@ -1780,8 +1770,8 @@ def verify_candidate(docker, invoke, sql, target, source, env, seed, passwords,
                 who=call('/api/v1/auth/me',200,token=admin)['data']
                 subprocess.run(['node',root/'scripts/check-admin-compliance.cjs'],text=True,check=True,timeout=60,
                     input=json.dumps(dict(base=base,token=admin,user={k:who[k] for k in ('id','email','role')},width=width)))
-            else:
-                call(route+'/accept',200,{'phrase':status['ack_phrase_en'],'language':'en'},admin)
+            # Exercise historical receipt restoration independently of console access.
+            call(route+'/accept',200,{'phrase':status['ack_phrase_en'],'language':'en'},admin)
         receipt=call(route,200,token=admin)['data']['acknowledgement']
         assert receipt['admin_user_id']==admin_id and receipt['version']==status['version']
         return admin,step
@@ -1869,7 +1859,6 @@ def verify_candidate(docker, invoke, sql, target, source, env, seed, passwords,
         call(login,401,{'email':'reused@example.test','password':passwords['archived']})
         call(login,403,{'email':'disabled@example.test','password':passwords['disabled']})
         normal=call(login,200,{'email':'normal@example.test','password':passwords['normal']})['data']['access_token']
-        assert call('/api/v1/usage-guide',200,token=normal)['data']=={'content_md':'# Migrated guide\n\nOriginal Markdown.','updated_at':'2025-05-14T07:16:17Z'}
         admin,step=admin_login(call,barrier,fresh=fresh)
         balance_path = '/api/v1/admin/users/'+ordinary_id+'/balance'
         history_path = balance_path+'-history'
@@ -2562,7 +2551,7 @@ def verify_candidate(docker, invoke, sql, target, source, env, seed, passwords,
         filt=call('/api/v1/admin/subscriptions/pending?'+urlencode({'user_id':ordinary_id,'platform':pending_rows[0]['platform'].upper()}),200,token=admin_token)['data']
         assert [r['id'] for r in filt]==[r['id'] for r in pending_rows if r['user_id']==ordinary_id and r['status']=='PENDING']
         assert call(ack_path,200,token=admin_token)['data']['acknowledgement']==receipt_before
-        print('PASS: candidate rebuild requires its own acknowledgement; backup restore kept original receipt, not old session',flush=True)
+        print('PASS: candidate access without acknowledgement and restoration of an explicit receipt',flush=True)
         verify_redeem(call,admin_token,normal_token)
         assert order_fixture.verify(call,admin_token,normal_token,orders)==first_orders
         assert cfg==payment_config.verify(call,admin_token,True)

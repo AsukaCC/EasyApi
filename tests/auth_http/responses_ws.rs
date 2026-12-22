@@ -134,7 +134,7 @@ async fn realtime_counts_only_established_upstreams_and_releases_on_revocation()
         None,
         "0.000001",
         false,
-        easyapi::OpenAiWsConfig::new(true, 1, Some(&origin)).unwrap(),
+        easyapi::OpenAiWsConfig::from_deployment(true, Some(&origin)).unwrap(),
     )
     .unwrap();
     let admin = login(&app, "a").await;
@@ -194,7 +194,7 @@ async fn realtime_counts_only_established_upstreams_and_releases_on_revocation()
         )
         .await;
         assert_eq!(status, 200);
-        assert_eq!(v["data"]["ws_pool_max_connections"], 1);
+        assert_eq!(v["data"]["ws_pool_max_connections"], 0);
         v["data"]["ws_pool_connections"].as_i64().unwrap()
     };
     let (started, accepted) = oneshot::channel();
@@ -377,19 +377,7 @@ async fn realtime_counts_only_established_upstreams_and_releases_on_revocation()
         .await
         .unwrap();
     let idle = socket(&url, key).await;
-    let mut pool_full = socket(&url, key).await;
-    pool_full.send(warmup()).await.unwrap();
-    let Some(Ok(Message::Close(Some(close)))) = timeout(Duration::from_secs(3), pool_full.next())
-        .await
-        .unwrap()
-    else {
-        panic!("missing global pool capacity close");
-    };
-    assert_eq!(u16::from(close.code), 1013);
-    assert_eq!(
-        close.reason,
-        "upstream websocket is busy, please retry later"
-    );
+    assert_eq!(metrics().await, 1);
     drop(idle);
     assert_eq!(account_load().await, 0);
     assert_eq!(metrics().await, 1);

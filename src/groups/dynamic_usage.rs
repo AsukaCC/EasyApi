@@ -30,27 +30,20 @@ pub(super) async fn read(
 }
 
 async fn summaries(db: &mut SqliteConnection, id: &str, now: DateTime<Utc>) -> Result<Vec<Value>> {
-    let (config,native):(String,bool)=sqlx::query_as("SELECT g.config,i.native_dispatch FROM managed_groups g CROSS JOIN installation i WHERE g.id=? AND g.deleted_at IS NULL")
+    let config: String = sqlx::query_scalar("SELECT config FROM managed_groups WHERE id=? AND deleted_at IS NULL")
         .bind(id).fetch_optional(db).await?.ok_or(Error::GroupNotFound)?;
     let config: Config = serde_json::from_str(&config)?;
     config
         .dynamic_rate_rules
         .iter()
-        .map(|rule| {
-            if !native && rule.levels.is_none() {
-                return Err(Error::Data);
-            }
-            summary(rule, now)
-        })
+        .map(|rule| summary(rule, now))
         .collect()
 }
 
 fn summary(rule: &Discount, now: DateTime<Utc>) -> Result<Value> {
     let window = rule.window();
     let status = match window {
-        _ if rule.uses_daily_window() || rule.levels.as_ref().is_some_and(|v| !v.is_empty()) => {
-            "legacy"
-        }
+        _ if rule.uses_daily_window() => "legacy",
         None => "invalid",
         Some((s, _)) if now < s => "not_started",
         Some((_, e)) if now < e => "active",

@@ -1,6 +1,5 @@
 use super::{archive::open_copy, receipt_table::ReceiptTable, stage::Stage};
 use anyhow::{Result, ensure};
-use futures_util::TryStreamExt;
 use sqlx::{Connection, PgConnection};
 use std::path::Path;
 
@@ -99,33 +98,6 @@ impl Stage {
             &serde_json::to_vec(&[days, settings, accounts, deleted])?,
         )?;
         CREATION.collect(pg, self, accounts).await?;
-        // Only strings a pinned-version copy request can actually look up.
-        let duplicates = "SELECT id::text,extra->>'duplicate_operation_id' FROM public.accounts
-             WHERE deleted_at IS NULL AND jsonb_typeof(extra->'duplicate_operation_id')='string'
-             AND extra->>'duplicate_operation_id' ~ '^[0-9a-f]{64}$'";
-        // The encrypted spool is sequential. Emit the count before the rows
-        // from the same read-only snapshot, without buffering the accounts.
-        let expected: i64 =
-            sqlx::query_scalar(&format!("SELECT count(*) FROM ({duplicates}) AS copies"))
-                .fetch_one(&mut *pg)
-                .await?;
-        self.write_frame("account-duplicate-count", &serde_json::to_vec(&expected)?)?;
-        let ordered = format!("{duplicates} ORDER BY id");
-        let mut rows = sqlx::query_as::<_, (String, String)>(&ordered).fetch(&mut *pg);
-        let mut copies = 0_i64;
-        while let Some(row) = rows.try_next().await? {
-            self.write_frame(
-                &format!("account-duplicate:{copies}"),
-                &serde_json::to_vec(&row)?,
-            )?;
-            copies += 1;
-        }
-        drop(rows);
-        ensure!(
-            copies == expected,
-            "account duplicate source count mismatch"
-        );
-
         DAYS.collect_ordered(pg, self, days, "account_id,bucket_date")
             .await?;
         SETTINGS
@@ -144,31 +116,6 @@ impl Stage {
             .install_into(&mut tx, self, accounts, "account_metadata")
             .await?;
         sqlx::query("INSERT INTO legacy_account_creation_times(account_id,created_us) SELECT account_id,created_us FROM account_metadata").execute(&mut *tx).await?;
-        let copies: i64 = serde_json::from_slice(&self.read_frame("account-duplicate-count")?)?;
-        for i in 0..copies {
-            let row: (String, String) =
-                serde_json::from_slice(&self.read_frame(&format!("account-duplicate:{i}"))?)?;
-            let saved: (String, String) = sqlx::query_as(
-                "INSERT INTO legacy_account_duplicates(account_id,operation_id) VALUES(?,?) RETURNING account_id,operation_id",
-            ).bind(&row.0).bind(&row.1).fetch_one(&mut *tx).await?;
-            ensure!(
-                saved == row,
-                "account duplicate operation readback mismatch"
-            );
-        }
-        let inventory = sqlx::query(
-            "INSERT INTO legacy_account_duplicate_manifest(singleton,source_id,copies)
-            SELECT 1,?,? WHERE (SELECT count(*) FROM legacy_account_duplicates)=?",
-        )
-        .bind(&self.source)
-        .bind(copies)
-        .bind(copies)
-        .execute(&mut *tx)
-        .await?;
-        ensure!(
-            inventory.rows_affected() == 1,
-            "account duplicate inventory mismatch"
-        );
         let kinds = sqlx::query(
             "INSERT INTO legacy_account_kinds(account_id,platform,account_type,parent_account_id,updated_us)
              SELECT account_id,platform,account_type,parent_account_id,updated_us FROM account_metadata",

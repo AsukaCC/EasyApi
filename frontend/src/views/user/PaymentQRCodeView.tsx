@@ -1,4 +1,4 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, buttonVariants } from '@/components/liquid'
 import { ref, computed, onMounted, onUnmounted, watch, nextTick } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import { useRoute, useRouter } from '@/router/navigation'
@@ -238,7 +238,7 @@ export default ui.view('PaymentQRCodeView', [], [], [], (ctx) => {
               {
                 <LiquidButton
                   {...ui.props({
-                    className: 'views-user-payment-qrcode-view__action btn btn-primary',
+                    className: 'views-user-payment-qrcode-view__action',
                     onClick: () => {
                       $.router.push('/purchase')
                     },
@@ -269,7 +269,7 @@ export default ui.view('PaymentQRCodeView', [], [], [], (ctx) => {
                 href: $.payUrl,
                 target: '_blank',
                 rel: 'noopener noreferrer',
-                className: 'views-user-payment-qrcode-view__link btn btn-primary',
+                className: buttonVariants({ variant: 'default', className: 'views-user-payment-qrcode-view__link' }),
               })}
             >
               {ui.text($.t('payment.qr.openPayWindow'))}
@@ -279,7 +279,7 @@ export default ui.view('PaymentQRCodeView', [], [], [], (ctx) => {
             <LiquidButton
               {...ui.props({
                 variant: 'outline',
-                className: 'views-user-payment-qrcode-view__action-2 btn btn-secondary',
+                className: 'views-user-payment-qrcode-view__action-2',
                 disabled: $.cancelling,
                 onClick: $.handleCancel,
               })}

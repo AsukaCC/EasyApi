@@ -973,6 +973,7 @@ dependencies = [
  "flate2",
  "form_urlencoded",
  "futures-util",
+ "gateway-core",
  "getrandom 0.3.4",
  "gjson",
  "h2",
@@ -1425,6 +1426,18 @@ dependencies = [
  "memchr",
  "pin-project-lite",
  "slab",
+]
+
+[[package]]
+name = "gateway-core"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "chrono-tz",
+ "rand 0.8.8",
+ "serde",
+ "tokio",
 ]
 
 [[package]]

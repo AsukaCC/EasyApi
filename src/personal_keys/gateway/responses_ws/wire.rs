@@ -142,14 +142,14 @@ fn warmup(text: &str) -> Result<paid::Turn> {
     ))
 }
 fn parse_frame(g: &Gateway, frame: &str, session_input: bool) -> Result<paid::Turn> {
-    if g.ws.config.enabled
+    if g.openai.ws.config.enabled
         && let Ok(w) = warmup(frame)
     {
         return Ok(w);
     }
-    if g.ws.config.paid {
+    if g.openai.ws.config.paid {
         let turn = paid::Turn::parse(frame, session_input)?;
-        if turn.is_warmup() && !g.ws.config.enabled {
+        if turn.is_warmup() && !g.openai.ws.config.enabled {
             return Err(invalid());
         }
         return Ok(turn);
@@ -275,7 +275,7 @@ async fn connect(
     previous: FirstResponse<'_>,
     http_bridge: bool,
 ) -> Result<Live> {
-    let semantic_ttft = if g.ws.config.paid {
+    let semantic_ttft = if g.openai.ws.config.paid {
         crate::settings::read_semantic_ttft(&g.store).await?
     } else {
         false
@@ -284,7 +284,10 @@ async fn connect(
     let limits = &g.store.8.openai_ws;
     let dial_new = || async {
         timeout(
-            Duration::from_secs(limits.dial_timeout_seconds),
+            match account.upstream_settings.dial_timeout_ms {
+                0 => Duration::from_secs(limits.dial_timeout_seconds),
+                ms => Duration::from_millis(ms),
+            },
             dial(g, account, true),
         )
         .await
@@ -306,10 +309,7 @@ async fn connect(
         }
     } else {
         let acquire = async {
-            let acquire = |head| {
-                g.ws.connections
-                    .acquire(&route, ingress, head, limits, g.ws.capacity)
-            };
+            let acquire = |head| g.openai.ws.connections.acquire(&route, ingress, head, limits);
             let (mut slot, remote) = match acquire(continuation).await {
                 Err(e)
                     if previous.movable
@@ -387,9 +387,13 @@ pub(super) async fn dial(
             .await
             .ok_or_else(upstream)?
     } else {
-        let transport =
-            g.dispatch
-                .account_client(&account.id, account.proxy.as_ref(), url, addresses, None)?;
+        let transport = g.openai.dispatch.account_client(
+            &account.id,
+            account.proxy.as_ref(),
+            url,
+            addresses,
+            None,
+        )?;
         transport
             .send(&g.store, transport.client.get(url.clone()).headers(headers))
             .await
@@ -431,7 +435,7 @@ pub(super) async fn dial(
         return Err(upstream());
     }
     let stream = response.upgrade().await.map_err(|_| upstream())?;
-    let bound = if g.ws.config.paid {
+    let bound = if g.openai.ws.config.paid {
         16 * 1024 * 1024
     } else {
         LIMIT
@@ -619,7 +623,7 @@ impl TurnAdmission<'_> {
                     admission,
                     pricing,
                     conn.native.is_none()
-                        || self.gateway.ws.config.paid
+                        || self.gateway.openai.ws.config.paid
                             && conn.route.account.ws_mode == WsMode::Passthrough,
                 )
                 .await?;
@@ -667,7 +671,7 @@ impl TurnAdmission<'_> {
             super::super::profit::record_veto(&mut pricing.vetoes, id.clone())
                 .map_err(|_| Error::new(503, "channel_no_account", "no available account"))?;
             auth.tx.rollback().await?;
-            // Release the original account and global pool slots before redialing.
+            // Release the original account slot before redialing.
             drop(live.take());
             drop(account_slot);
             account_slot = self.account_slot(&mut fresh.account).await?;
@@ -831,9 +835,6 @@ async fn exchange(
     if let Some(tier) = tier {
         req["service_tier"] = tier;
     }
-    if let Some(mode) = live.route.account.request_integrity {
-        super::integrity::fields(mode, original, req.as_object().expect("warmup object"))?;
-    }
     let write = Duration::from_secs(limits.write_timeout_seconds);
     let read = Duration::from_secs(limits.read_timeout_seconds);
     let remote = &mut live.native.as_mut().ok_or_else(unavailable)?.remote;
@@ -919,13 +920,13 @@ impl SessionControl<'_> {
         let command = if body.get("type").and_then(Value::as_str) == Some("session.update") {
             None
         } else {
-            if !g.ws.config.paid {
+            if !g.openai.ws.config.paid {
                 return Err(invalid());
             }
             Some(self.conversation.command(&body)?)
         };
         let requested_model = if command.is_none() {
-            super::passthrough::session_model(&body, g.ws.config.paid)?
+            super::passthrough::session_model(&body, g.openai.ws.config.paid)?
         } else {
             None
         };
@@ -974,7 +975,6 @@ impl SessionControl<'_> {
                 .check(
                     g,
                     "/v1/responses",
-                    "subsequent_turn",
                     &model,
                     crate::settings::risk_control::Body::Responses(&input),
                 )
@@ -1086,12 +1086,10 @@ pub(super) async fn serve(
             manual_audio: false,
             conversation: Default::default(),
         };
-        use super::super::recovery::{Action, Budget};
-        let mut budget = Budget::default();
+        use gateway_core::engine::{Action, Execution, Failure};
+        let mut execution = Execution::default();
         let mut key_slot = None;
         let mut retry_frame = None;
-        let mut failed_accounts = Vec::new();
-        let mut last_status = None;
         loop {
             if retry_frame.is_none() {
                 drop(key_slot.take());
@@ -1110,12 +1108,10 @@ pub(super) async fn serve(
                 else {
                     break;
                 };
-                budget = Budget::default();
-                session.admission.frozen_groups = None;
+                execution = Execution::default();
+                session.admission.route_snapshot = None;
                 session.admission.retry_account = None;
                 session.admission.wait_deadline = None;
-                failed_accounts.clear();
-                last_status = None;
                 (
                     frame,
                     std::time::Instant::now(),
@@ -1180,6 +1176,9 @@ pub(super) async fn serve(
             {
                 return Err(super::limit());
             }
+            if rejected_claim.is_none() && session.admission.route_snapshot.is_none() {
+                session.admission.principal.refresh_groups(&auth.row);
+            }
             let mut principal = super::super::ingress::ModerationPrincipal::from(&auth.row);
             let remaining = auth.remaining_user_capacity().await?;
             let allows_images = auth.row.allows_images;
@@ -1221,11 +1220,6 @@ pub(super) async fn serve(
                         .check(
                             &g,
                             "/v1/responses",
-                            if live.is_none() {
-                                "first_turn"
-                            } else {
-                                "subsequent_turn"
-                            },
                             model,
                             crate::settings::risk_control::Body::Responses(
                                 audit.as_ref().unwrap_or(&body),
@@ -1340,7 +1334,7 @@ pub(super) async fn serve(
                 .flatten();
             let head = first_id
                 .as_deref()
-                .and_then(|id| g.ws.connections.continuation(&ingress, id));
+                .and_then(|id| g.openai.ws.connections.continuation(&ingress, id));
             if first_id.is_some() && head.is_none() {
                 return Err(missing_connection());
             }
@@ -1385,7 +1379,7 @@ pub(super) async fn serve(
                 let Some(threshold) = g.store.8.openai_ws.auto_bridge_threshold() else {
                     return Ok(false);
                 };
-                if !g.ws.config.paid || route.account.platform != "openai" {
+                if !g.openai.ws.config.paid || route.account.platform != "openai" {
                     return Ok(false);
                 }
                 let clean = normalized_tools(route)?;
@@ -1421,7 +1415,7 @@ pub(super) async fn serve(
                 ingress: &ingress,
                 first_response: previous,
                 previous: rejected_claim.as_deref(),
-                failed_accounts: &failed_accounts,
+                failed_accounts: execution.excluded(),
                 before_dial: None,
                 explicit_image: super::image_intent::explicit(source),
                 hosted_image: super::image_intent::hosted(source).is_some(),
@@ -1429,7 +1423,7 @@ pub(super) async fn serve(
             };
             let established_metered = live.as_ref().is_some_and(|conn| {
                 conn.native.is_none()
-                    || g.ws.config.paid && conn.route.account.ws_mode == WsMode::Passthrough
+                    || g.openai.ws.config.paid && conn.route.account.ws_mode == WsMode::Passthrough
             });
             let (mut selection, mut auth) = turn_admission
                 .route(
@@ -1444,7 +1438,7 @@ pub(super) async fn serve(
                 && turn.empty_warmup
                 && rejected_claim.is_none()
                 && (use_bridge(&selection)?
-                    || g.ws.config.paid && selection.account.ws_mode == WsMode::Passthrough)
+                    || g.openai.ws.config.paid && selection.account.ws_mode == WsMode::Passthrough)
             {
                 // The bridge may generate output for a warmup, and the direct relay
                 // observes actual terminal usage. Both need a price before dispatch.
@@ -1463,7 +1457,7 @@ pub(super) async fn serve(
             };
             let metered = !turn.empty_warmup
                 || bridge
-                || g.ws.config.paid && selection.account.ws_mode == WsMode::Passthrough;
+                || g.openai.ws.config.paid && selection.account.ws_mode == WsMode::Passthrough;
             if metered && diagnostic.is_none() {
                 diagnostic = Some(Attempt::responses(&auth.row, peer, &model));
             }
@@ -1527,7 +1521,7 @@ pub(super) async fn serve(
                 None => {
                     let Some(conn) = while_connected(
                         &mut input,
-                        g.ws.config.paid
+                        g.openai.ws.config.paid
                             && !bridge
                             && selection.account.ws_mode == WsMode::Passthrough,
                         connect(&g, selection, &ingress, previous, bridge),
@@ -1542,7 +1536,7 @@ pub(super) async fn serve(
             let (admitted, _account_slot) = if recheck {
                 let Some((auth, slot)) = while_connected(
                     &mut input,
-                    g.ws.config.paid
+                    g.openai.ws.config.paid
                         && live.as_ref().is_some_and(|conn| {
                             conn.native.is_some()
                                 && conn.route.account.ws_mode == WsMode::Passthrough
@@ -1571,7 +1565,7 @@ pub(super) async fn serve(
             }
             if !turn.empty_warmup
                 || conn.native.is_none()
-                || g.ws.config.paid && conn.route.account.ws_mode == WsMode::Passthrough
+                || g.openai.ws.config.paid && conn.route.account.ws_mode == WsMode::Passthrough
             {
                 let mut auth = admitted.expect("paid turn admitted");
                 let fresh = &conn.route;
@@ -1615,15 +1609,11 @@ pub(super) async fn serve(
                             fresh.account.platform == "grok",
                         )
                     });
-                    if let Some(known) = g.ws.history.known(session, g.store.8.session_ttl()) {
+                    if let Some(known) = g.openai.ws.history.known(session, g.store.8.session_ttl())
+                    {
                         conn.replay.strip_encrypted(&mut turn, &known)?;
                     }
                 }
-                if let Some(mode) = fresh.account.request_integrity {
-                    super::integrity::fields(mode, &body, &turn.payload(&fresh.account.model))?;
-                }
-                // Check the account's transformations against the client's fields
-                // before detaching the history ID for this new conversation.
                 if rebuilt {
                     turn.previous_response_id = None;
                 }
@@ -1643,10 +1633,12 @@ pub(super) async fn serve(
                 if let Some(id) = turn.previous_response_id.as_deref()
                     && anchor.is_some_and(|latest| latest.id != id)
                 {
-                    historical =
-                        g.ws.connections
-                            .continuation(&ingress, id)
-                            .ok_or_else(missing_connection)?;
+                    historical = g
+                        .openai
+                        .ws
+                        .connections
+                        .continuation(&ingress, id)
+                        .ok_or_else(missing_connection)?;
                     if !conn
                         .native
                         .as_ref()
@@ -1700,13 +1692,13 @@ pub(super) async fn serve(
                 // failure may have reached the provider and must retain it.
                 rejected_claim = None;
                 if conn.first && conn.native.is_none() && conn.route.account.platform == "openai" {
-                    conn.turn_state = g.ws.turn_states.begin(
+                    conn.turn_state = g.openai.ws.turn_states.begin(
                         &ingress,
                         &conn.route,
                         &body,
                         &key,
                         g.store.8.session_ttl(),
-                        failed_accounts.is_empty(),
+                        execution.excluded().is_empty(),
                     );
                 }
                 let attempt = diagnostic.as_ref().expect("identified paid turn");
@@ -1730,7 +1722,7 @@ pub(super) async fn serve(
                     paid::Forward::Next => {
                         drop(key_slot.take());
                         session.conversation.last_dispatch = dispatch;
-                        if let Some(status) = last_status {
+                        if let Some(status) = execution.last_status() {
                             attempt.recovered(&g.store, 200, status).await;
                         }
                     }
@@ -1740,11 +1732,21 @@ pub(super) async fn serve(
                             return Err(missing_connection());
                         }
                         let id = conn.route.account.id.clone();
-                        let action = budget.next(&g.store.8.openai_gateway, &id, advice, 0);
+                        let action = execution.recover(
+                            &g.store.8.openai_gateway,
+                            &Failure {
+                                account: id.clone(),
+                                status: Some(status),
+                                advice,
+                                same_account: 0,
+                                replay_safe: true,
+                                delivered: false,
+                                may_rotate: true,
+                            },
+                        );
                         drop(live.take());
                         drop(_account_slot);
                         drop(_user_slot);
-                        last_status = Some(status);
                         match action {
                             Action::Return => {
                                 return Err(Error::new(
@@ -1756,7 +1758,6 @@ pub(super) async fn serve(
                             }
                             Action::Rotate => {
                                 session.admission.retry_account = None;
-                                failed_accounts.push(id);
                                 attempt.observe_switch();
                             }
                             Action::Wait(delay) => {
@@ -1802,7 +1803,7 @@ pub(super) async fn serve(
             if result.is_none() {
                 break;
             }
-            if let (Some(status), Some(attempt)) = (last_status, &diagnostic) {
+            if let (Some(status), Some(attempt)) = (execution.last_status(), &diagnostic) {
                 attempt.recovered(&g.store, 200, status).await;
             }
             diagnostic = None;
@@ -1829,7 +1830,7 @@ pub(super) async fn finish_socket(output: &mut Out, result: Result<()>) {
             if e.1=="ws_missing_connection"{
                 output.send(Message::text(json!({"type":"error","status":400,"error":{"type":"invalid_request_error","code":"previous_response_not_found","message":"Resend the full conversation without previous_response_id."}}).to_string())).await?;
             }
-            if matches!(e.1,"ws_billing_window"|"ws_handshake_rejected"|"ws_missing_first_frame"|"ws_missing_connection"|"ws_invalid_payload"|"ws_missing_model"|"ws_invalid_lite"|"ws_reasoning_policy"|"ws_invalid_previous_message"|"MODE1_LOSSY_TRANSFORM")
+            if matches!(e.1,"ws_billing_window"|"ws_handshake_rejected"|"ws_missing_first_frame"|"ws_missing_connection"|"ws_invalid_payload"|"ws_missing_model"|"ws_invalid_lite"|"ws_invalid_previous_message"|"MODE1_LOSSY_TRANSFORM")
                 || e.1 == "permission_error" && e.2 == super::image_intent::DENIED
             {
                 return output
@@ -1866,14 +1867,6 @@ pub(super) async fn finish_socket(output: &mut Out, result: Result<()>) {
                         reason: "no available account".into(),
                     })))
                     .await;
-            }
-            if matches!(e.1,"prompt_guard_blocked"|"prompt_guard_unavailable"|"prompt_guard_invalid_response"){
-                let frame=json!({"event_id":"evt_prompt_guard_rejected","type":"error","error":{"type":"invalid_request_error","code":e.1,"message":e.2}});
-                output.send(Message::text(frame.to_string())).await?;
-                return output.send(Message::Close(Some(axum::extract::ws::CloseFrame{
-                    code: if e.0==403 {4403} else {axum::extract::ws::close_code::AGAIN},
-                    reason:e.1.into(),
-                }))).await;
             }
             if matches!(e.1, "policy_violation" | "content_policy_violation") {
                 let id = if e.1 == "content_policy_violation" {

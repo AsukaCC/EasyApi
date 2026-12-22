@@ -25,7 +25,7 @@ export default ui.view(
       orderId: string
       amount: number
       clientSecret: string
-      orderType?: 'balance' | 'subscription'
+      orderType?: 'balance'
       publishableKey: string
       payAmount: number
       currency?: string
@@ -190,7 +190,7 @@ export default ui.view(
               <LiquidButton
                 {...ui.props({
                   variant: 'outline',
-                  className: 'components-payment-stripe-payment-inline__action btn btn-secondary',
+                  className: 'components-payment-stripe-payment-inline__action',
                   onClick: () => {
                     ctx.emit('back')
                   },
@@ -276,7 +276,7 @@ export default ui.view(
                 {
                   <LiquidButton
                     {...ui.props({
-                      className: 'btn btn-primary',
+                      className: '',
                       onClick: () => {
                         ctx.emit('done')
                       },
@@ -327,7 +327,7 @@ export default ui.view(
                   <LiquidButton
                     {...ui.props({
                       variant: 'ghost',
-                      className: 'components-payment-stripe-payment-inline__action-2 btn btn-stripe',
+                      className: 'components-payment-stripe-payment-inline__action-2 btn-stripe',
                       disabled: $.submitting || !$.ready,
                       onClick: $.handlePay,
                     })}
@@ -348,7 +348,7 @@ export default ui.view(
               <LiquidButton
                 {...ui.props({
                   variant: 'outline',
-                  className: 'components-payment-stripe-payment-inline__action-3 btn btn-secondary',
+                  className: 'components-payment-stripe-payment-inline__action-3',
                   disabled: $.cancelling,
                   onClick: $.handleCancel,
                 })}

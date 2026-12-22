@@ -1,7 +1,7 @@
 use super::{Error, Result};
 use crate::wallet::Balances;
 use serde_json::{Map, Number, Value, json};
-use sqlx::{Row as _, SqliteConnection};
+use sqlx::SqliteConnection;
 use std::collections::HashMap;
 
 #[derive(sqlx::FromRow)]
@@ -83,7 +83,6 @@ fn emails(raw: &str) -> Result<Vec<Value>> {
 pub(super) enum Projection<'a> {
     CurrentList {
         loads: &'a HashMap<String, u32>,
-        subscriptions: bool,
     },
     ArchivedList,
     Detail,
@@ -150,17 +149,6 @@ pub(super) async fn assemble(
             );
         }
     }
-    let mut subs = if matches!(
-        projection,
-        Projection::CurrentList {
-            subscriptions: true,
-            ..
-        }
-    ) {
-        subscriptions(db, &ids).await?
-    } else {
-        HashMap::new()
-    };
     let mut out = Vec::with_capacity(rows.len());
     for u in rows {
         let mut v = u.shallow(groups.remove(&u.id))?;
@@ -178,31 +166,7 @@ pub(super) async fn assemble(
         if let Some(r) = rates.remove(&u.id) {
             v["group_rates"] = Value::Object(r);
         }
-        if let Some(s) = subs.remove(&u.id) {
-            v["subscriptions"] = json!(s);
-        }
         out.push(v);
-    }
-    Ok(out)
-}
-async fn subscriptions(
-    db: &mut SqliteConnection,
-    ids: &str,
-) -> Result<HashMap<String, Vec<Value>>> {
-    let mut out: HashMap<String, Vec<Value>> = HashMap::new();
-    let mut group_cache = HashMap::new();
-    for r in sqlx::query("SELECT * FROM user_subscriptions WHERE user_id IN (SELECT value FROM json_each(?)) AND status='active' AND deleted_at IS NULL ORDER BY id").bind(ids).fetch_all(&mut *db).await? {
-        let owner:String=r.try_get("user_id")?;let gid:String=r.try_get("group_id")?;
-        let mut v=json!({"id":r.try_get::<String,_>("id")?,"user_id":owner,"group_id":gid,"status":"active","reset_cards":{"available_count":0,"expired_count":0,"consumed_count":0,"next_expiry_at":null,"expiry_breakdown":[]}});
-        for k in ["starts_at","expires_at","created_at","updated_at"]{v[k]=json!(stamp(r.try_get(format!("{k}_us").as_str())?)?);}
-        for period in ["daily","weekly","monthly"]{
-            let window=format!("{period}_window_start");v[&window]=json!(r.try_get::<Option<i64>,_>(format!("{window}_us").as_str())?.map(stamp).transpose()?);
-            let n=number(r.try_get(format!("{period}_usage").as_str())?)?;
-            for unit in ["usd","points"]{v[format!("{period}_usage_{unit}")]=json!(n);}
-        }
-        if !group_cache.contains_key(&gid){let group=crate::groups::key_group(db,&gid,"").await.map_err(|_|Error::Data)?;group_cache.insert(gid.clone(),group);}
-        if let Some(Some(g))=group_cache.get(&gid){v["group"]=g.clone();}
-        out.entry(owner).or_default().push(v);
     }
     Ok(out)
 }

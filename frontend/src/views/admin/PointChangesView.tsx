@@ -1,9 +1,10 @@
 import { LiquidButton } from '@/components/liquid'
+import { InputGroup, InputGroupAddon, InputGroupInput } from '@asukacc/liquid-sc/input-group'
 import { computed, onBeforeUnmount, reactive, ref, watch } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import { useRoute, useRouter } from '@/router/navigation'
 import AppLayout from '@/components/layout/AppLayout'
-import TablePageLayout from '@/components/layout/TablePageLayout'
+import AdminPageLayout from '@/components/layout/AdminPageLayout'
 import DataTable from '@/components/common/DataTable'
 import Pagination from '@/components/common/Pagination'
 import Select from '@/components/common/Select'
@@ -164,7 +165,7 @@ export default ui.view('PointChangesView', [], [], [], (_ctx) => {
   return () => (
     <AppLayout {...ui.props({ 'data-s-b2a465cc6': '' })}>
       {
-        <TablePageLayout
+        <AdminPageLayout
           {...ui.props({
             'data-s-b2a465cc6': '',
             slots: {
@@ -174,6 +175,7 @@ export default ui.view('PointChangesView', [], [], [], (_ctx) => {
                     <form
                       {...ui.dom({
                         'data-s-b2a465cc6': '',
+                      id: 'point-change-search',
                         className: 'point-changes__filters toolbar-surface',
                         onSubmit: ui.event(['prevent'], $.search),
                       })}
@@ -186,26 +188,11 @@ export default ui.view('PointChangesView', [], [], [], (_ctx) => {
                             </span>
                           }
                           {
-                            <input
-                              {...ui.dom(
-                                {
-                                  'data-s-b2a465cc6': '',
-                                  className: 'input',
-                                  type: 'search',
-                                  placeholder: $.t(`${$.key}.keyword`),
-                                },
-                                ui.control(
-                                  'input',
-                                  'search',
-                                  $.filters.keyword,
-                                  ($next: any) => {
-                                    $.filters.keyword = $next
-                                  },
-                                  ['trim'],
-                                  undefined,
-                                ),
-                              )}
-                            />
+                            <InputGroup>
+                              <InputGroupAddon align="inline-start"><Icon name="search" size="sm" /></InputGroupAddon>
+                              <InputGroupInput type="search" placeholder={$.t(`${$.key}.keyword`)}
+                                value={$.filters.keyword} onChange={event => { $.filters.keyword = event.currentTarget.value.trim() }} />
+                            </InputGroup>
                           }
                         </label>
                       }
@@ -277,37 +264,6 @@ export default ui.view('PointChangesView', [], [], [], (_ctx) => {
                           }
                         </div>
                       }
-                      {
-                        <div data-s-b2a465cc6="" className="point-changes__actions">
-                          {
-                            <LiquidButton
-                              {...ui.props({
-                                'data-s-b2a465cc6': '',
-                                className: 'btn btn-primary',
-                                disabled: $.loading,
-                                type: 'submit',
-                              })}
-                            >
-                              {<Icon {...ui.props({ 'data-s-b2a465cc6': '', name: 'search', size: 'sm' })} />}
-                              {ui.text($.t('common.search'))}
-                            </LiquidButton>
-                          }
-                          {
-                            <LiquidButton
-                              {...ui.props({
-                                'data-s-b2a465cc6': '',
-                                variant: 'outline',
-                                className: 'btn btn-secondary',
-                                type: 'button',
-                                disabled: $.loading,
-                                onClick: $.reset,
-                              })}
-                            >
-                              {ui.text($.t('common.reset'))}
-                            </LiquidButton>
-                          }
-                        </div>
-                      }
                     </form>
                   }
                   {$.fixedUser ? (
@@ -325,7 +281,7 @@ export default ui.view('PointChangesView', [], [], [], (_ctx) => {
                             'data-s-b2a465cc6': '',
                             variant: 'ghost',
                             size: 'sm',
-                            className: 'btn btn-ghost btn-sm',
+                            className: '',
                             type: 'button',
                             onClick: () => {
                               $.router.replace({
@@ -346,7 +302,38 @@ export default ui.view('PointChangesView', [], [], [], (_ctx) => {
                   ) : null}
                 </>
               ),
-              table: () => (
+              actions: () => (
+                <div data-s-b2a465cc6="" className="point-changes__actions">
+                  {
+                    <LiquidButton
+                      {...ui.props({
+                        'data-s-b2a465cc6': '',
+                        className: '',
+                        disabled: $.loading,
+                        type: 'submit', form: 'point-change-search',
+                      })}
+                    >
+                      {<Icon {...ui.props({ 'data-s-b2a465cc6': '', name: 'search', size: 'sm' })} />}
+                      {ui.text($.t('common.search'))}
+                    </LiquidButton>
+                  }
+                  {
+                    <LiquidButton
+                      {...ui.props({
+                        'data-s-b2a465cc6': '',
+                        variant: 'outline',
+                        className: '',
+                        type: 'button',
+                        disabled: $.loading,
+                        onClick: $.reset,
+                      })}
+                    >
+                      {ui.text($.t('common.reset'))}
+                    </LiquidButton>
+                  }
+                </div>
+              ),
+              default: () => (
                 <DataTable
                   {...ui.props({
                     'data-s-b2a465cc6': '',

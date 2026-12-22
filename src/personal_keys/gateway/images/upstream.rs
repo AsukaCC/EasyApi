@@ -39,7 +39,7 @@ pub(super) async fn prepare(
         observer.transport_failure(account);
         upstream_error()
     })?;
-    let client = g.dispatch.account_client(
+    let client = g.openai.dispatch.account_client(
         &account.id,
         account.proxy.as_ref(),
         &dest.url,

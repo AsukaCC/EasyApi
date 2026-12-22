@@ -1,4 +1,4 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidInput } from '@/components/liquid'
 import LoadingState from '@/components/common/LoadingState'
 import { ref, computed, watch, onUnmounted } from '@/ui/state'
 import { useI18n } from '@/i18n'
@@ -411,7 +411,7 @@ export default ui.view(
                         className="components-admin-group-group-rate-multipliers-modal__panel-5"
                       >
                         {
-                          <input
+                          <LiquidInput
                             {...ui.dom(
                               {
                                 'data-s-e8cec68d6': '',
@@ -492,7 +492,7 @@ export default ui.view(
                         className="components-admin-group-group-rate-multipliers-modal__panel-7"
                       >
                         {
-                          <input
+                          <LiquidInput
                             {...ui.dom(
                               {
                                 'data-s-e8cec68d6': '',
@@ -525,7 +525,7 @@ export default ui.view(
                           'data-s-e8cec68d6': '',
                           type: 'button',
                           className:
-                            'components-admin-group-group-rate-multipliers-modal__action-2 btn btn-primary',
+                            'components-admin-group-group-rate-multipliers-modal__action-2',
                           disabled: !$.selectedUser || $.newRate == null || $.newRate <= 0,
                           onClick: $.handleAddLocal,
                         })}
@@ -562,7 +562,7 @@ export default ui.view(
                           </span>
                         }
                         {
-                          <input
+                          <LiquidInput
                             {...ui.dom(
                               {
                                 'data-s-e8cec68d6': '',
@@ -594,7 +594,7 @@ export default ui.view(
                               size: 'sm',
                               type: 'button',
                               className:
-                                'components-admin-group-group-rate-multipliers-modal__action-3 btn btn-primary btn-sm',
+                                'components-admin-group-group-rate-multipliers-modal__action-3',
                               disabled: !$.batchFactor || $.batchFactor <= 0,
                               onClick: $.applyBatchFactor,
                             })}
@@ -825,7 +825,7 @@ export default ui.view(
                                             className="components-admin-group-group-rate-multipliers-modal__cell-5"
                                           >
                                             {
-                                              <input
+                                              <LiquidInput
                                                 {...ui.dom({
                                                   'data-s-e8cec68d6': '',
                                                   type: 'number',
@@ -955,8 +955,8 @@ export default ui.view(
                           'data-s-e8cec68d6': '',
                           variant: 'ghost',
                           type: 'button',
-                          className:
-                            'components-admin-group-group-rate-multipliers-modal__action-7 btn btn-sm',
+                          size: 'sm', className:
+                            'components-admin-group-group-rate-multipliers-modal__action-7',
                           onClick: $.handleClose,
                         })}
                       >
@@ -970,7 +970,7 @@ export default ui.view(
                           size: 'sm',
                           type: 'button',
                           className:
-                            'components-admin-group-group-rate-multipliers-modal__action-7 btn btn-primary btn-sm',
+                            'components-admin-group-group-rate-multipliers-modal__action-7',
                           disabled: $.saving,
                           onClick: $.handleSave,
                         })}

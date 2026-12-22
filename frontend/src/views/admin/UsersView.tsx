@@ -1,4 +1,13 @@
-import { LiquidButton } from '@/components/liquid'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@asukacc/liquid-sc/tooltip'
+import { InputGroup, InputGroupAddon, InputGroupInput } from '@asukacc/liquid-sc/input-group'
+import { LiquidButton, LiquidInput, LiquidBadge, LiquidSelect } from '@/components/liquid'
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@asukacc/liquid-sc/dropdown-menu'
 import { ref, reactive, computed, onMounted, onUnmounted } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import { useAppStore } from '@/stores/app'
@@ -14,12 +23,11 @@ import type { PlatformQuotaItem } from '@/api/admin/users'
 import type { Column } from '@/components/common/types'
 import type { SelectOption } from '@/components/common/Select'
 import AppLayout from '@/components/layout/AppLayout'
-import TablePageLayout from '@/components/layout/TablePageLayout'
+import AdminPageLayout from '@/components/layout/AdminPageLayout'
 import DataTable from '@/components/common/DataTable'
 import Pagination from '@/components/common/Pagination'
 import ConfirmDialog from '@/components/common/ConfirmDialog'
 import EmptyState from '@/components/common/EmptyState'
-import GroupBadge from '@/components/common/GroupBadge'
 import Select from '@/components/common/Select'
 import { buildApiKeyGroupFilterOptions } from './apiKeyGroupFilterOptions'
 import UserAttributesConfigModal from '@/components/user/UserAttributesConfigModal'
@@ -112,7 +120,6 @@ export default ui.view('UsersView', [], [], [], (ctx) => {
     ...attributeColumns.value,
     { key: 'role', label: t('admin.users.columns.role'), sortable: true },
     { key: 'groups', label: t('admin.users.columns.groups'), sortable: false },
-    { key: 'subscriptions', label: t('admin.users.columns.subscriptions'), sortable: false },
     { key: 'balance', label: t('admin.users.columns.balance'), sortable: true },
     { key: 'balance_platform_quota', label: t('admin.users.columns.balancePlatformQuota'), sortable: false },
     { key: 'usage', label: t('admin.users.columns.usage'), sortable: false },
@@ -139,7 +146,6 @@ export default ui.view('UsersView', [], [], [], (ctx) => {
   const DEFAULT_HIDDEN_COLUMNS = [
     'notes',
     'groups',
-    'subscriptions',
     'usage',
     'concurrency',
     'usage_anthropic',
@@ -231,9 +237,6 @@ export default ui.view('UsersView', [], [], [], (ctx) => {
         key === 'balance_platform_quota')
     ) {
       refreshCurrentPageSecondaryData()
-    }
-    if (key === 'subscriptions') {
-      loadUsers()
     }
     if (wasHidden && key === 'groups') {
       loadAllGroups()
@@ -360,7 +363,6 @@ export default ui.view('UsersView', [], [], [], (ctx) => {
         all: t('admin.users.allApiKeyGroups'),
         exclusive: t('admin.users.apiKeyGroupExclusive'),
         public: t('admin.users.apiKeyGroupPublic'),
-        subscription: t('admin.users.apiKeyGroupSubscription'),
         disabled: t('admin.users.apiKeyGroupDisabled'),
       }) as SelectOption[],
   )
@@ -675,7 +677,7 @@ export default ui.view('UsersView', [], [], [], (ctx) => {
   const activeMenuId = ref<string | null>(null)
   const menuPosition = ref<{ top: number; left: number } | null>(null)
 
-  const openActionMenu = (user: AdminUser, e: MouseEvent) => {
+  const openActionMenu = (user: AdminUser, e: React.MouseEvent<HTMLButtonElement>) => {
     if (activeMenuId.value === user.id) {
       closeActionMenu()
     } else {
@@ -824,8 +826,6 @@ export default ui.view('UsersView', [], [], [], (ctx) => {
           group_name: filters.group || undefined,
           api_key_group_id: filters.apiKeyGroup ?? undefined,
           attributes: Object.keys(attrFilters).length > 0 ? attrFilters : undefined,
-          // 始终请求 subscriptions：列隐藏时仍需用于 UserPlatformQuotaModal 的 active-subscription 警示 banner
-          include_subscriptions: true,
           sort_by: sortState.sort_by,
           sort_order: sortState.sort_order,
         },
@@ -980,7 +980,7 @@ export default ui.view('UsersView', [], [], [], (ctx) => {
         loadUsers()
         return
       }
-      // 更新接口的响应不含 current_concurrency、subscriptions 等列表专属字段，只回写状态相关字段。
+      // 更新接口的响应不含 current_concurrency 等列表专属字段，只回写状态相关字段。
       const row = users.value.find((u) => u.id === user.id)
       if (row) {
         row.status = updated.status
@@ -1275,540 +1275,168 @@ export default ui.view('UsersView', [], [], [], (ctx) => {
     handleAttributesModalClose,
   })
   return () => (
-    <AppLayout
-      {...ui.props({
-        'data-s-81a0a36aa': '',
-        slots: {
-          'header-actions': () => (
-            <>
-              {
-                <LiquidButton
-                  {...ui.props({
-                    'data-s-81a0a36aa': '',
-                    variant: 'outline',
-                    onClick: $.loadUsers,
-                    disabled: $.loading,
-                    className: 'views-admin-users-view__action btn btn-secondary',
-                    title: $.t('common.refresh'),
-                  })}
-                >
-                  {
-                    <Icon
-                      {...ui.props({
-                        'data-s-81a0a36aa': '',
-                        name: 'refresh',
-                        size: 'md',
-                        className: $.loading ? 'views-admin-users-view__icon-14' : '',
-                      })}
-                    />
-                  }
-                </LiquidButton>
-              }
-              {
-                <div
-                  {...ui.dom({
-                    'data-s-81a0a36aa': '',
-                    className: 'views-admin-users-view__panel-9 filter-toolbar',
-                    ref: ctx.attach('filterDropdownRef', filterDropdownRef),
-                  })}
-                >
-                  {
-                    <LiquidButton
-                      {...ui.props({
-                        'data-s-81a0a36aa': '',
-                        variant: 'outline',
-                        onClick: () => {
-                          $.showFilterDropdown = !$.showFilterDropdown
-                        },
-                        className: 'views-admin-users-view__action btn btn-secondary',
-                        title: $.t('admin.users.filterSettings'),
-                      })}
-                    >
-                      {
-                        <Icon
-                          {...ui.props({
-                            'data-s-81a0a36aa': '',
-                            name: 'filter',
-                            size: 'sm',
-                            className: 'views-admin-users-view__icon-2',
-                          })}
-                        />
-                      }
-                      {
-                        <span data-s-81a0a36aa="" className="views-admin-users-view__text">
-                          {ui.text($.t('admin.users.filterSettings'))}
-                        </span>
-                      }
-                    </LiquidButton>
-                  }
-                  {$.showFilterDropdown ? (
-                    <div
-                      data-s-81a0a36aa=""
-                      className="views-admin-users-view__panel-10 dropdown dropdown--menu"
-                    >
-                      {ui.list($.builtInFilters, (filter) => (
-                        <LiquidButton
-                          key={filter.key}
-                          {...ui.props({
-                            'data-s-81a0a36aa': '',
-                            variant: 'ghost',
-                            onClick: () => {
-                              $.toggleBuiltInFilter(filter.key)
-                            },
-                            className: 'views-admin-users-view__action-2 dropdown-item',
-                          })}
-                        >
-                          {<span data-s-81a0a36aa="">{ui.text(filter.name)}</span>}
-                          {$.visibleFilters.has(filter.key) ? (
-                            <Icon
-                              {...ui.props({
-                                'data-s-81a0a36aa': '',
-                                name: 'check',
-                                size: 'sm',
-                                className: 'views-admin-users-view__icon-3',
-                                strokeWidth: 2,
-                              })}
-                            />
-                          ) : null}
-                        </LiquidButton>
-                      ))}
-                      {$.filterableAttributes.length > 0 ? (
-                        <div data-s-81a0a36aa="" className="views-admin-users-view__panel-11" />
-                      ) : null}
-                      {ui.list($.filterableAttributes, (attr) => (
-                        <LiquidButton
-                          key={attr.id}
-                          {...ui.props({
-                            'data-s-81a0a36aa': '',
-                            variant: 'ghost',
-                            onClick: () => {
-                              $.toggleAttributeFilter(attr)
-                            },
-                            className: 'views-admin-users-view__action-2 dropdown-item',
-                          })}
-                        >
-                          {<span data-s-81a0a36aa="">{ui.text(attr.name)}</span>}
-                          {$.visibleFilters.has(`attr_${attr.id}`) ? (
-                            <Icon
-                              {...ui.props({
-                                'data-s-81a0a36aa': '',
-                                name: 'check',
-                                size: 'sm',
-                                className: 'views-admin-users-view__icon-3',
-                                strokeWidth: 2,
-                              })}
-                            />
-                          ) : null}
-                        </LiquidButton>
-                      ))}
-                    </div>
-                  ) : null}
-                </div>
-              }
-              {
-                <div
-                  {...ui.dom({
-                    'data-s-81a0a36aa': '',
-                    className: 'views-admin-users-view__panel-9 filter-toolbar',
-                    ref: ctx.attach('columnDropdownRef', columnDropdownRef),
-                  })}
-                >
-                  {
-                    <LiquidButton
-                      {...ui.props({
-                        'data-s-81a0a36aa': '',
-                        variant: 'outline',
-                        onClick: () => {
-                          $.showColumnDropdown = !$.showColumnDropdown
-                        },
-                        className: 'views-admin-users-view__action btn btn-secondary',
-                        title: $.t('admin.users.columnSettings'),
-                      })}
-                    >
-                      {
-                        <svg
-                          {...ui.dom({
-                            'data-s-81a0a36aa': '',
-                            className: 'views-admin-users-view__icon-4',
-                            fill: 'none',
-                            stroke: 'currentColor',
-                            viewBox: '0 0 24 24',
-                            strokeWidth: '1.5',
-                          })}
-                        >
-                          {
-                            <path
-                              data-s-81a0a36aa=""
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                              d="M9 4.5v15m6-15v15m-10.875 0h15.75c.621 0 1.125-.504 1.125-1.125V5.625c0-.621-.504-1.125-1.125-1.125H4.125C3.504 4.5 3 5.004 3 5.625v12.75c0 .621.504 1.125 1.125 1.125z"
-                            />
-                          }
-                        </svg>
-                      }
-                      {
-                        <span data-s-81a0a36aa="" className="views-admin-users-view__text">
-                          {ui.text($.t('admin.users.columnSettings'))}
-                        </span>
-                      }
-                    </LiquidButton>
-                  }
-                  {$.showColumnDropdown ? (
-                    <div
-                      data-s-81a0a36aa=""
-                      className="views-admin-users-view__panel-12 dropdown dropdown--menu"
-                    >
-                      {ui.list($.toggleableColumns, (col) => (
-                        <LiquidButton
-                          key={col.key}
-                          {...ui.props({
-                            'data-s-81a0a36aa': '',
-                            variant: 'ghost',
-                            disabled: $.isForcedVisibleColumn(col.key),
-                            onClick: () => {
-                              $.toggleColumn(col.key)
-                            },
-                            className: [
-                              'views-admin-users-view__action-13 dropdown-item',
-                              $.isForcedVisibleColumn(col.key)
-                                ? 'views-admin-users-view__action-14'
-                                : 'views-admin-users-view__action-15',
-                            ],
-                            title: $.isForcedVisibleColumn(col.key)
-                              ? $.t('admin.users.columnAlwaysVisible')
-                              : '',
-                          })}
-                        >
-                          {<span data-s-81a0a36aa="">{ui.text(col.label)}</span>}
-                          {$.isColumnVisible(col.key) ? (
-                            <Icon
-                              {...ui.props({
-                                'data-s-81a0a36aa': '',
-                                name: 'check',
-                                size: 'sm',
-                                className: $.isForcedVisibleColumn(col.key)
-                                  ? 'views-admin-users-view__icon-15'
-                                  : 'views-admin-users-view__icon-3',
-                                strokeWidth: 2,
-                              })}
-                            />
-                          ) : null}
-                        </LiquidButton>
-                      ))}
-                    </div>
-                  ) : null}
-                </div>
-              }
-              {
-                <LiquidButton
-                  {...ui.props({
-                    'data-s-81a0a36aa': '',
-                    variant: 'outline',
-                    onClick: () => {
-                      $.showAttributesModal = true
-                    },
-                    className: 'views-admin-users-view__action btn btn-secondary',
-                    title: $.t('admin.users.attributes.configButton'),
-                  })}
-                >
-                  {
-                    <Icon
-                      {...ui.props({
-                        'data-s-81a0a36aa': '',
-                        name: 'cog',
-                        size: 'sm',
-                        className: 'views-admin-users-view__icon-2',
-                      })}
-                    />
-                  }
-                  {
-                    <span data-s-81a0a36aa="" className="views-admin-users-view__text">
-                      {ui.text($.t('admin.users.attributes.configButton'))}
-                    </span>
-                  }
-                </LiquidButton>
-              }
-              {
-                <LiquidButton
-                  {...ui.props({
-                    'data-s-81a0a36aa': '',
-                    variant: 'outline',
-                    className: 'btn btn-secondary',
-                    'data-test': 'open-archived-users',
-                    onClick: () => {
-                      $.showArchivedUsersModal = true
-                    },
-                  })}
-                >
-                  {
-                    <Icon
-                      {...ui.props({
-                        'data-s-81a0a36aa': '',
-                        name: 'inbox',
-                        size: 'md',
-                        className: 'views-admin-users-view__icon-5',
-                      })}
-                    />
-                  }{' '}
-                  {ui.text($.t('admin.users.archive.action'))}
-                </LiquidButton>
-              }
-              {
-                <LiquidButton
-                  {...ui.props({
-                    'data-s-81a0a36aa': '',
-                    onClick: () => {
-                      $.showCreateModal = true
-                    },
-                    className: 'btn btn-primary',
-                  })}
-                >
-                  {
-                    <Icon
-                      {...ui.props({
-                        'data-s-81a0a36aa': '',
-                        name: 'plus',
-                        size: 'md',
-                        className: 'views-admin-users-view__icon-5',
-                      })}
-                    />
-                  }{' '}
-                  {ui.text($.t('admin.users.createUser'))}
-                </LiquidButton>
-              }
-            </>
-          ),
-        },
-      })}
-    >
+    <AppLayout data-s-81a0a36aa="">
       {
-        <TablePageLayout
+        <AdminPageLayout
           {...ui.props({
             'data-s-81a0a36aa': '',
             slots: {
-              filters: () => (
-                <div data-s-81a0a36aa="" className="toolbar-surface toolbar-row">
+              actions: () => (
+                <>
                   {
-                    <div data-s-81a0a36aa="" className="toolbar-group toolbar-group--grow">
-                      {
-                        <div data-s-81a0a36aa="" className="views-admin-users-view__panel-3 users-search-box">
-                          {
-                            <Icon
+                    <LiquidButton
+                      variant="outline" size="icon" disabled={$.loading} onClick={$.loadUsers}
+                      aria-label={$.t('common.refresh')} title={$.t('common.refresh')}
+                    >
+                      <Icon name="refresh" size="md" className={$.loading ? 'animate-spin' : ''} />
+                    </LiquidButton>
+                  }
+                  {
+                    <div
+                      {...ui.dom({
+                        ref: ctx.attach('filterDropdownRef', filterDropdownRef),
+                      })}
+                    >
+                      <DropdownMenu
+                        open={$.showFilterDropdown}
+                        onOpenChange={(open) => {
+                          $.showFilterDropdown = open
+                        }}
+                      >
+                        <DropdownMenuTrigger
+                          render={
+                            <LiquidButton
                               {...ui.props({
-                                'data-s-81a0a36aa': '',
-                                name: 'search',
-                                size: 'md',
-                                className: 'views-admin-users-view__icon',
+                                variant: 'outline',
+                                'aria-label': $.t('admin.users.filterSettings'),
+                                title: $.t('admin.users.filterSettings'),
                               })}
                             />
                           }
-                          {
-                            <input
-                              {...ui.dom(
-                                {
-                                  'data-s-81a0a36aa': '',
-                                  type: 'text',
-                                  placeholder: $.t('admin.users.searchUsers'),
-                                  className: 'views-admin-users-view__field input',
-                                  onInput: $.handleSearch,
-                                },
-                                ui.control(
-                                  'input',
-                                  'text',
-                                  $.searchQuery,
-                                  ($next: any) => {
-                                    $.searchQuery = $next
-                                  },
-                                  [],
-                                  undefined,
-                                ),
-                              )}
-                            />
-                          }
-                        </div>
-                      }
-                      {$.visibleFilters.has('role') ? (
-                        <div data-s-81a0a36aa="" className="views-admin-users-view__panel-4">
-                          {
-                            <Select
-                              {...ui.props({
-                                'data-s-81a0a36aa': '',
-                                options: [
-                                  {
-                                    value: '',
-                                    label: $.t('admin.users.allRoles'),
-                                  },
-                                  {
-                                    value: 'admin',
-                                    label: $.t('admin.users.admin'),
-                                  },
-                                  {
-                                    value: 'user',
-                                    label: $.t('admin.users.user'),
-                                  },
-                                ],
-                                onChange: $.applyFilter,
-                                modelValue: $.filters.role,
-                                onUpdateModelValue: ($next: any) => {
-                                  $.filters.role = $next
-                                },
-                              })}
-                            />
-                          }
-                        </div>
-                      ) : null}
-                      {$.visibleFilters.has('status') ? (
-                        <div data-s-81a0a36aa="" className="views-admin-users-view__panel-4">
-                          {
-                            <Select
-                              {...ui.props({
-                                'data-s-81a0a36aa': '',
-                                options: [
-                                  {
-                                    value: '',
-                                    label: $.t('admin.users.allStatus'),
-                                  },
-                                  {
-                                    value: 'active',
-                                    label: $.t('common.active'),
-                                  },
-                                  {
-                                    value: 'disabled',
-                                    label: $.t('admin.users.disabled'),
-                                  },
-                                ],
-                                onChange: $.applyFilter,
-                                modelValue: $.filters.status,
-                                onUpdateModelValue: ($next: any) => {
-                                  $.filters.status = $next
-                                },
-                              })}
-                            />
-                          }
-                        </div>
-                      ) : null}
-                      {$.visibleFilters.has('group') ? (
-                        <div data-s-81a0a36aa="" className="views-admin-users-view__panel-5">
-                          {
-                            <Select
-                              {...ui.props({
-                                'data-s-81a0a36aa': '',
-                                options: $.groupFilterOptions,
-                                searchable: true,
-                                creatable: true,
-                                creatablePrefix: $.t('admin.users.fuzzySearch'),
-                                searchPlaceholder: $.t('admin.users.searchAuthorizedGroups'),
-                                onChange: $.applyFilter,
-                                modelValue: $.filters.group,
-                                onUpdateModelValue: ($next: any) => {
-                                  $.filters.group = $next
-                                },
-                              })}
-                            />
-                          }
-                        </div>
-                      ) : null}
-                      {$.visibleFilters.has('apiKeyGroup') ? (
-                        <div data-s-81a0a36aa="" className="views-admin-users-view__panel-5">
-                          {
-                            <Select
-                              {...ui.props({
-                                'data-s-81a0a36aa': '',
-                                options: $.apiKeyGroupFilterOptions,
-                                searchable: true,
-                                searchPlaceholder: $.t('admin.users.searchApiKeyGroups'),
-                                onChange: $.applyFilter,
-                                modelValue: $.filters.apiKeyGroup,
-                                onUpdateModelValue: ($next: any) => {
-                                  $.filters.apiKeyGroup = $next
-                                },
-                              })}
-                            />
-                          }
-                        </div>
-                      ) : null}
-                      {ui.list($.activeAttributeFilters, (value, attrId) => (
-                        <ui.Fragment key={attrId}>
-                          {$.visibleFilters.has(`attr_${attrId}`) ? (
-                            <div data-s-81a0a36aa="" className="views-admin-users-view__panel-6">
-                              {['text', 'textarea', 'email', 'url', 'date'].includes(
-                                $.getAttributeDefinition(attrId)?.type || 'text',
-                              ) ? (
-                                <input
-                                  {...ui.dom({
-                                    'data-s-81a0a36aa': '',
-                                    value: value,
-                                    onInput: (e: React.ChangeEvent<HTMLInputElement>) =>
-                                      $.updateAttributeFilter(attrId, (e.target as HTMLInputElement).value),
-                                    onKeyUp: ui.event(['enter'], $.applyFilter),
-                                    placeholder: $.getAttributeDefinitionName(attrId),
-                                    className: 'views-admin-users-view__field-2 input',
-                                  })}
-                                />
-                              ) : $.getAttributeDefinition(attrId)?.type === 'number' ? (
-                                <input
-                                  {...ui.dom({
-                                    'data-s-81a0a36aa': '',
-                                    value: value,
-                                    type: 'number',
-                                    onInput: (e: React.ChangeEvent<HTMLInputElement>) =>
-                                      $.updateAttributeFilter(attrId, (e.target as HTMLInputElement).value),
-                                    onKeyUp: ui.event(['enter'], $.applyFilter),
-                                    placeholder: $.getAttributeDefinitionName(attrId),
-                                    className: 'views-admin-users-view__field-2 input',
-                                  })}
-                                />
-                              ) : ['select', 'multi_select'].includes(
-                                  $.getAttributeDefinition(attrId)?.type || '',
-                                ) ? (
-                                <div data-s-81a0a36aa="" className="views-admin-users-view__field-2">
-                                  {
-                                    <Select
-                                      {...ui.props({
-                                        'data-s-81a0a36aa': '',
-                                        modelValue: value,
-                                        options: [
-                                          {
-                                            value: '',
-                                            label: $.getAttributeDefinitionName(attrId),
-                                          },
-                                          ...($.getAttributeDefinition(attrId)?.options || []),
-                                        ],
-                                        onUpdateModelValue: (val: any) => {
-                                          $.updateAttributeFilter(attrId, String(val ?? ''))
-                                          $.applyFilter()
-                                        },
-                                      })}
-                                    />
-                                  }
-                                </div>
-                              ) : (
-                                <input
-                                  {...ui.dom({
-                                    'data-s-81a0a36aa': '',
-                                    value: value,
-                                    onInput: (e: React.ChangeEvent<HTMLInputElement>) =>
-                                      $.updateAttributeFilter(attrId, (e.target as HTMLInputElement).value),
-                                    onKeyUp: ui.event(['enter'], $.applyFilter),
-                                    placeholder: $.getAttributeDefinitionName(attrId),
-                                    className: 'views-admin-users-view__field-2 input',
-                                  })}
-                                />
-                              )}
-                            </div>
-                          ) : null}
-                        </ui.Fragment>
-                      ))}
+                        >
+                          <Icon name="filter" size="sm" />
+                          <span className="hidden sm:inline">
+                            {ui.text($.t('admin.users.filterSettings'))}
+                          </span>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" className="min-w-44">
+                          {ui.list($.builtInFilters, (filter) => (
+                            <DropdownMenuCheckboxItem
+                              key={filter.key}
+                              checked={$.visibleFilters.has(filter.key)}
+                              onCheckedChange={() => {
+                                $.toggleBuiltInFilter(filter.key)
+                              }}
+                            >
+                              {ui.text(filter.name)}
+                            </DropdownMenuCheckboxItem>
+                          ))}
+                          {$.filterableAttributes.length > 0 ? <DropdownMenuSeparator /> : null}
+                          {ui.list($.filterableAttributes, (attr) => (
+                            <DropdownMenuCheckboxItem
+                              key={attr.id}
+                              checked={$.visibleFilters.has(`attr_${attr.id}`)}
+                              onCheckedChange={() => {
+                                $.toggleAttributeFilter(attr)
+                              }}
+                            >
+                              {ui.text(attr.name)}
+                            </DropdownMenuCheckboxItem>
+                          ))}
+                        </DropdownMenuContent>
+                      </DropdownMenu>
                     </div>
                   }
+                  <DropdownMenu>
+                    <DropdownMenuTrigger
+                      render={
+                        <LiquidButton
+                          type="button"
+                          variant="outline"
+                          aria-label={$.t('admin.users.columnSettings')}
+                          title={$.t('admin.users.columnSettings')}
+                        />
+                      }
+                    >
+                      <Icon name="grid" size="sm" />
+                      <span className="hidden sm:inline">{ui.text($.t('admin.users.columnSettings'))}</span>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                      {$.toggleableColumns.map((col) => (
+                        <DropdownMenuCheckboxItem
+                          key={col.key}
+                          closeOnClick={false}
+                          disabled={$.isForcedVisibleColumn(col.key)}
+                          checked={$.isColumnVisible(col.key)}
+                          onCheckedChange={() => $.toggleColumn(col.key)}
+                          title={
+                            $.isForcedVisibleColumn(col.key)
+                              ? $.t('admin.users.columnAlwaysVisible')
+                              : undefined
+                          }
+                        >
+                          {col.label}
+                        </DropdownMenuCheckboxItem>
+                      ))}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                  {
+                    <LiquidButton
+                      {...ui.props({
+                        variant: 'outline',
+                        onClick: () => {
+                          $.showAttributesModal = true
+                        },
+                        'aria-label': $.t('admin.users.attributes.configButton'),
+                        title: $.t('admin.users.attributes.configButton'),
+                      })}
+                    >
+                      {
+                        <Icon name="cog" size="sm" />
+                      }
+                      {
+                        <span className="hidden sm:inline">
+                          {ui.text($.t('admin.users.attributes.configButton'))}
+                        </span>
+                      }
+                    </LiquidButton>
+                  }
+                  {
+                    <LiquidButton
+                      {...ui.props({
+                        variant: 'outline',
+                        'data-test': 'open-archived-users',
+                        onClick: () => {
+                          $.showArchivedUsersModal = true
+                        },
+                      })}
+                    >
+                      {
+                        <Icon name="inbox" size="md" />
+                      }{' '}
+                      {ui.text($.t('admin.users.archive.action'))}
+                    </LiquidButton>
+                  }
+                  {
+                    <LiquidButton
+                      {...ui.props({
+                        onClick: () => {
+                          $.showCreateModal = true
+                        },
+                      })}
+                    >
+                      {
+                        <Icon name="plus" size="md" />
+                      }{' '}
+                      {ui.text($.t('admin.users.createUser'))}
+                    </LiquidButton>
+                  }
                   {$.selectedCount > 0 ? (
-                    <div data-s-81a0a36aa="" className="toolbar-group toolbar-group--end">
+                    <div className="flex flex-wrap items-center gap-2">
                       {
                         <LiquidButton
                           {...ui.props({
-                            'data-s-81a0a36aa': '',
                             variant: 'outline',
-                            className: 'views-admin-users-view__action-3 btn btn-secondary',
                             'data-test': 'bulk-edit-limits',
                             onClick: () => {
                               $.showBulkEditModal = true
@@ -1816,14 +1444,7 @@ export default ui.view('UsersView', [], [], [], (ctx) => {
                           })}
                         >
                           {
-                            <Icon
-                              {...ui.props({
-                                'data-s-81a0a36aa': '',
-                                name: 'users',
-                                size: 'md',
-                                className: 'views-admin-users-view__icon-5',
-                              })}
-                            />
+                            <Icon name="users" size="md" />
                           }{' '}
                           {ui.text(
                             $.t('admin.users.bulkLimits.action', {
@@ -1835,23 +1456,14 @@ export default ui.view('UsersView', [], [], [], (ctx) => {
                       {
                         <LiquidButton
                           {...ui.props({
-                            'data-s-81a0a36aa': '',
                             variant: 'destructive',
-                            className: 'views-admin-users-view__action-3 btn btn-danger',
                             'data-test': 'bulk-delete-users',
                             disabled: $.bulkDeleting,
                             onClick: $.openBulkDeleteDialog,
                           })}
                         >
                           {
-                            <Icon
-                              {...ui.props({
-                                'data-s-81a0a36aa': '',
-                                name: 'trash',
-                                size: 'md',
-                                className: 'views-admin-users-view__icon-5',
-                              })}
-                            />
+                            <Icon name="trash" size="md" />
                           }{' '}
                           {ui.text(
                             $.t('admin.users.bulkDelete.action', {
@@ -1862,14 +1474,122 @@ export default ui.view('UsersView', [], [], [], (ctx) => {
                       }
                     </div>
                   ) : null}
+                </>
+              ),
+              filters: () => (
+                <div className="flex w-full min-w-0 flex-wrap items-center gap-2">
+                  <InputGroup className="w-full md:w-auto md:min-w-52 md:flex-1">
+                    <InputGroupAddon align="inline-start">
+                      <Icon name="search" size="sm" />
+                    </InputGroupAddon>
+                    <InputGroupInput
+                      type="text"
+                      aria-label={$.t('admin.users.searchUsers')}
+                      placeholder={$.t('admin.users.searchUsers')}
+                      value={$.searchQuery}
+                      onInput={$.handleSearch}
+                      onChange={(event) => { $.searchQuery = event.currentTarget.value }}
+                    />
+                  </InputGroup>
+                  {$.visibleFilters.has('role') ? (
+                    <LiquidSelect
+                      className="min-w-0 flex-[1_1_8rem] md:max-w-40"
+                      label={$.t('admin.users.columns.role')}
+                      options={[
+                        { value: '', label: $.t('admin.users.allRoles') },
+                        { value: 'admin', label: $.t('admin.users.admin') },
+                        { value: 'user', label: $.t('admin.users.user') },
+                      ]}
+                      value={$.filters.role}
+                      onChange={(value) => {
+                        $.filters.role = value
+                        $.applyFilter()
+                      }}
+                    />
+                  ) : null}
+                  {$.visibleFilters.has('status') ? (
+                    <LiquidSelect
+                      className="min-w-0 flex-[1_1_8rem] md:max-w-40"
+                      label={$.t('admin.users.columns.status')}
+                      options={[
+                        { value: '', label: $.t('admin.users.allStatus') },
+                        { value: 'active', label: $.t('common.active') },
+                        { value: 'disabled', label: $.t('admin.users.disabled') },
+                      ]}
+                      value={$.filters.status}
+                      onChange={(value) => {
+                        $.filters.status = value
+                        $.applyFilter()
+                      }}
+                    />
+                  ) : null}
+                  {$.visibleFilters.has('group') ? (
+                    <div className="min-w-0 flex-[1_1_11rem] md:max-w-56">
+                      <Select
+                        ariaLabel={$.t('admin.users.authorizedGroupFilter')}
+                        options={$.groupFilterOptions}
+                        searchable
+                        creatable creatablePrefix={$.t('admin.users.fuzzySearch')}
+                        searchPlaceholder={$.t('admin.users.searchAuthorizedGroups')}
+                        onChange={$.applyFilter}
+                        modelValue={$.filters.group}
+                        onUpdateModelValue={(value: string) => { $.filters.group = value }}
+                      />
+                    </div>
+                  ) : null}
+                  {$.visibleFilters.has('apiKeyGroup') ? (
+                    <div className="min-w-0 flex-[1_1_11rem] md:max-w-56">
+                      <Select
+                        ariaLabel={$.t('admin.users.apiKeyGroupFilter')}
+                        options={$.apiKeyGroupFilterOptions}
+                        searchable
+                        searchPlaceholder={$.t('admin.users.searchApiKeyGroups')}
+                        onChange={$.applyFilter}
+                        modelValue={$.filters.apiKeyGroup}
+                        onUpdateModelValue={(value: string | null) => { $.filters.apiKeyGroup = value }}
+                      />
+                    </div>
+                  ) : null}
+                  {ui.list($.activeAttributeFilters, (value, attrId) => {
+                    if (!$.visibleFilters.has(`attr_${attrId}`)) return null
+                    const attribute = $.getAttributeDefinition(attrId)
+                    const label = $.getAttributeDefinitionName(attrId)
+                    return (
+                      <div key={attrId} className="min-w-0 flex-[1_1_10rem] md:max-w-52">
+                        {attribute?.type === 'select' || attribute?.type === 'multi_select' ? (
+                          <Select
+                            ariaLabel={label}
+                            modelValue={value}
+                            options={[{ value: '', label }, ...(attribute.options || [])]}
+                            onUpdateModelValue={(next: unknown) => {
+                              $.updateAttributeFilter(attrId, String(next ?? ''))
+                              $.applyFilter()
+                            }}
+                          />
+                        ) : (
+                          <LiquidInput
+                            {...ui.dom({
+                              type: attribute?.type === 'number' ? 'number' : 'text',
+                              value,
+                              'aria-label': label,
+                              placeholder: label,
+                              onInput: (event: React.FormEvent<HTMLInputElement>) =>
+                                $.updateAttributeFilter(attrId, event.currentTarget.value),
+                              onKeyUp: ui.event(['enter'], $.applyFilter),
+                            })}
+                          />
+                        )}
+                      </div>
+                    )
+                  })}
                 </div>
               ),
-              table: () => (
+              default: () => (
                 <DataTable
                   {...ui.props({
                     'data-s-81a0a36aa': '',
                     ref: ctx.attach('usersTableRef', usersTableRef),
-                    className: 'views-admin-users-view__table',
+                    className: 'users-view__table',
                     columns: $.columns,
                     data: $.users,
                     sorting: $.sorting,
@@ -1887,27 +1607,18 @@ export default ui.view('UsersView', [], [], [], (ctx) => {
                     onUpdateSelectedKeys: $.handleSelectedKeysUpdate,
                     slots: {
                       'cell-email': ({ value }: any) => (
-                        <div data-s-81a0a36aa="" className="views-admin-users-view__panel-13">
-                          {
-                            <div data-s-81a0a36aa="" className="views-admin-users-view__panel-14">
-                              {
-                                <span data-s-81a0a36aa="" className="views-admin-users-view__text-2">
-                                  {ui.text(value.charAt(0).toUpperCase())}
-                                </span>
-                              }
-                            </div>
-                          }
-                          {
-                            <span data-s-81a0a36aa="" className="views-admin-users-view__text-3">
-                              {ui.text(value)}
-                            </span>
-                          }
+                        <div className="flex max-w-72 items-center gap-2">
+                          <span aria-hidden="true" className="grid size-7 shrink-0 place-items-center rounded-full bg-muted text-xs font-semibold">
+                            {ui.text(value.charAt(0).toUpperCase())}
+                          </span>
+                          <span className="truncate font-semibold" title={value}>{ui.text(value)}</span>
                         </div>
                       ),
+                      'cell-id': ({ value }: { value: string }) => (
+                        <span className="block max-w-48 truncate font-mono text-xs text-muted-foreground md:max-w-36" title={value}>{value}</span>
+                      ),
                       'cell-username': ({ value }: any) => (
-                        <span data-s-81a0a36aa="" className="views-admin-users-view__text-4">
-                          {ui.text(value || '-')}
-                        </span>
+                        <span className="block max-w-48 truncate text-muted-foreground" title={value}>{value || '-'}</span>
                       ),
                       'cell-notes': ({ value }: any) => (
                         <div data-s-81a0a36aa="" className="views-admin-users-view__panel-15">
@@ -1951,14 +1662,14 @@ export default ui.view('UsersView', [], [], [], (ctx) => {
                           })),
                       ),
                       'cell-role': ({ value }: any) => (
-                        <span
-                          {...ui.dom({
+                        <LiquidBadge
+                          {...ui.props({
                             'data-s-81a0a36aa': '',
-                            className: ['badge', value === 'admin' ? 'badge-purple' : 'badge-gray'],
+                            size: 'sm', variant: value === 'admin' ? 'info' : 'secondary',
                           })}
                         >
                           {ui.text($.t('admin.users.roles.' + value))}
-                        </span>
+                        </LiquidBadge>
                       ),
                       'cell-groups': ({ row }: any) =>
                         $.allGroups.length > 0 ? (
@@ -2099,77 +1810,15 @@ export default ui.view('UsersView', [], [], [], (ctx) => {
                             {'-'}
                           </span>
                         ),
-                      'cell-subscriptions': ({ row }: any) =>
-                        row.subscriptions && row.subscriptions.length > 0 ? (
-                          <div data-s-81a0a36aa="" className="views-admin-users-view__panel-24">
-                            {ui.list(row.subscriptions, (sub) => (
-                              <GroupBadge
-                                key={sub.id}
-                                {...ui.props({
-                                  'data-s-81a0a36aa': '',
-                                  name: sub.group?.name || '',
-                                  platform: sub.group?.platform,
-                                  subscriptionType: sub.group?.subscription_type,
-                                  rateMultiplier: sub.group?.rate_multiplier,
-                                  daysRemaining: sub.expires_at ? $.getDaysRemaining(sub.expires_at) : null,
-                                  title: sub.expires_at ? $.formatDateTime(sub.expires_at) : '',
-                                })}
-                              />
-                            ))}
-                          </div>
-                        ) : (
-                          <span data-s-81a0a36aa="" className="views-admin-users-view__text-16">
-                            {
-                              <Icon
-                                {...ui.props({
-                                  'data-s-81a0a36aa': '',
-                                  name: 'ban',
-                                  size: 'xs',
-                                  className: 'views-admin-users-view__icon-9',
-                                })}
-                              />
-                            }
-                            {<span data-s-81a0a36aa="">{ui.text($.t('admin.users.noSubscription'))}</span>}
-                          </span>
-                        ),
                       'cell-balance': ({ row }: any) => (
-                        <div data-s-81a0a36aa="" className="views-admin-users-view__panel-13">
-                          {
-                            <div data-s-81a0a36aa="" className="views-admin-users-view__panel-25">
-                              {
-                                <LiquidButton
-                                  {...ui.props({
-                                    'data-s-81a0a36aa': '',
-                                    variant: 'ghost',
-                                    className: 'views-admin-users-view__action-4',
-                                    onClick: () => {
-                                      $.handleBalanceHistory(row)
-                                    },
-                                  })}
-                                >
-                                  {ui.text(
-                                    $.formatPoints(
-                                      (row.available_balance ?? 0) - (row.overdraft_amount ?? 0),
-                                    ),
-                                  )}
-                                </LiquidButton>
-                              }
-                            </div>
-                          }
-                          {
-                            <button
-                              {...ui.dom({
-                                'data-s-81a0a36aa': '',
-                                onClick: ui.event(['stop'], () => {
-                                  $.handleDeposit(row)
-                                }),
-                                className: 'views-admin-users-view__action-5',
-                                title: $.t('admin.users.deposit'),
-                              })}
-                            >
-                              {ui.text($.t('admin.users.deposit'))}
-                            </button>
-                          }
+                        <div className="inline-flex items-center gap-1">
+                          <LiquidButton variant="ghost" size="sm" className="font-semibold tabular-nums"
+                            title={$.t('admin.users.balanceHistory')} onClick={() => $.handleBalanceHistory(row)}>
+                            {$.formatPoints((row.available_balance ?? 0) - (row.overdraft_amount ?? 0))}
+                          </LiquidButton>
+                          <LiquidButton variant="outline" size="xs" onClick={ui.event(['stop'], () => $.handleDeposit(row))}>
+                            {$.t('admin.users.deposit')}
+                          </LiquidButton>
                         </div>
                       ),
                       'cell-balance_platform_quota': ({ row }: any) => (
@@ -2375,123 +2024,60 @@ export default ui.view('UsersView', [], [], [], (ctx) => {
                         />
                       ),
                       'cell-status': ({ value }: any) => (
-                        <div data-s-81a0a36aa="" className="views-admin-users-view__panel-28">
-                          {
-                            <span
-                              {...ui.dom({
-                                'data-s-81a0a36aa': '',
-                                className: [
-                                  'views-admin-users-view__text-20',
-                                  value === 'active'
-                                    ? 'views-admin-users-view__text-22'
-                                    : 'views-admin-users-view__text-23',
-                                ],
-                              })}
-                            />
-                          }
-                          {
-                            <span data-s-81a0a36aa="" className="views-admin-users-view__text-4">
-                              {ui.text(
-                                value === 'active' ? $.t('common.active') : $.t('admin.users.disabled'),
-                              )}
-                            </span>
-                          }
-                        </div>
+                        <LiquidBadge size="sm" variant={value === 'active' ? 'success' : 'secondary'}>
+                          {value === 'active' ? $.t('common.active') : $.t('admin.users.disabled')}
+                        </LiquidBadge>
                       ),
                       'cell-created_at': ({ value }: any) => (
-                        <span data-s-81a0a36aa="" className="views-admin-users-view__text-18">
+                        <span className="text-sm text-muted-foreground tabular-nums">
                           {ui.text($.formatDateTime(value))}
                         </span>
                       ),
                       'cell-last_used_at': ({ value }: any) => (
-                        <span data-s-81a0a36aa="" className="views-admin-users-view__text-18">
+                        <span className="text-sm text-muted-foreground tabular-nums">
                           {ui.text(value ? $.formatDateTime(value) : '-')}
                         </span>
                       ),
                       'cell-last_active_at': ({ value }: any) => (
-                        <span data-s-81a0a36aa="" className="views-admin-users-view__text-18">
+                        <span className="text-sm text-muted-foreground tabular-nums">
                           {ui.text(value ? $.formatDateTime(value) : '-')}
                         </span>
                       ),
                       'cell-actions': ({ row }: any) => (
-                        <div data-s-81a0a36aa="" className="views-admin-users-view__panel-31">
-                          {
-                            <LiquidButton
-                              {...ui.props({
-                                'data-s-81a0a36aa': '',
-                                variant: 'ghost',
-                                onClick: () => {
-                                  $.handleEdit(row)
-                                },
-                                className: 'views-admin-users-view__action-9',
-                              })}
-                            >
-                              {<Icon {...ui.props({ 'data-s-81a0a36aa': '', name: 'edit', size: 'sm' })} />}
-                              {
-                                <span data-s-81a0a36aa="" className="views-admin-users-view__text-19">
-                                  {ui.text($.t('common.edit'))}
-                                </span>
-                              }
-                            </LiquidButton>
-                          }
+                        <div className="inline-flex items-center gap-1">
+                          <Tooltip>
+                            <TooltipTrigger render={
+                              <LiquidButton variant="ghost" size="icon-sm" aria-label={$.t('common.edit')}
+                                onClick={() => $.handleEdit(row)} />
+                            }>
+                              <Icon name="edit" size="sm" />
+                            </TooltipTrigger>
+                            <TooltipContent>{$.t('common.edit')}</TooltipContent>
+                          </Tooltip>
                           {row.role !== 'admin' ? (
-                            <LiquidButton
-                              {...ui.props({
-                                'data-s-81a0a36aa': '',
-                                variant: 'ghost',
-                                onClick: () => {
-                                  $.handleToggleStatus(row)
-                                },
-                                className: [
-                                  'views-admin-users-view__action-19',
-                                  row.status === 'active'
-                                    ? 'views-admin-users-view__action-20'
-                                    : 'views-admin-users-view__action-21',
-                                ],
-                              })}
-                            >
-                              {row.status === 'active' ? (
-                                <Icon {...ui.props({ 'data-s-81a0a36aa': '', name: 'ban', size: 'sm' })} />
-                              ) : (
-                                <Icon
-                                  {...ui.props({ 'data-s-81a0a36aa': '', name: 'checkCircle', size: 'sm' })}
-                                />
-                              )}
-                              {
-                                <span data-s-81a0a36aa="" className="views-admin-users-view__text-19">
-                                  {ui.text(
-                                    row.status === 'active'
-                                      ? $.t('admin.users.disable')
-                                      : $.t('admin.users.enable'),
-                                  )}
-                                </span>
-                              }
-                            </LiquidButton>
+                            <Tooltip>
+                              <TooltipTrigger render={
+                                <LiquidButton variant="ghost" size="icon-sm"
+                                  aria-label={row.status === 'active' ? $.t('admin.users.disable') : $.t('admin.users.enable')}
+                                  onClick={() => $.handleToggleStatus(row)} />
+                              }>
+                                <Icon name={row.status === 'active' ? 'ban' : 'checkCircle'} size="sm" />
+                              </TooltipTrigger>
+                              <TooltipContent>
+                                {row.status === 'active' ? $.t('admin.users.disable') : $.t('admin.users.enable')}
+                              </TooltipContent>
+                            </Tooltip>
                           ) : null}
-                          {
-                            <LiquidButton
-                              {...ui.props({
-                                'data-s-81a0a36aa': '',
-                                variant: 'ghost',
-                                onClick: ($event: any) => {
-                                  $.openActionMenu(row, $event)
-                                },
-                                className: [
-                                  'views-admin-users-view__action-10 action-menu-trigger',
-                                  {
-                                    'views-admin-users-view__action-22': $.activeMenuId === row.id,
-                                  },
-                                ],
-                              })}
-                            >
-                              {<Icon {...ui.props({ 'data-s-81a0a36aa': '', name: 'more', size: 'sm' })} />}
-                              {
-                                <span data-s-81a0a36aa="" className="views-admin-users-view__text-19">
-                                  {ui.text($.t('common.more'))}
-                                </span>
-                              }
-                            </LiquidButton>
-                          }
+                          <Tooltip>
+                            <TooltipTrigger render={
+                              <LiquidButton variant="ghost" size="icon-sm" className="action-menu-trigger"
+                                aria-label={$.t('common.more')} aria-expanded={$.activeMenuId === row.id}
+                                onClick={(event) => $.openActionMenu(row, event)} />
+                            }>
+                              <Icon name="more" size="sm" />
+                            </TooltipTrigger>
+                            <TooltipContent>{$.t('common.more')}</TooltipContent>
+                          </Tooltip>
                         </div>
                       ),
                       empty: () => (

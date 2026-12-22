@@ -183,9 +183,6 @@ async fn estimate(
 ) -> Result<Amount> {
     let group = auth.row.group_id.as_deref();
     let cfg: Value = serde_json::from_str(auth.row.group_config.as_deref().unwrap_or("{}"))?;
-    let tiers = auth.row.grok_media_tiers()?;
-    let group_rule =
-        groups::matched_price(tiers.model_pricing.as_deref().unwrap_or_default(), model);
     let channel = model_channels::billing_channel(&mut auth.tx, group).await?;
     let channel_rule = channel.as_ref().and_then(|c| c.price("grok", model));
     let catalog = messages::Claim::catalog(&g.store, None);
@@ -193,7 +190,7 @@ async fn estimate(
         model,
         video.resolution,
         &cfg,
-        group_rule,
+        None,
         channel_rule,
         &catalog,
     )?

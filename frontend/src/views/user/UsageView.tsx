@@ -1,4 +1,10 @@
 import { LiquidButton } from '@/components/liquid'
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuTrigger,
+} from '@asukacc/liquid-sc/dropdown-menu'
 import { formatDateValue } from '@/utils/datetime'
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from '@/ui/state'
 import { useI18n } from '@/i18n'
@@ -21,7 +27,6 @@ import { formatReasoningEffort } from '@/utils/format'
 import { getBillingModeLabel, getDisplayBillingMode as resolveDisplayBillingMode } from '@/utils/billingMode'
 import { getUsageServiceTierLabel } from '@/utils/usageServiceTier'
 import { resolveUsageRequestType, requestTypeToLegacyStream } from '@/utils/usageRequestType'
-import { resolveSiteBillingMode } from '@/utils/siteBillingMode'
 import type {
   ApiKey,
   EndpointStat,
@@ -40,7 +45,7 @@ import './UsageView.css'
 
 import * as ui from '@/ui/view'
 
-export default ui.view('UsageView', [], [], [], (ctx) => {
+export default ui.view('UsageView', [], [], [], (_ctx) => {
   const { t } = useI18n()
   const appStore = useAppStore()
 
@@ -161,9 +166,6 @@ export default ui.view('UsageView', [], [], [], (ctx) => {
   const errorViewEnabled = computed(
     () => appStore.cachedPublicSettings?.allow_user_view_error_requests ?? false,
   )
-  const subscriptionEnabled = computed(
-    () => resolveSiteBillingMode(appStore.cachedPublicSettings) !== 'recharge_only',
-  )
 
   const filters = ref<UsageQueryParams>({
     start_date: startDate.value,
@@ -199,12 +201,6 @@ export default ui.view('UsageView', [], [], [], (ctx) => {
     { value: null, label: t('usage.allCompactionTypes') },
     { value: true, label: t('usage.compactionOnly') },
   ])
-  // Hiding the control must not hide historical subscription usage.
-  const billingTypeOptions = computed<SelectOption[]>(() => [
-    { value: null, label: t('admin.usage.allBillingTypes') },
-    { value: 0, label: t('admin.usage.billingTypeBalance') },
-    { value: 1, label: t('admin.usage.billingTypeSubscription') },
-  ])
   const billingModeOptions = computed<SelectOption[]>(() => [
     { value: null, label: t('admin.usage.allBillingModes') },
     { value: 'token', label: t('admin.usage.billingModeToken') },
@@ -235,7 +231,6 @@ export default ui.view('UsageView', [], [], [], (ctx) => {
     const legacyStream = requestType ? requestTypeToLegacyStream(requestType) : filters.value.stream
     return {
       ...filters.value,
-      billing_type: subscriptionEnabled.value ? filters.value.billing_type : null,
       start_date: startDate.value,
       end_date: endDate.value,
       stream: legacyStream === null ? undefined : legacyStream,
@@ -743,13 +738,6 @@ export default ui.view('UsageView', [], [], [], (ctx) => {
     document.removeEventListener('click', handleColumnClickOutside)
   })
 
-  watch(subscriptionEnabled, (enabled) => {
-    if (!enabled && filters.value.billing_type != null) {
-      filters.value.billing_type = null
-      applyFilters()
-    }
-  })
-
   watch(endpointDistributionSource, () => {
     // Endpoint source switching is handled by the chart component using already loaded stats.
   })
@@ -790,8 +778,6 @@ export default ui.view('UsageView', [], [], [], (ctx) => {
     groupOptions,
     requestTypeOptions,
     compactionOptions,
-    billingTypeOptions,
-    subscriptionEnabled,
     billingModeOptions,
     refreshData,
     errorLoading,
@@ -1196,28 +1182,6 @@ export default ui.view('UsageView', [], [], [], (ctx) => {
                           }
                         </div>
                       }
-                      {$.subscriptionEnabled ? (
-                        <div data-s-a1e56d500="" className="views-user-usage-view__panel-13">
-                          {
-                            <label data-s-a1e56d500="" className="input-label">
-                              {ui.text($.t('admin.usage.billingType'))}
-                            </label>
-                          }
-                          {
-                            <Select
-                              {...ui.props({
-                                'data-s-a1e56d500': '',
-                                options: $.billingTypeOptions,
-                                onChange: $.applyFilters,
-                                modelValue: $.filters.billing_type,
-                                onUpdateModelValue: ($next: any) => {
-                                  $.filters.billing_type = $next
-                                },
-                              })}
-                            />
-                          }
-                        </div>
-                      ) : null}
                       {
                         <div data-s-a1e56d500="" className="views-user-usage-view__panel-13">
                           {
@@ -1252,7 +1216,7 @@ export default ui.view('UsageView', [], [], [], (ctx) => {
                             type: 'button',
                             onClick: $.refreshData,
                             disabled: $.activeTab === 'errors' ? $.errorLoading : $.loading,
-                            className: 'btn btn-secondary',
+                            className: '',
                           })}
                         >
                           {ui.text($.t('common.refresh'))}
@@ -1265,76 +1229,38 @@ export default ui.view('UsageView', [], [], [], (ctx) => {
                             variant: 'outline',
                             type: 'button',
                             onClick: $.resetFilters,
-                            className: 'btn btn-secondary',
+                            className: '',
                           })}
                         >
                           {ui.text($.t('common.reset'))}
                         </LiquidButton>
                       }
-                      {
-                        <div
-                          {...ui.dom({
-                            'data-s-a1e56d500': '',
-                            className: 'views-user-usage-view__panel-16 filter-toolbar',
-                            ref: ctx.attach('columnDropdownRef', columnDropdownRef),
-                          })}
-                        >
-                          {
+                      <DropdownMenu>
+                        <DropdownMenuTrigger
+                          render={
                             <LiquidButton
-                              {...ui.props({
-                                'data-s-a1e56d500': '',
-                                variant: 'outline',
-                                type: 'button',
-                                onClick: () => {
-                                  $.showColumnDropdown = !$.showColumnDropdown
-                                },
-                                className: 'views-user-usage-view__action btn btn-secondary',
-                                title: $.t('admin.users.columnSettings'),
-                              })}
-                            >
-                              {<Icon {...ui.props({ 'data-s-a1e56d500': '', name: 'grid', size: 'sm' })} />}
-                              {
-                                <span data-s-a1e56d500="" className="views-user-usage-view__text-2">
-                                  {ui.text($.t('admin.users.columnSettings'))}
-                                </span>
-                              }
-                            </LiquidButton>
+                              type="button"
+                              variant="outline"
+                              title={$.t('admin.users.columnSettings')}
+                            />
                           }
-                          {$.showColumnDropdown ? (
-                            <div
-                              data-s-a1e56d500=""
-                              className="views-user-usage-view__panel-17 dropdown dropdown--menu"
+                        >
+                          <Icon name="grid" size="sm" />
+                          <span className="hidden sm:inline">{ui.text($.t('admin.users.columnSettings'))}</span>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">
+                          {$.currentToggleableColumns.map((col) => (
+                            <DropdownMenuCheckboxItem
+                              key={col.key}
+                              closeOnClick={false}
+                              checked={$.isCurrentColumnVisible(col.key)}
+                              onCheckedChange={() => $.toggleCurrentColumn(col.key)}
                             >
-                              {ui.list($.currentToggleableColumns, (col) => (
-                                <LiquidButton
-                                  key={col.key}
-                                  {...ui.props({
-                                    'data-s-a1e56d500': '',
-                                    variant: 'ghost',
-                                    type: 'button',
-                                    onClick: () => {
-                                      $.toggleCurrentColumn(col.key)
-                                    },
-                                    className: 'views-user-usage-view__action-2 dropdown-item',
-                                  })}
-                                >
-                                  {<span data-s-a1e56d500="">{ui.text(col.label)}</span>}
-                                  {$.isCurrentColumnVisible(col.key) ? (
-                                    <Icon
-                                      {...ui.props({
-                                        'data-s-a1e56d500': '',
-                                        name: 'check',
-                                        size: 'sm',
-                                        className: 'views-user-usage-view__icon',
-                                      })}
-                                    />
-                                  ) : null}
-                                </LiquidButton>
-                              ))}
-                            </div>
-                          ) : null}
-                        </div>
-                      }
+                              {col.label}
+                            </DropdownMenuCheckboxItem>
+                          ))}
+                        </DropdownMenuContent>
+                      </DropdownMenu>
                       {$.activeTab !== 'errors' ? (
                         <LiquidButton
                           {...ui.props({
@@ -1342,7 +1268,7 @@ export default ui.view('UsageView', [], [], [], (ctx) => {
                             type: 'button',
                             onClick: $.exportToCSV,
                             disabled: $.exporting,
-                            className: 'btn btn-primary',
+                            className: '',
                           })}
                         >
                           {ui.text($.exporting ? $.t('usage.exporting') : $.t('usage.exportCsv'))}

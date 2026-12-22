@@ -1,64 +1,15 @@
 
-.views-admin-settings-view__panel[data-s-69ebd0059] {
-  min-width: 0;
-  max-width: 100%;
-}
-.settings-directory[data-s-69ebd0059] {
-  display: grid;
-  gap: 0.75rem;
-  padding-bottom: 0.5rem;
-  border-bottom: 1px solid var(--border);
-}
-.settings-directory h2[data-s-69ebd0059] {
-  margin: 0;
+.settings-directory__topics [aria-pressed=true] {
+  border-color: var(--border);
+  background: var(--muted);
+  box-shadow: var(--shadow-xs);
   color: var(--color-text-primary);
-  font-size: var(--font-size-xl);
-  font-weight: 700;
-  line-height: 1.25;
-}
-.settings-directory__sections[data-s-69ebd0059],
-.settings-directory__topics[data-s-69ebd0059] {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.25rem 0.75rem;
-}
-.settings-directory__sections[data-s-69ebd0059] {
-  border-bottom: 1px solid var(--border);
-  padding-bottom: 0.125rem;
-}
-.settings-directory__sections a[data-s-69ebd0059] {
-  padding: 0.5rem 0.25rem;
-  font-size: var(--font-size-sm);
-  color: var(--color-text-secondary);
-  border-bottom: 2px solid transparent;
-  margin-bottom: -1px;
-  transition: color 150ms ease, border-color 150ms ease;
-}
-.settings-directory__sections a[data-s-69ebd0059]:hover {
-  color: var(--color-text-primary);
-}
-.settings-directory__sections a[aria-current=page][data-s-69ebd0059] {
-  color: var(--color-text-brand);
-  border-color: currentColor;
   font-weight: 600;
 }
-.settings-directory__topics[data-s-69ebd0059] {
-  gap: 0.375rem;
-}
-.settings-directory__topics button[data-s-69ebd0059] {
-  padding: 0.375rem 0.75rem;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border);
-  background: var(--card);
+.settings-save-status {
   color: var(--color-text-secondary);
   font-size: var(--font-size-sm);
-}
-.settings-directory__topics button[aria-pressed=true][data-s-69ebd0059] {
-  border-color: var(--color-primary-border);
-  background: var(--color-primary-subtle);
-  color: var(--color-text-brand);
-  font-weight: 600;
+  text-align: end;
 }
 .affiliate-settings__section[data-s-69ebd0059] {
   display: grid;
@@ -233,29 +184,9 @@
 .settings-platform-card__header .views-admin-settings-view__heading[data-s-69ebd0059] {
   margin-bottom: 0.25rem;
 }
-.settings-save-bar[data-s-69ebd0059] {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 0.75rem;
-  width: 100%;
-  box-sizing: border-box;
-  margin-top: 1.25rem;
-  padding: 0.875rem 1rem;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-xl);
-  background: var(--card);
-  box-shadow: var(--shadow-xs);
-}
 @media (max-width: 640px) {
-.settings-page-form[data-s-69ebd0059] {
-    padding-bottom: calc(5rem + env(safe-area-inset-bottom));
-}
 .settings-platform-card__header[data-s-69ebd0059] {
     padding: 1rem;
-}
-.settings-save-bar[data-s-69ebd0059] {
-    padding: 0.75rem 0.75rem calc(0.75rem + env(safe-area-inset-bottom));
 }
 .settings-save-bar__button[data-s-69ebd0059] {
     width: 100%;
@@ -363,54 +294,6 @@
   opacity: 0;
   cursor: pointer;
 }
-.settings-default-level-rules[data-s-69ebd0059] {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr));
-  gap: 0.5rem;
-  margin-top: 0.5rem;
-}
-.settings-default-level-rules__item[data-s-69ebd0059] {
-  display: flex;
-  align-items: center;
-  gap: 0.625rem;
-  min-width: 0;
-  min-height: 3rem;
-  padding: 0.625rem 0.75rem;
-  border: 1px solid var(--color-border);
-  border-radius: 0.5rem;
-  background: rgb(127 127 127 / 0.04);
-  cursor: pointer;
-}
-.settings-default-level-rules__item[data-s-69ebd0059]:hover {
-  border-color: color-mix(in srgb, var(--theme-accent) 45%, var(--color-border));
-  background: color-mix(in srgb, var(--theme-accent) 5%, transparent);
-}
-.settings-default-level-rules__item input[data-s-69ebd0059] {
-  flex: 0 0 auto;
-  width: 1rem;
-  height: 1rem;
-  accent-color: var(--theme-accent);
-}
-.settings-default-level-rules__content[data-s-69ebd0059] {
-  display: grid;
-  min-width: 0;
-  gap: 0.125rem;
-}
-.settings-default-level-rules__content strong[data-s-69ebd0059],
-.settings-default-level-rules__content small[data-s-69ebd0059] {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.settings-default-level-rules__content strong[data-s-69ebd0059] {
-  color: var(--color-text-primary);
-  font-size: var(--font-size-sm);
-}
-.settings-default-level-rules__content small[data-s-69ebd0059] {
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-xs);
-}
-
 /* ============ 系统设置 保存浮标 ============ */
 .settings-save-dock[data-s-69ebd0059] {
   position: sticky;

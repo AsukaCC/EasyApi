@@ -1,5 +1,5 @@
 import { shallowRef as handleRef } from '@/ui/state'
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidInput } from '@/components/liquid'
 import LoadingButtonContent from '@/components/common/LoadingButtonContent'
 import { computed, ref, reactive, onMounted, watch } from '@/ui/state'
 import { useRouter } from '@/router/navigation'
@@ -9,7 +9,6 @@ import DingTalkOAuthSection from '@/components/auth/DingTalkOAuthSection'
 import OidcOAuthSection from '@/components/auth/OidcOAuthSection'
 import WechatOAuthSection from '@/components/auth/WechatOAuthSection'
 import EmailOAuthButtons from '@/components/auth/EmailOAuthButtons'
-import LoginAgreementPrompt from '@/components/auth/LoginAgreementPrompt'
 import TotpLoginModal from '@/components/auth/TotpLoginModal'
 import Icon from '@/components/icons/Icon'
 import TurnstileWidget from '@/components/CaptchaChallenge'
@@ -21,7 +20,7 @@ import {
   startOAuthLogin,
   type OAuthLoginStart,
 } from '@/api/auth'
-import type { ActionCaptchaRequestProof, LoginAgreementDocument, TotpLoginResponse } from '@/types'
+import type { ActionCaptchaRequestProof, TotpLoginResponse } from '@/types'
 import { extractI18nErrorMessage } from '@/utils/apiError'
 import { clearAllAffiliateReferralCodes } from '@/utils/oauthAffiliate'
 import { RouterLink } from '@/router/navigation'
@@ -31,7 +30,6 @@ import * as ui from '@/ui/view'
 
 export default ui.view('LoginView', [], [], [], (ctx) => {
   const { t } = useI18n()
-  const LOGIN_AGREEMENT_STORAGE_KEY = 'easysub2api_login_agreement_consent'
 
   // ==================== Router & Stores ====================
 
@@ -67,13 +65,6 @@ export default ui.view('LoginView', [], [], [], (ctx) => {
   const googleOAuthEnabled = ref<boolean>(false)
   const passwordResetEnabled = ref<boolean>(false)
   const passkeyEnabled = ref<boolean>(false)
-  const loginAgreementEnabled = ref<boolean>(false)
-  const loginAgreementMode = ref<'modal' | 'checkbox' | string>('modal')
-  const loginAgreementUpdatedAt = ref<string>('')
-  const loginAgreementRevision = ref<string>('')
-  const loginAgreementDocuments = ref<LoginAgreementDocument[]>([])
-  const agreementAccepted = ref<boolean>(false)
-  const showAgreementModal = ref<boolean>(false)
 
   // Turnstile
   const turnstileRef = handleRef<React.ComponentRef<typeof TurnstileWidget> | null>(null)
@@ -110,10 +101,9 @@ export default ui.view('LoginView', [], [], [], (ctx) => {
 
   const validationToastMessage = computed(() => errors.email || errors.password || errors.turnstile || '')
 
-  const agreementGateActive = computed(() => loginAgreementEnabled.value && !agreementAccepted.value)
 
   const authActionDisabled = computed(
-    () => isLoading.value || passkeyLoading.value || !publicSettingsLoaded.value || agreementGateActive.value,
+    () => isLoading.value || passkeyLoading.value || !publicSettingsLoaded.value,
   )
 
   const showPasskeyLogin = computed(
@@ -172,78 +162,12 @@ export default ui.view('LoginView', [], [], [], (ctx) => {
       backendModeEnabled.value = settings.backend_mode_enabled
       passwordResetEnabled.value = settings.password_reset_enabled
       passkeyEnabled.value = settings.passkey_enabled === true
-      applyLoginAgreementSettings(settings)
     } catch (error) {
       console.error('Failed to load public settings:', error)
-      loginAgreementEnabled.value = false
-      agreementAccepted.value = true
     } finally {
       publicSettingsLoaded.value = true
     }
   })
-
-  // ==================== Login Agreement ====================
-
-  function applyLoginAgreementSettings(settings: {
-    login_agreement_enabled?: boolean
-    login_agreement_mode?: string
-    login_agreement_updated_at?: string
-    login_agreement_revision?: string
-    login_agreement_documents?: LoginAgreementDocument[]
-  }): void {
-    const documents = Array.isArray(settings.login_agreement_documents)
-      ? settings.login_agreement_documents.filter((doc) => doc.title?.trim())
-      : []
-    loginAgreementDocuments.value = documents
-    loginAgreementEnabled.value = settings.login_agreement_enabled === true && documents.length > 0
-    loginAgreementMode.value = settings.login_agreement_mode === 'checkbox' ? 'checkbox' : 'modal'
-    loginAgreementUpdatedAt.value = settings.login_agreement_updated_at || ''
-    loginAgreementRevision.value =
-      settings.login_agreement_revision ||
-      `${loginAgreementUpdatedAt.value}:${documents.map((doc) => `${doc.id}:${doc.title}`).join('|')}`
-
-    agreementAccepted.value =
-      !loginAgreementEnabled.value || hasAcceptedLoginAgreement(loginAgreementRevision.value)
-    showAgreementModal.value =
-      loginAgreementEnabled.value && !agreementAccepted.value && loginAgreementMode.value !== 'checkbox'
-  }
-
-  function hasAcceptedLoginAgreement(revision: string): boolean {
-    if (!revision) {
-      return false
-    }
-    try {
-      const raw = localStorage.getItem(LOGIN_AGREEMENT_STORAGE_KEY)
-      if (!raw) {
-        return false
-      }
-      const parsed = JSON.parse(raw) as { revision?: string }
-      return parsed.revision === revision
-    } catch {
-      return false
-    }
-  }
-
-  function acceptLoginAgreement(): void {
-    if (loginAgreementRevision.value) {
-      localStorage.setItem(
-        LOGIN_AGREEMENT_STORAGE_KEY,
-        JSON.stringify({
-          revision: loginAgreementRevision.value,
-          accepted_at: new Date().toISOString(),
-        }),
-      )
-    }
-    agreementAccepted.value = true
-    showAgreementModal.value = false
-  }
-
-  function rejectLoginAgreement(): void {
-    localStorage.removeItem(LOGIN_AGREEMENT_STORAGE_KEY)
-    agreementAccepted.value = false
-    showAgreementModal.value = false
-    appStore.showWarning(t('legal.loginAgreementPrompt.loginRejectedWarning'))
-  }
 
   // ==================== Turnstile Handlers ====================
 
@@ -292,14 +216,6 @@ export default ui.view('LoginView', [], [], [], (ctx) => {
     errors.turnstile = ''
 
     let isValid = true
-
-    if (agreementGateActive.value) {
-      appStore.showWarning(t('legal.loginAgreementPrompt.loginRequiredWarning'))
-      if (loginAgreementMode.value !== 'checkbox') {
-        showAgreementModal.value = true
-      }
-      return false
-    }
 
     // Email validation
     if (!formData.email.trim()) {
@@ -387,14 +303,6 @@ export default ui.view('LoginView', [], [], [], (ctx) => {
   }
 
   async function handlePasskeyLogin(): Promise<void> {
-    if (agreementGateActive.value) {
-      appStore.showWarning(t('legal.loginAgreementPrompt.loginRequiredWarning'))
-      if (loginAgreementMode.value !== 'checkbox') {
-        showAgreementModal.value = true
-      }
-      return
-    }
-
     passkeyLoading.value = true
     try {
       let proof: ActionCaptchaRequestProof | undefined
@@ -522,14 +430,6 @@ export default ui.view('LoginView', [], [], [], (ctx) => {
     captchaEnabled,
     isLoading,
     turnstileToken,
-    agreementAccepted,
-    loginAgreementDocuments,
-    loginAgreementMode,
-    loginAgreementUpdatedAt,
-    showAgreementModal,
-    acceptLoginAgreement,
-    rejectLoginAgreement,
-    loginAgreementEnabled,
     handlePasskeyLogin,
     passkeyLoading,
     showPasskeyLogin,
@@ -583,13 +483,8 @@ export default ui.view('LoginView', [], [], [], (ctx) => {
                 <div data-s-8d8cebf7c="" className="views-auth-login-view__panel-2">
                   {
                     <h2 data-s-8d8cebf7c="" className="views-auth-login-view__heading">
-                      {ui.text($.t('auth.welcomeBack'))}
+                      {ui.text($.t('auth.signIn'))}
                     </h2>
-                  }
-                  {
-                    <p data-s-8d8cebf7c="" className="views-auth-login-view__description">
-                      {ui.text($.t('auth.signInToAccount'))}
-                    </p>
                   }
                 </div>
               }
@@ -625,7 +520,7 @@ export default ui.view('LoginView', [], [], [], (ctx) => {
                             </div>
                           }
                           {
-                            <input
+                            <LiquidInput
                               {...ui.dom(
                                 {
                                   'data-s-8d8cebf7c': '',
@@ -684,7 +579,7 @@ export default ui.view('LoginView', [], [], [], (ctx) => {
                             </div>
                           }
                           {
-                            <input
+                            <LiquidInput passwordToggle={false}
                               {...ui.dom(
                                 {
                                   'data-s-8d8cebf7c': '',
@@ -785,7 +680,7 @@ export default ui.view('LoginView', [], [], [], (ctx) => {
                         'aria-busy': $.isLoading,
                         type: 'submit',
                         disabled: $.authActionDisabled || ($.turnstileEnabled && !$.turnstileToken),
-                        className: 'views-auth-login-view__action-2 btn btn-primary',
+                        className: 'views-auth-login-view__action-2',
                       })}
                     >
                       {
@@ -811,23 +706,6 @@ export default ui.view('LoginView', [], [], [], (ctx) => {
                       }
                     </LiquidButton>
                   }
-                  {$.loginAgreementEnabled ? (
-                    <LoginAgreementPrompt
-                      {...ui.props({
-                        'data-s-8d8cebf7c': '',
-                        accepted: $.agreementAccepted,
-                        documents: $.loginAgreementDocuments,
-                        mode: $.loginAgreementMode,
-                        updatedAt: $.loginAgreementUpdatedAt,
-                        visible: $.showAgreementModal,
-                        onAccept: $.acceptLoginAgreement,
-                        onReject: $.rejectLoginAgreement,
-                        onOpen: () => {
-                          $.showAgreementModal = true
-                        },
-                      })}
-                    />
-                  ) : null}
                   {$.showPasskeyLogin || $.showOAuthLogin ? (
                     <div data-s-8d8cebf7c="" className="views-auth-login-view__panel-6">
                       {
@@ -848,7 +726,7 @@ export default ui.view('LoginView', [], [], [], (ctx) => {
                             variant: 'outline',
                             'data-testid': 'passkey-login',
                             type: 'button',
-                            className: 'views-auth-login-view__action-2 btn btn-secondary',
+                            className: 'views-auth-login-view__action-2',
                             disabled: $.authActionDisabled,
                             onClick: $.handlePasskeyLogin,
                           })}

@@ -1,4 +1,4 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, buttonVariants } from '@/components/liquid'
 import LoadingState from '@/components/common/LoadingState'
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from '@/ui/state'
 import { useRoute } from '@/router/navigation'
@@ -573,7 +573,7 @@ export default ui.view('CustomPageView', [], [], [], (ctx) => {
                         href: $.embeddedUrl,
                         target: '_blank',
                         rel: 'noopener noreferrer',
-                        className: 'btn btn-secondary btn-sm custom-open-fab',
+                        className: buttonVariants({ variant: 'outline', size: 'sm', className: 'custom-open-fab' }),
                         style: $.openButtonPosition
                           ? {
                               left: `${$.openButtonPosition.x}px`,

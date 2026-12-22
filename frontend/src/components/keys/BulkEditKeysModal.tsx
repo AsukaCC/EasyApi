@@ -1,4 +1,4 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidInput, LiquidTextarea, LiquidCheckboxField } from '@/components/liquid'
 import DateTimePicker from '@/components/common/DateTimePicker'
 import { computed, reactive, ref, watch } from '@/ui/state'
 import { useI18n } from '@/i18n'
@@ -229,7 +229,7 @@ export default ui.view(
                     {...ui.props({
                       variant: 'outline',
                       type: 'button',
-                      className: 'btn btn-secondary',
+                      className: '',
                       disabled: $.submitting,
                       onClick: $.close,
                     })}
@@ -238,11 +238,11 @@ export default ui.view(
                   </LiquidButton>
                 }
                 {
-                  <button
-                    {...ui.dom({
+                  <LiquidButton
+                    {...ui.props({
                       type: 'submit',
                       form: 'bulk-edit-keys-form',
-                      className: 'btn btn-primary',
+                      className: '',
                       disabled: !$.canSubmit,
                       'data-test': 'submit',
                     })}
@@ -254,7 +254,7 @@ export default ui.view(
                             count: $.pendingKeys.length,
                           }),
                     )}
-                  </button>
+                  </LiquidButton>
                 }
               </>
             ),
@@ -290,8 +290,8 @@ export default ui.view(
                     {
                       <label className="flex items-center gap-2 text-sm font-medium">
                         {
-                          <input
-                            {...ui.dom(
+                          <LiquidCheckboxField
+                            {...ui.props(
                               {
                                 type: 'checkbox',
                                 className:
@@ -337,8 +337,8 @@ export default ui.view(
                     {
                       <label className="flex items-center gap-2 text-sm font-medium">
                         {
-                          <input
-                            {...ui.dom(
+                          <LiquidCheckboxField
+                            {...ui.props(
                               {
                                 type: 'checkbox',
                                 className:
@@ -382,8 +382,8 @@ export default ui.view(
                     {
                       <label className="flex items-center gap-2 text-sm font-medium">
                         {
-                          <input
-                            {...ui.dom(
+                          <LiquidCheckboxField
+                            {...ui.props(
                               {
                                 type: 'checkbox',
                                 className:
@@ -409,7 +409,7 @@ export default ui.view(
                     {$.enabled[field.key] ? (
                       <div>
                         {
-                          <input
+                          <LiquidInput
                             {...ui.dom(
                               {
                                 type: 'number',
@@ -443,8 +443,8 @@ export default ui.view(
                     {
                       <label className="flex items-center gap-2 text-sm font-medium">
                         {
-                          <input
-                            {...ui.dom(
+                          <LiquidCheckboxField
+                            {...ui.props(
                               {
                                 type: 'checkbox',
                                 className:
@@ -472,8 +472,8 @@ export default ui.view(
                         {
                           <label className="flex items-center gap-2 text-sm">
                             {
-                              <input
-                                {...ui.dom(
+                              <LiquidCheckboxField
+                                {...ui.props(
                                   {
                                     type: 'checkbox',
                                     className:
@@ -520,8 +520,8 @@ export default ui.view(
                     {
                       <label className="flex items-center gap-2 text-sm font-medium">
                         {
-                          <input
-                            {...ui.dom(
+                          <LiquidCheckboxField
+                            {...ui.props(
                               {
                                 type: 'checkbox',
                                 className:
@@ -547,7 +547,7 @@ export default ui.view(
                     {$.enabled[field.key] ? (
                       <div>
                         {
-                          <textarea
+                          <LiquidTextarea
                             {...ui.dom(
                               {
                                 rows: '3',

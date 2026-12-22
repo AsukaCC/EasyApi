@@ -6,14 +6,18 @@ import * as ui from '@/ui/view'
 export default ui.view('TablePageLayout', [], [], [], (ctx) => {
   return () => (
     <div data-s-374752b29="" className="table-page-layout page-shell--wide">
-      {ctx.slots.actions ? (
-        <div data-s-374752b29="" className="layout-section-fixed layout-section-actions">
-          {ctx.slot('actions', { 'data-s-374752b29': '' })}
-        </div>
-      ) : null}
-      {ctx.slots.filters ? (
-        <div data-s-374752b29="" className="layout-section-fixed layout-section-filters">
-          {ctx.slot('filters', { 'data-s-374752b29': '' })}
+      {ctx.slots.filters || ctx.slots.actions ? (
+        <div className="table-toolbar">
+          {ctx.slots.filters ? (
+            <div className="table-toolbar__filters">
+              {ctx.slot('filters', { 'data-s-374752b29': '' })}
+            </div>
+          ) : null}
+          {ctx.slots.actions ? (
+            <div className="table-toolbar__actions">
+              {ctx.slot('actions', { 'data-s-374752b29': '' })}
+            </div>
+          ) : null}
         </div>
       ) : null}
       {

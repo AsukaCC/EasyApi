@@ -102,6 +102,14 @@ pub(in crate::user_directory) async fn start(
     headers: HeaderMap,
     Query(params): Query<Params>,
 ) -> Result<Response> {
+    if !matches!(param(&params, "order_type"), "" | "balance")
+        || !param(&params, "plan_id").is_empty()
+    {
+        return Err(Error::Protected(
+            "INVALID_ORDER_TYPE",
+            "only balance recharge is supported",
+        ));
+    }
     let mut db = store.0.acquire().await?;
     let app = store
         .wechat_payment_app(&mut db)
@@ -133,10 +141,8 @@ pub(in crate::user_directory) async fn start(
     let ctx = Context {
         payment_type: method.into(),
         amount: param(&params, "amount").into(),
-        order_type: param(&params, "order_type").into(),
-        plan_id: uuid::Uuid::parse_str(param(&params, "plan_id"))
-            .map(|id| id.to_string())
-            .unwrap_or_default(),
+        order_type: "balance".into(),
+        plan_id: String::new(),
     };
     let raw = serde_json::to_string(&ctx).map_err(|_| Error::Data)?;
     let mut url = Url::parse("https://open.weixin.qq.com/connect/oauth2/authorize")

@@ -12,7 +12,6 @@ const assert = require('node:assert/strict');
 
 async function main() {
   const baseline = process.argv[2] === '--baseline';
-  const guide = process.argv[2] === '--guide';
   const wallet = process.argv[2] === '--wallet';
   const keys = process.argv[2] === '--keys';
   const proxies = process.argv[2] === '--proxies';
@@ -22,7 +21,7 @@ async function main() {
   const mfaBefore = process.argv[2] === '--mfa-before';
   const regular = process.argv[2] === '--mfa-user';
   const mfa = mfaBefore || regular || process.argv[2] === '--mfa';
-  const authOnly = guide || mfa || wallet || groups || proxies || accounts || grants || process.argv[2] === '--login';
+  const authOnly = mfa || wallet || groups || proxies || accounts || grants || process.argv[2] === '--login';
   const root = path.resolve(__dirname, '..');
   const web = path.join(root, baseline ? '.cache/baseline-ui' : 'frontend/dist');
   await fs.access(path.join(web, 'index.html'));
@@ -197,23 +196,6 @@ async function main() {
           await disabling.locator('button[type=submit]').click();assert.equal((await unbound).status(),200);
           await page.waitForURL(url=>url.pathname==='/login');
           console.log(`PASS: ${regular?'desktop user':'mobile admin'} Vue enrollment, 2FA login, enabled status, disable flow and reauthentication`);
-        }
-        if (guide) {
-          await page.goto(endpoint+'/admin/usage-guide/settings');
-          const editor=page.locator('.usage-guide-editor');
-          const text=editor.locator('textarea');
-          await page.waitForFunction(()=>document.querySelector('.usage-guide-editor textarea')?.value.startsWith('# 使用说明'));
-          await text.fill('# Fixture guide\n\nLocally published from the original editor.');
-          await editor.getByRole('switch').click();
-          const updated=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/v1/admin/settings' && r.request().method()==='PUT');
-          await editor.locator('.btn-primary').click();
-          assert.equal((await updated).status(),200);
-          await page.goto(endpoint+'/usage-guide');
-          await page.locator('.usage-guide-content').getByRole('heading',{name:'Fixture guide'}).waitFor();
-          await page.goto(endpoint+'/admin/usage-guide/settings');
-          await page.waitForFunction(()=>document.querySelector('.usage-guide-editor textarea')?.value.startsWith('# Fixture guide'));
-          assert.equal(await editor.getByRole('switch').getAttribute('aria-checked'),'true');
-          console.log('PASS: original settings editor, save, reader rendering and editor reload');
         }
       }
     }

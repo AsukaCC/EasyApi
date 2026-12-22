@@ -2,18 +2,8 @@ use super::*;
 use serde_json::json;
 
 #[test]
-fn pinned_merge_preserves_first_envelope_and_filters_after_deduplication() {
-    let manifests = vec![
-        json!({"origin":"one","models":[{"slug":"shared","x":1},{"slug":"hidden"},0]}),
-        json!({"origin":"two","models":[{"slug":"shared","x":2},0,{"slug":"codex-auto-a","visibility":"hide"},{"slug":"two"}]}),
-    ];
+fn filter_respects_forwarding_and_explicit_visibility() {
     let forwarding = [("hidden".into(), "internal".into())].into();
-    let mut result = merge(manifests);
-    filter(&mut result, &[], &forwarding);
-    assert_eq!(
-        result,
-        json!({"origin":"one","models":[{"slug":"shared","x":1},0,{"slug":"two"}]})
-    );
     let mut filtered =
         json!({"models":[{"slug":"codex-auto-a","visibility":"hide"}, {}, {"slug":"a"}]});
     filter(&mut filtered, &["codex-auto-a".into()], &forwarding);

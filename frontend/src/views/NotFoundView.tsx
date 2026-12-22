@@ -1,4 +1,4 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, buttonVariants } from '@/components/liquid'
 import { useI18n } from '@/i18n'
 import { useRouter } from '@/router/navigation'
 import Icon from '@/components/icons/Icon'
@@ -75,7 +75,7 @@ export default ui.view('NotFoundView', [], [], [], (_ctx) => {
             <div className="views-not-found-view__panel-10">
               {
                 <LiquidButton
-                  {...ui.props({ variant: 'outline', onClick: $.goBack, className: 'btn btn-secondary' })}
+                  {...ui.props({ variant: 'outline', onClick: $.goBack, className: '' })}
                 >
                   {
                     <Icon
@@ -90,7 +90,7 @@ export default ui.view('NotFoundView', [], [], [], (_ctx) => {
                 </LiquidButton>
               }
               {
-                <RouterLink {...ui.props({ to: '/dashboard', className: 'btn btn-primary' })}>
+                <RouterLink {...ui.props({ to: '/dashboard', className: buttonVariants({ variant: 'default' }) })}>
                   {
                     <Icon
                       {...ui.props({ name: 'home', size: 'md', className: 'views-not-found-view__icon-2' })}

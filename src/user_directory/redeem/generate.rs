@@ -16,8 +16,6 @@ pub(super) struct Input {
     #[serde(rename = "type")]
     kind: String,
     value: Option<Number>,
-    group_id: Option<String>,
-    validity_days: Option<i32>,
     bonus_validity_days: Option<i32>,
     expires_at: Option<DateTime<Utc>>,
     expires_in_days: Option<i32>,
@@ -38,7 +36,7 @@ impl Input {
         if !(1..=100).contains(&self.count)
             || !matches!(
                 self.kind.as_str(),
-                "balance" | "concurrency" | "subscription"
+                "balance" | "concurrency"
             )
             || !(0..=3650).contains(&self.bonus_validity_days.unwrap_or(0))
             || self
@@ -67,30 +65,6 @@ impl Input {
         if self.kind == "balance" && bonus == 0 {
             bonus = crate::settings::bonus_validity_days(db).await?;
         }
-        let (group, validity) = if self.kind == "subscription" {
-            let raw = self.group_id.as_deref().ok_or(STORAGE)?;
-            let id = uuid::Uuid::parse_str(raw).map_err(|_| STORAGE)?.to_string();
-            let kind = sqlx::query_scalar::<_, String>(
-                "SELECT subscription_type FROM managed_groups WHERE id=? AND deleted_at IS NULL",
-            )
-            .bind(&id)
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or(proxies::Error::ProxyFailure(
-                StatusCode::NOT_FOUND,
-                "GROUP_NOT_FOUND",
-                "group not found",
-            ))?;
-            if kind != "subscription" {
-                return Err(STORAGE);
-            }
-            (
-                Some(id),
-                self.validity_days.filter(|d| *d > 0).unwrap_or(30),
-            )
-        } else {
-            (None, 0)
-        };
         let mut items = Vec::with_capacity(self.count as usize);
         let amount = value.text();
         for _ in 0..self.count {
@@ -98,7 +72,7 @@ impl Input {
             getrandom::fill(&mut random).map_err(|_| STORAGE)?;
             let row: Row = sqlx::query_as("INSERT INTO redeem_codes(id, code, type, value, status, created_us, expires_us, group_id, validity_days, bonus_validity_days, notes) VALUES(?,?,?,?,'unused',?,?,?,?,?,'') RETURNING *")
                 .bind(uuid::Uuid::now_v7().to_string()).bind(hex::encode(random)).bind(&self.kind)
-                .bind(&amount).bind(now()).bind(expires).bind(&group).bind(validity).bind(bonus)
+                .bind(&amount).bind(now()).bind(expires).bind(None::<String>).bind(0).bind(bonus)
                 .fetch_one(&mut *db).await.map_err(|_| STORAGE)?;
             items.push(row.admin_value(now()).map_err(|_| STORAGE)?);
         }
@@ -123,8 +97,9 @@ pub(super) async fn handler(
         negative,
         digits,
         point,
-        input.group_id,
-        input.validity_days.unwrap_or(0),
+        // Keep historical idempotency fingerprints for balance and concurrency codes.
+        null,
+        0,
         input.bonus_validity_days.unwrap_or(0),
         input.expires_at,
         input.expires_in_days

@@ -475,7 +475,7 @@ export default ui.view(
                       variant: 'outline',
                       disabled: $.currentPage <= 1,
                       className:
-                        'components-admin-user-user-balance-history-modal__element btn btn-secondary',
+                        'components-admin-user-user-balance-history-modal__element',
                       onClick: () => {
                         $.loadHistory($.currentPage - 1)
                       },
@@ -497,7 +497,7 @@ export default ui.view(
                       variant: 'outline',
                       disabled: $.currentPage >= $.totalPages,
                       className:
-                        'components-admin-user-user-balance-history-modal__element btn btn-secondary',
+                        'components-admin-user-user-balance-history-modal__element',
                       onClick: () => {
                         $.loadHistory($.currentPage + 1)
                       },

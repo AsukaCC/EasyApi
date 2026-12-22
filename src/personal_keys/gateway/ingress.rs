@@ -129,6 +129,7 @@ pub(super) struct ModerationPrincipal {
     pub(super) owner: String,
     pub(super) key: String,
     group: Option<String>,
+    ordered_groups: Option<String>,
     pub(super) provider: String,
     pub(super) resolved_platform: Option<&'static str>,
 }
@@ -139,6 +140,7 @@ impl From<&usage::Record> for ModerationPrincipal {
             owner: row.user_id.clone(),
             key: row.id.clone(),
             group: row.group_id.clone(),
+            ordered_groups: row.ordered_groups.clone(),
             provider: row.group_platform.clone().unwrap_or_default(),
             resolved_platform: None,
         }
@@ -146,10 +148,15 @@ impl From<&usage::Record> for ModerationPrincipal {
 }
 
 impl ModerationPrincipal {
+    pub(super) fn refresh_groups(&mut self, row: &usage::Record) {
+        self.ordered_groups.clone_from(&row.ordered_groups);
+    }
+
     pub(super) fn matches_binding(&self, row: &usage::Record) -> bool {
         self.owner == row.user_id
             && self.key == row.id
             && self.group == row.group_id
+            && self.ordered_groups == row.ordered_groups
             && self.provider == row.group_platform.as_deref().unwrap_or_default()
     }
 
@@ -157,7 +164,6 @@ impl ModerationPrincipal {
         &self,
         g: &Gateway,
         endpoint: &str,
-        stage: &str,
         model: &str,
         body: crate::settings::risk_control::Body<'_>,
     ) -> Result<()> {
@@ -169,13 +175,9 @@ impl ModerationPrincipal {
         } else {
             model
         };
-        let (legacy_cfg, guard_cfg) = tokio::join!(
-            policy_for(&g.store, self.group.as_deref(), model),
-            crate::settings::prompt_audit::policy_for(&g.store, self.group.as_deref())
-        );
-        if legacy_cfg.is_none() && matches!(guard_cfg, Ok(None)) {
+        let Some(cfg) = policy_for(&g.store, self.group.as_deref(), model).await else {
             return Ok(());
-        }
+        };
         let resolved = if native {
             Some("typesafe".to_owned())
         } else if matches!(body, Body::Embeddings(_)) {
@@ -194,31 +196,9 @@ impl ModerationPrincipal {
             endpoint,
             model,
         };
-        let legacy = async { check(&g.store, legacy_cfg.as_ref()?, input, body).await };
-        let (moderation, guard) = tokio::join!(legacy, async {
-            match guard_cfg {
-                Ok(Some(cfg)) => {
-                    crate::settings::prompt_audit::audit(&g.store, &cfg, input, body, stage).await
-                }
-                Ok(None) => None,
-                Err(code) => Some(code),
-            }
-        });
-        if let Some((status, message)) = moderation {
+        if let Some((status, message)) = check(&g.store, &cfg, input, body).await {
             return Err(Error::new(status, "content_policy_violation", &message));
         }
-        match guard {
-            Some("prompt_guard_blocked") => Err(Error::new(
-                403,
-                "prompt_guard_blocked",
-                "提示词安全审计拒绝了该请求，请调整输入后重试",
-            )),
-            Some(code) => Err(Error::new(
-                503,
-                code,
-                "提示词安全审计暂时不可用，请稍后重试",
-            )),
-            None => Ok(()),
-        }
+        Ok(())
     }
 }

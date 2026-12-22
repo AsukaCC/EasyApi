@@ -1,6 +1,7 @@
 //! Retry a definitive upstream rejection under the original idempotency key.
 use super::{repo::Receipt, *};
 use crate::{load::Lease, personal_keys::gateway::responses_ws::http::rejection::Rejection};
+use gateway_core::engine::{self, Action, Execution, Failure, Outcome};
 use std::{net::IpAddr, sync::Arc};
 
 pub(super) struct Call {
@@ -47,11 +48,11 @@ impl Call {
         excluded: &[String],
         previous: Option<&Admission>,
         retry_account: Option<&str>,
-        deadline: &mut Option<tokio::time::Instant>,
+        routing: &mut ImageRouting,
     ) -> Result<Selected> {
         use crate::accounts::openai_ws::{TokenState, resolve_bound_token};
         let mut wait = slots::AccountWait::new();
-        wait.deadline = *deadline;
+        wait.deadline = routing.deadline;
         let mut excluded = excluded.to_vec();
         let mut renewed = std::collections::HashSet::new();
         let mut probed = std::collections::HashSet::new();
@@ -85,6 +86,21 @@ impl Call {
                 wait.held_id(),
             )
             .await?;
+            let snapshot = gateway_core::engine::RouteSnapshot {
+                key: auth.row.id.clone(),
+                primary_group: auth.row.group_id.clone(),
+                ordered_groups: auth.row.ordered_groups.clone(),
+                routed_model: self.request.model.clone(),
+                selection_model: mapped.clone(),
+                upstream_model: mapped.clone(),
+            };
+            if !snapshot.matches_or_freeze(&mut routing.snapshot) {
+                return Err(Error::new(
+                    409,
+                    "request_conflict",
+                    "Image routing changed during the request",
+                ));
+            }
             if let Some(state) = account.oauth
                 && state != TokenState::Ready
             {
@@ -142,7 +158,7 @@ impl Call {
             }
             match wait.select_routed(g, &mut auth.tx, &mut account).await? {
                 Ok(slot) => {
-                    *deadline = wait.deadline;
+                    routing.deadline = wait.deadline;
                     let slot = if account.platform == "openai" {
                         slot.openai_owner(&mut auth.tx, &auth.row.id).await?
                     } else {
@@ -190,8 +206,8 @@ impl Call {
         observer: &mut Attempt,
         admitted: Option<tokio::sync::oneshot::Sender<tokio::time::Instant>>,
     ) -> Result<Response> {
-        let mut deadline = None;
-        let mut selected = self.prepare(g, &[], None, None, &mut deadline).await?;
+        let mut routing = ImageRouting::default();
+        let selected = self.prepare(g, &[], None, None, &mut routing).await?;
         if watcher.is_closed() {
             selected.receipt.discard(g).await?;
             return Err(Error::new(499, "api_error", "Client disconnected"));
@@ -199,136 +215,171 @@ impl Call {
         if let Some(admitted) = admitted {
             let _ = admitted.send(tokio::time::Instant::now());
         }
-        let slots = Arc::new(slots);
-        let mut excluded = Vec::new();
-        use super::super::recovery::{Action, Budget};
-        let mut budget = Budget::default();
-        let mut last = None;
-        loop {
-            let Selected {
-                account,
-                slot,
-                receipt,
-            } = selected;
-            let id = account.id.clone();
-            observer.http_platform = Some(account.platform.into());
-            crate::settings::ops::system_logs::access::selected(
-                &id,
-                account.platform,
-                &self.request.model,
-                &account.model,
-                if account.oauth.is_some() && account.platform == "openai" {
-                    self.request.endpoint.codex_path()
-                } else {
-                    self.request.media_path()
-                },
-            );
-            crate::settings::ops::system_logs::access::timings::begin_forward();
-            let metric = g.realtime.begin();
-            let sending = forward(
-                g,
-                account,
-                receipt.clone(),
-                self,
-                &watcher,
-                observer,
-                (slots.clone(), slot),
-            );
-            let reply = match &receipt {
-                Admission::Image(_) => sending.await,
-                Admission::Video(draft) => draft.forward(g, sending).await,
-            };
-            metric.finish(matches!(&reply, Ok(Reply::Complete(_) | Reply::Stream(_))));
-            if !matches!(&reply, Ok(Reply::Stream(_))) {
-                crate::settings::ops::system_logs::access::timings::forward_finished(false);
-            }
-            let reply = reply?;
-            let rejection = match reply {
-                Reply::Complete(response) | Reply::Stream(response) => {
-                    if let Some(status) = last {
-                        observer
-                            .recovered(&g.store, response.status().as_u16(), status)
-                            .await;
-                    }
-                    return Ok(response);
+        let provider = OpenAiImages {
+            gateway: g,
+            call: self,
+            watcher,
+            slots: Arc::new(slots),
+            observer,
+            routing,
+        };
+        engine::execute(&g.store.8.openai_gateway, provider, selected).await
+    }
+}
+
+struct OpenAiImages<'a, S> {
+    gateway: &'a Gateway,
+    call: &'a Call,
+    watcher: tokio::sync::watch::Sender<()>,
+    slots: Arc<S>,
+    observer: &'a mut Attempt,
+    routing: ImageRouting,
+}
+
+#[derive(Default)]
+struct ImageRouting {
+    snapshot: Option<gateway_core::engine::RouteSnapshot>,
+    deadline: Option<tokio::time::Instant>,
+}
+
+impl<S: Send + Sync + 'static> engine::Provider for OpenAiImages<'_, S> {
+    type Dispatch = Selected;
+    type Response = Response;
+    type Rejection = (Admission, Error);
+    type Error = Error;
+
+    async fn attempt(
+        &mut self,
+        selected: Selected,
+        last: Option<u16>,
+    ) -> Result<Outcome<Response, Self::Rejection>> {
+        let g = self.gateway;
+        let observer = &mut *self.observer;
+        let slots = &self.slots;
+        let watcher = &self.watcher;
+        let Selected {
+            account,
+            slot,
+            receipt,
+        } = selected;
+        let id = account.id.clone();
+        observer.http_platform = Some(account.platform.into());
+        crate::settings::ops::system_logs::access::selected(
+            &id,
+            account.platform,
+            &self.call.request.model,
+            &account.model,
+            if account.oauth.is_some() && account.platform == "openai" {
+                self.call.request.endpoint.codex_path()
+            } else {
+                self.call.request.media_path()
+            },
+        );
+        crate::settings::ops::system_logs::access::timings::begin_forward();
+        let metric = g.realtime.begin();
+        let sending = forward(
+            g,
+            account,
+            receipt.clone(),
+            self.call,
+            watcher,
+            observer,
+            (slots.clone(), slot),
+        );
+        let reply = match &receipt {
+            Admission::Image(_) => sending.await,
+            Admission::Video(draft) => draft.forward(g, sending).await,
+        };
+        metric.finish(matches!(&reply, Ok(Reply::Complete(_) | Reply::Stream(_))));
+        if !matches!(&reply, Ok(Reply::Stream(_))) {
+            crate::settings::ops::system_logs::access::timings::forward_finished(false);
+        }
+        let reply = reply?;
+        let rejection = match reply {
+            Reply::Complete(response) | Reply::Stream(response) => {
+                if let Some(status) = last {
+                    observer
+                        .recovered(&g.store, response.status().as_u16(), status)
+                        .await;
                 }
-                Reply::Rejected(r) => r,
-            };
-            if !rejection.switch || watcher.is_closed() {
+                return Ok(Outcome::Complete(response));
+            }
+            Reply::Rejected(r) => r,
+        };
+
+        let failure = Failure {
+            account: id,
+            status: rejection.error.upstream_status(),
+            advice: rejection.error.6,
+            same_account: rejection.same_account,
+            replay_safe: rejection.switch && !watcher.is_closed(),
+            delivered: false,
+            may_rotate: true,
+        };
+        Ok(Outcome::Rejected(failure, (receipt, rejection.error)))
+    }
+
+    async fn replace(
+        &mut self,
+        (receipt, error): Self::Rejection,
+        failure: Failure,
+        action: Action,
+        execution: &mut Execution,
+    ) -> Result<Selected> {
+        let g = self.gateway;
+        let mut retry_same = match action {
+            Action::Return => {
                 receipt.discard(g).await?;
-                return Err(rejection.error);
+                return Err(error);
             }
-            let mut retry_same = match budget.next(
-                &g.store.8.openai_gateway,
-                &id,
-                rejection.error.6,
-                rejection.same_account,
-            ) {
-                Action::Return => {
-                    receipt.discard(g).await?;
-                    return Err(rejection.error);
-                }
-                Action::Wait(delay) => {
-                    tokio::select! {
-                        _=watcher.closed()=>{receipt.discard(g).await?;return Err(rejection.error);}
-                        _=tokio::time::sleep(delay)=>()
-                    }
-                    true
-                }
-                Action::Rotate => false,
-            };
-            last = rejection.error.upstream_status();
-            // A definitively rejected receipt remains visible until the replacement
-            // commits. Account revocation during a same-account delay falls back
-            // to the normal switch budget.
-            let next = loop {
-                if watcher.is_closed() {
-                    receipt.discard(g).await?;
-                    return Err(rejection.error);
-                }
-                if !retry_same {
-                    if excluded.len() >= 31 {
+            Action::Wait(delay) => {
+                tokio::select! {
+                    _ = self.watcher.closed() => {
                         receipt.discard(g).await?;
-                        return Err(rejection.error);
+                        return Err(error);
                     }
-                    excluded.push(id.clone());
-                    observer.observe_switch();
+                    _ = tokio::time::sleep(delay) => ()
                 }
-                let next = self
-                    .prepare(
-                        g,
-                        &excluded,
-                        Some(&receipt),
-                        retry_same.then_some(id.as_str()),
-                        &mut deadline,
-                    )
-                    .await;
-                if retry_same && matches!(&next,Err(e) if e.0==503 && e.no_image_accounts()) {
-                    if !matches!(
-                        budget.next(&g.store.8.openai_gateway, &id, Default::default(), 0),
-                        Action::Rotate
-                    ) {
-                        receipt.discard(g).await?;
-                        return Err(rejection.error);
-                    }
-                    retry_same = false;
-                    continue;
-                }
-                break next;
-            };
+                true
+            }
+            Action::Rotate => false,
+        };
+        loop {
+            if self.watcher.is_closed() {
+                receipt.discard(g).await?;
+                return Err(error);
+            }
+            if !retry_same {
+                self.observer.observe_switch();
+            }
+            let next = self
+                .call
+                .prepare(
+                    g,
+                    execution.excluded(),
+                    Some(&receipt),
+                    retry_same.then_some(failure.account.as_str()),
+                    &mut self.routing,
+                )
+                .await;
             match next {
-                Ok(next) if !watcher.is_closed() => selected = next,
+                Ok(next) if !self.watcher.is_closed() => return Ok(next),
                 Ok(next) => {
                     next.receipt.discard(g).await?;
-                    return Err(rejection.error);
+                    return Err(error);
+                }
+                Err(e) if e.0 == 503 && e.no_image_accounts() => {
+                    // A revoked account may disappear while the same-account delay elapses.
+                    if retry_same && execution.unavailable(&g.store.8.openai_gateway, &failure) {
+                        retry_same = false;
+                        continue;
+                    }
+                    receipt.discard(g).await?;
+                    return Err(error);
                 }
                 Err(e) => {
                     receipt.discard(g).await?;
-                    return Err(if e.0 == 503 && e.no_image_accounts() {
-                        rejection.error
-                    } else {
-                        e
-                    });
+                    return Err(e);
                 }
             }
         }

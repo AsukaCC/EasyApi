@@ -1,10 +1,5 @@
-/**
- * Admin Channels API endpoints
- * Handles channel management for administrators
- */
-
 import { apiClient } from '../client'
-import type { BillingMode, ChannelStatus, BillingModelSource } from '@/constants/channel'
+import type { BillingMode } from '@/constants/channel'
 
 export type { BillingMode } from '@/constants/channel'
 
@@ -54,119 +49,6 @@ export interface ChannelModelPricing {
   time_pricing: ChannelTimePricing | null
 }
 
-export interface AccountStatsPricingRule {
-  id?: string
-  name: string
-  group_ids: string[]
-  account_ids: string[]
-  pricing: ChannelModelPricing[]
-}
-
-export interface Channel {
-  id: string
-  name: string
-  description: string
-  status: ChannelStatus
-  billing_model_source: BillingModelSource
-  restrict_models: boolean
-  features_config?: Record<string, unknown>
-  group_ids: string[]
-  model_pricing: ChannelModelPricing[]
-  model_mapping: Record<string, Record<string, string>> // platform → {src→dst}
-  apply_pricing_to_account_stats: boolean
-  account_stats_pricing_rules: AccountStatsPricingRule[]
-  created_at: string
-  updated_at: string
-}
-
-export interface CreateChannelRequest {
-  name: string
-  description?: string
-  group_ids?: string[]
-  model_pricing?: ChannelModelPricing[]
-  model_mapping?: Record<string, Record<string, string>>
-  billing_model_source?: string
-  restrict_models?: boolean
-  features_config?: Record<string, unknown>
-  apply_pricing_to_account_stats?: boolean
-  account_stats_pricing_rules?: AccountStatsPricingRule[]
-}
-
-export interface UpdateChannelRequest {
-  name?: string
-  description?: string
-  status?: string
-  group_ids?: string[]
-  model_pricing?: ChannelModelPricing[]
-  model_mapping?: Record<string, Record<string, string>>
-  billing_model_source?: string
-  restrict_models?: boolean
-  features_config?: Record<string, unknown>
-  apply_pricing_to_account_stats?: boolean
-  account_stats_pricing_rules?: AccountStatsPricingRule[]
-}
-
-interface PaginatedResponse<T> {
-  items: T[]
-  total: number
-}
-
-/**
- * List channels with pagination
- */
-export async function list(
-  page: number = 1,
-  pageSize: number = 20,
-  filters?: {
-    status?: string
-    search?: string
-    sort_by?: string
-    sort_order?: 'asc' | 'desc'
-  },
-  options?: { signal?: AbortSignal }
-): Promise<PaginatedResponse<Channel>> {
-  const { data } = await apiClient.get<PaginatedResponse<Channel>>('/admin/channels', {
-    params: {
-      page,
-      page_size: pageSize,
-      ...filters
-    },
-    signal: options?.signal
-  })
-  return data
-}
-
-/**
- * Get channel by ID
- */
-export async function getById(id: string): Promise<Channel> {
-  const { data } = await apiClient.get<Channel>(`/admin/channels/${id}`)
-  return data
-}
-
-/**
- * Create a new channel
- */
-export async function create(req: CreateChannelRequest): Promise<Channel> {
-  const { data } = await apiClient.post<Channel>('/admin/channels', req)
-  return data
-}
-
-/**
- * Update a channel
- */
-export async function update(id: string, req: UpdateChannelRequest): Promise<Channel> {
-  const { data } = await apiClient.put<Channel>(`/admin/channels/${id}`, req)
-  return data
-}
-
-/**
- * Delete a channel
- */
-export async function remove(id: string): Promise<void> {
-  await apiClient.delete(`/admin/channels/${id}`)
-}
-
 export interface ModelDefaultPricing {
   found: boolean
   input_price?: number    // per-token price
@@ -187,19 +69,4 @@ export async function getModelDefaultPricing(model: string): Promise<ModelDefaul
   return data
 }
 
-export interface SyncPricingModelsResult {
-  models: string[]
-}
-
-/**
- * Fetch the latest model names from the LiteLLM pricing catalog for the given platform
- */
-export async function syncPricingModels(platform: string): Promise<SyncPricingModelsResult> {
-  const { data } = await apiClient.get<SyncPricingModelsResult>('/admin/channels/pricing/sync-models', {
-    params: { platform }
-  })
-  return data
-}
-
-const channelsAPI = { list, getById, create, update, remove, getModelDefaultPricing, syncPricingModels }
-export default channelsAPI
+export default { getModelDefaultPricing }

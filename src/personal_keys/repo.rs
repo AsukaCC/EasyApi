@@ -91,9 +91,17 @@ pub(super) async fn read(
         }
     }
 }
-async fn may_bind(conn: &mut SqliteConnection, owner: &str, id: &str, now: i64) -> Result<()> {
+async fn may_bind(conn: &mut SqliteConnection, owner: &str, id: &str) -> Result<()> {
     // Upstream direct binding looks up a non-archived group by ID; only the chooser filters status.
-    let ok:Option<bool>=sqlx::query_scalar("SELECT CASE WHEN subscription_type='subscription' THEN EXISTS(SELECT 1 FROM user_subscriptions WHERE user_id=?1 AND group_id=g.id AND deleted_at IS NULL AND status='active' AND expires_at_us>?3) ELSE NOT is_exclusive OR EXISTS(SELECT 1 FROM user_allowed_groups WHERE user_id=?1 AND group_id=g.id) END FROM managed_groups g WHERE g.id=?2 AND deleted_at IS NULL").bind(owner).bind(id).bind(now).fetch_optional(conn).await?;
+    let ok: Option<bool> = sqlx::query_scalar(
+        "SELECT subscription_type='standard' AND (NOT is_exclusive OR EXISTS(
+            SELECT 1 FROM user_allowed_groups WHERE user_id=?1 AND group_id=g.id))
+         FROM managed_groups g WHERE g.id=?2 AND deleted_at IS NULL",
+    )
+    .bind(owner)
+    .bind(id)
+    .fetch_optional(conn)
+    .await?;
     match ok {
         Some(true) => Ok(()),
         Some(false) => Err(Error::Contract(
@@ -116,7 +124,7 @@ pub(super) async fn create(
     let token = token.map(|k| crypto::digest(&s.1, b"create-token", k.as_bytes()));
     let payload = crypto::digest(&s.1, b"create-payload", &serde_json::to_vec(&r)?);
     if let Some(g) = &r.group_id {
-        may_bind(&mut tx, owner, g, now.timestamp_micros()).await?;
+        may_bind(&mut tx, owner, g).await?;
     }
     if let Some(t) = &token {
         sqlx::query("DELETE FROM key_create_receipts WHERE expires<=unixepoch()")
@@ -273,7 +281,7 @@ pub(super) async fn update(
     c.policy.validate_ips()?;
     let now: DateTime<Utc> = SystemTime::now().into();
     if let Some(Some(g)) = &c.group {
-        may_bind(conn, owner, g, now.timestamp_micros()).await?;
+        may_bind(conn, owner, g).await?;
     }
     let explicit_status = c.status.is_some();
     let mut status = c.status.unwrap_or_else(|| row.status.clone());

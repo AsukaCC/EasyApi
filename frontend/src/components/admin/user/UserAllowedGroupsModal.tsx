@@ -1,4 +1,4 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidCheckboxField } from '@/components/liquid'
 import LoadingState from '@/components/common/LoadingState'
 import LoadingButtonContent from '@/components/common/LoadingButtonContent'
 import { ref, watch, computed } from '@/ui/state'
@@ -151,7 +151,7 @@ export default ui.view(
                       onClick: () => {
                         ctx.emit('close')
                       },
-                      className: 'components-admin-user-user-allowed-groups-modal__action btn btn-secondary',
+                      className: 'components-admin-user-user-allowed-groups-modal__action',
                     })}
                   >
                     {ui.text($.t('common.cancel'))}
@@ -164,7 +164,7 @@ export default ui.view(
                       'aria-busy': $.submitting,
                       onClick: $.handleSave,
                       disabled: !$.loaded || $.submitting,
-                      className: 'components-admin-user-user-allowed-groups-modal__action-2 btn btn-primary',
+                      className: 'components-admin-user-user-allowed-groups-modal__action-2',
                     })}
                   >
                     {
@@ -313,8 +313,8 @@ export default ui.view(
                                         className="components-admin-user-user-allowed-groups-modal__label"
                                       >
                                         {
-                                          <input
-                                            {...ui.dom({
+                                          <LiquidCheckboxField
+                                            {...ui.props({
                                               'data-s-c70830aa6': '',
                                               type: 'checkbox',
                                               checked: config.isSelected,

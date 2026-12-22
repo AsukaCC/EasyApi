@@ -1,4 +1,6 @@
 import { computed, ref } from '@/ui/state'
+import { LiquidInput } from '@/components/liquid'
+import { Checkbox } from '@asukacc/liquid-sc/checkbox'
 import { useI18n } from '@/i18n'
 import GroupBadge from './GroupBadge'
 import Icon from '@/components/icons/Icon'
@@ -88,7 +90,7 @@ export default ui.view(
               />
             }
             {
-              <input
+              <LiquidInput
                 {...ui.dom(
                   {
                     type: 'text',
@@ -133,16 +135,10 @@ export default ui.view(
                 })}
               >
                 {
-                  <input
-                    {...ui.dom({
-                      type: 'checkbox',
-                      value: group.id,
-                      checked: ctx.props.modelValue.includes(group.id),
-                      onNativeChange: ($event: any) => {
-                        $.handleChange(group.id, ($event.target as HTMLInputElement).checked)
-                      },
-                      className: 'components-common-group-selector__field-2',
-                    })}
+                  <Checkbox
+                    value={group.id}
+                    checked={ctx.props.modelValue.includes(group.id)}
+                    onCheckedChange={checked => $.handleChange(group.id, checked)}
                   />
                 }
                 {

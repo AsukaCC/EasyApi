@@ -1,5 +1,4 @@
 //! Rebuild each attempt from the client payload and transfer the same receipt under a write lock.
-use super::super::integrity::Snapshot;
 use super::super::lite;
 use super::super::{Account, RequestAdmission, Turn, select_turn};
 use super::*;
@@ -8,6 +7,7 @@ use crate::personal_keys::gateway::error_events::Provider;
 use crate::personal_keys::gateway::profit::RequestPricing;
 use crate::personal_keys::gateway::{ServiceTier, grok_composer};
 use axum::body::Bytes;
+use gateway_core::engine::{self, Action, Execution, Failure, Outcome};
 use messages::stream::Output;
 use std::net::IpAddr;
 
@@ -42,7 +42,6 @@ pub(super) struct Call {
 pub(super) struct Dispatch {
     omit_lite_header: bool,
     account_slot: Option<crate::load::Lease>,
-    integrity: Option<Snapshot>,
     continuation: Option<messages_session::Turn>,
     full_replay: Option<Bytes>,
     tools: response_input::ToolNames,
@@ -312,12 +311,11 @@ impl Call {
         }
         .acquire(g, excluded, previous, last, output)
         .await?;
-        if self.requires_grok && selected.account.platform != "grok"
-            || vision && !matches!(selected.account.platform, "openai" | "grok")
+        if selected.account.platform != "openai"
+            || self.requires_grok
             || explicit_image && !hosted_image && lite::native_image(&self.original)
             || hosted_image
-                && (selected.account.platform != "openai"
-                    || selected.account.protocol != Protocol::Responses
+                && (selected.account.protocol != Protocol::Responses
                     || self.compact.is_some()
                     || self.native_compaction_v2)
         {
@@ -346,6 +344,9 @@ impl Call {
         };
         let account = &selected.account;
         if account.platform == "openai" {
+            if !account.upstream_settings.client_allowed(&self.headers) {
+                return Err(Error::new(403, "client_version", "Please update the Codex client"));
+            }
             super::super::astra::validate(&self.original, &account.model).map_err(invalid)?;
         }
         let mut attempt_body = self.schemas.apply(&self.original, account.platform);
@@ -493,7 +494,7 @@ impl Call {
             ));
         }
         let mut reasoning = source.get("reasoning").and_then(Value::as_object).cloned();
-        let mut legacy = source
+        let legacy = source
             .get("reasoning_effort")
             .and_then(Value::as_str)
             .map(str::to_owned);
@@ -511,8 +512,7 @@ impl Call {
         } else if self.inbound == Inbound::Messages {
             messages::output_effort(&self.original)
         } else {
-            paid::apply_effort(&self.model, &mut reasoning, &mut legacy, &selected)
-                .map_err(|m| invalid(&m))?
+            paid::apply_effort(&self.model, &mut reasoning, legacy.as_deref(), &selected)
         };
         let billing_tariff = if let Some(kind) = grok_kind {
             super::super::Tariff::GrokSearch {
@@ -665,7 +665,12 @@ impl Call {
             filtered = session
                 .as_ref()
                 .filter(|_| account.platform != "grok")
-                .and_then(|session| g.ws.history.filter(session, input, g.store.8.session_ttl()));
+                .and_then(|session| {
+                    g.openai
+                        .ws
+                        .history
+                        .filter(session, input, g.store.8.session_ttl())
+                });
             let input = filtered.as_ref().unwrap_or(input);
             namespaced = repair::strip_input_namespaces(
                 input,
@@ -693,19 +698,6 @@ impl Call {
         ];
         let mut continuation = None;
         let mut full_replay = None;
-        let mut integrity = match (account.request_integrity, self.inbound) {
-            (Some(check), Inbound::Responses) => Some(Snapshot::responses(
-                check,
-                &self.original,
-                selected
-                    .channel_model
-                    .as_deref()
-                    .or(selected.forwarded_model.as_deref()),
-                reasoning.as_ref(),
-            )),
-            (Some(check), Inbound::Messages) => Some(Snapshot::new(check, source)),
-            _ => None,
-        };
         let mut replay_estimate = 0;
         let mut image_input = embeddings || vision;
         let cache_seed;
@@ -759,7 +751,9 @@ impl Call {
             grok::tools::adapt(&mut wire, &mut tools)?;
             // Strip previously rejected ciphertext after separating xAI's visible summary.
             if let Some(filtered) = session.as_ref().and_then(|session| {
-                g.ws.history
+                g.openai
+                    .ws
+                    .history
                     .filter(session, &wire["input"], g.store.8.session_ttl())
             }) {
                 if filtered.is_null() {
@@ -791,7 +785,7 @@ impl Call {
         } else if messages_responses && let Some(namespace) = &account.messages_namespace {
             if let Some(identity) = &self.messages_identity {
                 let scope = format!("oauth/{}/{namespace}", account.id);
-                if let Some((seed, mut turn)) = g.ws.messages_sessions.session(
+                if let Some((seed, mut turn)) = g.openai.ws.messages_sessions.session(
                     identity,
                     &scope,
                     &account.model,
@@ -819,7 +813,7 @@ impl Call {
                 && account.platform == "openai"
                 && account.oauth.is_none()
                 && let Some(identity) = &self.messages_identity
-                && let Some((seed, turn)) = g.ws.messages_sessions.session(
+                && let Some((seed, turn)) = g.openai.ws.messages_sessions.session(
                     identity,
                     &account.id,
                     &account.model,
@@ -896,15 +890,6 @@ impl Call {
                 let max = self.max.map(|v| v.max(g.store.8.min_output_tokens()));
                 (chat_bridge::body(&body, &self.model, max)?, max)
             };
-            if self.inbound == Inbound::Chat
-                && let Some(check) = account.request_integrity
-            {
-                // The upstream stages Chat after conversion to Responses, before transport edits.
-                integrity = Some(Snapshot::new(
-                    check,
-                    wire.as_object().expect("Responses object"),
-                ));
-            }
             if account.protocol == Protocol::Responses && account.stateless_responses {
                 wire["store"] = false.into();
                 wire.as_object_mut()
@@ -999,12 +984,6 @@ impl Call {
             let normalize = |bytes: &[u8]| -> Result<Vec<u8>> {
                 let mut fields = serde_json::from_slice(bytes)?;
                 super::super::astra::prepare(&mut fields, &account.model).map_err(invalid)?;
-                super::super::astra::apply_ceiling(
-                    &mut fields,
-                    &account.model,
-                    &selected.reasoning,
-                )
-                .map_err(|s| invalid(&s))?;
                 Ok(serde_json::to_vec(&fields)?)
             };
             wire = normalize(&wire)?;
@@ -1024,13 +1003,24 @@ impl Call {
                 wire = serde_json::to_vec(&doc)?;
             }
         }
-        if let Some(snapshot) = &mut integrity {
-            if account.oauth.is_some() && account.platform == "openai" {
-                snapshot.codex(&account.integrity_model_mapping);
-            }
-            snapshot.compare(&wire)?;
-            if let Some(replay) = &full_replay {
-                snapshot.compare(replay)?;
+        if account.platform == "openai" && account.protocol == Protocol::Responses && !embeddings && !search {
+            let settings = &account.upstream_settings;
+            let review = settings.guardian_review && account.oauth.is_some()
+                && self.headers.get("x-codex-guardian").is_some_and(|v| v == "reviewer");
+            if settings.modifies_body() || review {
+                let apply = |bytes: &[u8]| -> Result<Vec<u8>> {
+                    let mut fields: Map<String, Value> = serde_json::from_slice(bytes)?;
+                    settings.apply_body(&mut fields).map_err(invalid)?;
+                    if review {
+                        fields.insert("model".into(), Value::String("codex-auto-review".into()));
+                    }
+                    Ok(serde_json::to_vec(&fields)?)
+                };
+                wire = apply(&wire)?;
+                if let Some(replay) = &mut full_replay {
+                    *replay = Bytes::from(apply(replay)?);
+                    replay_estimate = replay_estimate.max(replay.len());
+                }
             }
         }
         let max = limits
@@ -1115,19 +1105,12 @@ impl Call {
                 price_catalog: selected.price_catalog.clone(),
                 account_long_context,
                 pricing_at: self.pricing.at.timestamp(),
-                frozen_price: selected
-                    .ranked_price
-                    .as_ref()
-                    .or_else(|| self.pricing.frozen().map(|gate| &gate.price)),
+                frozen_price: selected.ranked_price.as_ref(),
                 previous,
                 requested_effort: requested,
                 effective_effort: effective,
                 group_long_context: selected.group_long_context,
-                group_rules: selected
-                    .group_tiers
-                    .model_pricing
-                    .as_deref()
-                    .unwrap_or_default(),
+                group_rules: &[],
                 tier: effective_tier,
                 free_openai_fast: selected.group_tiers.free_openai_fast,
                 channel: selected.channel.clone(),
@@ -1188,7 +1171,6 @@ impl Call {
             Dispatch {
                 omit_lite_header,
                 account_slot: Some(account_slot),
-                integrity,
                 continuation,
                 full_replay,
                 tools,
@@ -1219,7 +1201,22 @@ impl Call {
             g.store.8.sse_limits.queue(),
         );
         let id = selected.claim.id.clone();
-        let result = self.attempts(g, selected, &mut out, observer).await;
+        let ping = Duration::from_secs(g.store.8.stream_timing.stream_keepalive_interval);
+        let ticks =
+            (self.compact.as_ref().is_some_and(Compact::bridge) && !ping.is_zero()).then(|| {
+                let mut ticks = tokio::time::interval_at(tokio::time::Instant::now() + ping, ping);
+                ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+                ticks
+            });
+        let provider = OpenAiHttp {
+            gateway: g,
+            call: &mut self,
+            out: &mut out,
+            observer,
+            start: Instant::now(),
+            ticks,
+        };
+        let result = engine::execute(&g.store.8.openai_gateway, provider, selected).await;
         match result {
             Err(mut error) if out.started() => {
                 if !out.finished() && self.inbound == Inbound::Chat {
@@ -1249,156 +1246,183 @@ impl Call {
             result => result,
         }
     }
+}
 
-    async fn attempts(
+struct OpenAiHttp<'a, 'head> {
+    gateway: &'a Gateway,
+    call: &'a mut Call,
+    out: &'a mut Output<'head>,
+    observer: Option<&'a Attempt>,
+    start: Instant,
+    ticks: Option<tokio::time::Interval>,
+}
+
+impl engine::Provider for OpenAiHttp<'_, '_> {
+    type Dispatch = Dispatch;
+    type Response = Response;
+    type Rejection = (Claim, Error);
+    type Error = Error;
+
+    async fn attempt(
         &mut self,
-        g: &Gateway,
         mut selected: Dispatch,
-        out: &mut Output<'_>,
-        observer: Option<&Attempt>,
-    ) -> Result<Response> {
-        let start = Instant::now();
-        let mut excluded = Vec::new();
-        use crate::personal_keys::gateway::recovery::{Action, Budget};
-        let mut budget = Budget::default();
-        let mut last_status = None;
-        let ping = Duration::from_secs(g.store.8.stream_timing.stream_keepalive_interval);
-        let mut ticks = (self.compact.as_ref().is_some_and(Compact::bridge) && !ping.is_zero())
-            .then(|| {
-                let mut ticks = tokio::time::interval_at(tokio::time::Instant::now() + ping, ping);
-                ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-                ticks
-            });
-        loop {
-            let load = selected.account_slot.take();
-            timings::begin_forward();
-            let metric = g.realtime.begin();
-            let outcome = selected
-                .exchange(g, self, out, start, &mut ticks, observer)
-                .await;
-            let accepted = matches!(
-                &outcome,
-                Ok(Reply::Accepted(_) | Reply::Bridge { .. } | Reply::Streamed(_))
-            );
-            metric.finish(accepted);
-            timings::forward_finished(accepted);
-            let outcome = outcome.inspect_err(|error| {
-                if crate::personal_keys::gateway::stream_read::Failure::is_code(error.1)
-                    && let Some(observer) = observer
-                {
-                    observer.observe_rejection(
-                        error,
-                        &selected.account.id,
-                        selected.account.platform,
-                        selected.account.proxy.as_ref(),
-                        selected.account.passthrough,
-                        None,
-                    );
-                }
-            })?;
-            let Dispatch { account, claim, .. } = selected;
-            let rejection = match outcome {
-                Reply::Accepted(reply) => {
-                    self.original.clear();
-                    let status = reply.status().as_u16();
-                    if let (Some(observer), Some(last)) = (observer, last_status) {
-                        observer.recovered(&g.store, status, last).await;
-                    }
-                    return Ok(reply);
-                }
-                Reply::Bridge {
-                    status,
-                    headers,
-                    value,
-                } => {
-                    out.configure(status, headers);
-                    compact::send_bridge(value, out).await;
-                    if let (Some(observer), Some(last)) = (observer, last_status) {
-                        observer
-                            .recovered(&g.store, out.status().as_u16(), last)
-                            .await;
-                    }
-                    return Ok(Response::default());
-                }
-                Reply::Streamed(status) => {
-                    if let (Some(observer), Some(last)) = (observer, last_status) {
-                        observer.recovered(&g.store, status, last).await;
-                    }
-                    return Ok(Response::default());
-                }
-                Reply::UpstreamError(response, error, trace) => {
-                    claim.discard_rejected(&g.store).await?;
-                    if let Some(observer) = observer {
-                        observer.observe_rejection(
-                            &error,
-                            &account.id,
-                            account.platform,
-                            account.proxy.as_ref(),
-                            account.passthrough,
-                            trace.as_deref(),
-                        );
-                        observer.failed(&g.store, &error).await;
-                    }
-                    return Ok(response);
-                }
-                Reply::Rejected(rejection) => rejection,
-            };
-            drop(load);
-            let status = rejection.error.upstream_status();
-            if let Some(observer) = observer {
+        last_status: Option<u16>,
+    ) -> Result<Outcome<Response, Self::Rejection>> {
+        let g = self.gateway;
+        let observer = self.observer;
+        let out = &mut *self.out;
+        let load = selected.account_slot.take();
+        timings::begin_forward();
+        let metric = g.realtime.begin();
+        let outcome = selected
+            .exchange(g, self.call, out, self.start, &mut self.ticks, observer)
+            .await;
+        let accepted = matches!(
+            &outcome,
+            Ok(Reply::Accepted(_) | Reply::Bridge { .. } | Reply::Streamed(_))
+        );
+        metric.finish(accepted);
+        timings::forward_finished(accepted);
+        let outcome = outcome.inspect_err(|error| {
+            if crate::personal_keys::gateway::stream_read::Failure::is_code(error.1)
+                && let Some(observer) = observer
+            {
                 observer.observe_rejection(
-                    &rejection.error,
-                    &account.id,
-                    account.platform,
-                    account.proxy.as_ref(),
-                    account.passthrough,
+                    error,
+                    &selected.account.id,
+                    selected.account.platform,
+                    selected.account.proxy.as_ref(),
+                    selected.account.passthrough,
                     None,
                 );
             }
-            let next = async {
-                if !rejection.switch || !out.connected() || out.business_output || account.platform!="openai"{
-                    return Err(rejection.error);
+        })?;
+        let Dispatch { account, claim, .. } = selected;
+        let rejection = match outcome {
+            Reply::Accepted(reply) => {
+                self.call.original.clear();
+                let status = reply.status().as_u16();
+                if let (Some(observer), Some(last)) = (observer, last_status) {
+                    observer.recovered(&g.store, status, last).await;
                 }
-                self.admission.retry_account=None;
-                match budget.next(&g.store.8.openai_gateway,&account.id,rejection.error.6,rejection.same_account){
-                    Action::Return=>return Err(rejection.error),
-                    Action::Wait(delay)=>{
-                        self.admission.retry_account=Some(account.id.clone());
-                        tokio::select! {
-                            biased;
-                            _ = out.closed() => return Err(Error::new(499,"api_error","Client disconnected")),
-                            _ = tokio::time::sleep(delay) => (),
-                        }
-                    }
-                    Action::Rotate=>{
-                        if self.inbound == Inbound::AlphaSearch && status==Some(429)
-                            && account.oauth.is_some() && g.store.2.openai_oauth_rate_limits.concentrated(std::time::Instant::now()){
-                            return Err(rejection.error)
-                        }
-                        if let Some(observer) = observer { observer.observe_switch(); }
-                        excluded.push(account.id);
-                    }
-                }
-                let (next, auth) = self
-                    .prepare(g, &excluded, Some(&claim), Some(rejection.error), Some(out))
-                    .await?;
-                auth.finish(g).await?;
-                Ok(next)
+                return Ok(Outcome::Complete(reply));
             }
-            .await;
-            match next {
-                Ok(next) if out.connected() => {
-                    selected = next;
-                    last_status = status;
+            Reply::Bridge {
+                status,
+                headers,
+                value,
+            } => {
+                out.configure(status, headers);
+                compact::send_bridge(value, out).await;
+                if let (Some(observer), Some(last)) = (observer, last_status) {
+                    observer
+                        .recovered(&g.store, out.status().as_u16(), last)
+                        .await;
                 }
-                Ok(next) => {
-                    next.claim.discard_rejected(&g.store).await?;
-                    return Err(Error::new(499, "api_error", "Client disconnected"));
+                return Ok(Outcome::Complete(Response::default()));
+            }
+            Reply::Streamed(status) => {
+                if let (Some(observer), Some(last)) = (observer, last_status) {
+                    observer.recovered(&g.store, status, last).await;
                 }
-                Err(e) => {
-                    claim.discard_rejected(&g.store).await?;
-                    return Err(e);
+                return Ok(Outcome::Complete(Response::default()));
+            }
+            Reply::UpstreamError(response, error, trace) => {
+                claim.discard_rejected(&g.store).await?;
+                if let Some(observer) = observer {
+                    observer.observe_rejection(
+                        &error,
+                        &account.id,
+                        account.platform,
+                        account.proxy.as_ref(),
+                        account.passthrough,
+                        trace.as_deref(),
+                    );
+                    observer.failed(&g.store, &error).await;
                 }
+                return Ok(Outcome::Complete(response));
+            }
+            Reply::Rejected(rejection) => rejection,
+        };
+        drop(load);
+        let status = rejection.error.upstream_status();
+        if let Some(observer) = observer {
+            observer.observe_rejection(
+                &rejection.error,
+                &account.id,
+                account.platform,
+                account.proxy.as_ref(),
+                account.passthrough,
+                None,
+            );
+        }
+
+        let concentrated = self.call.inbound == Inbound::AlphaSearch
+            && status == Some(429)
+            && account.oauth.is_some()
+            && g.store
+                .2
+                .openai_oauth_rate_limits
+                .concentrated(std::time::Instant::now());
+        let failure = Failure {
+            account: account.id,
+            status,
+            advice: rejection.error.6,
+            same_account: rejection.same_account,
+            replay_safe: rejection.switch && out.connected(),
+            delivered: out.business_output,
+            may_rotate: !concentrated
+                && !self
+                    .call
+                    .original
+                    .get("previous_response_id")
+                    .is_some_and(Value::is_string),
+        };
+        Ok(Outcome::Rejected(failure, (claim, rejection.error)))
+    }
+
+    async fn replace(
+        &mut self,
+        (claim, error): Self::Rejection,
+        failure: Failure,
+        action: Action,
+        execution: &mut Execution,
+    ) -> Result<Dispatch> {
+        let g = self.gateway;
+        let out = &mut *self.out;
+        let next = async {
+            self.call.admission.retry_account = None;
+            match action {
+                Action::Return => return Err(error),
+                Action::Wait(delay) => {
+                    self.call.admission.retry_account = Some(failure.account);
+                    tokio::select! {
+                        biased;
+                        _ = out.closed() => return Err(Error::new(499, "api_error", "Client disconnected")),
+                        _ = tokio::time::sleep(delay) => (),
+                    }
+                }
+                Action::Rotate => {
+                    if let Some(observer) = self.observer {
+                        observer.observe_switch();
+                    }
+                }
+            }
+            let (next, auth) = self.call
+                .prepare(g, execution.excluded(), Some(&claim), Some(error), Some(out))
+                .await?;
+            auth.finish(g).await?;
+            Ok(next)
+        }.await;
+        match next {
+            Ok(next) if out.connected() => Ok(next),
+            Ok(next) => {
+                next.claim.discard_rejected(&g.store).await?;
+                Err(Error::new(499, "api_error", "Client disconnected"))
+            }
+            Err(error) => {
+                claim.discard_rejected(&g.store).await?;
+                Err(error)
             }
         }
     }
@@ -1431,7 +1455,7 @@ impl Dispatch {
             biased;
             _ = out.closed() => Err(Error::new(499, "api_error", "Client disconnected")),
             addresses = destination.addresses() => match addresses {
-                Ok(addresses) => g.dispatch.account_client(
+                Ok(addresses) => g.openai.dispatch.account_client(
                     &self.account.id, self.account.proxy.as_ref(), &destination.url, addresses, (self.account.platform=="openai").then_some(&g.store.8.openai_http2),
                 ),
                 Err(()) => Err(upstream()),
@@ -1522,6 +1546,9 @@ impl Dispatch {
                     call.compact.is_some(),
                 )
             };
+            if self.account.platform == "openai" && self.account.oauth.is_some() {
+                self.account.upstream_settings.apply_headers(&mut headers, Some(&call.headers));
+            }
             if call.inbound == Inbound::Responses
                 && self.account.protocol == Protocol::Responses
                 && self.account.platform == "openai"
@@ -1602,7 +1629,7 @@ impl Dispatch {
                 return Ok(grok_standalone::failure(502, true));
             }
             if resp.is_ok() {
-                self.account.started(&g.ws.transient);
+                self.account.started(&g.openai.ws.transient);
             }
             let mut resp = match resp {
                 Ok(resp) => resp,
@@ -1611,7 +1638,9 @@ impl Dispatch {
                         && matches!(call.inbound, Inbound::AlphaSearch | Inbound::Embeddings)
                     {
                         if self.account.platform == "openai" {
-                            g.ws.transient
+                            g.openai
+                                .ws
+                                .transient
                                 .report(&g.store, &self.account.id, false, None)
                                 .await;
                         }
@@ -1771,7 +1800,9 @@ impl Dispatch {
                     .await;
             if search && !complete {
                 if out.connected() {
-                    g.ws.transient
+                    g.openai
+                        .ws
+                        .transient
                         .report(&g.store, &self.account.id, false, None)
                         .await;
                 }
@@ -1783,7 +1814,9 @@ impl Dispatch {
                 }));
             }
             if search && resp.status().is_redirection() {
-                g.ws.transient
+                g.openai
+                    .ws
+                    .transient
                     .report(&g.store, &self.account.id, true, None)
                     .await;
                 if !alpha_search::hosted(&self.account) {
@@ -1859,9 +1892,6 @@ impl Dispatch {
                         &call.original,
                         disabled,
                     )?;
-                    if let Some(snapshot) = &self.integrity {
-                        snapshot.compare(&next)?;
-                    }
                     self.body = next;
                     return Ok(None);
                 }
@@ -1880,7 +1910,7 @@ impl Dispatch {
                                 encrypted::grok_retry_body(&self.body)?
                             } else {
                                 match &self.session {
-                                    Some(session) => g.ws.history.repair(
+                                    Some(session) => g.openai.ws.history.repair(
                                         session,
                                         &self.body,
                                         g.store.8.session_ttl(),
@@ -1894,9 +1924,6 @@ impl Dispatch {
                         _ => None,
                     };
                     if let Some(next) = next {
-                        if let Some(snapshot) = &self.integrity {
-                            snapshot.compare(&next)?;
-                        }
                         if field != repair::Field::MaxOutput
                             || messages::reserve_retry(g, &mut self.claim, self.model_output_limit)
                                 .await?

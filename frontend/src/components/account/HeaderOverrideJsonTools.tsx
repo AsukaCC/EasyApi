@@ -1,4 +1,4 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidTextarea } from '@/components/liquid'
 import { computed, nextTick, ref } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import { useAppStore } from '@/stores/app'
@@ -110,7 +110,7 @@ export default ui.view('HeaderOverrideJsonTools', ['rows'], ['onUpdateRows'], []
           })}
         >
           {
-            <textarea
+            <LiquidTextarea
               {...ui.dom(
                 {
                   ref: ctx.attach('importTextareaRef', importTextareaRef),

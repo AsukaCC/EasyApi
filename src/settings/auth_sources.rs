@@ -8,13 +8,12 @@ use std::collections::HashMap;
 const VISIBLE: [&str; 6] = ["email", "oidc", "wechat", "github", "google", "dingtalk"];
 const FORCE_EMAIL: &str = "force_email_on_third_party_signup";
 mod write;
-pub(super) use write::{quotas as validated_quotas, subscriptions as validated_subscriptions};
+pub(super) use write::quotas as validated_quotas;
 pub(super) use write::{save, take_changes};
-const FIELDS: [&str; 7] = [
+const FIELDS: [&str; 6] = [
     "balance",
     "bonus_validity_days",
     "concurrency",
-    "subscriptions",
     "grant_on_signup",
     "grant_on_first_bind",
     "platform_quotas",
@@ -32,27 +31,6 @@ impl Store {
             })
             .chain(std::iter::once(FORCE_EMAIL.to_owned()))
     }
-}
-
-#[derive(Deserialize)]
-struct Subscription {
-    group_id: Option<String>,
-    validity_days: Option<i64>,
-}
-
-pub(super) fn subscriptions(raw: &str) -> Value {
-    let items = serde_json::from_str::<Vec<Option<Subscription>>>(raw).unwrap_or_default();
-    Value::Array(
-        items
-            .into_iter()
-            .flatten()
-            .filter_map(|item| {
-                let group = item.group_id.filter(|id| !id.is_empty())?;
-                let days = item.validity_days.filter(|days| *days > 0)?;
-                Some(json!({"group_id":group,"validity_days":days.min(36500)}))
-            })
-            .collect(),
-    )
 }
 
 #[derive(Default, Deserialize, Serialize)]
@@ -83,7 +61,6 @@ pub(super) async fn admin_fields(conn: &mut SqliteConnection) -> Result<Map<Stri
                     json!(raw.trim().parse::<i64>().unwrap_or_default().max(0))
                 }
                 "concurrency" => json!(raw.trim().parse::<i64>().unwrap_or(5)),
-                "subscriptions" => subscriptions(raw),
                 "platform_quotas" => {
                     json!(super::signup_quotas::parsed(raw))
                 }

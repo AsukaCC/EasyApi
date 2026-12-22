@@ -299,7 +299,6 @@ impl Task {
         let upstream_headers = response.headers().clone();
         drop(response);
         let clean = matches!(end, End::Eof);
-        let fallback = u64::from(clean && self.direct.is_none() && self.receipt.count_billing);
         let missing = delivery.bridge.as_ref().and_then(|s| s.missing);
         let failure = delivery
             .failure
@@ -313,7 +312,7 @@ impl Task {
         } else {
             (
                 evidence.usage(),
-                evidence.counter.finish(&self.size, fallback),
+                evidence.counter.finish(&self.size, 0),
             )
         };
         let mut end = if let Some(message) = missing {
@@ -372,7 +371,7 @@ impl Task {
         if self.account.platform == "openai"
             && (billable || rejection.is_none() && disconnected.is_none() && output.connected())
         {
-            self.gateway
+            self.gateway.openai
                 .ws
                 .transient
                 .report(

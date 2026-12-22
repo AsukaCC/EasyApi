@@ -77,12 +77,12 @@ fn editor_fields(kind: &str) -> impl Iterator<Item = &'static str> {
         FLAGS[1],
         FLAGS[2],
         COMPACT_MODE,
-        super::openai_image_sizes::KEY,
         IMAGE_BRIDGE,
         LEGACY_IMAGE_BRIDGE,
         IMAGE_POLICY,
     ]
     .into_iter()
+    .chain((!api_key).then_some(super::openai_image_sizes::KEY))
     .chain(api_key.then_some(IMAGES_URL_TO_BASE64))
     .chain(api_key.then_some(CHAT_SESSION_ID))
     .chain(api_key.then_some(CHAT_REASONING))
@@ -309,13 +309,12 @@ pub(crate) enum ForwardBilling {
 }
 
 pub(crate) struct Account {
+    pub upstream_settings: crate::settings::platform_gateway::Settings,
     pub platform: &'static str,
     pub protocol: Protocol,
     pub token_header: axum::http::HeaderName,
     pub opencode_go_plan: bool,
     pub stateless_responses: bool,
-    pub request_integrity: Option<super::protection::Check>,
-    pub integrity_model_mapping: BTreeMap<String, String>,
     efforts: BTreeMap<String, String>,
     pub id: String,
     pub meter_quota: bool,
@@ -586,6 +585,10 @@ pub(crate) async fn select(
     )
     .await?;
     if let Some(a) = &mut account {
+        a.upstream_settings = crate::settings::platform_gateway::load(db).await?;
+        if a.oauth.is_some() {
+            a.upstream_settings.apply_headers(&mut a.overrides, None);
+        }
         if policy.diagnostics {
             store.log_openai_selection(&a.id,serde_json::json!({
                 "strategy":format!("{:?}",policy.strategy),"candidates":count,"priority":chosen.priority,
@@ -845,20 +848,7 @@ async fn scan(
         {
             continue;
         }
-        if image.is_some()
-            && !grok_image
-            && (platform != "openai"
-                || oauth
-                    && [Some(&private), parent.as_ref()]
-                        .into_iter()
-                        .flatten()
-                        .any(|p| {
-                            p.extra
-                                .as_ref()
-                                .and_then(|e| e.get("anti_degrade"))
-                                .is_some_and(|v| v["enabled"] != false)
-                        }))
-        {
+        if image.is_some() && !grok_image && platform != "openai" {
             continue;
         }
         let codex_oauth = oauth && platform == "openai";
@@ -926,65 +916,14 @@ async fn scan(
                 && super::responses_probe::uses_chat(Some(&extra)));
         let responses_text =
             image.is_none() && lookup.is_none() && standalone.is_none() && !count_tokens;
-        let standalone_api_key = kind == "apikey"
-            && matches!(
-                standalone,
-                Some(Standalone::Embeddings | Standalone::AlphaSearch)
-            );
-        let configured = if platform == "openai" && (responses_text || standalone_api_key) {
-            super::protection::Check::effective(platform, &kind, &extra)
-        } else {
-            None
-        };
-        if oauth_socket && super::protection::validate_integrity(Some(&extra)).is_err() {
-            continue;
-        }
-        if configured.is_some()
-            && oauth
-            && (parent.is_some() && !oauth_socket
-                || !supports_oauth_protection(
-                    &extra,
-                    codex_oauth
-                        && !oauth_socket
-                        && !chat
-                        && !messages_ingress
-                        && !compact
-                        && !responses_image
-                        && responses_text,
-                ))
+        if oauth_socket
+            && parent.as_ref().and_then(|p| p.extra.as_ref()).is_some_and(|owner| {
+                owner.get("codex_cli_only") == Some(&Value::Bool(true))
+                    || !supports_socket_transport(owner)
+            })
         {
             continue;
         }
-        // Routing mode, Spark quota and concurrency belong to the selected child.
-        // Restrictions on use of the borrowed authorization still apply.
-        let configured = if let Some(owner) = parent
-            .as_ref()
-            .and_then(|p| p.extra.as_ref())
-            .filter(|_| oauth_socket)
-        {
-            if owner.get("codex_cli_only") == Some(&Value::Bool(true))
-                || !supports_oauth_protection(owner, false)
-                || super::protection::validate_integrity(Some(owner)).is_err()
-            {
-                continue;
-            }
-            let inherited = super::protection::Check::effective(platform, &kind, owner);
-            if matches!(inherited, Some(super::protection::Check::Enforce)) {
-                inherited
-            } else {
-                configured.or(inherited)
-            }
-        } else {
-            configured
-        };
-        if configured.is_some()
-            || extra
-                .get(super::protection::INTEGRITY_MODE)
-                .is_some_and(|v| v.is_null() || v == "off")
-        {
-            extra.remove(super::protection::INTEGRITY_MODE);
-        }
-        super::protection::omit_concurrency_metadata(&mut extra);
         if (standalone.is_some() || raw_chat || provider_http)
             && !codex_oauth
             && !known_policy(&extra, true, platform, false)
@@ -1377,15 +1316,6 @@ async fn scan(
         if !supported || responses_image && protocol != Protocol::Responses {
             continue;
         }
-        // The pinned Chat sender handles Chat, Messages and Responses ingress.
-        // Its wire format has no Responses snapshot. Only the Responses sender
-        // compares that snapshot, including when the client submitted Chat.
-        let request_integrity = match (configured.filter(|_| responses_text), protocol) {
-            (mode, Protocol::Responses) => mode,
-            (None, _) => None,
-            (Some(_), Protocol::Chat) if kind == "apikey" => None,
-            _ => continue,
-        };
         let size = if let Some(request) = image.filter(|_| !grok_image) {
             if request.capability(target).is_err()
                 || codex_oauth
@@ -1397,7 +1327,7 @@ async fn scan(
         } else {
             responses_size
         };
-        let image_rank = if let Some(size) = size {
+        let image_rank = if let Some(size) = size.filter(|_| kind != "apikey") {
             let Some(rank) =
                 super::openai_image_sizes::rank(extra.get(super::openai_image_sizes::KEY), size)
             else {
@@ -1618,6 +1548,7 @@ async fn scan(
                 compact_unknown: support.is_none(),
                 last: last_use,
                 busy: false,
+                utilization: 0.,
                 load: 0.,
                 quota: 0.,
                 score: 0.,
@@ -1626,7 +1557,9 @@ async fn scan(
                 waiting: 0,
                 id,
             };
-            item.observe(
+            let held = held_slot == Some(item.id.as_str());
+            scheduler::observe(
+                &mut item,
                 store,
                 transient,
                 scheduler::Observation {
@@ -1636,13 +1569,14 @@ async fn scan(
                     occupied,
                     live: live_slots,
                     limit: concurrency,
-                    held: held_slot == Some(item.id.as_str()),
+                    held,
                 },
             );
             candidates.push(item);
             continue;
         }
         let account = Account {
+            upstream_settings: Default::default(),
             scheduled_slot: None,
             session_bound: platform == "openai" && bound.is_some(),
             remaining_slots: if concurrency > 0 {
@@ -1650,7 +1584,6 @@ async fn scan(
             } else {
                 i64::MAX
             },
-            request_integrity,
             ws_mode,
             strip_image_tools: platform == "openai" && strips_image_tools(&extra),
             grok_image_probe,
@@ -1699,14 +1632,7 @@ async fn scan(
             chat_session_id: platform == "openai"
                 && kind == "apikey"
                 && extra.get(CHAT_SESSION_ID) == Some(&Value::Bool(true)),
-            ignore_default_tier: platform == "openai"
-                && (oauth
-                    || kind == "apikey"
-                        && super::bulk_openai::custom_endpoint(&private.credentials)
-                        && extra
-                            .get(super::bulk_openai::IGNORE_DEFAULT_TIER)
-                            .and_then(Value::as_bool)
-                            == Some(true)),
+            ignore_default_tier: platform == "openai" && oauth,
             long_context_billing: platform == "grok"
                 || parent
                     .as_ref()
@@ -1764,11 +1690,6 @@ async fn scan(
                 ForwardBilling::AccountMapped
             } else {
                 ForwardBilling::Unspecified
-            },
-            integrity_model_mapping: if codex_oauth && request_integrity.is_some() {
-                rules
-            } else {
-                BTreeMap::new()
             },
             concurrency,
             preserve_session_binding: false,
@@ -1858,24 +1779,9 @@ pub(crate) fn model_name(s: &str) -> bool {
         && s.bytes()
             .all(|b| b.is_ascii_alphanumeric() || b"-_./:".contains(&b))
 }
-pub(super) fn supports_oauth_protection(extra: &Map<String, Value>, native_http: bool) -> bool {
-    // v0.0.103 resolveCodexFingerprintIDs returns nil for legacy accounts
-    // without a seed. No identity rewrite applies in that case. Never silently
-    // drop a persisted identity, a specialized transport or integrity checks.
-    let legacy_session = native_http
-        && !extra.contains_key("codex_fingerprint_seed")
-        && extra
-            .get("codex_fingerprint_mode")
-            .is_some_and(|v| v == "session");
-    (!(extra.contains_key("anti_degrade")
-        || extra.get("anti_degradation") == Some(&Value::Bool(true)))
-        || super::protection::native_concurrency(extra))
-        && extra
-            .get("codex_fingerprint_mode")
-            .is_none_or(|v| v.is_null() || v == "off" || legacy_session)
-        && extra
-            .get("enable_tls_fingerprint")
-            .is_none_or(|v| v.is_null() || v == false)
+fn supports_socket_transport(extra: &Map<String, Value>) -> bool {
+    extra.get("codex_fingerprint_mode")
+        .is_none_or(|v| v.is_null() || v == "off")
         && extra
             .get("proxy_mode")
             .is_none_or(|v| v.is_null() || v == "fixed")
@@ -1908,7 +1814,8 @@ fn known_policy(
         oauth_socket
             && match k.as_str() {
                 OAUTH_MODE | OAUTH_ENABLED | "privacy_mode" => true,
-                "codex_cli_only" | "enable_tls_fingerprint" => e[k].is_null() || e[k] == false,
+                "enable_tls_fingerprint" | "tls_fingerprint_profile_id" => true,
+                "codex_cli_only" => e[k].is_null() || e[k] == false,
                 "codex_fingerprint_mode" => e[k].is_null() || e[k] == "off",
                 "proxy_mode" => e[k].is_null() || e[k] == "fixed",
                 _ => false,
@@ -1964,6 +1871,7 @@ fn known_policy(
                         }))))
             || (oauth_socket
                 && (super::openai_quota::options::KEYS.contains(&k.as_str())
+                    || super::openai_quota::options::RETIRED.contains(&k.as_str())
                     || super::openai_quota::CACHE_KEYS.contains(&k.as_str())))
             || QUOTA_THRESHOLDS.contains(&k.as_str())
             || QUOTA_DISABLED.contains(&k.as_str())
@@ -1989,33 +1897,4 @@ fn http_mode(e: &Map<String, Value>, oauth_socket: bool) -> bool {
     known_policy(e, false, "openai", oauth_socket)
         && (e.get(super::bulk_openai::MODE).and_then(Value::as_str) == Some("force_responses")
             || e.get("openai_responses_supported").and_then(Value::as_bool) != Some(false))
-}
-
-#[cfg(test)]
-mod legacy_session_tests {
-    use super::*;
-    use serde_json::json;
-
-    #[test]
-    fn seedless_session_only_uses_native_http_with_compatible_transport() {
-        let extra = json!({"codex_fingerprint_mode":"session","request_integrity_mode":"enforce"});
-        let fields = extra.as_object().unwrap();
-        assert!(supports_oauth_protection(fields, true));
-        assert!(!supports_oauth_protection(fields, false));
-        assert!(matches!(
-            super::super::protection::Check::effective("openai", "oauth", fields),
-            Some(super::super::protection::Check::Enforce)
-        ));
-        for (key, value) in [
-            ("codex_fingerprint_seed", json!(uuid::Uuid::new_v4())),
-            ("enable_tls_fingerprint", json!(true)),
-            ("proxy_mode", json!("random")),
-            ("codex_fingerprint_mode", json!("full")),
-            ("anti_degradation", json!(true)),
-        ] {
-            let mut policy = fields.clone();
-            policy.insert(key.into(), value);
-            assert!(!supports_oauth_protection(&policy, true));
-        }
-    }
 }

@@ -2,7 +2,7 @@
 .redeem-page[data-s-a468a293d] {
   display: flex;
   flex-direction: column;
-  gap: 1.25rem;
+  gap: var(--page-gap);
   width: 100%;
   max-width: 48rem;
   margin: 0 auto;

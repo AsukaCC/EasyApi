@@ -152,6 +152,7 @@ pub(super) struct Row {
     #[serde(default, deserialize_with = "null_default")]
     pub concurrency: i64,
     pub expires_at: Option<i64>,
+    pub subscription_deadline_at: Option<i64>,
     pub rate_multiplier: Option<Number>,
     pub auto_pause_on_expired: Option<bool>,
 }
@@ -227,16 +228,24 @@ impl Row {
                 self.concurrency = 1;
             }
         }
+        let api_key = self.platform == "openai" && self.kind == "apikey";
+        if api_key {
+            super::retired_fields::api_credentials(&mut self.credentials);
+            self.auto_pause_on_expired = Some(false);
+            if let Some(extra) = &mut self.extra {
+                super::retired_fields::api_extra(extra);
+            }
+        }
         sanitize_credentials(&mut self.credentials);
         if self.credentials.is_empty() {
             return Err("account credentials required after sanitization");
         }
-        if !bound_migration {
+        if !bound_migration && !api_key {
             super::bulk_openai::prepare_billing_flag(&self.platform, &mut self.extra)
                 .map_err(|_| "invalid long context billing flag")?;
         }
         if let Some(extra) = self.extra.as_mut() {
-            super::protection::validate_integrity(Some(extra))?;
+            super::retired_fields::discard(extra);
             super::grok_media::normalize(&self.platform, extra)?;
             if let Some(value) = extra.get(REQUEST_ID_HEADER).filter(|v| !v.is_null()) {
                 if let Some(name) = request_id_header(value)? {
@@ -261,7 +270,7 @@ impl Row {
                 .take()
                 .map(|n| n.trim().to_owned())
                 .filter(|n| !n.is_empty());
-            self.expires_at = self.expires_at.filter(|x| *x > 0);
+            self.expires_at = self.expires_at.map(|x| x.max(0));
         }
         Ok(rate)
     }

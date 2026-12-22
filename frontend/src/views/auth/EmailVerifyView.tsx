@@ -1,5 +1,5 @@
 import { shallowRef as handleRef } from '@/ui/state'
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidInput } from '@/components/liquid'
 import LoadingButtonContent from '@/components/common/LoadingButtonContent'
 import { computed, ref, onMounted, onUnmounted, watch } from '@/ui/state'
 import { useRouter } from '@/router/navigation'
@@ -762,7 +762,7 @@ export default ui.view('EmailVerifyView', [], [], [], (ctx) => {
                     </label>
                   }
                   {
-                    <input
+                    <LiquidInput
                       {...ui.dom(
                         {
                           'data-s-bd0003614': '',
@@ -888,7 +888,7 @@ export default ui.view('EmailVerifyView', [], [], [], (ctx) => {
                       $.isLoading ||
                       !$.verifyCode ||
                       ($.pendingOAuthCreateTurnstileRequired && !$.createAccountTurnstileToken),
-                    className: 'views-auth-email-verify-view__action btn btn-primary',
+                    className: 'views-auth-email-verify-view__action',
                   })}
                 >
                   {

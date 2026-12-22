@@ -170,7 +170,6 @@ fn decode(bytes: &[u8]) -> Result<Request> {
             "Invalid request: Key: 'BulkUpdateAccountsRequest.Status' Error:Field validation for 'Status' failed on the 'oneof' tag",
         ));
     }
-    decoded.openai.normalize()?;
     decoded.filters = filter_values
         .map(|map| serde_json::from_value(Value::Object(map)))
         .transpose()

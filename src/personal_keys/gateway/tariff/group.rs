@@ -465,10 +465,7 @@ impl Quote {
         Ok(Self::Token(Box::new(TokenSchedule::Flat(rates))))
     }
 
-    pub(in crate::personal_keys::gateway) fn alpha_search(
-        config: Option<&str>,
-        previous: Option<&Self>,
-    ) -> Result<Self> {
+    pub(in crate::personal_keys::gateway) fn alpha_search(previous: Option<&Self>) -> Result<Self> {
         if let Some(previous) = previous {
             return match previous {
                 Self::PerRequest { per_request } => Ok(Self::PerRequest {
@@ -477,22 +474,11 @@ impl Quote {
                 _ => Err(unsupported()),
             };
         }
-        #[derive(Deserialize)]
-        struct Search {
-            web_search_price_per_call: Option<Number>,
-        }
-        let group: Search = serde_json::from_str(config.unwrap_or("{}"))?;
-        let units = group
-            .web_search_price_per_call
-            .as_ref()
-            .map(|n| crate::groups::point_units(n.as_str(), 8).map_err(|_| unsupported()))
-            .transpose()?
-            .filter(|v| *v >= 0)
-            .unwrap_or(1_000_000);
+        // OpenAI web search costs $10 per 1,000 calls before the effective user rate.
         Ok(Self::PerRequest {
             per_request: Box::new(super::request::RequestQuote::flat(Decimal::new(
-                units.into(),
-                8,
+                1.into(),
+                2,
             ))),
         })
     }

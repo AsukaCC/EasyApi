@@ -1,4 +1,4 @@
-//! Admission and cancellation use the account's encrypted snapshot and history together.
+//! The account snapshot tracks job progress. Only finished test results enter history.
 pub(super) mod queue;
 mod sampler;
 mod state;
@@ -62,18 +62,6 @@ pub(super) async fn submit(
         let account = Account::load(&mut tx, store, id, at).await?;
         options.validate_start_model()?;
         let reason = account.reason(store, id, at);
-        if reason.is_none() {
-            super::super::protection::validate_integrity(account.extra())
-                .map_err(super::super::protection::invalid_integrity)?;
-        }
-        if reason.is_none() && account.protected() {
-            return Err(Error::ProxyFailure(
-                StatusCode::NOT_IMPLEMENTED,
-                "",
-                "This account protection mode is not yet supported for model fingerprinting",
-            )
-            .into());
-        }
         let group = match selected(&mut tx, &owner, id, &options.api_key_id, at).await {
             Ok(group) => Some(group),
             Err(_) if scheduled => {

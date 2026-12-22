@@ -1,4 +1,4 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidInput } from '@/components/liquid'
 import { ref } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import { useAppStore } from '@/stores/app'
@@ -88,7 +88,7 @@ export default ui.view('ProfilePasswordForm', ['embedded'], [], [], (ctx) => {
                     </label>
                   }
                   {
-                    <input
+                    <LiquidInput passwordToggle={false}
                       {...ui.dom(
                         {
                           id: 'old_password',
@@ -120,7 +120,7 @@ export default ui.view('ProfilePasswordForm', ['embedded'], [], [], (ctx) => {
                     </label>
                   }
                   {
-                    <input
+                    <LiquidInput passwordToggle={false}
                       {...ui.dom(
                         {
                           id: 'new_password',
@@ -153,7 +153,7 @@ export default ui.view('ProfilePasswordForm', ['embedded'], [], [], (ctx) => {
                     </label>
                   }
                   {
-                    <input
+                    <LiquidInput passwordToggle={false}
                       {...ui.dom(
                         {
                           id: 'confirm_password',
@@ -181,7 +181,7 @@ export default ui.view('ProfilePasswordForm', ['embedded'], [], [], (ctx) => {
                 <div className="components-user-profile-profile-password-form__panel-2">
                   {
                     <LiquidButton
-                      {...ui.props({ type: 'submit', disabled: $.loading, className: 'btn btn-primary' })}
+                      {...ui.props({ type: 'submit', disabled: $.loading, className: '' })}
                     >
                       {ui.text(
                         $.loading ? $.t('profile.changingPassword') : $.t('profile.changePasswordButton'),

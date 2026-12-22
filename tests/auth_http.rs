@@ -23,8 +23,6 @@ mod account_fingerprint;
 mod account_recovery;
 #[path = "auth_http/account_schedulable.rs"]
 mod account_schedulable;
-#[path = "auth_http/account_scheduled_tests.rs"]
-mod account_scheduled_tests;
 #[path = "auth_http/accounts.rs"]
 mod accounts;
 #[path = "auth_http/admin_assign.rs"]
@@ -157,8 +155,6 @@ mod pending_account;
 mod personal_keys;
 #[path = "auth_http/point_changes.rs"]
 mod point_changes;
-#[path = "auth_http/prompt_audit.rs"]
-mod prompt_audit;
 #[path = "auth_http/proxies.rs"]
 mod proxies;
 #[path = "auth_http/proxy_batch_create.rs"]
@@ -204,8 +200,6 @@ mod subscriptions;
 mod support_tickets;
 #[path = "auth_http/system_restart.rs"]
 mod system_restart;
-#[path = "auth_http/tls_profiles.rs"]
-mod tls_profiles;
 #[path = "auth_http/usage_cleanup.rs"]
 mod usage_cleanup;
 #[path = "auth_http/user_attributes.rs"]
@@ -271,6 +265,28 @@ async fn request(
         token,
     )
     .await
+}
+
+async fn legacy_shadow_id(
+    app: &Router,
+    db: &sqlx::SqlitePool,
+    jwt: Option<&str>,
+    parent: &str,
+) -> String {
+    let row = json!({
+        "name": "legacy child", "platform": "openai", "type": "oauth",
+        "credentials": {"access_token": uuid::Uuid::now_v7()}
+    });
+    let (status, result) = api(app, "POST", "admin/accounts", Some(row), jwt).await;
+    assert_eq!(status, 200);
+    let child = result["data"]["id"].as_str().unwrap();
+    sqlx::query("UPDATE upstream_accounts SET parent_account_id=?, quota_dimension='spark' WHERE id=?")
+        .bind(parent)
+        .bind(child)
+        .execute(db)
+        .await
+        .unwrap();
+    child.to_owned()
 }
 
 async fn api(
@@ -724,19 +740,16 @@ async fn balance_notice_site_settings_follow_public_and_admin_contract() {
 }
 
 #[tokio::test]
-async fn guide_permissions_publication_restart_and_demotion() {
+async fn settings_permissions_restart_and_demotion() {
     let (dir, app, db) = fixture().await;
     let a = login(&app, "a").await;
     let b = login(&app, "b").await;
     let admin = a["access_token"].as_str();
     let reader = b["access_token"].as_str();
     let settings = "admin/settings";
-    let guide = "usage-guide";
     let public = "settings/public";
     let get = api(&app, "GET", public, None, None).await;
     assert_eq!(get.0, 200);
-    assert_eq!(get.1["data"]["usage_guide_enabled"], false);
-    assert!(get.1["data"].get("usage_guide_content_md").is_none());
     assert_eq!(
         api(&app, "GET", settings, None, None).await,
         (
@@ -753,35 +766,20 @@ async fn guide_permissions_publication_restart_and_demotion() {
             )
         );
     }
-    assert!(
-        api(&app, "GET", settings, None, admin).await.1["data"]["usage_guide_content_md"]
-            .as_str()
-            .unwrap()
-            .starts_with("# 使用说明")
-    );
-    assert_eq!(api(&app, "GET", guide, None, None).await.0, 401);
-    assert_eq!(
-        api(&app, "GET", guide, None, reader).await,
-        (404, json!({"code":404,"message":"Feature is disabled"}))
-    );
-    assert_eq!(
-        api(&app, "GET", guide, None, admin).await,
-        (404, json!({"error":"usage guide not found"}))
-    );
-    let draft = "# GUIDE\n\nPrivate draft content";
+    let draft = "Updated subtitle";
     let (toggle, edit) = tokio::join!(
         api(
             &app,
             "PUT",
             settings,
-            Some(json!({"usage_guide_enabled":true})),
+            Some(json!({"site_name":"Updated name"})),
             admin
         ),
         api(
             &app,
             "PUT",
             settings,
-            Some(json!({"usage_guide_content_md":draft})),
+            Some(json!({"site_subtitle":draft})),
             admin
         )
     );
@@ -791,52 +789,9 @@ async fn guide_permissions_publication_restart_and_demotion() {
             .await
             .unwrap(),
     );
-    let get = api(&app, "GET", guide, None, reader).await;
-    assert_eq!(get.1["data"]["content_md"], draft);
-    assert!(get.1["data"]["updated_at"].as_str().unwrap().ends_with('Z'));
-    let get = api(&app, "GET", public, None, None).await;
-    assert_eq!(get.1["data"]["usage_guide_enabled"], true);
-    assert!(!get.1.to_string().contains(draft));
-    let too_long = "界".repeat((1 << 20) / 3 + 1);
-    for bad in [
-        json!({"usage_guide_enabled":false,"usage_guide_content_md":too_long}),
-        json!({"usage_guide_enabled":false,"not_implemented":1}),
-    ] {
-        assert_eq!(api(&app, "PUT", settings, Some(bad), admin).await.0, 400);
-    }
-    assert_eq!(
-        api(&app, "GET", guide, None, reader).await.1["data"]["content_md"],
-        draft
-    );
-    assert_eq!(
-        api(
-            &app,
-            "PUT",
-            settings,
-            Some(json!({"usage_guide_content_md":""})),
-            admin
-        )
-        .await
-        .0,
-        200
-    );
-    assert_eq!(
-        api(&app, "GET", guide, None, reader).await.1["data"]["content_md"],
-        ""
-    );
-    assert_eq!(
-        api(
-            &app,
-            "PUT",
-            settings,
-            Some(json!({"usage_guide_enabled":false})),
-            admin
-        )
-        .await
-        .0,
-        200
-    );
-    assert_eq!(api(&app, "GET", guide, None, reader).await.0, 404);
+    let saved = api(&app, "GET", public, None, None).await;
+    assert_eq!(saved.1["data"]["site_name"], "Updated name");
+    assert_eq!(saved.1["data"]["site_subtitle"], draft);
     sqlx::query("UPDATE users SET role='user' WHERE id='a'")
         .execute(&db)
         .await
@@ -846,7 +801,7 @@ async fn guide_permissions_publication_restart_and_demotion() {
             &app,
             "PUT",
             settings,
-            Some(json!({"usage_guide_enabled":true})),
+            Some(json!({"site_name":"Updated name"})),
             admin
         )
         .await
@@ -866,7 +821,7 @@ async fn backend_mode_gates_live_sessions_login_and_refresh() {
         &app,
         "PUT",
         "admin/settings",
-        Some(json!({"backend_mode_enabled":true,"usage_guide_enabled":true})),
+        Some(json!({"backend_mode_enabled":true})),
         admin,
     )
     .await;
@@ -888,8 +843,6 @@ async fn backend_mode_gates_live_sessions_login_and_refresh() {
         .1["reason"],
         "BACKEND_MODE_ADMIN_ONLY"
     );
-    assert_eq!(api(&app, "GET", "usage-guide", None, user).await.0, 403);
-    assert_eq!(api(&app, "GET", "usage-guide", None, admin).await.0, 200);
     assert_eq!(
         request(&app, "revoke-all-sessions", None, user).await.0,
         403
@@ -1261,11 +1214,7 @@ async fn issue_admin_key(app: &Router, jwt: Option<&str>, policy: Value) -> Stri
 }
 
 async fn login(app: &Router, id: &str) -> Value {
-    let session = login_only(app, id).await;
-    if session["user"]["role"] == "admin" {
-        admin_compliance::acknowledge_fixture(app, session["access_token"].as_str()).await;
-    }
-    session
+    login_only(app, id).await
 }
 
 async fn login_only(app: &Router, id: &str) -> Value {

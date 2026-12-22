@@ -97,14 +97,6 @@ pub(in crate::accounts) fn codex_payload(model: &str, prompt: &str) -> Value {
     payload
 }
 
-pub(super) fn supports_text_probe(extra: &serde_json::Map<String, Value>, request: &Input) -> bool {
-    matches!(request.mode.trim(), "" | "default")
-        && request.image_data_url.is_empty()
-        && request.audio_data_url.is_empty()
-        && super::super::openai_ws::supports_oauth_protection(extra, true)
-        && super::super::protection::validate_integrity(Some(extra)).is_ok()
-}
-
 fn probe_payload(model: &str, request: &Input) -> std::result::Result<Value, &'static str> {
     let mut body = codex_payload(model, &request.prompt);
     if !request.reasoning_effort.is_null() {
@@ -116,22 +108,6 @@ fn probe_payload(model: &str, request: &Input) -> std::result::Result<Value, &'s
         body["reasoning"] = json!({"effort":effort});
     }
     Ok(body)
-}
-
-// Manual probes have a fixed schema, so compare the entire final wire object
-// with the user's selection and authorized account mapping before sending it.
-pub(super) fn check_text_wire(
-    fields: &PrivateFields,
-    request: &Input,
-    wire: &[u8],
-) -> std::result::Result<(), &'static str> {
-    let mapped = test_model(&fields.credentials, &request.model_id);
-    let model = crate::accounts::model_names::codex_model(&mapped);
-    let expected = probe_payload(model, request)?;
-    if serde_json::from_slice::<Value>(wire).ok().as_ref() != Some(&expected) {
-        return Err("Account protection rejected the request");
-    }
-    Ok(())
 }
 
 pub(super) fn oauth(
@@ -251,7 +227,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn protected_manual_text_preserves_the_selected_request() {
+    fn manual_text_preserves_the_selected_request() {
         let fields: PrivateFields = serde_json::from_value(json!({"credentials":{
             "access_token":"synthetic", "model_mapping":{"alias":"gpt-6.2-sol"}
         }}))
@@ -267,42 +243,8 @@ mod tests {
         assert_eq!(body["model"], "gpt-6.2-sol");
         assert_eq!(body["reasoning"]["effort"], "low");
         assert_eq!(body["store"], false);
-        assert!(check_text_wire(&fields, &request, body.to_string().as_bytes()).is_ok());
-        for key in [
-            "model",
-            "input",
-            "reasoning",
-            "instructions",
-            "store",
-            "stream",
-        ] {
-            let mut changed = body.clone();
-            changed[key] = Value::Null;
-            assert!(check_text_wire(&fields, &request, changed.to_string().as_bytes()).is_err());
-        }
         request.reasoning_effort = json!(true);
         assert!(oauth("fixture", &fields, &fields, &request).is_err());
-    }
-
-    #[test]
-    fn manual_text_keeps_unsupported_identity_and_transport_modes_closed() {
-        let mut request = Input::default();
-        let extra = json!({"request_integrity_mode":"enforce", "codex_fingerprint_mode":"session"});
-        assert!(supports_text_probe(extra.as_object().unwrap(), &request));
-        for (field, value) in [
-            ("codex_fingerprint_seed", json!(uuid::Uuid::new_v4())),
-            ("codex_fingerprint_mode", json!("device")),
-            ("enable_tls_fingerprint", json!(true)),
-            ("proxy_mode", json!("other")),
-            ("request_integrity_mode", json!("invalid")),
-            ("anti_degrade", json!({"enabled":true, "mode":"mode1"})),
-        ] {
-            let mut other = extra.clone();
-            other[field] = value;
-            assert!(!supports_text_probe(other.as_object().unwrap(), &request));
-        }
-        request.mode = "compact".into();
-        assert!(!supports_text_probe(extra.as_object().unwrap(), &request));
     }
 
     #[test]

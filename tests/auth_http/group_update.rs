@@ -3,72 +3,49 @@ use super::*;
 const ID: &str = "00000000-0000-7000-8000-000000000001";
 
 #[tokio::test]
-async fn group_reasoning_policy_replaces_valid_rules_and_rejects_invalid_edits() {
-    let (_dir, app, _) = fixture().await;
+async fn retired_group_policies_are_ignored_on_create_read_and_update() {
+    let (_dir, app, db) = fixture().await;
     let admin = login(&app, "a").await;
     let jwt = admin["access_token"].as_str();
     let create = |v| api(&app, "POST", "admin/groups", Some(v), jwt);
-    let (s,group)=create(json!({"name":"policy","platform":"openai","max_reasoning_effort":" Extra-High ","max_reasoning_effort_over_limit":" DENY ","reasoning_effort_mappings":[{"from":"NONE","to":"high","model":" Demo " }]})).await;
+    let old = json!({
+        "max_reasoning_effort":"low", "max_reasoning_effort_over_limit":"deny",
+        "reasoning_effort_mappings":[{"from":"low","to":"high"}],
+        "codex_models_manifest_config":{"enabled":true,"account_ids":["gone"]}
+    });
+    let mut input = old.clone();
+    input["name"] = json!("policy");
+    input["platform"] = json!("openai");
+    input["color"] = json!("#aabbcc");
+    let (s, group) = create(input).await;
     assert_eq!(s, 200, "{group}");
-    assert_eq!(group["data"]["max_reasoning_effort"], "xhigh");
-    assert_eq!(group["data"]["max_reasoning_effort_over_limit"], "deny");
-    let initial = json!([{"from":"none","to":"high","model":"Demo","match_type":"exact"}]);
-    assert_eq!(group["data"]["reasoning_effort_mappings"], initial);
-    let path = format!("admin/groups/{}", group["data"]["id"].as_str().unwrap());
-    let put = |v| api(&app, "PUT", &path, Some(v), jwt);
-    for (reason, message, mut bad) in [
-        (
-            "INVALID_MAX_REASONING_EFFORT",
-            r#"reasoning effort "none" is not supported for platform "openai"; allowed values: minimal, low, medium, high, xhigh, max, ultra"#,
-            json!({"max_reasoning_effort":"none"}),
-        ),
-        (
-            "INVALID_MAX_REASONING_EFFORT_OVER_LIMIT",
-            r#"reasoning effort over-limit action "drop" is not supported; allowed values: downgrade, deny"#,
-            json!({"max_reasoning_effort_over_limit":"drop"}),
-        ),
-        (
-            "INVALID_REASONING_EFFORT_MAPPING",
-            r#"duplicate reasoning effort mapping source "none" for exact model "a""#,
-            json!({"reasoning_effort_mappings":[{"from":"none","to":"low","model":"a"},{"from":"NONE","to":"high","model":"A","match_type":"exact"}]}),
-        ),
-        (
-            "INVALID_REASONING_EFFORT_MAPPING",
-            "reasoning effort mappings cannot exceed 64 entries",
-            json!({"reasoning_effort_mappings":vec![json!({"from":"low","to":"high"});65]}),
-        ),
-        (
-            "INVALID_REASONING_EFFORT_MAPPING",
-            "reasoning effort mapping 2 contains an empty or unknown value",
-            json!({"reasoning_effort_mappings":[{"from":"low","to":"high"},null]}),
-        ),
-        (
-            "INVALID_REASONING_EFFORT_MAPPING",
-            r#"reasoning effort mapping 1: invalid match_type "glob""#,
-            json!({"reasoning_effort_mappings":[{"from":"low","to":"high","model":"demo","match_type":"GLOB"}]}),
-        ),
-        (
-            "INVALID_REASONING_EFFORT_MAPPING",
-            "reasoning effort mapping 1 model cannot exceed 200 characters",
-            json!({"reasoning_effort_mappings":[{"from":"low","to":"high","model":"字".repeat(67)}]}),
-        ),
-    ] {
-        bad["description"] = json!("discard");
-        let (s, e) = put(bad).await;
-        assert_eq!(s, 400, "{e}");
-        assert_eq!(e["reason"], reason);
-        assert_eq!(e["message"], message);
-    }
-    let (s,g)=put(json!({"max_reasoning_effort":"","max_reasoning_effort_over_limit":"","reasoning_effort_mappings":null})).await;
+    let id = group["data"]["id"].as_str().unwrap();
+    let path = format!("admin/groups/{id}");
+    let mut cfg = old.clone();
+    let manifest = cfg
+        .as_object_mut()
+        .unwrap()
+        .remove("codex_models_manifest_config")
+        .unwrap();
+    sqlx::query("UPDATE groups SET config=json_patch(config,?),admin_config=json_set(admin_config,'$.codex_models_manifest_config',json(?)) WHERE id=?")
+        .bind(cfg.to_string()).bind(manifest.to_string()).bind(id).execute(&db).await.unwrap();
+    let (s, read) = api(&app, "GET", &path, None, jwt).await;
     assert_eq!(s, 200);
-    assert_eq!(g["data"]["max_reasoning_effort"], "");
-    assert_eq!(g["data"]["max_reasoning_effort_over_limit"], "downgrade");
-    assert_eq!(g["data"]["reasoning_effort_mappings"], initial);
-    assert_ne!(g["data"]["description"], "discard");
-    assert_eq!(
-        put(json!({"reasoning_effort_mappings":[]})).await.1["data"]["reasoning_effort_mappings"],
-        json!([])
-    );
+    let (s, updated) = api(&app, "PUT", &path, Some(old.clone()), jwt).await;
+    assert_eq!(s, 200, "{updated}");
+    let (stored, operator): (String, String) =
+        sqlx::query_as("SELECT config,admin_config FROM groups WHERE id=?")
+            .bind(id)
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    for data in [&group["data"], &read["data"], &updated["data"]] {
+        assert_eq!(data["color"], "#AABBCC");
+        for key in old.as_object().unwrap().keys() {
+            assert!(data.get(key).is_none(), "{key}");
+            assert!(!stored.contains(key) && !operator.contains(key));
+        }
+    }
     let (s, e) = create(
         json!({"name":"wrong-platform","platform":"anthropic","max_reasoning_effort":"low"}),
     )
@@ -316,24 +293,11 @@ async fn group_update_validates_merged_policy_and_rolls_back_all_fields() {
     let path = format!("admin/groups/{ID}");
     let put = |v| api(&app, "PUT", &path, Some(v), jwt);
     let get = || api(&app, "GET", &path, None, jwt);
-    let account = uuid::Uuid::now_v7().to_string();
-    sqlx::query("UPDATE groups SET platform='openai',admin_config=json_set(admin_config,'$.codex_models_manifest_config',json('{\"enabled\":true,\"account_ids\":[\"missing\"]}'))").execute(&db).await.unwrap();
-    sqlx::query("INSERT INTO upstream_accounts(id,name,platform,account_type) VALUES(?,'fixture','openai','apikey')").bind(&account).execute(&db).await.unwrap();
-    sqlx::query("INSERT INTO upstream_account_data(account_id,envelope,credential_tag,batch_id,row_index,concurrency,priority,rate_units,auto_pause,schedulable) VALUES(?,zeroblob(50),zeroblob(32),'fixture',0,1,1,10000,0,0)").bind(&account).execute(&db).await.unwrap();
-    let good=put(json!({"description":"current","subscription_type":"subscription","peak_rate_enabled":true,"peak_start":"9:15","peak_end":"15:00","peak_rate_multiplier":0,"profit_control_enabled":true,"profit_min_margin":0.2345,"profit_safety_buffer":0.1})).await;
+    sqlx::query("UPDATE groups SET platform='openai',subscription_type='subscription',admin_config=json_set(admin_config,'$.codex_models_manifest_config',json('{\"enabled\":true,\"account_ids\":[\"missing\"]}'))").execute(&db).await.unwrap();
+    let good=put(json!({"description":"current","peak_rate_enabled":true,"peak_start":"9:15","peak_end":"15:00","peak_rate_multiplier":0,"profit_control_enabled":true,"profit_min_margin":0.2345,"profit_safety_buffer":0.1})).await;
     assert_eq!(good.0, 200, "{}", good.1);
-    assert_eq!(
-        good.1["data"]["codex_models_manifest_config"]["account_ids"],
-        json!(["missing"])
-    );
     for (mut v, status, reason) in [
-        (
-            json!({"codex_models_manifest_config":{"enabled":true,"account_ids":[account]}}),
-            400,
-            "INVALID_CODEX_MODELS_MANIFEST_CONFIG",
-        ),
         (json!({"peak_end":"8:59"}), 400, "INVALID_PEAK_RATE_CONFIG"),
-        (json!({"profit_safety_buffer":0.9}), 500, ""),
         (json!({"copy_accounts_from_group_ids":[ID]}), 500, ""),
     ] {
         v["description"] = json!("lost");
@@ -344,38 +308,10 @@ async fn group_update_validates_merged_policy_and_rolls_back_all_fields() {
         }
         assert_eq!(get().await.1, good.1);
     }
-    sqlx::query("INSERT INTO upstream_account_groups(account_id,group_id) VALUES(?,?)")
-        .bind(&account)
-        .bind(ID)
-        .execute(&db)
-        .await
-        .unwrap();
-    let (s,v)=put(json!({"codex_models_manifest_config":{"enabled":true,"account_ids":[format!(" {account} "),"",account],"fallback_to_scheduler":true},"models_list_config":{"enabled":true,"models":[" a ","a","b"]},"subscription_type":"standard"})).await;
+    let (s,v)=put(json!({"models_list_config":{"enabled":true,"models":[" a ","a","b"]},"subscription_type":"standard"})).await;
     assert_eq!(s, 200);
-    assert_eq!(
-        v["data"]["codex_models_manifest_config"]["account_ids"],
-        json!([account])
-    );
     assert_eq!(v["data"]["models_list_config"]["models"], json!(["a", "b"]));
     assert_eq!(v["data"]["peak_rate_enabled"], false);
-    sqlx::query("UPDATE upstream_account_data SET status='inactive'")
-        .execute(&db)
-        .await
-        .unwrap();
-    assert_eq!(
-        put(json!({"codex_models_manifest_config":v["data"]["codex_models_manifest_config"]}))
-            .await
-            .0,
-        400
-    );
-    let (s, v) =
-        put(json!({"codex_models_manifest_config":{"enabled":false,"account_ids":[account]}}))
-            .await;
-    assert_eq!(s, 200);
-    assert_eq!(
-        v["data"]["codex_models_manifest_config"]["account_ids"],
-        json!([account])
-    );
     let before = get().await.1;
     let (s, switched) = put(json!({"platform":"gemini","allow_live":true})).await;
     assert_eq!(s, 400, "{switched}");
@@ -383,22 +319,6 @@ async fn group_update_validates_merged_policy_and_rolls_back_all_fields() {
     assert_eq!(read, before);
     assert_eq!(read["data"]["platform"], "openai");
     assert_eq!(read["data"]["allow_live"], false);
-    assert_eq!(
-        read["data"]["codex_models_manifest_config"]["enabled"],
-        false
-    );
-    assert_eq!(read["data"]["profit_control_enabled"], true);
-    assert_eq!(
-        sqlx::query_scalar::<_, i64>(
-            "SELECT count(*) FROM upstream_account_groups WHERE group_id=? AND account_id=?"
-        )
-        .bind(ID)
-        .bind(&account)
-        .fetch_one(&db)
-        .await
-        .unwrap(),
-        1
-    );
     assert_eq!(
         put(json!({"platform":"unknown","allow_live":true})).await.0,
         400

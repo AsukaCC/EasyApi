@@ -45,17 +45,11 @@ export interface RouteMeta {
    * 是否要求风控中心功能开关已启用
    * @default false
    */
-  requiresRiskControl?: boolean
 
   /** User-facing feature that must be both running and published. */
   userFeature?:
-    | 'channel-monitor'
     | 'available-channels'
-    | 'model-plaza'
-    | 'usage-guide'
-    | 'image-workbench'
     | 'payment'
-    | 'affiliate'
 
   /**
    * i18n key for the page title
@@ -66,7 +60,6 @@ export interface RouteMeta {
    * i18n key for the page description
    */
   descriptionKey?: string
-  requiresSubscription?: boolean
   [key: string]: unknown
 }
 import {

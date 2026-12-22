@@ -111,14 +111,9 @@ async fn user_subscription_list_is_unpaged_and_loads_only_group_edges() {
     let ordinary = login(&app, "b").await;
     let session = login_only(&app, "a").await;
     let token = session["access_token"].as_str();
-    for (auth, status) in [
-        (None, 401),
-        (ordinary["access_token"].as_str(), 403),
-        (token, 423),
-    ] {
+    for (auth, status) in [(None, 401), (ordinary["access_token"].as_str(), 403)] {
         assert_eq!(api(&app, "GET", &path, None, auth).await.0, status);
     }
-    admin_compliance::acknowledge_fixture(&app, token).await;
     let (status, result) = api(&app, "GET", &path, None, token).await;
     assert_eq!(status, 200);
     let rows = result["data"].as_array().unwrap();
@@ -159,14 +154,9 @@ async fn group_subscription_page_excludes_revocations_and_limits_user_edges() {
     let admin = login_only(&app, "a").await;
     let token = admin["access_token"].as_str();
     let member = login(&app, "b").await;
-    for (auth, status) in [
-        (None, 401),
-        (member["access_token"].as_str(), 403),
-        (token, 423),
-    ] {
+    for (auth, status) in [(None, 401), (member["access_token"].as_str(), 403)] {
         assert_eq!(api(&app, "GET", &path, None, auth).await.0, status);
     }
-    admin_compliance::acknowledge_fixture(&app, token).await;
     let read = async |p: &str| api(&app, "GET", p, None, token).await;
     assert_eq!(
         read("admin/groups/no-id/subscriptions").await.1["message"],
@@ -202,11 +192,10 @@ async fn list_and_detail_keep_admin_scope_and_distinct_status_contracts() {
     let session = login(&app, "b").await;
     let normal = session["access_token"].as_str();
     for path in [BASE.to_string(), format!("{BASE}/{LIVE}")] {
-        for (token, status) in [(None, 401), (normal, 403), (admin, 423)] {
+        for (token, status) in [(None, 401), (normal, 403)] {
             assert_eq!(api(&app, "GET", &path, None, token).await.0, status);
         }
     }
-    admin_compliance::acknowledge_fixture(&app, admin).await;
     let (s, r) = api(&app, "GET", BASE, None, admin).await;
     assert_eq!(s, 200);
     let p = &r["data"];

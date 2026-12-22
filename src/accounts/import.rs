@@ -192,30 +192,6 @@ impl Origin {
         .fetch_optional(&mut *db)
         .await?;
         let Some(bound) = prior else {
-            let archived: Option<(Option<String>,)> = sqlx::query_as(
-                "SELECT d.operation_id FROM legacy_account_duplicate_manifest m
-                 LEFT JOIN legacy_account_duplicates d ON d.account_id=? WHERE m.source_id=?",
-            )
-            .bind(self.source_account_id.to_string())
-            .bind(self.source_id.to_string())
-            .fetch_optional(&mut *db)
-            .await?;
-            if let Some((expected,)) = archived {
-                let submitted = row
-                    .and_then(|r| r["extra"]["duplicate_operation_id"].as_str())
-                    .filter(|s| {
-                        s.len() == 64
-                            && s.bytes()
-                                .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
-                    });
-                if submitted != expected.as_deref() {
-                    return Err(Error::ProxyFailure(
-                        axum::http::StatusCode::CONFLICT,
-                        "MIGRATION_DUPLICATE_CONFLICT",
-                        "The account copy operation in the backup differs from the source snapshot",
-                    ));
-                }
-            }
             return Ok(None);
         };
         if bound.deleted {
@@ -590,19 +566,6 @@ impl<'a> ImportTransaction<'a> {
             if restore_groups {
                 groups::restore(&mut tx, o.source_account_id, &account).await?;
             }
-            super::profit_settings::import_archived(
-                &mut tx,
-                &o.source_account_id.to_string(),
-                &account,
-            )
-            .await?;
-            super::scheduled_tests::legacy::bind(
-                &mut tx,
-                o.source_id,
-                o.source_account_id,
-                &account,
-            )
-            .await?;
             outcome["migration_binding"] = json!({"source_id":o.source_id,"source_account_id":o.source_account_id,"account_id":account,"batch_id":ctx.id,"row_index":0});
             let restored_rounds: Option<i64> = sqlx::query_scalar(
                 "INSERT INTO antigravity_internal_errors(account_id,rounds,expires_ms)
@@ -893,12 +856,9 @@ impl Batch<'_> {
                     Err(error) => return Err(error),
                 }
             }
-            row.concurrency = super::protection::prepare_new(
-                &row.platform,
-                &row.kind,
-                &mut row.extra,
-                row.concurrency,
-            )?;
+            if let Some(extra) = &mut row.extra {
+                extra.remove("codex_fingerprint_seed");
+            }
         }
         let id = uuid::Uuid::now_v7().to_string();
         let (error_message, temp_unschedulable_reason) = match self.origin {
@@ -936,12 +896,25 @@ impl Batch<'_> {
             .source_route
             .resolve_origin(db, self.keys, proxy.as_deref())
             .await?;
+        if row.platform == "openai" && row.kind == "apikey"
+            && let Some(extra) = &mut row.extra
+        {
+            super::retired_fields::api_extra(extra);
+        }
         let private = PrivateFields {
             error_message,
             temp_unschedulable_reason,
             credentials: row.credentials,
             extra: row.extra,
             notes: row.notes,
+        };
+        let expires_at = if self.origin.is_some() {
+            row.expires_at
+        } else {
+            let requested = row.subscription_deadline_at.filter(|v| *v > 0)
+                .or(row.expires_at)
+                .or(row.subscription_deadline_at);
+            super::subscription_deadline::initial(&private.credentials, requested)?
         };
         let envelope = crypto::seal(self.keys, &id, &private)?;
         sqlx::query("INSERT INTO upstream_accounts(id,name,platform,account_type,proxy_id,proxy_fallback_origin_id) VALUES(?,?,?,?,?,?)").bind(&id).bind(row.name).bind(&row.platform).bind(&row.kind).bind(proxy).bind(fallback_origin).execute(&mut *db).await?;
@@ -951,12 +924,12 @@ impl Batch<'_> {
              VALUES(?,?,?,?,?,?,?,?,?,?,coalesce(?,strftime('%Y-%m-%dT%H:%M:%fZ','now')),
              coalesce(?,strftime('%Y-%m-%dT%H:%M:%fZ','now'))) RETURNING updated_at",
         ).bind(&id).bind(envelope).bind(cred).bind(&self.id).bind(index as i64)
-        .bind(row.concurrency).bind(row.priority).bind(rate).bind(row.expires_at)
+        .bind(row.concurrency).bind(row.priority).bind(rate).bind(expires_at)
         .bind(row.auto_pause_on_expired.unwrap_or(true)).bind(source_created).bind(source_updated)
         .fetch_one(&mut *db).await?;
         super::weekly::save(db, &id, private.extra.as_ref(), &updated).await?;
         let tier = super::tiers::resolve(&row.platform, &private, &updated);
-        sqlx::query("UPDATE upstream_account_data SET subscription_tier=?,opencode_usage_group=?,ollama_usage_group=? WHERE account_id=?")
+    sqlx::query("UPDATE upstream_account_data SET subscription_tier=?,opencode_usage_group=?,ollama_usage_group=? WHERE account_id=?")
             .bind(tier)
             .bind(super::opencode::usage::group(self.keys,&row.platform,&row.kind,&private.credentials))
             .bind(super::ollama::group(self.keys,&row.platform,&row.kind,&private.credentials))

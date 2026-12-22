@@ -3,6 +3,7 @@ import { computed } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import D3LineChart from '@/components/charts/d3/D3LineChart'
 import { useThemeColors } from '@/composables/useThemeColors'
+import { chartPalette } from './d3/chartPalette'
 import type { TrendDataPoint } from '@/types'
 import { formatPoints } from '@/utils/format'
 import './TokenUsageTrend.css'
@@ -19,15 +20,11 @@ export default ui.view('TokenUsageTrend', ['trendData', 'loading'], [], ['loadin
 
   const themeColors = useThemeColors()
 
-  const chartColors = computed(() => ({
-    text: themeColors.value.textTertiary,
-    grid: themeColors.value.grid,
-    input: '#3b82f6',
-    output: '#10b981',
-    cacheCreation: '#f59e0b',
-    cacheRead: '#06b6d4',
-    cacheHitRate: '#8b5cf6',
-  }))
+  const chartColors = computed(() => {
+    const { dark, textTertiary: text, grid } = themeColors.value
+    const [input, output, cacheCreation, cacheRead, cacheHitRate] = chartPalette(dark)
+    return { text, grid, input, output, cacheCreation, cacheRead, cacheHitRate }
+  })
 
   const chartData = computed(() => {
     if (!props.trendData?.length) return null
@@ -40,7 +37,7 @@ export default ui.view('TokenUsageTrend', ['trendData', 'loading'], [], ['loadin
           data: props.trendData.map((d) => d.input_tokens),
           borderColor: chartColors.value.input,
           backgroundColor: `${chartColors.value.input}20`,
-          fill: true,
+          fill: false,
           tension: 0.3,
         },
         {
@@ -48,7 +45,7 @@ export default ui.view('TokenUsageTrend', ['trendData', 'loading'], [], ['loadin
           data: props.trendData.map((d) => d.output_tokens),
           borderColor: chartColors.value.output,
           backgroundColor: `${chartColors.value.output}20`,
-          fill: true,
+          fill: false,
           tension: 0.3,
         },
         {
@@ -56,7 +53,7 @@ export default ui.view('TokenUsageTrend', ['trendData', 'loading'], [], ['loadin
           data: props.trendData.map((d) => d.cache_creation_tokens),
           borderColor: chartColors.value.cacheCreation,
           backgroundColor: `${chartColors.value.cacheCreation}20`,
-          fill: true,
+          fill: false,
           tension: 0.3,
         },
         {
@@ -64,7 +61,7 @@ export default ui.view('TokenUsageTrend', ['trendData', 'loading'], [], ['loadin
           data: props.trendData.map((d) => d.cache_read_tokens),
           borderColor: chartColors.value.cacheRead,
           backgroundColor: `${chartColors.value.cacheRead}20`,
-          fill: true,
+          fill: false,
           tension: 0.3,
         },
         {
@@ -207,7 +204,7 @@ export default ui.view('TokenUsageTrend', ['trendData', 'loading'], [], ['loadin
         <div data-s-0d4dbe89c="" className="components-charts-token-usage-trend__panel-3">
           {
             <D3LineChart
-              {...ui.props({ 'data-s-0d4dbe89c': '', data: $.chartData, options: $.lineOptions })}
+              data={$.chartData} options={$.lineOptions} ariaLabel={t('admin.dashboard.tokenUsageTrend')}
             />
           }
         </div>

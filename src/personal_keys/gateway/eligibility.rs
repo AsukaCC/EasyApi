@@ -89,7 +89,7 @@ pub(super) async fn before_selection_for_mode(
         simple_windows(g, &auth)?;
         return Ok(Some(auth));
     }
-    before_selection(auth, g.dispatch.reserve, platform, g.zone, count_request).await
+    before_selection(auth, g.openai.dispatch.reserve, platform, g.zone, count_request).await
 }
 
 pub(super) async fn recheck(
@@ -156,32 +156,12 @@ pub(super) async fn evaluate(
     let row = &auth.row;
     let config: Value = serde_json::from_str(row.group_config.as_deref().unwrap_or("{}"))?;
     let config = config.as_object().ok_or_else(Error::storage)?;
-    if row.group_type.as_deref() == Some("subscription") {
-        let (subscription_id,day,week,month):(String,String,String,String)=sqlx::query_as("SELECT id,daily_usage,weekly_usage,monthly_usage FROM user_subscriptions WHERE user_id=? AND group_id=? AND deleted_at IS NULL AND status='active' AND expires_at_us>?").bind(&row.user_id).bind(&row.group_id).bind(auth.now.timestamp_micros()).fetch_one(&mut *db).await?;
-        auth.subscription_id = Some(subscription_id);
-        for (w, used) in [("daily", day), ("weekly", week), ("monthly", month)] {
-            if let Some(v) = config
-                .get(&format!("{w}_limit_usd"))
-                .filter(|v| !v.is_null())
-            {
-                let cap = units(v.as_number().ok_or_else(Error::storage)?.as_str(), 10)?;
-                if cap > 0 && units(&used, 10)? >= cap {
-                    return Err(Error::new(
-                        403,
-                        "billing_error",
-                        &format!("{w} usage limit exceeded"),
-                    ));
-                }
-            }
-        }
-    } else {
-        let wallet = usage::wallet(db, &row.user_id).await?;
-        if units(&wallet.recharge_balance, 8)? + units(&wallet.bonus_balance, 8)? < reserve {
-            return Err(Error::new(403, "billing_error", "insufficient balance"));
-        }
-        if let Some(platform) = super::platform_quota::target(row.group_id.as_deref(), platform) {
-            super::platform_quota::check(db, &row.user_id, platform, auth.now, zone).await?;
-        }
+    let wallet = usage::wallet(db, &row.user_id).await?;
+    if units(&wallet.recharge_balance, 8)? + units(&wallet.bonus_balance, 8)? < reserve {
+        return Err(Error::new(403, "billing_error", "insufficient balance"));
+    }
+    if let Some(platform) = super::platform_quota::target(row.group_id.as_deref(), platform) {
+        super::platform_quota::check(db, &row.user_id, platform, auth.now, zone).await?;
     }
     key_windows(row, &auth.policy, auth.now)?;
     if !count_request {

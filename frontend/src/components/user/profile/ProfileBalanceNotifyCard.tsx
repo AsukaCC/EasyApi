@@ -1,4 +1,4 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidInput, LiquidCheckboxField } from '@/components/liquid'
 import { ref, computed, watch, onMounted, onUnmounted } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import { useAuthStore } from '@/stores/auth'
@@ -307,8 +307,8 @@ export default ui.view(
                 {
                   <label className="components-user-profile-profile-balance-notify-card__label-2">
                     {
-                      <input
-                        {...ui.dom(
+                      <LiquidCheckboxField
+                        {...ui.props(
                           {
                             type: 'checkbox',
                             onNativeChange: $.handleToggle,
@@ -356,7 +356,7 @@ export default ui.view(
                           </span>
                         }
                         {
-                          <input
+                          <LiquidInput
                             {...ui.dom(
                               {
                                 type: 'number',
@@ -389,7 +389,7 @@ export default ui.view(
                               onClick: $.handleThresholdUpdate,
                               disabled: $.savingThreshold,
                               className:
-                                'components-user-profile-profile-balance-notify-card__action btn btn-primary btn-sm',
+                                'components-user-profile-profile-balance-notify-card__action',
                             })}
                           >
                             {ui.text($.savingThreshold ? $.t('common.saving') : $.t('common.save'))}
@@ -423,8 +423,8 @@ export default ui.view(
                                 {
                                   <label className="components-user-profile-profile-balance-notify-card__label-3">
                                     {
-                                      <input
-                                        {...ui.dom({
+                                      <LiquidCheckboxField
+                                        {...ui.props({
                                           type: 'checkbox',
                                           checked: !entry.disabled,
                                           onNativeChange: () => {
@@ -453,7 +453,7 @@ export default ui.view(
                                   $.verifyingEmail === entry.email ? (
                                     <>
                                       {
-                                        <input
+                                        <LiquidInput
                                           {...ui.dom(
                                             {
                                               type: 'text',
@@ -622,7 +622,7 @@ export default ui.view(
                             ) : (
                               <div className="components-user-profile-profile-balance-notify-card__panel-12">
                                 {
-                                  <input
+                                  <LiquidInput
                                     {...ui.dom(
                                       {
                                         type: 'text',
@@ -688,7 +688,7 @@ export default ui.view(
                     {$.canAddMore ? (
                       <div className="components-user-profile-profile-balance-notify-card__panel-13">
                         {
-                          <input
+                          <LiquidInput
                             {...ui.dom(
                               {
                                 type: 'email',
@@ -717,7 +717,7 @@ export default ui.view(
                               onClick: $.addPendingEmail,
                               disabled: !$.newEmail,
                               className:
-                                'components-user-profile-profile-balance-notify-card__action btn btn-secondary',
+                                'components-user-profile-profile-balance-notify-card__action',
                             })}
                           >
                             {ui.text($.t('common.add'))}

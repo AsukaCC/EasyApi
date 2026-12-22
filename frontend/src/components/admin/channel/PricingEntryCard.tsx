@@ -1,4 +1,4 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidInput, LiquidCheckboxField } from '@/components/liquid'
 import { ref, computed } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import Select from '@/components/common/Select'
@@ -399,7 +399,7 @@ export default ui.view(
                               </label>
                             }
                             {
-                              <input
+                              <LiquidInput
                                 {...ui.dom({
                                   'data-s-a2ce7afde': '',
                                   value: ctx.props.entry.input_price,
@@ -427,7 +427,7 @@ export default ui.view(
                               </label>
                             }
                             {
-                              <input
+                              <LiquidInput
                                 {...ui.dom({
                                   'data-s-a2ce7afde': '',
                                   value: ctx.props.entry.output_price,
@@ -455,7 +455,7 @@ export default ui.view(
                               </label>
                             }
                             {
-                              <input
+                              <LiquidInput
                                 {...ui.dom({
                                   'data-s-a2ce7afde': '',
                                   value: ctx.props.entry.cache_write_price,
@@ -486,7 +486,7 @@ export default ui.view(
                               </label>
                             }
                             {
-                              <input
+                              <LiquidInput
                                 {...ui.dom({
                                   'data-s-a2ce7afde': '',
                                   value: ctx.props.entry.cache_write_1h_price,
@@ -517,7 +517,7 @@ export default ui.view(
                               </label>
                             }
                             {
-                              <input
+                              <LiquidInput
                                 {...ui.dom({
                                   'data-s-a2ce7afde': '',
                                   value: ctx.props.entry.cache_write_12h_price,
@@ -548,7 +548,7 @@ export default ui.view(
                               </label>
                             }
                             {
-                              <input
+                              <LiquidInput
                                 {...ui.dom({
                                   'data-s-a2ce7afde': '',
                                   value: ctx.props.entry.cache_read_price,
@@ -576,7 +576,7 @@ export default ui.view(
                               </label>
                             }
                             {
-                              <input
+                              <LiquidInput
                                 {...ui.dom({
                                   'data-s-a2ce7afde': '',
                                   value: ctx.props.entry.image_input_price,
@@ -607,7 +607,7 @@ export default ui.view(
                               </label>
                             }
                             {
-                              <input
+                              <LiquidInput
                                 {...ui.dom({
                                   'data-s-a2ce7afde': '',
                                   value: ctx.props.entry.image_cache_read_price,
@@ -638,7 +638,7 @@ export default ui.view(
                               </label>
                             }
                             {
-                              <input
+                              <LiquidInput
                                 {...ui.dom({
                                   'data-s-a2ce7afde': '',
                                   value: ctx.props.entry.image_output_price,
@@ -766,7 +766,7 @@ export default ui.view(
                         className="components-admin-channel-pricing-entry-card__panel-13"
                       >
                         {
-                          <input
+                          <LiquidInput
                             {...ui.dom({
                               'data-s-a2ce7afde': '',
                               value: ctx.props.entry.per_request_price,
@@ -871,7 +871,7 @@ export default ui.view(
                         className="components-admin-channel-pricing-entry-card__panel-13"
                       >
                         {
-                          <input
+                          <LiquidInput
                             {...ui.dom({
                               'data-s-a2ce7afde': '',
                               value: ctx.props.entry.per_request_price,
@@ -985,8 +985,8 @@ export default ui.view(
                     {
                       <label data-s-a2ce7afde="" className="reasoning-pricing__inherit">
                         {
-                          <input
-                            {...ui.dom({
+                          <LiquidCheckboxField
+                            {...ui.props({
                               'data-s-a2ce7afde': '',
                               type: 'checkbox',
                               checked: ctx.props.entry.reasoning_effort_multipliers == null,
@@ -1014,7 +1014,7 @@ export default ui.view(
                           >
                             {ui.text(effort)}{' '}
                             {
-                              <input
+                              <LiquidInput
                                 {...ui.dom({
                                   'data-s-a2ce7afde': '',
                                   value: ctx.props.entry.reasoning_effort_multipliers?.[effort],

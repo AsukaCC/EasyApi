@@ -1,6 +1,6 @@
 import { LiquidButton } from '@/components/liquid'
-import { formatDateWithOptions, formatDateValue } from '@/utils/datetime'
-import { ref, computed, onMounted, onUnmounted } from '@/ui/state'
+import { formatDateValue } from '@/utils/datetime'
+import { ref, computed, onMounted } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import { useRouter } from '@/router/navigation'
 import { useAppStore } from '@/stores/app'
@@ -13,9 +13,8 @@ import type {
   UserUsageTrendPoint,
   UserSpendingRankingItem,
 } from '@/types'
-import type { AccountQuotaDashboard, DashboardRealtimeMetrics } from '@/api/admin/dashboard'
 import AppLayout from '@/components/layout/AppLayout'
-import LoadingSpinner from '@/components/common/LoadingSpinner'
+import AdminPageLayout from '@/components/layout/AdminPageLayout'
 import LoadingState from '@/components/common/LoadingState'
 import Icon from '@/components/icons/Icon'
 import DateRangePicker from '@/components/common/DateRangePicker'
@@ -24,7 +23,8 @@ import ModelDistributionChart from '@/components/charts/ModelDistributionChart'
 import TokenUsageTrend from '@/components/charts/TokenUsageTrend'
 import D3LineChart from '@/components/charts/d3/D3LineChart'
 import { useThemeColors } from '@/composables/useThemeColors'
-import { formatPoints, formatUSD } from '@/utils/format'
+import { chartPalette } from '@/components/charts/d3/chartPalette'
+import { formatPoints } from '@/utils/format'
 import './DashboardView.css'
 
 import * as ui from '@/ui/view'
@@ -40,11 +40,6 @@ export default ui.view('DashboardView', [], [], [], (_ctx) => {
   const userTrendLoading = ref(false)
   const rankingLoading = ref(false)
   const rankingError = ref(false)
-  const quotaDashboard = ref<AccountQuotaDashboard | null>(null)
-  const realtimeMetrics = ref<DashboardRealtimeMetrics | null>(null)
-  const quotaLoading = ref(false)
-  let quotaRefreshTimer: number | undefined
-  let realtimeRefreshTimer: number | undefined
 
   // Chart data
   const trendData = ref<TrendDataPoint[]>([])
@@ -61,46 +56,6 @@ export default ui.view('DashboardView', [], [], [], (_ctx) => {
   let rankingLoadSeq = 0
   const rankingLimit = 12
   const browserTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone
-
-  const platformLabel = (platform: string): string => {
-    const labels: Record<string, string> = {
-      anthropic: 'Anthropic',
-      openai: 'OpenAI',
-      gemini: 'Gemini',
-      antigravity: 'Antigravity',
-      grok: 'Grok',
-      kimi: 'Kimi',
-      zhipu: 'Zhipu',
-      deepseek: 'DeepSeek',
-      minimax: 'MiniMax',
-    }
-    return labels[platform] || platform
-  }
-
-  const barStyle = (value: number) => ({ width: `${Math.max(0, Math.min(100, value || 0))}%` })
-  const formatQuotaUSD = (value: number): string => formatUSD(value)
-  const formatQuotaPercent = (value: number): string =>
-    new Intl.NumberFormat(undefined, {
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
-    }).format(Math.max(0, Math.min(100, value || 0)))
-  const quotaEstimateLabel = (complete: boolean): string =>
-    t(complete ? 'admin.dashboard.quotaEstimatedTotal' : 'admin.dashboard.quotaKnownEstimatedTotal')
-  const formatQuotaReset = (value: string): string => {
-    const date = new Date(value)
-    if (Number.isNaN(date.getTime())) return value
-    return formatDateWithOptions(date, undefined, undefined)
-  }
-  const loadAccountQuotas = async () => {
-    quotaLoading.value = true
-    try {
-      quotaDashboard.value = await adminAPI.dashboard.getAccountQuotas()
-    } catch (error) {
-      console.error('Error loading account quota dashboard:', error)
-    } finally {
-      quotaLoading.value = false
-    }
-  }
 
   // Helper function to format date in local timezone
   const formatLocalDate = (date: Date): string => {
@@ -235,20 +190,7 @@ export default ui.view('DashboardView', [], [], [], (_ctx) => {
     })
 
     const sortedDates = Array.from(allDates).sort()
-    const colors = [
-      '#3b82f6',
-      '#10b981',
-      '#f59e0b',
-      '#ef4444',
-      '#8b5cf6',
-      '#ec4899',
-      '#14b8a6',
-      '#f97316',
-      '#6366f1',
-      '#84cc16',
-      '#06b6d4',
-      '#a855f7',
-    ]
+    const colors = chartPalette(themeColors.value.dark)
 
     const datasets = Array.from(userGroups.values()).map((group, idx) => ({
       label: group.name,
@@ -259,10 +201,12 @@ export default ui.view('DashboardView', [], [], [], (_ctx) => {
       tension: 0.3,
     }))
 
-    return {
-      labels: sortedDates,
-      datasets,
+    // Keep all twelve users, with at most one line per palette entry in each plot.
+    const plots = []
+    for (let start = 0; start < datasets.length; start += colors.length) {
+      plots.push({ labels: sortedDates, datasets: datasets.slice(start, start + colors.length) })
     }
+    return plots
   })
 
   // Format helpers
@@ -461,63 +405,23 @@ export default ui.view('DashboardView', [], [], [], (_ctx) => {
     }
   }
 
-  const loadRealtimeMetrics = async () => {
-    try {
-      realtimeMetrics.value = await adminAPI.dashboard.getRealtimeMetrics()
-    } catch (error) {
-      console.error('Error loading dashboard realtime metrics:', error)
-    }
-  }
-
   const loadChartData = async () => {
     await Promise.all([loadDashboardSnapshot(false, true), loadUsersTrend(), loadUserSpendingRanking()])
   }
 
   onMounted(() => {
     loadDashboardStats()
-    loadAccountQuotas()
-    loadRealtimeMetrics()
-    quotaRefreshTimer = window.setInterval(() => {
-      if (document.visibilityState === 'visible') {
-        loadAccountQuotas()
-      }
-    }, 30_000)
-    realtimeRefreshTimer = window.setInterval(() => {
-      if (document.visibilityState === 'visible') {
-        loadRealtimeMetrics()
-      }
-    }, 10_000)
-  })
-
-  onUnmounted(() => {
-    if (quotaRefreshTimer !== undefined) {
-      window.clearInterval(quotaRefreshTimer)
-    }
-    if (realtimeRefreshTimer !== undefined) {
-      window.clearInterval(realtimeRefreshTimer)
-    }
   })
 
   const $ = ui.bindings({
     loading,
     t,
-    quotaLoading,
-    loadAccountQuotas,
-    quotaDashboard,
-    platformLabel,
-    quotaEstimateLabel,
-    formatQuotaUSD,
-    formatQuotaPercent,
-    barStyle,
-    formatQuotaReset,
     stats,
     formatNumber,
-    realtimeMetrics,
     formatTokens,
     formatPoints,
     formatCost,
     formatDuration,
-    router,
     onDateRangeChange,
     startDate,
     endDate,
@@ -542,314 +446,34 @@ export default ui.view('DashboardView', [], [], [], (_ctx) => {
     lineOptions,
   })
   return () => (
-    <AppLayout {...ui.props({ 'data-s-a634a10a6': '' })}>
-      {
-        <div data-s-a634a10a6="" className="page-stack">
+    <AppLayout>
+      <AdminPageLayout table={false} slots={{
+        filters: () => !$.loading && $.stats && (
+          <>
+            <span className="text-sm text-muted-foreground">{ui.text($.t('admin.dashboard.timeRange'))}</span>
+            <DateRangePicker
+              onChange={$.onDateRangeChange}
+              startDate={$.startDate}
+              onUpdateStartDate={(date: string) => { $.startDate = date }}
+              endDate={$.endDate}
+              onUpdateEndDate={(date: string) => { $.endDate = date }}
+            />
+            <Select className="w-36" ariaLabel={$.t('admin.dashboard.granularity')}
+              options={$.granularityOptions} modelValue={$.granularity}
+              onUpdateModelValue={(next: 'day' | 'hour') => { $.granularity = next }}
+              onChange={$.loadChartData} />
+          </>
+        ),
+        actions: () => !$.loading && $.stats && (
+          <LiquidButton variant="outline" onClick={$.loadDashboardStats} disabled={$.chartsLoading}>
+            <Icon name="refresh" size="sm" />{ui.text($.t('common.refresh'))}
+          </LiquidButton>
+        ),
+      }}>
           {$.loading ? (
-            <LoadingState {...ui.props({ 'data-s-a634a10a6': '', variant: 'page' })} />
+            <LoadingState variant="page" />
           ) : $.stats ? (
             <>
-              {
-                <section data-s-a634a10a6="" className="quota-dashboard card">
-                  {
-                    <div data-s-a634a10a6="" className="quota-dashboard__header">
-                      {
-                        <div data-s-a634a10a6="">
-                          {
-                            <h2 data-s-a634a10a6="" className="quota-dashboard__title">
-                              {ui.text($.t('admin.dashboard.accountQuotaTitle'))}
-                            </h2>
-                          }
-                          {
-                            <p data-s-a634a10a6="" className="quota-dashboard__hint">
-                              {ui.text($.t('admin.dashboard.accountQuotaHint'))}
-                            </p>
-                          }
-                        </div>
-                      }
-                      {
-                        <LiquidButton
-                          {...ui.props({
-                            'data-s-a634a10a6': '',
-                            variant: 'outline',
-                            type: 'button',
-                            className: 'btn btn-secondary',
-                            disabled: $.quotaLoading,
-                            'aria-busy': $.quotaLoading,
-                            onClick: $.loadAccountQuotas,
-                          })}
-                        >
-                          {$.quotaLoading ? (
-                            <LoadingSpinner
-                              {...ui.props({
-                                'data-s-a634a10a6': '',
-                                size: 'sm',
-                                color: 'inherit',
-                                decorative: true,
-                              })}
-                            />
-                          ) : (
-                            <span data-s-a634a10a6="">{ui.text($.t('common.refresh'))}</span>
-                          )}
-                        </LiquidButton>
-                      }
-                    </div>
-                  }
-                  {$.quotaLoading && !$.quotaDashboard ? (
-                    <LoadingState
-                      {...ui.props({
-                        'data-s-a634a10a6': '',
-                        variant: 'section',
-                        className: 'quota-dashboard__loading',
-                      })}
-                    />
-                  ) : $.quotaDashboard?.platforms.length ? (
-                    <div data-s-a634a10a6="" className="quota-dashboard__platforms">
-                      {ui.list($.quotaDashboard.platforms, (platform) => (
-                        <article key={platform.platform} data-s-a634a10a6="" className="quota-platform">
-                          {
-                            <div data-s-a634a10a6="" className="quota-platform__header">
-                              {
-                                <div data-s-a634a10a6="">
-                                  {
-                                    <h3 data-s-a634a10a6="" className="quota-platform__title">
-                                      {ui.text($.platformLabel(platform.platform))}
-                                    </h3>
-                                  }
-                                  {
-                                    <span data-s-a634a10a6="" className="quota-platform__meta">
-                                      {ui.text(platform.summary.enabled_account_count)}{' '}
-                                      {ui.text($.t('admin.dashboard.quotaEnabledAccounts'))}
-                                      {' · '}
-                                      {ui.text(platform.summary.unknown_account_count)}{' '}
-                                      {ui.text($.t('admin.dashboard.quotaUnknownAccounts'))}
-                                    </span>
-                                  }
-                                </div>
-                              }
-                              {
-                                <div data-s-a634a10a6="" className="quota-platform__total">
-                                  {
-                                    <span data-s-a634a10a6="">
-                                      {ui.text($.quotaEstimateLabel(platform.summary.coverage_complete))}
-                                    </span>
-                                  }
-                                  {
-                                    <strong data-s-a634a10a6="">
-                                      {ui.text($.formatQuotaUSD(platform.summary.estimated_total_points))}
-                                    </strong>
-                                  }
-                                  {
-                                    <em data-s-a634a10a6="">
-                                      {ui.text(
-                                        $.t('admin.dashboard.quotaAvailablePercent', {
-                                          percent: $.formatQuotaPercent(platform.summary.available_percent),
-                                        }),
-                                      )}
-                                    </em>
-                                  }
-                                </div>
-                              }
-                            </div>
-                          }
-                          {platform.summary.estimated_total_points > 0 ? (
-                            <div
-                              {...ui.dom({
-                                'data-s-a634a10a6': '',
-                                className: 'quota-bar',
-                                'aria-label': $.t('admin.dashboard.accountQuotaTitle'),
-                              })}
-                            >
-                              {
-                                <span
-                                  {...ui.dom({
-                                    'data-s-a634a10a6': '',
-                                    className: 'quota-bar__used',
-                                    style: $.barStyle(platform.summary.used_percent),
-                                  })}
-                                />
-                              }
-                              {
-                                <span
-                                  {...ui.dom({
-                                    'data-s-a634a10a6': '',
-                                    className: 'quota-bar__available',
-                                    style: $.barStyle(platform.summary.available_percent),
-                                  })}
-                                />
-                              }
-                              {
-                                <span
-                                  {...ui.dom({
-                                    'data-s-a634a10a6': '',
-                                    className: 'quota-bar__limited',
-                                    style: $.barStyle(platform.summary.rate_limited_percent),
-                                  })}
-                                />
-                              }
-                            </div>
-                          ) : (
-                            <div data-s-a634a10a6="" className="quota-bar quota-bar--empty" />
-                          )}
-                          {
-                            <div data-s-a634a10a6="" className="quota-legend">
-                              {
-                                <span data-s-a634a10a6="">
-                                  {
-                                    <i
-                                      data-s-a634a10a6=""
-                                      className="quota-legend__dot quota-legend__dot--used"
-                                    />
-                                  }
-                                  {ui.text($.t('admin.dashboard.quotaUsed'))}{' '}
-                                  {ui.text($.formatQuotaUSD(platform.summary.used_points))}
-                                </span>
-                              }
-                              {
-                                <span data-s-a634a10a6="">
-                                  {
-                                    <i
-                                      data-s-a634a10a6=""
-                                      className="quota-legend__dot quota-legend__dot--available"
-                                    />
-                                  }
-                                  {ui.text($.t('admin.dashboard.quotaAvailable'))}{' '}
-                                  {ui.text($.formatQuotaUSD(platform.summary.available_points))}
-                                  {' ('}
-                                  {ui.text($.formatQuotaPercent(platform.summary.available_percent))}
-                                  {'%)'}
-                                </span>
-                              }
-                              {
-                                <span data-s-a634a10a6="">
-                                  {
-                                    <i
-                                      data-s-a634a10a6=""
-                                      className="quota-legend__dot quota-legend__dot--limited"
-                                    />
-                                  }
-                                  {ui.text($.t('admin.dashboard.quotaRateLimited'))}{' '}
-                                  {ui.text($.formatQuotaUSD(platform.summary.rate_limited_points))}
-                                </span>
-                              }
-                              {platform.summary.unknown_account_count ? (
-                                <span data-s-a634a10a6="" className="quota-legend__unknown">
-                                  {
-                                    <i
-                                      data-s-a634a10a6=""
-                                      className="quota-legend__dot quota-legend__dot--unknown"
-                                    />
-                                  }{' '}
-                                  {ui.text(platform.summary.unknown_account_count)}{' '}
-                                  {ui.text($.t('admin.dashboard.quotaUnknownAccounts'))}
-                                </span>
-                              ) : null}
-                            </div>
-                          }
-                          {
-                            <div data-s-a634a10a6="" className="quota-groups">
-                              {ui.list(platform.groups, (group) => (
-                                <div
-                                  key={`${platform.platform}-${group.id}`}
-                                  data-s-a634a10a6=""
-                                  className="quota-group"
-                                >
-                                  {
-                                    <div data-s-a634a10a6="" className="quota-group__header">
-                                      {
-                                        <span data-s-a634a10a6="" className="quota-group__name">
-                                          {ui.text(group.name)}
-                                        </span>
-                                      }
-                                      {
-                                        <span data-s-a634a10a6="" className="quota-group__summary">
-                                          {group.summary.enabled_account_count ? (
-                                            <>
-                                              {ui.text(
-                                                $.formatQuotaUSD(group.summary.estimated_total_points),
-                                              )}
-                                              {' · '}
-                                              {ui.text(
-                                                $.t('admin.dashboard.quotaAvailablePercent', {
-                                                  percent: $.formatQuotaPercent(
-                                                    group.summary.available_percent,
-                                                  ),
-                                                }),
-                                              )}
-                                              {' · '}
-                                              {ui.text(group.summary.enabled_account_count)}{' '}
-                                              {ui.text($.t('admin.dashboard.quotaAccounts'))}
-                                            </>
-                                          ) : (
-                                            ui.text($.t('admin.dashboard.quotaEmptyGroup'))
-                                          )}
-                                        </span>
-                                      }
-                                      {group.summary.unknown_account_count ? (
-                                        <span data-s-a634a10a6="" className="quota-group__unknown">
-                                          {ui.text(group.summary.unknown_account_count)}{' '}
-                                          {ui.text($.t('admin.dashboard.quotaUnknown'))}
-                                        </span>
-                                      ) : null}
-                                    </div>
-                                  }
-                                  {group.summary.estimated_total_points > 0 ? (
-                                    <div data-s-a634a10a6="" className="quota-bar quota-bar--group">
-                                      {
-                                        <span
-                                          {...ui.dom({
-                                            'data-s-a634a10a6': '',
-                                            className: 'quota-bar__used',
-                                            style: $.barStyle(group.summary.used_percent),
-                                          })}
-                                        />
-                                      }
-                                      {
-                                        <span
-                                          {...ui.dom({
-                                            'data-s-a634a10a6': '',
-                                            className: 'quota-bar__available',
-                                            style: $.barStyle(group.summary.available_percent),
-                                          })}
-                                        />
-                                      }
-                                      {
-                                        <span
-                                          {...ui.dom({
-                                            'data-s-a634a10a6': '',
-                                            className: 'quota-bar__limited',
-                                            style: $.barStyle(group.summary.rate_limited_percent),
-                                          })}
-                                        />
-                                      }
-                                    </div>
-                                  ) : (
-                                    <div
-                                      data-s-a634a10a6=""
-                                      className="quota-bar quota-bar--group quota-bar--empty"
-                                    />
-                                  )}
-                                </div>
-                              ))}
-                            </div>
-                          }
-                        </article>
-                      ))}
-                    </div>
-                  ) : (
-                    <p data-s-a634a10a6="" className="quota-dashboard__empty">
-                      {ui.text($.t('admin.dashboard.quotaNoGroups'))}
-                    </p>
-                  )}
-                  {$.quotaDashboard?.latest_observed_at ? (
-                    <p data-s-a634a10a6="" className="quota-dashboard__updated">
-                      {ui.text($.t('admin.dashboard.quotaLastObserved'))}
-                      {': '}
-                      {ui.text($.formatQuotaReset($.quotaDashboard.latest_observed_at))}
-                    </p>
-                  ) : null}
-                </section>
-              }
               {
                 <div data-s-a634a10a6="" className="admin-stat-grid">
                   {
@@ -937,24 +561,6 @@ export default ui.view('DashboardView', [], [], [], (_ctx) => {
                                       {ui.text($.stats.error_accounts)} {ui.text($.t('common.error'))}
                                     </span>
                                   ) : null}
-                                </p>
-                              }
-                              {
-                                <p data-s-a634a10a6="" className="ws-pool-stat">
-                                  {
-                                    <span data-s-a634a10a6="">
-                                      {ui.text($.t('admin.dashboard.wsPoolConnections'))}
-                                    </span>
-                                  }
-                                  {
-                                    <strong data-s-a634a10a6="">
-                                      {ui.text($.formatNumber($.realtimeMetrics?.ws_pool_connections ?? 0))}
-                                      {' / '}
-                                      {ui.text(
-                                        $.formatNumber($.realtimeMetrics?.ws_pool_max_connections ?? 0),
-                                      )}
-                                    </strong>
-                                  }
                                 </p>
                               }
                             </div>
@@ -1346,152 +952,9 @@ export default ui.view('DashboardView', [], [], [], (_ctx) => {
                 </div>
               }
               {
-                <div data-s-a634a10a6="" className="views-admin-dashboard-view__panel-4 card">
-                  {
-                    <div data-s-a634a10a6="" className="views-admin-dashboard-view__panel-16">
-                      {
-                        <h2 data-s-a634a10a6="" className="views-admin-dashboard-view__heading">
-                          {ui.text($.t('admin.dashboard.quickActions'))}
-                        </h2>
-                      }
-                    </div>
-                  }
-                  {
-                    <div data-s-a634a10a6="" className="views-admin-dashboard-view__panel-17">
-                      {
-                        <LiquidButton
-                          {...ui.props({
-                            'data-s-a634a10a6': '',
-                            variant: 'ghost',
-                            type: 'button',
-                            className: 'views-admin-dashboard-view__action-2',
-                            onClick: () => {
-                              $.router.push('/admin/groups')
-                            },
-                          })}
-                        >
-                          {
-                            <span data-s-a634a10a6="" className="views-admin-dashboard-view__text-9">
-                              {
-                                <Icon
-                                  {...ui.props({
-                                    'data-s-a634a10a6': '',
-                                    name: 'grid',
-                                    size: 'md',
-                                    strokeWidth: 2,
-                                  })}
-                                />
-                              }
-                            </span>
-                          }
-                          {
-                            <span data-s-a634a10a6="" className="views-admin-dashboard-view__text-6">
-                              {
-                                <span data-s-a634a10a6="" className="views-admin-dashboard-view__text-7">
-                                  {ui.text($.t('admin.dashboard.groupPricing'))}
-                                </span>
-                              }
-                              {
-                                <span data-s-a634a10a6="" className="views-admin-dashboard-view__text-8">
-                                  {ui.text($.t('admin.dashboard.groupPricingDesc'))}
-                                </span>
-                              }
-                            </span>
-                          }
-                          {
-                            <Icon
-                              {...ui.props({
-                                'data-s-a634a10a6': '',
-                                name: 'chevronRight',
-                                size: 'sm',
-                                className: 'views-admin-dashboard-view__icon-9',
-                              })}
-                            />
-                          }
-                        </LiquidButton>
-                      }
-                    </div>
-                  }
-                </div>
-              }
-              {
                 <div data-s-a634a10a6="" className="page-stack">
                   {
-                    <div data-s-a634a10a6="" className="views-admin-dashboard-view__panel-4 card">
-                      {
-                        <div data-s-a634a10a6="" className="views-admin-dashboard-view__panel-18">
-                          {
-                            <div data-s-a634a10a6="" className="views-admin-dashboard-view__panel-19">
-                              {
-                                <span data-s-a634a10a6="" className="views-admin-dashboard-view__text-10">
-                                  {ui.text($.t('admin.dashboard.timeRange'))}
-                                  {':'}
-                                </span>
-                              }
-                              {
-                                <DateRangePicker
-                                  {...ui.props({
-                                    'data-s-a634a10a6': '',
-                                    onChange: $.onDateRangeChange,
-                                    startDate: $.startDate,
-                                    onUpdateStartDate: ($next: any) => {
-                                      $.startDate = $next
-                                    },
-                                    endDate: $.endDate,
-                                    onUpdateEndDate: ($next: any) => {
-                                      $.endDate = $next
-                                    },
-                                  })}
-                                />
-                              }
-                            </div>
-                          }
-                          {
-                            <LiquidButton
-                              {...ui.props({
-                                'data-s-a634a10a6': '',
-                                variant: 'outline',
-                                onClick: $.loadDashboardStats,
-                                disabled: $.chartsLoading,
-                                className: 'btn btn-secondary',
-                              })}
-                            >
-                              {ui.text($.t('common.refresh'))}
-                            </LiquidButton>
-                          }
-                          {
-                            <div data-s-a634a10a6="" className="views-admin-dashboard-view__panel-20">
-                              {
-                                <span data-s-a634a10a6="" className="views-admin-dashboard-view__text-10">
-                                  {ui.text($.t('admin.dashboard.granularity'))}
-                                  {':'}
-                                </span>
-                              }
-                              {
-                                <div data-s-a634a10a6="" className="views-admin-dashboard-view__panel-21">
-                                  {
-                                    <Select
-                                      {...ui.props({
-                                        'data-s-a634a10a6': '',
-                                        options: $.granularityOptions,
-                                        onChange: $.loadChartData,
-                                        modelValue: $.granularity,
-                                        onUpdateModelValue: ($next: any) => {
-                                          $.granularity = $next
-                                        },
-                                      })}
-                                    />
-                                  }
-                                </div>
-                              }
-                            </div>
-                          }
-                        </div>
-                      }
-                    </div>
-                  }
-                  {
-                    <div data-s-a634a10a6="" className="views-admin-dashboard-view__panel-22">
+                    <div className="grid min-w-0 gap-(--page-gap) xl:grid-cols-2">
                       {
                         <ModelDistributionChart
                           {...ui.props({
@@ -1533,81 +996,32 @@ export default ui.view('DashboardView', [], [], [], (_ctx) => {
                             </h3>
                           }
                           {
-                            <div data-s-a634a10a6="" className="dashboard-usage-chart__metrics">
-                              {
-                                <button
-                                  {...ui.dom({
-                                    'data-s-a634a10a6': '',
-                                    type: 'button',
-                                    'data-test': 'user-trend-metric-tokens',
-                                    className: [
-                                      'dashboard-usage-chart__metric',
-                                      {
-                                        'dashboard-usage-chart__metric--active':
-                                          $.userTrendMetric === 'tokens',
-                                      },
-                                    ],
-                                    'aria-pressed': $.userTrendMetric === 'tokens',
-                                    onClick: () => {
-                                      $.setUserTrendMetric('tokens')
-                                    },
-                                  })}
-                                >
-                                  {ui.text($.t('admin.dashboard.metricTokens'))}
-                                </button>
-                              }
-                              {
-                                <button
-                                  {...ui.dom({
-                                    'data-s-a634a10a6': '',
-                                    type: 'button',
-                                    'data-test': 'user-trend-metric-points',
-                                    className: [
-                                      'dashboard-usage-chart__metric',
-                                      {
-                                        'dashboard-usage-chart__metric--active':
-                                          $.userTrendMetric === 'actual_cost',
-                                      },
-                                    ],
-                                    'aria-pressed': $.userTrendMetric === 'actual_cost',
-                                    onClick: () => {
-                                      $.setUserTrendMetric('actual_cost')
-                                    },
-                                  })}
-                                >
-                                  {ui.text($.t('admin.dashboard.metricActualCost'))}
-                                </button>
-                              }
+                            <div className="flex gap-1 rounded-lg bg-muted p-1">
+                              {(['tokens', 'actual_cost'] as const).map(metric => (
+                                <LiquidButton key={metric} type="button" size="sm"
+                                  data-test={metric === 'tokens' ? 'user-trend-metric-tokens' : 'user-trend-metric-points'}
+                                  variant={$.userTrendMetric === metric ? 'outline' : 'ghost'}
+                                  aria-pressed={$.userTrendMetric === metric} onClick={() => $.setUserTrendMetric(metric)}>
+                                  {ui.text($.t(metric === 'tokens' ? 'admin.dashboard.metricTokens' : 'admin.dashboard.metricActualCost'))}
+                                </LiquidButton>
+                              ))}
                             </div>
                           }
                         </div>
                       }
                       {
-                        <div data-s-a634a10a6="" className="dashboard-usage-chart__body">
-                          {$.userTrendLoading ? (
-                            <LoadingState
-                              {...ui.props({
-                                'data-s-a634a10a6': '',
-                                variant: 'section',
-                                size: 'md',
-                                className: 'dashboard-usage-chart__state',
-                              })}
-                            />
-                          ) : $.userTrendChartData ? (
-                            <D3LineChart
-                              {...ui.props({
-                                'data-s-a634a10a6': '',
-                                className: 'dashboard-usage-chart__plot',
-                                data: $.userTrendChartData,
-                                options: $.lineOptions,
-                              })}
-                            />
-                          ) : (
-                            <div data-s-a634a10a6="" className="dashboard-usage-chart__state">
-                              {ui.text($.t('admin.dashboard.noDataAvailable'))}
+                        $.userTrendLoading ? (
+                          <LoadingState variant="section" size="md" className="dashboard-usage-chart__state" />
+                        ) : $.userTrendChartData ? (
+                          $.userTrendChartData.map((data, index) => (
+                            <div key={index} className="dashboard-usage-chart__body">
+                              <D3LineChart className="dashboard-usage-chart__plot" data={data}
+                                ariaLabel={$.t('admin.dashboard.recentUsage') + ' ' + (index + 1)} options={$.lineOptions} />
                             </div>
-                          )}
-                        </div>
+                          ))
+                        ) : (
+                          <div className="dashboard-usage-chart__state">{ui.text($.t('admin.dashboard.noDataAvailable'))}</div>
+                        )
                       }
                     </section>
                   }
@@ -1615,8 +1029,7 @@ export default ui.view('DashboardView', [], [], [], (_ctx) => {
               }
             </>
           ) : null}
-        </div>
-      }
+      </AdminPageLayout>
     </AppLayout>
   )
 })

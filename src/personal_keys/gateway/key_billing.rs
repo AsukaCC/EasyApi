@@ -41,7 +41,6 @@ pub(super) async fn read(State(g): State<Gateway>, request: Request) -> Result<R
     auth.tx.commit().await?;
     let legacy = parts.uri.path() == LEGACY;
     let group = point_number(plan.group_e4.into(), 4);
-    let level = point_number(plan.level_e4.into(), 4);
     let base = point_number(plan.applied_base_e8().into(), 8);
     let discount = plan
         .discount
@@ -53,11 +52,9 @@ pub(super) async fn read(State(g): State<Gateway>, request: Request) -> Result<R
         "billing_scope": "token",
         "group_rate_multiplier": group,
         "group_rule_multiplier": group,
-        "user_rate_multiplier": if plan.discount.as_ref().is_some_and(|r| !r.apply_user_multiplier) { 1.into() } else { level.clone() },
-        "user_level_multiplier": level,
         "resolved_rate_multiplier": base,
         "effective_base_multiplier": base,
-        "effective_source": "group_times_level",
+        "effective_source": "group",
         "peak_rate_enabled": false,
         "dynamic_rate_multiplier": point_number(discount, 4),
         "effective_rate_multiplier": point_number(plan.effective_e12(), 12),

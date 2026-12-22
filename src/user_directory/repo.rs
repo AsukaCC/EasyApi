@@ -15,7 +15,6 @@ pub(super) struct Query<'a> {
     sort: String,
     usage: Option<super::usage::Sort>,
     order: &'static str,
-    pub(super) subscriptions: bool,
 }
 impl<'a> Query<'a> {
     pub(super) fn parse(p: &'a ListParams<'_>, raw: &str, archived: bool) -> Result<Self> {
@@ -59,14 +58,6 @@ impl<'a> Query<'a> {
             } else {
                 " DESC"
             },
-            subscriptions: !archived
-                && !matches!(
-                    p.raw("include_subscriptions")
-                        .trim()
-                        .to_ascii_lowercase()
-                        .as_str(),
-                    "0" | "false" | "no" | "off"
-                ),
         })
     }
 }
@@ -240,7 +231,6 @@ pub(super) async fn read(
     } else {
         rows::Projection::CurrentList {
             loads: &loads,
-            subscriptions: q.subscriptions,
         }
     };
     let items = rows::assemble(db, batch, projection).await?;

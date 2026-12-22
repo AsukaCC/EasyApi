@@ -14,13 +14,11 @@ use zeroize::Zeroizing;
 pub(super) enum Observations {
     Ollama,
     Billing,
-    Protection,
     Fingerprint,
 }
 impl Observations {
     fn fields(self) -> &'static [&'static str] {
         match self {
-            Self::Protection => Store::LEGACY_PROTECTION_FIELDS,
             Self::Fingerprint => &["model_fingerprint"],
             Self::Ollama => &[
                 "ollama_cloud_usage_session",
@@ -37,7 +35,6 @@ impl Observations {
 
     fn snapshot_column(self) -> Option<&'static str> {
         match self {
-            Self::Protection => Some("protection_snapshot"),
             Self::Fingerprint => Some("fingerprint_snapshot"),
             _ => None,
         }
@@ -47,7 +44,6 @@ impl Observations {
         match self {
             Self::Ollama => "ollama-usage",
             Self::Billing => "billing-probe",
-            Self::Protection => "account-protection",
             Self::Fingerprint => "account-fingerprint",
         }
     }
@@ -145,11 +141,6 @@ impl Observations {
                 stage.read_frame(&key)?
             };
             match self {
-                Self::Protection => {
-                    store
-                        .archive_account_protection(&mut tx, source, &frame)
-                        .await?
-                }
                 Self::Fingerprint => {
                     store
                         .archive_account_fingerprint(&mut tx, source, &frame)
@@ -160,9 +151,6 @@ impl Observations {
             }
         }
         let query = match self {
-            Self::Protection => {
-                "SELECT count(*) FROM legacy_account_kinds WHERE length(protection_snapshot)>0"
-            }
             Self::Fingerprint => {
                 "SELECT count(*) FROM legacy_account_kinds WHERE length(fingerprint_snapshot)>0"
             }

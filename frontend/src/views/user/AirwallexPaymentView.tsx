@@ -147,7 +147,7 @@ export default ui.view('AirwallexPaymentView', [], [], [], (_ctx) => {
               {
                 <LiquidButton
                   {...ui.props({
-                    className: 'views-user-airwallex-payment-view__action btn btn-primary',
+                    className: 'views-user-airwallex-payment-view__action',
                     onClick: () => {
                       $.router.push('/purchase')
                     },

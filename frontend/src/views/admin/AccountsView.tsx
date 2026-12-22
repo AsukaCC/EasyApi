@@ -1,10 +1,11 @@
 import { shallowRef as handleRef } from '@/ui/state'
-import { LiquidButton } from '@/components/liquid'
+import { AccountConcurrency, AccountDeadline, AccountIdentity, AccountLastUsed, getAccountExpiryState } from '@/components/admin/account/AccountTableCells'
+import BatchAddAccounts from '@/components/admin/account/BatchAddAccounts'
+import { LiquidBadge, LiquidButton, LiquidCheckboxField, LiquidSwitch } from '@/components/liquid'
+import PlatformIcon from '@/components/common/PlatformIcon'
 import { formatDateValue } from '@/utils/datetime'
 import { ref, reactive, computed, onMounted, onUnmounted, toRaw, watch } from '@/ui/state'
-import { useIntervalFn } from '@/ui/browser'
 import { useI18n } from '@/i18n'
-import { dayjs } from '@/utils/datetime'
 import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
 import { adminAPI } from '@/api/admin'
@@ -14,11 +15,10 @@ import { useTableSelection } from '@/composables/useTableSelection'
 import { useStepUp, isStepUpBlocked, isStepUpCancelled, stepUpBlockReason } from '@/composables/useStepUp'
 import TotpStepUpDialog from '@/components/auth/TotpStepUpDialog'
 import AppLayout from '@/components/layout/AppLayout'
-import TablePageLayout from '@/components/layout/TablePageLayout'
+import AdminPageLayout from '@/components/layout/AdminPageLayout'
 import DataTable from '@/components/common/DataTable'
 import HelpTooltip from '@/components/common/HelpTooltip'
-import BaseDialog from '@/components/common/BaseDialog'
-import AccountLoginFields from '@/components/account/AccountLoginFields'
+import AccountRowDetails from '@/components/admin/account/AccountRowDetails'
 import Pagination from '@/components/common/Pagination'
 import ConfirmDialog from '@/components/common/ConfirmDialog'
 import {
@@ -31,32 +31,21 @@ import {
 import AccountTableActions from '@/components/admin/account/AccountTableActions'
 import AccountTableFilters from '@/components/admin/account/AccountTableFilters'
 import AccountBulkActionsBar from '@/components/admin/account/AccountBulkActionsBar'
-import AccountActionMenu from '@/components/admin/account/AccountActionMenu'
+import AccountActionMenu, { hasAccountActions } from '@/components/admin/account/AccountActionMenu'
 import ImportDataModal from '@/components/admin/account/ImportDataModal'
 import ReAuthAccountModal from '@/components/admin/account/ReAuthAccountModal'
-import AccountTestModal from '@/components/admin/account/AccountTestModal'
-import BulkFingerprintModal from '@/components/admin/account/BulkFingerprintModal'
-import ModelFingerprintModal from '@/components/admin/account/ModelFingerprintModal'
-import ModelFingerprintCell from '@/components/admin/account/ModelFingerprintCell'
-import type { ModelFingerprintSnapshot } from '@/api/admin/modelFingerprint'
-import AccountStatsModal from '@/components/admin/account/AccountStatsModal'
-import ScheduledTestsPanel from '@/components/admin/account/ScheduledTestsPanel'
-import type { SelectOption } from '@/components/common/Select'
+import SubscriptionRenewalDialog from '@/components/admin/account/SubscriptionRenewalDialog'
 import AccountStatusIndicator from '@/components/account/AccountStatusIndicator'
 import AccountUsageCell from '@/components/account/AccountUsageCell'
 import AccountPriorityCell from '@/components/account/AccountPriorityCell'
 import AccountTodayStatsCell from '@/components/account/AccountTodayStatsCell'
-import AccountGroupsCell from '@/components/account/AccountGroupsCell'
-import AccountCapacityCell from '@/components/account/AccountCapacityCell'
+import { GroupSwatch } from '@/components/admin/group/GroupColor'
 import UpstreamBillingRateCell from '@/components/account/UpstreamBillingRateCell'
 import PlatformTypeBadge from '@/components/common/PlatformTypeBadge'
 import Icon from '@/components/icons/Icon'
-import ErrorPassthroughRulesModal from '@/components/admin/ErrorPassthroughRulesModal'
-import TLSFingerprintProfilesModal from '@/components/admin/TLSFingerprintProfilesModal'
 import { fetchAllAccountIds } from '@/utils/accountSelection'
-import { buildOpenAIUsageRefreshKey } from '@/utils/accountUsageRefresh'
-import { formatDateTime, formatRelativeTime } from '@/utils/format'
-import { proxyExpiryBadgeClass, proxyExpiryLabelKey } from '@/utils/proxyExpiry'
+import { formatDateTime } from '@/utils/format'
+import { proxyExpiryBadgeVariant, proxyExpiryLabelKey } from '@/utils/proxyExpiry'
 import { extractApiErrorMessage } from '@/utils/apiError'
 import { sanitizeUrl } from '@/utils/url'
 import { getFloatingPanelPosition } from '@/utils/floatingPanel'
@@ -70,7 +59,6 @@ import type {
   Proxy as AccountProxy,
   AdminGroup,
   WindowStats,
-  ClaudeModel,
   UpstreamBillingProbeSnapshot,
 } from '@/types'
 import './AccountsView.css'
@@ -105,7 +93,6 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
           status?: string
           group?: string
           search?: string
-          privacy_mode?: string
           expiry_status?: string
           subscription_tier?: string
           sort_by?: string
@@ -135,7 +122,7 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
   })
   const showCreate = ref(false)
   const showEdit = ref(false)
-  const loginInfoAccount = ref<Account | null>(null)
+  const renewalAccount = ref<Account | null>(null)
   const showSync = ref(false)
   const showImportData = ref(false)
   const showExportDataDialog = ref(false)
@@ -143,32 +130,12 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
   const showBulkEdit = ref(false)
   const bulkEditTarget = ref<AccountBulkEditTarget | null>(null)
   const showTempUnsched = ref(false)
-  const showDeleteDialog = ref(false)
-  const showCreateShadowDialog = ref(false)
+  const showArchiveDialog = ref(false)
   const showReAuth = ref(false)
-  const showTest = ref(false)
-  const bulkFingerprintTargets = ref<Pick<Account, 'id' | 'name'>[]>([])
-  const fingerprintAcc = ref<Account | null>(null)
-  const handleFingerprint = (account: Account) => {
-    fingerprintAcc.value = account
-  }
-  const updateFingerprint = (id: string, snapshot: ModelFingerprintSnapshot | null) => {
-    const account = accounts.value.find((item) => item.id === id)
-    if (account) account.extra = { ...account.extra, model_fingerprint: snapshot }
-  }
-  const showStats = ref(false)
-  const showErrorPassthrough = ref(false)
-  const showTLSFingerprintProfiles = ref(false)
   const edAcc = ref<Account | null>(null)
   const tempUnschedAcc = ref<Account | null>(null)
-  const deletingAcc = ref<Account | null>(null)
-  const creatingShadowAcc = ref<Account | null>(null)
+  const archivingAcc = ref<Account | null>(null)
   const reAuthAcc = ref<Account | null>(null)
-  const testingAcc = ref<Account | null>(null)
-  const statsAcc = ref<Account | null>(null)
-  const showSchedulePanel = ref(false)
-  const scheduleAcc = ref<Account | null>(null)
-  const scheduleModelOptions = ref<SelectOption[]>([])
   const togglingSchedulable = ref<string | null>(null)
   const menu = reactive<{ show: boolean; acc: Account | null; anchorRect: DOMRect | null }>({
     show: false,
@@ -177,12 +144,7 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
   })
   const exportingData = ref(false)
   const probingUpstreamBilling = reactive(new Set<string>())
-  const upstreamBillingProbeGloballyEnabled = ref<boolean | undefined>(undefined)
   const upstreamBillingNow = ref(Date.now())
-  let lastUpstreamBillingSortRefreshMinute = -1
-  useIntervalFn(() => {
-    upstreamBillingNow.value = Date.now()
-  }, 60_000)
 
   // Account tools dropdown
   const showAccountToolsDropdown = ref(false)
@@ -201,22 +163,18 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
     left: `${accountToolsDropdownPosition.left}px`,
     width: `${accountToolsDropdownPosition.width}px`,
   }))
-  const hiddenColumns = reactive<Set<string>>(new Set())
-  const DEFAULT_HIDDEN_COLUMNS = [
-    'today_stats',
-    'proxy',
-    'notes',
-    'priority',
-    'scheduler_score',
-    'rate_multiplier',
-  ]
-  const HIDDEN_COLUMNS_KEY = 'account-hidden-columns'
-  // One-time migration: hide scheduler score for existing admins too, because showing it opt-ins to heavy backend scoring.
-  const HIDDEN_COLUMNS_VERSION_KEY = 'account-hidden-columns-version'
-  const HIDDEN_COLUMNS_CURRENT_VERSION = 'platform-type-split-v1'
+  const expandedAccountId = ref<string | null>(null)
+  const toggleDetails = (id: string) => {
+    expandedAccountId.value = expandedAccountId.value === id ? null : id
+  }
 
-  // Sorting settings
-  const ACCOUNT_SORT_STORAGE_KEY = 'account-table-sort'
+  const DEFAULT_HIDDEN_COLUMNS = [
+    'id', 'platform', 'type', 'today_stats', 'proxy', 'priority',
+    'scheduler_score', 'rate_multiplier', 'upstream_billing_rate', 'created_at', 'notes',
+  ]
+  const hiddenColumns = reactive(new Set(DEFAULT_HIDDEN_COLUMNS))
+  const HIDDEN_COLUMNS_KEY = 'account-hidden-columns:compact-v3'
+  const ACCOUNT_SORT_STORAGE_KEY = 'account-table-sort:compact'
   type AccountSortOrder = 'asc' | 'desc'
   type AccountSortState = {
     sort_by: string
@@ -225,7 +183,6 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
   const ACCOUNT_SORTABLE_KEYS = new Set([
     'id',
     'name',
-    'status',
     'schedulable',
     'priority',
     'rate_multiplier',
@@ -251,18 +208,6 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
   }
   const sortState = reactive<AccountSortState>(loadInitialAccountSortState())
 
-  // Auto refresh settings
-  const showAutoRefreshDropdown = ref(false)
-  const autoRefreshDropdownRef = ref<HTMLElement | null>(null)
-  const AUTO_REFRESH_STORAGE_KEY = 'account-auto-refresh'
-  const autoRefreshIntervals = [5, 10, 15, 30] as const
-  const autoRefreshEnabled = ref(false)
-  const autoRefreshIntervalSeconds = ref<(typeof autoRefreshIntervals)[number]>(30)
-  const autoRefreshCountdown = ref(0)
-  const autoRefreshETag = ref<string | null>(null)
-  const autoRefreshFetching = ref(false)
-  const AUTO_REFRESH_SILENT_WINDOW_MS = 15000
-  const autoRefreshSilentUntil = ref(0)
   const hasPendingListSync = ref(false)
   const todayStatsByAccountId = ref<Record<string, WindowStats>>({})
   const todayStatsLoading = ref(false)
@@ -322,6 +267,28 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
   const handleAccountUsageLoaded = (accountID: string, usage: AccountUsageInfo) => {
     if (usageBatchByAccountId.value[String(accountID)] === usage) return
     setUsageBatchState(accountID, usage, null)
+  }
+
+  const queryingUsage = reactive(new Set<string>())
+  const queryUsage = async (account: Account) => {
+    const id = account.id
+    if (queryingUsage.has(id)) return
+    queryingUsage.add(id)
+    try {
+      const usage = await adminAPI.accounts.getUsage(id, 'active', true)
+      if (!accounts.value.some(row => row.id === id)) return
+      // A passive batch already in flight must not overwrite the fresh snapshot.
+      pendingUsageBatchIds.delete(id)
+      usageBatchRequestTokenByAccountId.value[id] = ++usageBatchRequestToken
+      usageBatchCache.set(id, { data: usage, ts: Date.now() })
+      setUsageBatchLoading(id, false)
+      setUsageBatchState(id, usage, null)
+      if (menu.acc?.id === id) menu.show = false
+    } catch {
+      appStore.showError(t('admin.accounts.usageError'))
+    } finally {
+      queryingUsage.delete(id)
+    }
   }
 
   const flushQueuedUsageBatch = async () => {
@@ -465,14 +432,6 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
     }
   }
 
-  const autoRefreshIntervalLabel = (sec: number) => {
-    if (sec === 5) return t('admin.accounts.refreshInterval5s')
-    if (sec === 10) return t('admin.accounts.refreshInterval10s')
-    if (sec === 15) return t('admin.accounts.refreshInterval15s')
-    if (sec === 30) return t('admin.accounts.refreshInterval30s')
-    return `${sec}s`
-  }
-
   const formatSchedulerScore = (value: unknown): string => {
     const num = Number(value)
     if (!Number.isFinite(num)) return '-'
@@ -505,95 +464,34 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
 
   const loadSavedColumns = () => {
     try {
-      const saved = localStorage.getItem(HIDDEN_COLUMNS_KEY)
-      if (saved) {
-        const parsed = JSON.parse(saved) as string[]
-        parsed.forEach((key) => {
-          hiddenColumns.add(key)
-        })
-        // Older saved column layouts may have scheduler_score visible; migrate them to the new safe default once.
-        if (localStorage.getItem(HIDDEN_COLUMNS_VERSION_KEY) !== HIDDEN_COLUMNS_CURRENT_VERSION) {
-          hiddenColumns.add('scheduler_score')
-          hiddenColumns.delete('platform_type')
-          hiddenColumns.delete('expires_at')
-          localStorage.setItem(HIDDEN_COLUMNS_KEY, JSON.stringify([...hiddenColumns]))
-          localStorage.setItem(HIDDEN_COLUMNS_VERSION_KEY, HIDDEN_COLUMNS_CURRENT_VERSION)
-        }
-      } else {
-        DEFAULT_HIDDEN_COLUMNS.forEach((key) => {
-          hiddenColumns.add(key)
-        })
-        localStorage.setItem(HIDDEN_COLUMNS_VERSION_KEY, HIDDEN_COLUMNS_CURRENT_VERSION)
+      const current = localStorage.getItem(HIDDEN_COLUMNS_KEY)
+      const recent = current ?? localStorage.getItem('account-hidden-columns:compact-v2')
+      const saved = recent ?? localStorage.getItem('account-hidden-columns:compact')
+      if (!saved) return
+      const keys = JSON.parse(saved)
+      if (!Array.isArray(keys) || !keys.every(key => typeof key === 'string')) return
+      hiddenColumns.clear()
+      if (current === null) hiddenColumns.add('platform')
+      for (const key of keys) {
+        if (key === 'subscription_tier') continue
+        if (recent === null && (key === 'capacity' || key === 'schedulable')) continue
+        hiddenColumns.add(key === 'subscription_deadline_at' ? 'expires_at' : key)
       }
     } catch (e) {
       console.error('Failed to load saved columns:', e)
-      DEFAULT_HIDDEN_COLUMNS.forEach((key) => {
-        hiddenColumns.add(key)
-      })
     }
   }
 
   const saveColumnsToStorage = () => {
     try {
       localStorage.setItem(HIDDEN_COLUMNS_KEY, JSON.stringify([...hiddenColumns]))
-      localStorage.setItem(HIDDEN_COLUMNS_VERSION_KEY, HIDDEN_COLUMNS_CURRENT_VERSION)
     } catch (e) {
       console.error('Failed to save columns:', e)
     }
   }
 
-  const loadSavedAutoRefresh = () => {
-    try {
-      const saved = localStorage.getItem(AUTO_REFRESH_STORAGE_KEY)
-      if (!saved) return
-      const parsed = JSON.parse(saved) as { enabled?: boolean; interval_seconds?: number }
-      autoRefreshEnabled.value = parsed.enabled === true
-      const interval = Number(parsed.interval_seconds)
-      if (autoRefreshIntervals.includes(interval as any)) {
-        autoRefreshIntervalSeconds.value = interval as any
-      }
-    } catch (e) {
-      console.error('Failed to load saved auto refresh settings:', e)
-    }
-  }
-
-  const saveAutoRefreshToStorage = () => {
-    try {
-      localStorage.setItem(
-        AUTO_REFRESH_STORAGE_KEY,
-        JSON.stringify({
-          enabled: autoRefreshEnabled.value,
-          interval_seconds: autoRefreshIntervalSeconds.value,
-        }),
-      )
-    } catch (e) {
-      console.error('Failed to save auto refresh settings:', e)
-    }
-  }
-
   if (typeof window !== 'undefined') {
     loadSavedColumns()
-    loadSavedAutoRefresh()
-  }
-
-  const setAutoRefreshEnabled = (enabled: boolean) => {
-    autoRefreshEnabled.value = enabled
-    saveAutoRefreshToStorage()
-    if (enabled) {
-      autoRefreshCountdown.value = autoRefreshIntervalSeconds.value
-      resumeAutoRefresh()
-    } else {
-      pauseAutoRefresh()
-      autoRefreshCountdown.value = 0
-    }
-  }
-
-  const setAutoRefreshInterval = (seconds: (typeof autoRefreshIntervals)[number]) => {
-    autoRefreshIntervalSeconds.value = seconds
-    saveAutoRefreshToStorage()
-    if (autoRefreshEnabled.value) {
-      autoRefreshCountdown.value = seconds
-    }
   }
 
   const toggleColumn = (key: string) => {
@@ -621,7 +519,7 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
   const isColumnVisible = (key: string) => !hiddenColumns.has(key)
   const shouldIncludeSchedulerScore = () => isColumnVisible('scheduler_score')
   const syncAccountListDerivedParams = () => {
-    // Keep every load path, including auto-refresh and sorting, aligned with the current column visibility.
+    // Keep every load path, including sorting, aligned with the current column visibility.
     const requestParams = params as any
     requestParams.include_scheduler_score = shouldIncludeSchedulerScore() ? '1' : '0'
   }
@@ -642,7 +540,6 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
       platform: '',
       type: '',
       status: '',
-      privacy_mode: '',
       expiry_status: '',
       subscription_tier: '',
       group: '',
@@ -709,24 +606,12 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
     swipeVirtualContext,
   )
 
-  const resetAutoRefreshCache = () => {
-    autoRefreshETag.value = null
-  }
-
   const isFirstLoad = ref(true)
-
-  function markUpstreamBillingSortRefresh() {
-    if (sortState.sort_by === 'upstream_billing_rate') {
-      lastUpstreamBillingSortRefreshMinute = Math.floor(Date.now() / 60_000)
-    }
-  }
 
   const load = async () => {
     const requestParams = params as any
-    markUpstreamBillingSortRefresh()
     syncAccountListDerivedParams()
     hasPendingListSync.value = false
-    resetAutoRefreshCache()
     pendingTodayStatsRefresh.value = false
     if (isFirstLoad.value) {
       requestParams.lite = '1'
@@ -740,33 +625,17 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
   }
 
   const reload = async () => {
-    markUpstreamBillingSortRefresh()
     syncAccountListDerivedParams()
     hasPendingListSync.value = false
-    resetAutoRefreshCache()
     pendingTodayStatsRefresh.value = false
     await baseReload()
     await refreshTodayStatsBatch()
-  }
-
-  const refreshUpstreamBillingSortedList = async (force = false) => {
-    if (sortState.sort_by !== 'upstream_billing_rate') return
-
-    const minute = Math.floor(upstreamBillingNow.value / 60_000)
-    if (!force && lastUpstreamBillingSortRefreshMinute === minute) return
-    lastUpstreamBillingSortRefreshMinute = minute
-    try {
-      await reload()
-    } catch (error) {
-      console.error('Failed to refresh upstream billing sort:', error)
-    }
   }
 
   const debouncedReload = () => {
     clearSelection()
     syncAccountListDerivedParams()
     hasPendingListSync.value = false
-    resetAutoRefreshCache()
     pendingTodayStatsRefresh.value = true
     baseDebouncedReload()
   }
@@ -774,7 +643,6 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
   const handlePageChange = (page: number) => {
     syncAccountListDerivedParams()
     hasPendingListSync.value = false
-    resetAutoRefreshCache()
     pendingTodayStatsRefresh.value = true
     baseHandlePageChange(page)
   }
@@ -782,7 +650,6 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
   const handlePageSizeChange = (size: number) => {
     syncAccountListDerivedParams()
     hasPendingListSync.value = false
-    resetAutoRefreshCache()
     pendingTodayStatsRefresh.value = true
     baseHandlePageSizeChange(size)
   }
@@ -796,7 +663,6 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
     syncAccountListDerivedParams()
     pagination.page = 1
     hasPendingListSync.value = false
-    resetAutoRefreshCache()
     pendingTodayStatsRefresh.value = true
     load()
   }
@@ -815,6 +681,7 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
 
   watch(accounts, (rows) => {
     const visibleIDs = new Set(rows.map((row) => String(row.id)))
+    if (expandedAccountId.value && !visibleIDs.has(expandedAccountId.value)) expandedAccountId.value = null
     usageBatchByAccountId.value = Object.fromEntries(
       Object.entries(usageBatchByAccountId.value).filter(([key]) => visibleIDs.has(key)),
     )
@@ -829,151 +696,18 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
     )
   })
 
-  watch(upstreamBillingNow, () => {
-    if (sortState.sort_by !== 'upstream_billing_rate' || loading.value) return
-    if (typeof document !== 'undefined' && document.hidden) return
-    void refreshUpstreamBillingSortedList()
-  })
-
-  const isAnyModalOpen = computed(() => {
-    return (
-      showCreate.value ||
-      showEdit.value ||
-      showSync.value ||
-      showImportData.value ||
-      showExportDataDialog.value ||
-      showBulkEdit.value ||
-      showTempUnsched.value ||
-      showDeleteDialog.value ||
-      showReAuth.value ||
-      showTest.value ||
-      bulkFingerprintTargets.value.length > 0 ||
-      !!fingerprintAcc.value ||
-      showStats.value ||
-      showSchedulePanel.value ||
-      showErrorPassthrough.value ||
-      showTLSFingerprintProfiles.value
-    )
-  })
-
-  const enterAutoRefreshSilentWindow = () => {
-    autoRefreshSilentUntil.value = Date.now() + AUTO_REFRESH_SILENT_WINDOW_MS
-    autoRefreshCountdown.value = autoRefreshIntervalSeconds.value
-  }
-
-  const inAutoRefreshSilentWindow = () => {
-    return Date.now() < autoRefreshSilentUntil.value
-  }
-
-  const shouldReplaceAutoRefreshRow = (current: Account, next: Account) => {
-    return (
-      current.updated_at !== next.updated_at ||
-      current.current_concurrency !== next.current_concurrency ||
-      current.current_window_cost !== next.current_window_cost ||
-      current.active_sessions !== next.active_sessions ||
-      current.schedulable !== next.schedulable ||
-      current.status !== next.status ||
-      current.rate_limit_reset_at !== next.rate_limit_reset_at ||
-      current.overload_until !== next.overload_until ||
-      current.temp_unschedulable_until !== next.temp_unschedulable_until ||
-      buildOpenAIUsageRefreshKey(current) !== buildOpenAIUsageRefreshKey(next)
-    )
-  }
-
   const syncAccountRefs = (nextAccount: Account) => {
     if (edAcc.value?.id === nextAccount.id) edAcc.value = nextAccount
     if (reAuthAcc.value?.id === nextAccount.id) reAuthAcc.value = nextAccount
     if (tempUnschedAcc.value?.id === nextAccount.id) tempUnschedAcc.value = nextAccount
-    if (deletingAcc.value?.id === nextAccount.id) deletingAcc.value = nextAccount
+    if (archivingAcc.value?.id === nextAccount.id) archivingAcc.value = nextAccount
     if (menu.acc?.id === nextAccount.id) menu.acc = nextAccount
   }
 
-  const mergeAccountsIncrementally = (nextRows: Account[]) => {
-    const currentRows = accounts.value
-    const currentByID = new Map(currentRows.map((row) => [row.id, row]))
-    let changed = nextRows.length !== currentRows.length
-    const mergedRows = nextRows.map((nextRow) => {
-      const currentRow = currentByID.get(nextRow.id)
-      if (!currentRow) {
-        changed = true
-        return nextRow
-      }
-      if (shouldReplaceAutoRefreshRow(currentRow, nextRow)) {
-        changed = true
-        syncAccountRefs(nextRow)
-        return nextRow
-      }
-      return currentRow
-    })
-    if (!changed) {
-      for (let i = 0; i < mergedRows.length; i += 1) {
-        if (mergedRows[i].id !== currentRows[i]?.id) {
-          changed = true
-          break
-        }
-      }
-    }
-    if (changed) {
-      accounts.value = mergedRows
-    }
-  }
-
-  const refreshAccountsIncrementally = async () => {
-    if (autoRefreshFetching.value) return
-    syncAccountListDerivedParams()
-    autoRefreshFetching.value = true
-    try {
-      const result = await adminAPI.accounts.listWithEtag(
-        pagination.page,
-        pagination.page_size,
-        toRaw(params) as {
-          platform?: string
-          type?: string
-          status?: string
-          privacy_mode?: string
-          expiry_status?: string
-          subscription_tier?: string
-          group?: string
-          search?: string
-          sort_by?: string
-          sort_order?: AccountSortOrder
-        },
-        { etag: autoRefreshETag.value },
-      )
-
-      if (result.etag) {
-        autoRefreshETag.value = result.etag
-      }
-      if (!result.notModified && result.data) {
-        pagination.total = result.data.total || 0
-        pagination.pages = result.data.pages || 0
-        mergeAccountsIncrementally(result.data.items || [])
-        hasPendingListSync.value = false
-        markUpstreamBillingSortRefresh()
-      }
-      upstreamBillingNow.value = Date.now()
-
-      await refreshTodayStatsBatch()
-    } catch (error) {
-      console.error('Auto refresh failed:', error)
-    } finally {
-      autoRefreshFetching.value = false
-    }
-  }
-
   const handleManualRefresh = async () => {
-    await Promise.all([load(), loadUpstreamBillingProbeGlobalState()])
+    await load()
     // Force usage cells to refetch /usage on explicit user refresh.
     usageManualRefreshToken.value += 1
-  }
-
-  const loadUpstreamBillingProbeGlobalState = async () => {
-    try {
-      const settings = await adminAPI.accounts.getUpstreamBillingProbeSettings()
-      upstreamBillingProbeGloballyEnabled.value = settings.enabled
-    } catch (error) {
-      console.error('Failed to load upstream billing probe settings:', error)
-    }
   }
 
   const closeAccountToolsDropdown = () => {
@@ -994,7 +728,6 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
 
   const toggleAccountToolsDropdown = () => {
     const nextVisible = !showAccountToolsDropdown.value
-    showAutoRefreshDropdown.value = false
     if (nextVisible) updateAccountToolsDropdownPosition()
     showAccountToolsDropdown.value = nextVisible
   }
@@ -1014,49 +747,12 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
     openExportDataDialog()
   }
 
-  const openErrorPassthrough = () => {
-    closeAccountToolsDropdown()
-    showErrorPassthrough.value = true
-  }
-
-  const openTLSFingerprintProfiles = () => {
-    closeAccountToolsDropdown()
-    showTLSFingerprintProfiles.value = true
-  }
-
   const syncPendingListChanges = async () => {
     hasPendingListSync.value = false
     await load()
     // Keep behavior consistent with manual refresh.
     usageManualRefreshToken.value += 1
   }
-
-  const { pause: pauseAutoRefresh, resume: resumeAutoRefresh } = useIntervalFn(
-    async () => {
-      if (!autoRefreshEnabled.value) return
-      if (document.hidden) return
-      if (loading.value || autoRefreshFetching.value) return
-      if (isAnyModalOpen.value) return
-      if (menu.show || showAccountToolsDropdown.value || showAutoRefreshDropdown.value) return
-      if (inAutoRefreshSilentWindow()) {
-        autoRefreshCountdown.value = Math.max(
-          0,
-          Math.ceil((autoRefreshSilentUntil.value - Date.now()) / 1000),
-        )
-        return
-      }
-
-      if (autoRefreshCountdown.value <= 0) {
-        autoRefreshCountdown.value = autoRefreshIntervalSeconds.value
-        await refreshAccountsIncrementally()
-        return
-      }
-
-      autoRefreshCountdown.value -= 1
-    },
-    1000,
-    { immediate: false },
-  )
 
   function firstNonBlankString(...values: unknown[]): string | undefined {
     return values.find((value): value is string => typeof value === 'string' && value.trim().length > 0)
@@ -1071,12 +767,6 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
     if (!row || row.platform !== 'openai' || row.type !== 'oauth') return undefined
     const authMode = row.credentials?.auth_mode
     return typeof authMode === 'string' && authMode.trim() ? authMode : undefined
-  }
-
-  // 账号显示邮箱:优先账号自身(extra/credentials),影子账号回退母账号 parent_email。
-  // 供名称单元格 v-if/标题/文本三处共用,避免同一回退链在模板里重复三次。
-  function accountDisplayEmail(row: any): string {
-    return row.extra?.email_address || row.extra?.email || row.credentials?.email || row.parent_email || ''
   }
 
   function accountHomepageUrl(row: Account): string {
@@ -1137,28 +827,22 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
   const allColumns = computed(() => {
     const c = [
       { key: 'select', label: '', sortable: false },
-      { key: 'name', label: t('admin.accounts.columns.name'), sortable: true },
+      { key: 'name', label: t('admin.accounts.account'), sortable: true },
       { key: 'id', label: t('admin.accounts.columns.id'), sortable: true },
       { key: 'platform', label: t('admin.accounts.columns.platform'), sortable: false },
       { key: 'type', label: t('admin.accounts.columns.type'), sortable: false },
-      { key: 'subscription_tier', label: t('admin.accounts.columns.subscriptionTier'), sortable: false },
-      { key: 'capacity', label: t('admin.accounts.columns.capacity'), sortable: false },
-      { key: 'status', label: t('admin.accounts.columns.status'), sortable: true },
-      {
-        key: 'model_fingerprint',
-        label: t('admin.accounts.fingerprint.attribution'),
-        sortable: false,
-        width: '180px',
-        maxWidth: '180px',
-      },
+      { key: 'status', label: t('admin.accounts.columns.status'), sortable: false },
       { key: 'schedulable', label: t('admin.accounts.columns.schedulable'), sortable: true },
+      { key: 'concurrency', label: t('admin.accounts.columns.concurrency'), sortable: false },
       { key: 'today_stats', label: t('admin.accounts.columns.todayStats'), sortable: false },
+      { key: 'usage', label: t('admin.accounts.columns.usage'), sortable: false },
     ]
     if (!authStore.isSimpleMode) {
       c.push({ key: 'groups', label: t('admin.accounts.columns.groups'), sortable: false })
     }
-    c.push({ key: 'usage', label: t('admin.accounts.columns.usageWindows'), sortable: false })
     c.push(
+      { key: 'last_used_at', label: t('admin.accounts.columns.lastUsed'), sortable: true },
+      { key: 'expires_at', label: t('admin.accounts.expiresAt'), sortable: false },
       { key: 'proxy', label: t('admin.accounts.columns.proxy'), sortable: false },
       { key: 'priority', label: t('admin.accounts.columns.priority'), sortable: true },
       { key: 'scheduler_score', label: t('admin.accounts.columns.schedulerScore'), sortable: false },
@@ -1168,7 +852,6 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
         label: t('admin.accounts.columns.upstreamBillingRate'),
         sortable: true,
       },
-      { key: 'last_used_at', label: t('admin.accounts.columns.lastUsed'), sortable: true },
       { key: 'created_at', label: t('admin.accounts.columns.createdAt'), sortable: true },
       { key: 'notes', label: t('admin.accounts.columns.notes'), sortable: false },
       { key: 'actions', label: t('admin.accounts.columns.actions'), sortable: false },
@@ -1189,11 +872,23 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
     ),
   )
 
+  const scheduleSwitch = (row: Account) => (
+    <LiquidSwitch
+      checked={row.schedulable}
+      disabled={row.quota_exhausted || togglingSchedulable.value === row.id}
+      aria-label={t('admin.accounts.columns.schedulable') + ' ' + row.name}
+      title={row.quota_exhausted ? t('admin.accounts.quotaExhausted')
+        : t(row.schedulable ? 'admin.accounts.schedulableEnabled' : 'admin.accounts.schedulableDisabled')}
+      onCheckedChange={() => handleToggleSchedulable(row)}
+    />
+  )
+
   const handleEdit = (a: Account) => {
+    if (expandedAccountId.value === a.id) expandedAccountId.value = null
     edAcc.value = a
     showEdit.value = true
   }
-  const openMenu = (a: Account, e: MouseEvent) => {
+  const openMenu = (a: Account, e: { currentTarget: HTMLElement }) => {
     menu.acc = a
     const target = e.currentTarget as HTMLElement
     menu.anchorRect = target.getBoundingClientRect()
@@ -1203,11 +898,11 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
     const target = event.target as HTMLInputElement
     toggleVisible(target.checked)
   }
-  const handleBulkDelete = async () => {
+  const handleBulkArchive = async () => {
     const accountIds = [...selIds.value]
-    if (!confirm(t('admin.accounts.bulkActions.confirmDelete', { count: accountIds.length }))) return
+    if (!confirm(t('admin.accounts.bulkActions.confirmArchive', { count: accountIds.length }))) return
     try {
-      const result = await adminAPI.accounts.batchDelete(accountIds)
+      const result = await adminAPI.accounts.batchArchive(accountIds)
       if (result.failed > 0) {
         appStore.showError(
           t('admin.accounts.bulkActions.partialSuccess', {
@@ -1217,12 +912,12 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
         )
         setSelectedIds(result.failed_ids?.length ? result.failed_ids : accountIds)
       } else {
-        appStore.showSuccess(t('admin.accounts.bulkActions.deleteSuccess', { count: result.success }))
+        appStore.showSuccess(t('admin.accounts.bulkActions.archiveSuccess', { count: result.success }))
         clearSelection()
       }
       await reload()
     } catch (error) {
-      console.error('Failed to bulk delete accounts:', error)
+      console.error('Failed to archive accounts:', error)
       appStore.showError(String(error))
     }
   }
@@ -1305,7 +1000,7 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
     if (accountIds.length === 0) return
     const idSet = new Set(accountIds)
     accounts.value = accounts.value.map((account) =>
-      idSet.has(account.id) ? { ...account, schedulable } : account,
+      idSet.has(account.id) ? { ...account, schedulable: schedulable && !account.quota_exhausted } : account,
     )
   }
   const normalizeBulkSchedulableResult = (
@@ -1421,24 +1116,11 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
       status: typeof rawParams.status === 'string' ? rawParams.status : '',
       group: typeof rawParams.group === 'string' ? rawParams.group : '',
       search: typeof rawParams.search === 'string' ? rawParams.search : '',
-      privacy_mode: typeof rawParams.privacy_mode === 'string' ? rawParams.privacy_mode : '',
       expiry_status: typeof rawParams.expiry_status === 'string' ? rawParams.expiry_status : '',
       subscription_tier: typeof rawParams.subscription_tier === 'string' ? rawParams.subscription_tier : '',
       sort_by: typeof rawParams.sort_by === 'string' ? rawParams.sort_by : '',
       sort_order: sortOrder,
     }
-  }
-
-  // Keep labels for off-page selections without retaining account credentials.
-  let selectedNames = new Map<string, string>()
-  watch([selIds, accounts], ([ids, rows]) => {
-    const names = new Map<string, string>()
-    for (const id of ids) names.set(id, selectedNames.get(id) || id)
-    for (const row of rows) if (names.has(row.id)) names.set(row.id, row.name)
-    selectedNames = names
-  })
-  const openBulkFingerprint = () => {
-    bulkFingerprintTargets.value = selIds.value.map((id) => ({ id, name: selectedNames.get(id) || id }))
   }
 
   const handleSelectAllResults = async () => {
@@ -1448,15 +1130,12 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
     const filters = buildBulkEditFilterSnapshot()
     selectingAllResults.value = true
     try {
-      const names = new Map<string, string>()
-      const ids = await fetchAllAccountIds(async (page, pageSize, requestFilters) => {
-        const result = await adminAPI.accounts.list(page, pageSize, requestFilters)
-        for (const row of result.items) names.set(row.id, row.name)
-        return result
-      }, filters)
+      const ids = await fetchAllAccountIds(
+        (page, pageSize, requestFilters) => adminAPI.accounts.list(page, pageSize, requestFilters),
+        filters,
+      )
       if (requestVersion !== selectionRequestVersion.value) return
 
-      selectedNames = names
       setSelectedIds(ids)
       selectedAllResultIDs.value = new Set(ids)
     } catch (error) {
@@ -1522,14 +1201,12 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
     reload()
   }
   const ACCOUNT_UNGROUPED_GROUP_QUERY_VALUE = 'ungrouped'
-  const ACCOUNT_PRIVACY_MODE_UNSET_QUERY_VALUE = '__unset__'
   const ACCOUNT_SUBSCRIPTION_TIER_UNRECOGNIZED_QUERY_VALUE = '__unrecognized__'
   const buildAccountQueryFilters = () => ({
     platform: params.platform || '',
     type: params.type || '',
     status: params.status || '',
     group: params.group || '',
-    privacy_mode: params.privacy_mode || '',
     expiry_status: params.expiry_status || '',
     subscription_tier: params.subscription_tier || '',
     search: params.search || '',
@@ -1570,14 +1247,6 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
       if (filters.group === ACCOUNT_UNGROUPED_GROUP_QUERY_VALUE) {
         if (groupIds.length > 0) return false
       } else if (!groupIds.includes(filters.group)) {
-        return false
-      }
-    }
-    const privacyMode = typeof account.extra?.privacy_mode === 'string' ? account.extra.privacy_mode : ''
-    if (filters.privacy_mode) {
-      if (filters.privacy_mode === ACCOUNT_PRIVACY_MODE_UNSET_QUERY_VALUE) {
-        if (privacyMode.trim() !== '') return false
-      } else if (privacyMode !== filters.privacy_mode) {
         return false
       }
     }
@@ -1641,7 +1310,6 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
   const patchUpstreamBillingSnapshot = (accountID: string, snapshot: UpstreamBillingProbeSnapshot) => {
     const account = accounts.value.find((item) => item.id === accountID)
     if (!account) return
-    markUpstreamBillingSortRefresh()
     upstreamBillingNow.value = Date.now()
     patchAccountInList({
       ...account,
@@ -1673,7 +1341,11 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
   }
   const handleAccountUpdated = (updatedAccount: Account) => {
     patchAccountInList(updatedAccount)
-    enterAutoRefreshSilentWindow()
+    for (const row of accounts.value) {
+      if (row.parent_account_id === updatedAccount.id && row.expires_at !== updatedAccount.expires_at) {
+        patchAccountInList({ ...row, expires_at: updatedAccount.expires_at })
+      }
+    }
   }
   const formatExportTimestamp = () => {
     return formatDateValue(new Date(), 'YYYYMMDDHHmmss')
@@ -1728,69 +1400,18 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
     }
   }
   const accountExportStepUp = useStepUp()
-  const closeTestModal = () => {
-    showTest.value = false
-    testingAcc.value = null
-  }
-  const closeStatsModal = () => {
-    showStats.value = false
-    statsAcc.value = null
-  }
   const closeReAuthModal = () => {
     showReAuth.value = false
     reAuthAcc.value = null
-  }
-  const handleTest = (a: Account) => {
-    testingAcc.value = a
-    showTest.value = true
-  }
-  const handleViewStats = (a: Account) => {
-    statsAcc.value = a
-    showStats.value = true
-  }
-  const handleSchedule = async (a: Account) => {
-    scheduleAcc.value = a
-    scheduleModelOptions.value = []
-    showSchedulePanel.value = true
-    try {
-      const models = await adminAPI.accounts.getAvailableModels(a.id)
-      scheduleModelOptions.value = models.map((m: ClaudeModel) => ({
-        value: m.id,
-        label: m.display_name || m.id,
-      }))
-    } catch {
-      scheduleModelOptions.value = []
-    }
-  }
-  const closeSchedulePanel = () => {
-    showSchedulePanel.value = false
-    scheduleAcc.value = null
-    scheduleModelOptions.value = []
   }
   const handleReAuth = (a: Account) => {
     reAuthAcc.value = a
     showReAuth.value = true
   }
-  const duplicatingAccountIDs = new Set<string>()
-  const handleDuplicateAccount = async (a: Account) => {
-    if (duplicatingAccountIDs.has(a.id)) return
-    duplicatingAccountIDs.add(a.id)
-    try {
-      const duplicate = await adminAPI.accounts.duplicate(a.id)
-      appStore.showSuccess(t('admin.accounts.duplicateSuccess', { name: duplicate.name }))
-      reload()
-    } catch (error: any) {
-      console.error('Failed to duplicate account:', error)
-      appStore.showError(error?.message || t('admin.accounts.duplicateFailed'))
-    } finally {
-      duplicatingAccountIDs.delete(a.id)
-    }
-  }
   const handleRefresh = async (a: Account) => {
     try {
       const updated = await adminAPI.accounts.refreshCredentials(a.id)
       patchAccountInList(updated)
-      enterAutoRefreshSilentWindow()
     } catch (error) {
       console.error('Failed to refresh credentials:', error)
     }
@@ -1799,7 +1420,6 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
     try {
       const updated = await adminAPI.accounts.recoverState(a.id)
       patchAccountInList(updated)
-      enterAutoRefreshSilentWindow()
       appStore.showSuccess(t('admin.accounts.recoverStateSuccess'))
     } catch (error: any) {
       console.error('Failed to recover account state:', error)
@@ -1810,7 +1430,6 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
     try {
       const updated = await adminAPI.accounts.resetAccountQuota(a.id)
       patchAccountInList(updated)
-      enterAutoRefreshSilentWindow()
       appStore.showSuccess(t('common.success'))
     } catch (error) {
       console.error('Failed to reset quota:', error)
@@ -1836,7 +1455,6 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
     try {
       const updated = await adminAPI.accounts.setPrivacy(a.id)
       patchAccountInList(updated)
-      enterAutoRefreshSilentWindow()
       const result = privacyResultMessageKey(updated)
       if (result.type === 'success') {
         appStore.showSuccess(t(result.key))
@@ -1858,37 +1476,22 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
       appStore.showError(error?.response?.data?.message || t('admin.accounts.revertProxyFailed'))
     }
   }
-  const handleCreateSparkShadow = (a: Account) => {
-    creatingShadowAcc.value = a
-    showCreateShadowDialog.value = true
+  const handleArchive = (a: Account) => {
+    archivingAcc.value = a
+    showArchiveDialog.value = true
   }
-  const confirmCreateSparkShadow = async () => {
-    const a = creatingShadowAcc.value
-    if (!a) return
+  const confirmArchive = async () => {
+    if (!archivingAcc.value) return
     try {
-      await adminAPI.accounts.createSparkShadow(a.id, { name: `${a.name} (Spark)` })
-      showCreateShadowDialog.value = false
-      creatingShadowAcc.value = null
-      appStore.showSuccess(t('admin.accounts.createSparkShadowSuccess'))
-      reload()
-    } catch (error: any) {
-      console.error('Failed to create spark shadow:', error)
-      appStore.showError(error?.response?.data?.message || t('admin.accounts.createSparkShadowFailed'))
-    }
-  }
-  const handleDelete = (a: Account) => {
-    deletingAcc.value = a
-    showDeleteDialog.value = true
-  }
-  const confirmDelete = async () => {
-    if (!deletingAcc.value) return
-    try {
-      await adminAPI.accounts.delete(deletingAcc.value.id)
-      showDeleteDialog.value = false
-      deletingAcc.value = null
+      const id = archivingAcc.value.id
+      await adminAPI.accounts.archive(id)
+      setSelectedIds(selIds.value.filter(selected => selected !== id))
+      appStore.showSuccess(t('admin.accounts.accountArchived'))
+      showArchiveDialog.value = false
+      archivingAcc.value = null
       reload()
     } catch (error) {
-      console.error('Failed to delete account:', error)
+      appStore.showError(t('admin.accounts.failedToArchive'))
     }
   }
   const handleToggleSchedulable = async (a: Account) => {
@@ -1897,7 +1500,6 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
     try {
       const updated = await adminAPI.accounts.setSchedulable(a.id, nextSchedulable)
       updateSchedulableInList([a.id], updated?.schedulable ?? nextSchedulable)
-      enterAutoRefreshSilentWindow()
     } catch (error) {
       console.error('Failed to toggle schedulable:', error)
       appStore.showError(t('admin.accounts.failedToToggleSchedulable'))
@@ -1913,41 +1515,9 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
     showTempUnsched.value = false
     tempUnschedAcc.value = null
     patchAccountInList(updated)
-    enterAutoRefreshSilentWindow()
-  }
-  type AccountDisplayExpiry = number | string | null | undefined
-  const getAccountDisplayExpiry = (account: Account): AccountDisplayExpiry => {
-    const subscriptionExpiresAt =
-      account.credentials?.subscription_expires_at || account.parent_subscription_expires_at
-    return typeof subscriptionExpiresAt === 'string' && subscriptionExpiresAt.trim()
-      ? subscriptionExpiresAt
-      : account.expires_at
-  }
-  const parseAccountExpiry = (value: AccountDisplayExpiry) => {
-    if (!value) return null
-    const parsed = typeof value === 'number' ? dayjs.unix(value) : dayjs(value)
-    return parsed.isValid() ? parsed : null
-  }
-  const formatExpiresAt = (value: AccountDisplayExpiry) => {
-    const parsed = parseAccountExpiry(value)
-    if (!parsed) return '-'
-    return parsed.format(typeof value === 'string' ? 'YYYY-MM-DD' : 'YYYY-MM-DD HH:mm')
-  }
-  type AccountExpiryState = 'none' | 'valid' | 'expiring' | 'expired'
-  const getAccountExpiryState = (value: AccountDisplayExpiry): AccountExpiryState => {
-    if (!value) return 'none'
-    const expiresAt = parseAccountExpiry(value)
-    if (!expiresAt) return 'none'
-    const now = dayjs()
-    if (!expiresAt.isAfter(now)) return 'expired'
-    if (expiresAt.diff(now, 'day', true) <= 7) return 'expiring'
-    return 'valid'
-  }
-  const formatAccountExpiry = (value: AccountDisplayExpiry) => {
-    return t('admin.accounts.accountExpiresAt', { time: formatExpiresAt(value) })
   }
   // 所绑定代理的有效期(逻辑同 /admin/proxies,见 utils/proxyExpiry)
-  const proxyExpiryBadge = (p: AccountProxy): string => proxyExpiryBadgeClass(p.expires_at, p.status)
+  const proxyExpiryBadge = (p: AccountProxy) => proxyExpiryBadgeVariant(p.expires_at, p.status)
   const proxyExpiryText = (p: AccountProxy): string => {
     const { key, params } = proxyExpiryLabelKey(p.expires_at, p.status)
     return params ? t(key, params) : t(key)
@@ -1955,7 +1525,7 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
 
   // 表格滚动时关闭行操作菜单，并让顶部工具菜单继续贴紧触发按钮。
   const handleScroll = (event: Event) => {
-    if (event.target instanceof Element && event.target.closest('.action-menu-content')) return
+    if (event.target instanceof Element && event.target.closest('.action-menu-content, [role="dialog"], [role="alertdialog"]')) return
     menu.show = false
     if (showAccountToolsDropdown.value) updateAccountToolsDropdownPosition()
   }
@@ -1969,9 +1539,6 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
     const target = event.target as HTMLElement
     if (accountToolsDropdownRef.value && !accountToolsDropdownRef.value.contains(target)) {
       showAccountToolsDropdown.value = false
-    }
-    if (autoRefreshDropdownRef.value && !autoRefreshDropdownRef.value.contains(target)) {
-      showAutoRefreshDropdown.value = false
     }
   }
 
@@ -1990,7 +1557,6 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
     }
 
     load()
-    loadUpstreamBillingProbeGlobalState()
     const [proxiesResult, groupsResult] = await Promise.allSettled([
       adminAPI.proxies.getAll(),
       adminAPI.groups.getAll(),
@@ -2008,13 +1574,6 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
     window.addEventListener('scroll', handleScroll, true)
     window.addEventListener('resize', handleViewportResize)
     document.addEventListener('click', handleClickOutside)
-
-    if (autoRefreshEnabled.value) {
-      autoRefreshCountdown.value = autoRefreshIntervalSeconds.value
-      resumeAutoRefresh()
-    } else {
-      pauseAutoRefresh()
-    }
   })
 
   onUnmounted(() => {
@@ -2041,16 +1600,8 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
     loading,
     handleManualRefresh,
     showCreate,
-    showAutoRefreshDropdown,
     showAccountToolsDropdown,
     t,
-    autoRefreshEnabled,
-    autoRefreshCountdown,
-    setAutoRefreshEnabled,
-    autoRefreshIntervals,
-    setAutoRefreshInterval,
-    autoRefreshIntervalLabel,
-    autoRefreshIntervalSeconds,
     toggleAccountToolsDropdown,
     accountToolsDropdownStyle,
     accountToolsDropdownPosition,
@@ -2058,8 +1609,6 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
     openImportData,
     openExportDataDialogFromMenu,
     selIds,
-    openErrorPassthrough,
-    openTLSFingerprintProfiles,
     toggleableColumns,
     toggleColumn,
     isColumnVisible,
@@ -2071,11 +1620,10 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
     pagination,
     selectingAllResults,
     allResultsSelected,
-    handleBulkDelete,
+    handleBulkArchive,
     handleBulkResetStatus,
     handleBulkRefreshToken,
     handleBulkProbeUpstreamBilling,
-    openBulkFingerprint,
     openBulkEditSelected,
     openBulkEditFiltered,
     clearSelection,
@@ -2090,21 +1638,15 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
     toggleSelectAllVisible,
     isSelected,
     toggleSel,
+    expandedAccountId,
+    toggleDetails,
     accountHomepageUrl,
-    loginInfoAccount,
-    accountDisplayEmail,
-    getAccountExpiryState,
-    getAccountDisplayExpiry,
-    formatAccountExpiry,
+    renewalAccount,
     getOpenAIAuthMode,
     getAccountPlanType,
     getOpenAICompactMeta,
     getOpenAICompactTitle,
-    handleFingerprint,
-    updateFingerprint,
     handleShowTempUnsched,
-    togglingSchedulable,
-    handleToggleSchedulable,
     todayStatsByAccountId,
     todayStatsLoading,
     todayStatsError,
@@ -2121,7 +1663,6 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
     proxyExpiryText,
     onRevertFallback,
     formatMultiplier,
-    upstreamBillingProbeGloballyEnabled,
     upstreamBillingNow,
     probingUpstreamBilling,
     handleProbeUpstreamBilling,
@@ -2130,9 +1671,8 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
     formatSchedulerScoreGroup,
     formatSchedulerScore,
     formatStickySchedulerScore,
-    formatRelativeTime,
     handleEdit,
-    handleDelete,
+    handleArchive,
     openMenu,
     handlePageChange,
     handlePageSizeChange,
@@ -2143,30 +1683,14 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
     showReAuth,
     reAuthAcc,
     closeReAuthModal,
-    showTest,
-    testingAcc,
-    closeTestModal,
-    bulkFingerprintTargets,
-    removeSelectedAccounts,
-    fingerprintAcc,
-    showStats,
-    statsAcc,
-    closeStatsModal,
-    showSchedulePanel,
-    scheduleAcc,
-    scheduleModelOptions,
-    closeSchedulePanel,
     menu,
-    handleTest,
-    handleViewStats,
-    handleSchedule,
-    handleDuplicateAccount,
+    queryUsage,
+    queryingUsage,
     handleReAuth,
     handleRefresh,
     handleRecoverState,
     handleResetQuota,
     handleSetPrivacy,
-    handleCreateSparkShadow,
     showSync,
     showImportData,
     handleDataImported,
@@ -2179,547 +1703,374 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
     showTempUnsched,
     tempUnschedAcc,
     handleTempUnschedReset,
-    showDeleteDialog,
-    deletingAcc,
-    confirmDelete,
-    showCreateShadowDialog,
-    creatingShadowAcc,
-    confirmCreateSparkShadow,
+    showArchiveDialog,
+    archivingAcc,
+    confirmArchive,
     showExportDataDialog,
     handleExportData,
     includeProxyOnExport,
-    showErrorPassthrough,
-    showTLSFingerprintProfiles,
     accountExportStepUp,
   })
+
+  const renderUsage = (row: Account) => (
+    <AccountUsageCell
+      account={row}
+      compact
+      todayStats={$.todayStatsByAccountId[row.id] ?? null}
+      todayStatsLoading={$.todayStatsLoading}
+      manualRefreshToken={$.usageManualRefreshToken}
+      batchedUsage={$.usageBatchByAccountId[row.id] ?? null}
+      batchedUsageError={$.usageBatchErrorByAccountId[row.id] ?? null}
+      batchedUsageLoading={$.usageBatchLoadingByAccountId[row.id] === true}
+      requestBatchedUsage={$.isDesktopViewport ? $.queueBatchedUsage : null}
+      onUsageLoaded={(usage: AccountUsageInfo) => $.handleAccountUsageLoaded(row.id, usage)}
+    />
+  )
+
+  const renderDetails = ({ row }: { row: Account }) => (
+    <AccountRowDetails key={row.id} account={row} refreshToken={$.usageManualRefreshToken}
+      usage={$.usageBatchByAccountId[row.id]} onUpdated={$.handleAccountUpdated} onEdit={$.handleEdit}
+    />
+  )
+
   return () => (
-    <AppLayout
-      {...ui.props({
-        'data-s-ad6b8b950': '',
-        slots: {
-          'header-actions': () => (
-            <AccountTableActions
-              {...ui.props({
-                'data-s-ad6b8b950': '',
-                loading: $.loading,
-                onRefresh: $.handleManualRefresh,
-                onCreate: () => {
-                  $.showCreate = true
-                },
-                slots: {
-                  after: () => (
-                    <>
-                      {
-                        <div
-                          {...ui.dom({
-                            'data-s-ad6b8b950': '',
-                            className: 'views-admin-accounts-view__panel-2',
-                            ref: ctx.attach('autoRefreshDropdownRef', autoRefreshDropdownRef),
-                          })}
-                        >
+    <AppLayout data-s-ad6b8b950="">
+      {
+        <AdminPageLayout
+          {...ui.props({
+            'data-s-ad6b8b950': '',
+            slots: {
+              actions: () => (
+                <>
+                <AccountTableActions
+                  {...ui.props({
+                    'data-s-ad6b8b950': '',
+                    loading: $.loading,
+                    onRefresh: $.handleManualRefresh,
+                    onCreate: () => {
+                      $.showCreate = true
+                    },
+                    slots: {
+                      beforeCreate: () => (
+                        <BatchAddAccounts groups={$.groups} proxies={$.proxies} onCreated={$.reload} />
+                      ),
+                      after: () => (
+                        <>
                           {
-                            <LiquidButton
-                              {...ui.props({
-                                'data-s-ad6b8b950': '',
-                                variant: 'outline',
-                                onClick: () => {
-                                  $.showAutoRefreshDropdown = !$.showAutoRefreshDropdown
-                                  $.showAccountToolsDropdown = false
-                                },
-                                className: 'views-admin-accounts-view__action btn btn-secondary',
-                                title: $.t('admin.accounts.autoRefresh'),
-                              })}
-                            >
-                              {
-                                <Icon
-                                  {...ui.props({
-                                    'data-s-ad6b8b950': '',
-                                    name: 'refresh',
-                                    size: 'sm',
-                                    className: [
-                                      $.autoRefreshEnabled ? 'views-admin-accounts-view__icon-6' : '',
-                                    ],
-                                  })}
-                                />
-                              }
-                              {
-                                <span data-s-ad6b8b950="" className="views-admin-accounts-view__text">
-                                  {ui.text(
-                                    $.autoRefreshEnabled
-                                      ? $.t('admin.accounts.autoRefreshCountdown', {
-                                          seconds: $.autoRefreshCountdown,
-                                        })
-                                      : $.t('admin.accounts.autoRefresh'),
-                                  )}
-                                </span>
-                              }
-                            </LiquidButton>
-                          }
-                          {$.showAutoRefreshDropdown ? (
                             <div
-                              data-s-ad6b8b950=""
-                              className="views-admin-accounts-view__panel-3 dropdown dropdown--menu"
-                            >
-                              {
-                                <div data-s-ad6b8b950="" className="views-admin-accounts-view__panel-4">
-                                  {
-                                    <LiquidButton
-                                      {...ui.props({
-                                        'data-s-ad6b8b950': '',
-                                        variant: 'ghost',
-                                        onClick: () => {
-                                          $.setAutoRefreshEnabled(!$.autoRefreshEnabled)
-                                        },
-                                        className: 'views-admin-accounts-view__action-2 dropdown-item',
-                                      })}
-                                    >
-                                      {
-                                        <span data-s-ad6b8b950="">
-                                          {ui.text($.t('admin.accounts.enableAutoRefresh'))}
-                                        </span>
-                                      }
-                                      {$.autoRefreshEnabled ? (
-                                        <Icon
-                                          {...ui.props({
-                                            'data-s-ad6b8b950': '',
-                                            name: 'check',
-                                            size: 'sm',
-                                            className: 'views-admin-accounts-view__icon',
-                                          })}
-                                        />
-                                      ) : null}
-                                    </LiquidButton>
-                                  }
-                                  {<div data-s-ad6b8b950="" className="views-admin-accounts-view__panel-5" />}
-                                  {ui.list($.autoRefreshIntervals, (sec) => (
-                                    <LiquidButton
-                                      key={sec}
-                                      {...ui.props({
-                                        'data-s-ad6b8b950': '',
-                                        variant: 'ghost',
-                                        onClick: () => {
-                                          $.setAutoRefreshInterval(sec)
-                                        },
-                                        className: 'views-admin-accounts-view__action-2 dropdown-item',
-                                      })}
-                                    >
-                                      {
-                                        <span data-s-ad6b8b950="">
-                                          {ui.text($.autoRefreshIntervalLabel(sec))}
-                                        </span>
-                                      }
-                                      {$.autoRefreshIntervalSeconds === sec ? (
-                                        <Icon
-                                          {...ui.props({
-                                            'data-s-ad6b8b950': '',
-                                            name: 'check',
-                                            size: 'sm',
-                                            className: 'views-admin-accounts-view__icon',
-                                          })}
-                                        />
-                                      ) : null}
-                                    </LiquidButton>
-                                  ))}
-                                </div>
-                              }
-                            </div>
-                          ) : null}
-                        </div>
-                      }
-                      {
-                        <div
-                          {...ui.dom({
-                            'data-s-ad6b8b950': '',
-                            className: 'views-admin-accounts-view__panel-2',
-                            ref: ctx.attach('accountToolsDropdownRef', accountToolsDropdownRef),
-                          })}
-                        >
-                          {
-                            <button
                               {...ui.dom({
                                 'data-s-ad6b8b950': '',
-                                ref: ctx.attach('accountToolsTriggerRef', accountToolsTriggerRef),
-                                onClick: $.toggleAccountToolsDropdown,
-                                className: 'views-admin-accounts-view__action btn btn-secondary',
-                                title: $.t('admin.accounts.moreActions'),
-                                'aria-expanded': $.showAccountToolsDropdown,
+                                className: 'views-admin-accounts-view__panel-2',
+                                ref: ctx.attach('accountToolsDropdownRef', accountToolsDropdownRef),
                               })}
                             >
                               {
-                                <Icon
+                                <LiquidButton
                                   {...ui.props({
                                     'data-s-ad6b8b950': '',
-                                    name: 'more',
-                                    size: 'sm',
-                                    className: 'views-admin-accounts-view__icon-2',
-                                  })}
-                                />
-                              }
-                              {
-                                <span data-s-ad6b8b950="" className="views-admin-accounts-view__text">
-                                  {ui.text($.t('admin.accounts.moreActions'))}
-                                </span>
-                              }
-                              {
-                                <Icon
-                                  {...ui.props({
-                                    'data-s-ad6b8b950': '',
-                                    name: 'chevronDown',
-                                    size: 'xs',
-                                    className: 'views-admin-accounts-view__icon-3',
-                                  })}
-                                />
-                              }
-                            </button>
-                          }
-                          {
-                            <ui.Portal {...ui.props({ 'data-s-ad6b8b950': '', to: 'body' })}>
-                              {$.showAccountToolsDropdown ? (
-                                <div
-                                  {...ui.dom({
-                                    'data-s-ad6b8b950': '',
-                                    className: 'views-admin-accounts-view__panel-6 dropdown dropdown--portal',
-                                    style: $.accountToolsDropdownStyle,
-                                    onClick: ui.event(['stop'], () => {}),
+                                    ref: ctx.attach('accountToolsTriggerRef', accountToolsTriggerRef),
+                                    onClick: $.toggleAccountToolsDropdown,
+                                    variant: 'outline', className: 'views-admin-accounts-view__action',
+                                    title: $.t('admin.accounts.moreActions'),
+                                    'aria-expanded': $.showAccountToolsDropdown,
                                   })}
                                 >
                                   {
+                                    <Icon
+                                      {...ui.props({
+                                        'data-s-ad6b8b950': '',
+                                        name: 'more',
+                                        size: 'sm',
+                                        className: 'views-admin-accounts-view__icon-2',
+                                      })}
+                                    />
+                                  }
+                                  {
+                                    <span data-s-ad6b8b950="" className="views-admin-accounts-view__text">
+                                      {ui.text($.t('admin.accounts.moreActions'))}
+                                    </span>
+                                  }
+                                  {
+                                    <Icon
+                                      {...ui.props({
+                                        'data-s-ad6b8b950': '',
+                                        name: 'chevronDown',
+                                        size: 'xs',
+                                        className: 'views-admin-accounts-view__icon-3',
+                                      })}
+                                    />
+                                  }
+                                </LiquidButton>
+                              }
+                              {
+                                <ui.Portal {...ui.props({ 'data-s-ad6b8b950': '', to: 'body' })}>
+                                  {$.showAccountToolsDropdown ? (
                                     <div
                                       {...ui.dom({
                                         'data-s-ad6b8b950': '',
-                                        className: 'views-admin-accounts-view__panel-7',
-                                        style: {
-                                          maxHeight: `${$.accountToolsDropdownPosition.maxHeight}px`,
-                                        },
+                                        className: 'views-admin-accounts-view__panel-6 dropdown dropdown--portal',
+                                        style: $.accountToolsDropdownStyle,
+                                        onClick: ui.event(['stop'], () => {}),
                                       })}
                                     >
                                       {
                                         <div
-                                          data-s-ad6b8b950=""
-                                          className="views-admin-accounts-view__panel-8"
+                                          {...ui.dom({
+                                            'data-s-ad6b8b950': '',
+                                            className: 'views-admin-accounts-view__panel-7',
+                                            style: {
+                                              maxHeight: `${$.accountToolsDropdownPosition.maxHeight}px`,
+                                            },
+                                          })}
                                         >
                                           {
                                             <div
                                               data-s-ad6b8b950=""
-                                              className="views-admin-accounts-view__panel-9"
-                                            >
-                                              {ui.text($.t('admin.accounts.dataActions'))}
-                                            </div>
-                                          }
-                                        </div>
-                                      }
-                                      {
-                                        <LiquidButton
-                                          {...ui.props({
-                                            'data-s-ad6b8b950': '',
-                                            variant: 'ghost',
-                                            className: 'dropdown-item',
-                                            onClick: $.openSyncFromCrs,
-                                          })}
-                                        >
-                                          {
-                                            <span
-                                              data-s-ad6b8b950=""
-                                              className="views-admin-accounts-view__text-2 account-tools-menu-icon"
+                                              className="views-admin-accounts-view__panel-8"
                                             >
                                               {
-                                                <Icon
-                                                  {...ui.props({
-                                                    'data-s-ad6b8b950': '',
-                                                    name: 'sync',
-                                                    size: 'sm',
-                                                  })}
-                                                />
-                                              }
-                                            </span>
-                                          }
-                                          {
-                                            <span
-                                              data-s-ad6b8b950=""
-                                              className="views-admin-accounts-view__text-3"
-                                            >
-                                              {ui.text($.t('admin.accounts.syncFromCrs'))}
-                                            </span>
-                                          }
-                                        </LiquidButton>
-                                      }
-                                      {
-                                        <LiquidButton
-                                          {...ui.props({
-                                            'data-s-ad6b8b950': '',
-                                            variant: 'ghost',
-                                            className: 'dropdown-item',
-                                            onClick: $.openImportData,
-                                          })}
-                                        >
-                                          {
-                                            <span
-                                              data-s-ad6b8b950=""
-                                              className="views-admin-accounts-view__text-4 account-tools-menu-icon"
-                                            >
-                                              {
-                                                <Icon
-                                                  {...ui.props({
-                                                    'data-s-ad6b8b950': '',
-                                                    name: 'upload',
-                                                    size: 'sm',
-                                                  })}
-                                                />
-                                              }
-                                            </span>
-                                          }
-                                          {
-                                            <span
-                                              data-s-ad6b8b950=""
-                                              className="views-admin-accounts-view__text-3"
-                                            >
-                                              {ui.text($.t('admin.accounts.dataImport'))}
-                                            </span>
-                                          }
-                                        </LiquidButton>
-                                      }
-                                      {
-                                        <LiquidButton
-                                          {...ui.props({
-                                            'data-s-ad6b8b950': '',
-                                            variant: 'ghost',
-                                            className: 'dropdown-item',
-                                            onClick: $.openExportDataDialogFromMenu,
-                                          })}
-                                        >
-                                          {
-                                            <span
-                                              data-s-ad6b8b950=""
-                                              className="views-admin-accounts-view__text-5 account-tools-menu-icon"
-                                            >
-                                              {
-                                                <Icon
-                                                  {...ui.props({
-                                                    'data-s-ad6b8b950': '',
-                                                    name: 'download',
-                                                    size: 'sm',
-                                                  })}
-                                                />
-                                              }
-                                            </span>
-                                          }
-                                          {
-                                            <span
-                                              data-s-ad6b8b950=""
-                                              className="views-admin-accounts-view__text-3"
-                                            >
-                                              {ui.text(
-                                                $.selIds.length
-                                                  ? $.t('admin.accounts.dataExportSelected')
-                                                  : $.t('admin.accounts.dataExport'),
-                                              )}
-                                            </span>
-                                          }
-                                          {$.selIds.length ? (
-                                            <span
-                                              data-s-ad6b8b950=""
-                                              className="views-admin-accounts-view__text-6"
-                                            >
-                                              {ui.text(
-                                                $.t('admin.accounts.selectedCount', {
-                                                  count: $.selIds.length,
-                                                }),
-                                              )}
-                                            </span>
-                                          ) : null}
-                                        </LiquidButton>
-                                      }
-                                      {
-                                        <div
-                                          data-s-ad6b8b950=""
-                                          className="views-admin-accounts-view__panel-10"
-                                        />
-                                      }
-                                      {
-                                        <div
-                                          data-s-ad6b8b950=""
-                                          className="views-admin-accounts-view__panel-8"
-                                        >
-                                          {
-                                            <div
-                                              data-s-ad6b8b950=""
-                                              className="views-admin-accounts-view__panel-9"
-                                            >
-                                              {ui.text($.t('admin.accounts.toolActions'))}
-                                            </div>
-                                          }
-                                        </div>
-                                      }
-                                      {
-                                        <LiquidButton
-                                          {...ui.props({
-                                            'data-s-ad6b8b950': '',
-                                            variant: 'ghost',
-                                            className: 'dropdown-item',
-                                            onClick: $.openErrorPassthrough,
-                                          })}
-                                        >
-                                          {
-                                            <span
-                                              data-s-ad6b8b950=""
-                                              className="views-admin-accounts-view__text-7 account-tools-menu-icon"
-                                            >
-                                              {
-                                                <Icon
-                                                  {...ui.props({
-                                                    'data-s-ad6b8b950': '',
-                                                    name: 'shield',
-                                                    size: 'sm',
-                                                  })}
-                                                />
-                                              }
-                                            </span>
-                                          }
-                                          {
-                                            <span
-                                              data-s-ad6b8b950=""
-                                              className="views-admin-accounts-view__text-3"
-                                            >
-                                              {ui.text($.t('admin.errorPassthrough.title'))}
-                                            </span>
-                                          }
-                                        </LiquidButton>
-                                      }
-                                      {
-                                        <LiquidButton
-                                          {...ui.props({
-                                            'data-s-ad6b8b950': '',
-                                            variant: 'ghost',
-                                            className: 'dropdown-item',
-                                            onClick: $.openTLSFingerprintProfiles,
-                                          })}
-                                        >
-                                          {
-                                            <span
-                                              data-s-ad6b8b950=""
-                                              className="views-admin-accounts-view__text-8 account-tools-menu-icon"
-                                            >
-                                              {
-                                                <Icon
-                                                  {...ui.props({
-                                                    'data-s-ad6b8b950': '',
-                                                    name: 'lock',
-                                                    size: 'sm',
-                                                  })}
-                                                />
-                                              }
-                                            </span>
-                                          }
-                                          {
-                                            <span
-                                              data-s-ad6b8b950=""
-                                              className="views-admin-accounts-view__text-3"
-                                            >
-                                              {ui.text($.t('admin.tlsFingerprintProfiles.title'))}
-                                            </span>
-                                          }
-                                        </LiquidButton>
-                                      }
-                                      {
-                                        <div
-                                          data-s-ad6b8b950=""
-                                          className="views-admin-accounts-view__panel-10"
-                                        />
-                                      }
-                                      {
-                                        <div
-                                          data-s-ad6b8b950=""
-                                          className="views-admin-accounts-view__panel-8"
-                                        >
-                                          {
-                                            <div
-                                              data-s-ad6b8b950=""
-                                              className="views-admin-accounts-view__panel-11"
-                                            >
-                                              {
-                                                <span
+                                                <div
                                                   data-s-ad6b8b950=""
                                                   className="views-admin-accounts-view__panel-9"
                                                 >
-                                                  {ui.text($.t('admin.accounts.viewColumns'))}
-                                                </span>
-                                              }
-                                              {
-                                                <Icon
-                                                  {...ui.props({
-                                                    'data-s-ad6b8b950': '',
-                                                    name: 'grid',
-                                                    size: 'sm',
-                                                    className: 'views-admin-accounts-view__icon-4',
-                                                  })}
-                                                />
+                                                  {ui.text($.t('admin.accounts.dataActions'))}
+                                                </div>
                                               }
                                             </div>
                                           }
-                                        </div>
-                                      }
-                                      {
-                                        <div
-                                          data-s-ad6b8b950=""
-                                          className="views-admin-accounts-view__panel-12"
-                                        >
-                                          {ui.list($.toggleableColumns, (col) => (
+                                          {
                                             <LiquidButton
-                                              key={col.key}
                                               {...ui.props({
                                                 'data-s-ad6b8b950': '',
                                                 variant: 'ghost',
-                                                onClick: () => {
-                                                  $.toggleColumn(col.key)
-                                                },
-                                                className:
-                                                  'views-admin-accounts-view__action-3 dropdown-item',
+                                                className: 'dropdown-item',
+                                                onClick: $.openSyncFromCrs,
                                               })}
                                             >
                                               {
                                                 <span
                                                   data-s-ad6b8b950=""
-                                                  className="views-admin-accounts-view__text-9"
+                                                  className="views-admin-accounts-view__text-2 account-tools-menu-icon"
                                                 >
-                                                  {ui.text(col.label)}
+                                                  {
+                                                    <Icon
+                                                      {...ui.props({
+                                                        'data-s-ad6b8b950': '',
+                                                        name: 'sync',
+                                                        size: 'sm',
+                                                      })}
+                                                    />
+                                                  }
                                                 </span>
                                               }
-                                              {$.isColumnVisible(col.key) ? (
-                                                <Icon
-                                                  {...ui.props({
-                                                    'data-s-ad6b8b950': '',
-                                                    name: 'check',
-                                                    size: 'sm',
-                                                    className: 'views-admin-accounts-view__icon',
-                                                  })}
-                                                />
+                                              {
+                                                <span
+                                                  data-s-ad6b8b950=""
+                                                  className="views-admin-accounts-view__text-3"
+                                                >
+                                                  {ui.text($.t('admin.accounts.syncFromCrs'))}
+                                                </span>
+                                              }
+                                            </LiquidButton>
+                                          }
+                                          {
+                                            <LiquidButton
+                                              {...ui.props({
+                                                'data-s-ad6b8b950': '',
+                                                variant: 'ghost',
+                                                className: 'dropdown-item',
+                                                onClick: $.openImportData,
+                                              })}
+                                            >
+                                              {
+                                                <span
+                                                  data-s-ad6b8b950=""
+                                                  className="views-admin-accounts-view__text-4 account-tools-menu-icon"
+                                                >
+                                                  {
+                                                    <Icon
+                                                      {...ui.props({
+                                                        'data-s-ad6b8b950': '',
+                                                        name: 'upload',
+                                                        size: 'sm',
+                                                      })}
+                                                    />
+                                                  }
+                                                </span>
+                                              }
+                                              {
+                                                <span
+                                                  data-s-ad6b8b950=""
+                                                  className="views-admin-accounts-view__text-3"
+                                                >
+                                                  {ui.text($.t('admin.accounts.dataImport'))}
+                                                </span>
+                                              }
+                                            </LiquidButton>
+                                          }
+                                          {
+                                            <LiquidButton
+                                              {...ui.props({
+                                                'data-s-ad6b8b950': '',
+                                                variant: 'ghost',
+                                                className: 'dropdown-item',
+                                                onClick: $.openExportDataDialogFromMenu,
+                                              })}
+                                            >
+                                              {
+                                                <span
+                                                  data-s-ad6b8b950=""
+                                                  className="views-admin-accounts-view__text-5 account-tools-menu-icon"
+                                                >
+                                                  {
+                                                    <Icon
+                                                      {...ui.props({
+                                                        'data-s-ad6b8b950': '',
+                                                        name: 'download',
+                                                        size: 'sm',
+                                                      })}
+                                                    />
+                                                  }
+                                                </span>
+                                              }
+                                              {
+                                                <span
+                                                  data-s-ad6b8b950=""
+                                                  className="views-admin-accounts-view__text-3"
+                                                >
+                                                  {ui.text(
+                                                    $.selIds.length
+                                                      ? $.t('admin.accounts.dataExportSelected')
+                                                      : $.t('admin.accounts.dataExport'),
+                                                  )}
+                                                </span>
+                                              }
+                                              {$.selIds.length ? (
+                                                <span
+                                                  data-s-ad6b8b950=""
+                                                  className="views-admin-accounts-view__text-6"
+                                                >
+                                                  {ui.text(
+                                                    $.t('admin.accounts.selectedCount', {
+                                                      count: $.selIds.length,
+                                                    }),
+                                                  )}
+                                                </span>
                                               ) : null}
                                             </LiquidButton>
-                                          ))}
+                                          }
+                                          {
+                                            <div
+                                              data-s-ad6b8b950=""
+                                              className="views-admin-accounts-view__panel-10"
+                                            />
+                                          }
+                                          {
+                                            <div
+                                              data-s-ad6b8b950=""
+                                              className="views-admin-accounts-view__panel-8"
+                                            >
+                                              {
+                                                <div
+                                                  data-s-ad6b8b950=""
+                                                  className="views-admin-accounts-view__panel-11"
+                                                >
+                                                  {
+                                                    <span
+                                                      data-s-ad6b8b950=""
+                                                      className="views-admin-accounts-view__panel-9"
+                                                    >
+                                                      {ui.text($.t('admin.accounts.viewColumns'))}
+                                                    </span>
+                                                  }
+                                                  {
+                                                    <Icon
+                                                      {...ui.props({
+                                                        'data-s-ad6b8b950': '',
+                                                        name: 'grid',
+                                                        size: 'sm',
+                                                        className: 'views-admin-accounts-view__icon-4',
+                                                      })}
+                                                    />
+                                                  }
+                                                </div>
+                                              }
+                                            </div>
+                                          }
+                                          {
+                                            <div
+                                              data-s-ad6b8b950=""
+                                              className="views-admin-accounts-view__panel-12"
+                                            >
+                                              {ui.list($.toggleableColumns, (col) => (
+                                                <LiquidButton
+                                                  key={col.key}
+                                                  {...ui.props({
+                                                    'data-s-ad6b8b950': '',
+                                                    variant: 'ghost',
+                                                    onClick: () => {
+                                                      $.toggleColumn(col.key)
+                                                    },
+                                                    className:
+                                                      'views-admin-accounts-view__action-3 dropdown-item',
+                                                  })}
+                                                >
+                                                  {
+                                                    <span
+                                                      data-s-ad6b8b950=""
+                                                      className="views-admin-accounts-view__text-9"
+                                                    >
+                                                      {ui.text(col.label)}
+                                                    </span>
+                                                  }
+                                                  {$.isColumnVisible(col.key) ? (
+                                                    <Icon
+                                                      {...ui.props({
+                                                        'data-s-ad6b8b950': '',
+                                                        name: 'check',
+                                                        size: 'sm',
+                                                        className: 'views-admin-accounts-view__icon',
+                                                      })}
+                                                    />
+                                                  ) : null}
+                                                </LiquidButton>
+                                              ))}
+                                            </div>
+                                          }
                                         </div>
                                       }
                                     </div>
-                                  }
-                                </div>
-                              ) : null}
-                            </ui.Portal>
+                                  ) : null}
+                                </ui.Portal>
+                              }
+                            </div>
                           }
-                        </div>
-                      }
-                    </>
-                  ),
-                },
-              })}
-            />
-          ),
-        },
-      })}
-    >
-      {
-        <TablePageLayout
-          {...ui.props({
-            'data-s-ad6b8b950': '',
-            slots: {
+                        </>
+                      ),
+                    },
+                  })}
+                />
+                  <AccountBulkActionsBar
+                    {...ui.props({
+                      'data-s-ad6b8b950': '',
+                      selectedIds: $.selIds,
+                      totalResults: $.pagination.total,
+                      selectingAll: $.selectingAllResults,
+                      allResultsSelected: $.allResultsSelected,
+                      onArchive: $.handleBulkArchive,
+                      onResetStatus: $.handleBulkResetStatus,
+                      onRefreshToken: $.handleBulkRefreshToken,
+                      onProbeUpstreamBilling: $.handleBulkProbeUpstreamBilling,
+                      onEditSelected: $.openBulkEditSelected,
+                      onEditFiltered: $.openBulkEditFiltered,
+                      onClear: $.clearSelection,
+                      onSelectPage: $.selectPage,
+                      onSelectAllResults: $.handleSelectAllResults,
+                      onToggleSchedulable: $.handleBulkToggleSchedulable,
+                    })}
+                  />
+                </>
+              ),
               filters: () => (
                 <>
                   {
@@ -2745,7 +2096,7 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
                           {...ui.props({
                             'data-s-ad6b8b950': '',
                             variant: 'outline',
-                            className: 'views-admin-accounts-view__action-4 btn btn-secondary',
+                            className: 'views-admin-accounts-view__action-4',
                             onClick: $.syncPendingListChanges,
                           })}
                         >
@@ -2756,36 +2107,14 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
                   ) : null}
                 </>
               ),
-              table: () => (
+              default: () => (
                 <>
-                  {
-                    <AccountBulkActionsBar
-                      {...ui.props({
-                        'data-s-ad6b8b950': '',
-                        selectedIds: $.selIds,
-                        totalResults: $.pagination.total,
-                        selectingAll: $.selectingAllResults,
-                        allResultsSelected: $.allResultsSelected,
-                        onDelete: $.handleBulkDelete,
-                        onResetStatus: $.handleBulkResetStatus,
-                        onRefreshToken: $.handleBulkRefreshToken,
-                        onProbeUpstreamBilling: $.handleBulkProbeUpstreamBilling,
-                        onFingerprint: $.openBulkFingerprint,
-                        onEditSelected: $.openBulkEditSelected,
-                        onEditFiltered: $.openBulkEditFiltered,
-                        onClear: $.clearSelection,
-                        onSelectPage: $.selectPage,
-                        onSelectAllResults: $.handleSelectAllResults,
-                        onToggleSchedulable: $.handleBulkToggleSchedulable,
-                      })}
-                    />
-                  }
                   {
                     <div
                       {...ui.dom({
                         'data-s-ad6b8b950': '',
                         ref: ctx.attach('accountTableRef', accountTableRef),
-                        className: 'views-admin-accounts-view__panel-14',
+                        className: 'views-admin-accounts-view__panel-14 account-list',
                       })}
                     >
                       {
@@ -2802,36 +2131,32 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
                             defaultSortKey: 'name',
                             defaultSortOrder: 'asc',
                             sortStorageKey: $.ACCOUNT_SORT_STORAGE_KEY,
-                            estimateRowHeight: 156,
+                            estimateRowHeight: 68,
+                            expandableActions: false,
                             overscan: 5,
                             virtualizeThreshold: 50,
+                            expandedRowKey: $.expandedAccountId,
                             slots: {
+                              'row-details': renderDetails,
                               'header-select': () => (
-                                <input
-                                  {...ui.dom({
-                                    'data-s-ad6b8b950': '',
-                                    type: 'checkbox',
-                                    className: 'views-admin-accounts-view__field',
-                                    checked: $.allVisibleSelected,
-                                    onClick: ui.event(['stop'], () => {}),
-                                    onNativeChange: ($event: any) => {
-                                      $.toggleSelectAllVisible($event)
-                                    },
-                                  })}
-                                />
+                                <div className="flex justify-end">
+                                  <LiquidCheckboxField type="checkbox" checked={$.allVisibleSelected}
+                                    aria-label={$.t('common.selectAll')}
+                                    onClick={ui.event(['stop'], () => {})} onNativeChange={$.toggleSelectAllVisible} />
+                                </div>
                               ),
-                              'cell-select': ({ row }: any) => (
-                                <input
-                                  {...ui.dom({
-                                    'data-s-ad6b8b950': '',
-                                    type: 'checkbox',
-                                    checked: $.isSelected(row.id),
-                                    onNativeChange: () => {
-                                      $.toggleSel(row.id)
-                                    },
-                                    className: 'views-admin-accounts-view__field-2',
-                                  })}
-                                />
+                              'cell-select': ({ row }: { row: Account }) => (
+                                <div className="flex items-center gap-2">
+                                  <LiquidButton type="button" variant="ghost" size="sm" className="size-7 p-0"
+                                    aria-expanded={$.expandedAccountId === row.id}
+                                    aria-controls={$.expandedAccountId === row.id ? `account-details-${row.id}` : undefined}
+                                    aria-label={$.t($.expandedAccountId === row.id ? 'common.collapse' : 'common.expand') + ' ' + row.name}
+                                    onClick={() => $.toggleDetails(row.id)}>
+                                    <Icon name={$.expandedAccountId === row.id ? 'chevronDown' : 'chevronRight'} size="xs" />
+                                  </LiquidButton>
+                                  <LiquidCheckboxField type="checkbox" checked={$.isSelected(row.id)}
+                                    aria-label={row.name} onNativeChange={() => $.toggleSel(row.id)} />
+                                </div>
                               ),
                               'cell-id': ({ value }: any) => (
                                 <span data-s-ad6b8b950="" className="views-admin-accounts-view__text-10">
@@ -2839,76 +2164,21 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
                                   {ui.text(value)}
                                 </span>
                               ),
-                              'cell-name': ({ row, value }: any) => (
-                                <div data-s-ad6b8b950="" className="views-admin-accounts-view__panel-15">
-                                  {$.accountHomepageUrl(row) ? (
-                                    <HelpTooltip
-                                      {...ui.props({
-                                        'data-s-ad6b8b950': '',
-                                        content: $.accountHomepageUrl(row),
-                                        widthClass: 'views-admin-accounts-view__state',
-                                        className: 'views-admin-accounts-view__help-tooltip',
-                                        slots: {
-                                          trigger: () => (
-                                            <a
-                                              {...ui.dom({
-                                                'data-s-ad6b8b950': '',
-                                                href: $.accountHomepageUrl(row),
-                                                target: '_blank',
-                                                rel: 'noopener noreferrer',
-                                                className: 'views-admin-accounts-view__link',
-                                              })}
-                                            >
-                                              {ui.text(value)}
-                                            </a>
-                                          ),
-                                        },
-                                      })}
-                                    />
-                                  ) : (
-                                    <span data-s-ad6b8b950="" className="views-admin-accounts-view__text-11">
-                                      {ui.text(value)}
-                                    </span>
-                                  )}
-                                  {row.credentials_status?.has_login_username ||
-                                  row.credentials_status?.has_login_password ||
-                                  row.credentials_status?.has_login_totp_secret ? (
-                                    <button
-                                      {...ui.dom({
-                                        'data-s-ad6b8b950': '',
-                                        type: 'button',
-                                        className: 'btn btn-secondary btn-sm',
-                                        title: $.t('admin.accounts.loginInfo.view'),
-                                        'aria-label': $.t('admin.accounts.loginInfo.view'),
-                                        onClick: ui.event(['stop'], () => {
-                                          $.loginInfoAccount = row
-                                        }),
-                                      })}
-                                    >
-                                      {
-                                        <Icon
-                                          {...ui.props({ 'data-s-ad6b8b950': '', name: 'key', size: 'sm' })}
-                                        />
-                                      }
-                                    </button>
-                                  ) : null}
-                                  {$.accountDisplayEmail(row) ? (
-                                    <span
-                                      {...ui.dom({
-                                        'data-s-ad6b8b950': '',
-                                        className: 'views-admin-accounts-view__text-12',
-                                        title:
-                                          $.accountDisplayEmail(row) +
-                                          (row.parent_chatgpt_account_id
-                                            ? ' · ' + row.parent_chatgpt_account_id
-                                            : ''),
-                                      })}
-                                    >
-                                      {ui.text($.accountDisplayEmail(row))}
-                                    </span>
-                                  ) : null}
-                                </div>
-                              ),
+                              'cell-name': ({ row }: { row: Account }) => {
+                                return (
+                                  <div className="flex items-center gap-2">
+                                    <AccountIdentity row={row} />
+                                    {row.type !== 'apikey' && (row.credentials_status?.has_login_username || row.credentials_status?.has_login_password ||
+                                      row.credentials_status?.has_login_totp_secret) && (
+                                      <LiquidButton type="button" variant="ghost" size="sm" className="size-7 p-0"
+                                        title={$.t('admin.accounts.loginInfo.view')} aria-label={$.t('admin.accounts.loginInfo.view')}
+                                        onClick={() => { $.expandedAccountId = row.id }}>
+                                        <Icon name="key" size="xs" />
+                                      </LiquidButton>
+                                    )}
+                                  </div>
+                                )
+                              },
                               'cell-notes': ({ value }: any) =>
                                 value ? (
                                   <span
@@ -2925,38 +2195,24 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
                                     {'-'}
                                   </span>
                                 ),
-                              'cell-platform': ({ row }: any) => (
-                                <div data-s-ad6b8b950="" className="account-platform-cell">
-                                  {
-                                    <PlatformTypeBadge
-                                      {...ui.props({
-                                        'data-s-ad6b8b950': '',
-                                        platform: row.platform,
-                                        type: row.type,
-                                        showType: false,
-                                      })}
-                                    />
-                                  }
-                                  {
-                                    <span
-                                      {...ui.dom({
-                                        'data-s-ad6b8b950': '',
-                                        className: [
-                                          'account-expiry',
-                                          `account-expiry--${$.getAccountExpiryState($.getAccountDisplayExpiry(row))}`,
-                                        ],
-                                      })}
-                                    >
-                                      {ui.text($.formatAccountExpiry($.getAccountDisplayExpiry(row)))}
-                                    </span>
-                                  }
-                                  {row.auto_pause_on_expired && row.expires_at ? (
-                                    <span data-s-ad6b8b950="" className="account-expiry-auto-pause">
-                                      {ui.text($.t('admin.accounts.autoPauseOnExpired'))}
-                                    </span>
-                                  ) : null}
-                                </div>
-                              ),
+                              'cell-platform': ({ row }: { row: Account }) => {
+                                const homepage = $.accountHomepageUrl(row)
+                                return (
+                                  <div className="grid justify-items-start gap-1">
+                                    <div className="flex items-center gap-1.5">
+                                      <span className="account-list__platform" title={row.platform} aria-label={row.platform}>
+                                        <PlatformIcon platform={row.platform} size="sm" />
+                                      </span>
+                                      {homepage && (
+                                        <a href={homepage} target="_blank" rel="noopener noreferrer" className="account-list__platform"
+                                          title={homepage} aria-label={homepage}>
+                                          <Icon name="link" size="xs" />
+                                        </a>
+                                      )}
+                                    </div>
+                                  </div>
+                                )
+                              },
                               'cell-type': ({ row }: any) => (
                                 <div data-s-ad6b8b950="" className="views-admin-accounts-view__panel-16">
                                   {
@@ -3007,76 +2263,23 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
                                   ) : null}
                                 </div>
                               ),
-                              'cell-subscription_tier': ({ row }: any) => (
-                                <span data-s-ad6b8b950="" className="account-subscription-tier">
-                                  {ui.text(
-                                    row.subscription_tier ||
-                                      $.t('admin.accounts.subscriptionTierUnrecognized'),
+                              'cell-expires_at': ({ row }: { row: Account }) => (
+                                <div className="flex items-center gap-1 whitespace-nowrap tabular-nums">
+                                  <AccountDeadline row={row} />
+                                  {!row.parent_account_id && (
+                                    <LiquidButton type="button" size="sm" variant="ghost" className="size-7 p-0"
+                                      title={$.t('admin.accounts.renewAction')} aria-label={$.t('admin.accounts.renewAction')}
+                                      onClick={() => { $.renewalAccount = row }}>
+                                      <Icon name="calendar" size="xs" />
+                                    </LiquidButton>
                                   )}
-                                </span>
-                              ),
-                              'cell-capacity': ({ row }: any) => (
-                                <AccountCapacityCell
-                                  {...ui.props({ 'data-s-ad6b8b950': '', account: row })}
-                                />
-                              ),
-                              'cell-model_fingerprint': ({ row }: any) => (
-                                <ModelFingerprintCell
-                                  {...ui.props({
-                                    'data-s-ad6b8b950': '',
-                                    account: row,
-                                    onOpen: $.handleFingerprint,
-                                    onUpdate: $.updateFingerprint,
-                                  })}
-                                />
-                              ),
-                              'cell-status': ({ row }: any) => (
-                                <div data-s-ad6b8b950="" className="views-admin-accounts-view__panel-18">
-                                  {
-                                    <AccountStatusIndicator
-                                      {...ui.props({
-                                        'data-s-ad6b8b950': '',
-                                        account: row,
-                                        onShowTempUnsched: $.handleShowTempUnsched,
-                                      })}
-                                    />
-                                  }
                                 </div>
                               ),
-                              'cell-schedulable': ({ row }: any) => (
-                                <button
-                                  {...ui.dom({
-                                    'data-s-ad6b8b950': '',
-                                    type: 'button',
-                                    className: [
-                                      'account-schedule-toggle',
-                                      {
-                                        'account-schedule-toggle--enabled': row.schedulable,
-                                      },
-                                    ],
-                                    disabled: $.togglingSchedulable === row.id,
-                                    'aria-pressed': row.schedulable,
-                                    'aria-busy': $.togglingSchedulable === row.id,
-                                    'aria-label': row.schedulable
-                                      ? $.t('admin.accounts.schedulableEnabled')
-                                      : $.t('admin.accounts.schedulableDisabled'),
-                                    title: row.schedulable
-                                      ? $.t('admin.accounts.schedulableEnabled')
-                                      : $.t('admin.accounts.schedulableDisabled'),
-                                    onClick: () => {
-                                      $.handleToggleSchedulable(row)
-                                    },
-                                  })}
-                                >
-                                  {
-                                    <span
-                                      data-s-ad6b8b950=""
-                                      className="account-schedule-toggle__thumb"
-                                      aria-hidden="true"
-                                    />
-                                  }
-                                </button>
+                              'cell-concurrency': AccountConcurrency,
+                              'cell-status': ({ row }: { row: Account }) => (
+                                <AccountStatusIndicator account={row} compact onShowTempUnsched={$.handleShowTempUnsched} />
                               ),
+                              'cell-schedulable': ({ row }: { row: Account }) => scheduleSwitch(row),
                               'cell-today_stats': ({ row }: any) => (
                                 <AccountTodayStatsCell
                                   {...ui.props({
@@ -3087,45 +2290,14 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
                                   })}
                                 />
                               ),
-                              'cell-groups': ({ row }: any) => (
-                                <AccountGroupsCell
-                                  {...ui.props({ 'data-s-ad6b8b950': '', groups: row.groups, maxDisplay: 4 })}
-                                />
+                              'cell-groups': ({ row }: { row: Account }) => (
+                                row.groups?.length ? (
+                                  <div className="flex max-w-24 flex-wrap items-center gap-1">
+                                    {row.groups.map(group => <GroupSwatch key={group.id} group={group} />)}
+                                  </div>
+                                ) : '—'
                               ),
-                              'header-usage': ({ column }: any) => (
-                                <div data-s-ad6b8b950="" className="views-admin-accounts-view__panel-19">
-                                  {<span data-s-ad6b8b950="">{ui.text(column.label)}</span>}
-                                  {
-                                    <HelpTooltip
-                                      {...ui.props({
-                                        'data-s-ad6b8b950': '',
-                                        content: $.t('admin.accounts.usageWindowsHint'),
-                                        widthClass: 'w-72',
-                                      })}
-                                    />
-                                  }
-                                </div>
-                              ),
-                              'cell-usage': ({ row }: any) => (
-                                <AccountUsageCell
-                                  {...ui.props({
-                                    'data-s-ad6b8b950': '',
-                                    account: row,
-                                    todayStats: $.todayStatsByAccountId[String(row.id)] ?? null,
-                                    todayStatsLoading: $.todayStatsLoading,
-                                    manualRefreshToken: $.usageManualRefreshToken,
-                                    batchedUsage: $.usageBatchByAccountId[String(row.id)] ?? null,
-                                    batchedUsageError: $.usageBatchErrorByAccountId[String(row.id)] ?? null,
-                                    batchedUsageLoading:
-                                      $.usageBatchLoadingByAccountId[String(row.id)] === true,
-                                    requestBatchedUsage: $.isDesktopViewport ? $.queueBatchedUsage : null,
-                                    onAccountUpdated: $.handleAccountUpdated,
-                                    onUsageLoaded: ($event: any) => {
-                                      $.handleAccountUsageLoaded(row.id, $event)
-                                    },
-                                  })}
-                                />
-                              ),
+                              'cell-usage': ({ row }: { row: Account }) => renderUsage(row),
                               'cell-proxy': ({ row }: any) => (
                                 <div data-s-ad6b8b950="" className="views-admin-accounts-view__panel-20">
                                   {row.proxy ? (
@@ -3164,16 +2336,15 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
                                           {ui.text($.formatDateTime(row.proxy.expires_at))}
                                         </span>
                                       }
-                                      {
-                                        <span
-                                          {...ui.dom({
-                                            'data-s-ad6b8b950': '',
-                                            className: $.proxyExpiryBadge(row.proxy),
-                                          })}
-                                        >
+                                      {$.proxyExpiryBadge(row.proxy) ? (
+                                        <LiquidBadge size="sm" variant={$.proxyExpiryBadge(row.proxy)!}>
+                                          {ui.text($.proxyExpiryText(row.proxy))}
+                                        </LiquidBadge>
+                                      ) : (
+                                        <span data-s-ad6b8b950="" className="status-text--neutral">
                                           {ui.text($.proxyExpiryText(row.proxy))}
                                         </span>
-                                      }
+                                      )}
                                     </div>
                                   ) : null}
                                   {row.proxy_fallback_origin_id ? (
@@ -3217,23 +2388,6 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
                                       {'x'}
                                     </span>
                                   }
-                                  {row.extra?.upstream_billing_rate_sync_enabled === true ? (
-                                    <span
-                                      {...ui.dom({
-                                        'data-s-ad6b8b950': '',
-                                        className: 'views-admin-accounts-view__text-21',
-                                        'aria-label': $.t('admin.accounts.upstreamBilling.syncedRateTooltip'),
-                                        title: $.t('admin.accounts.upstreamBilling.syncedRateTooltip'),
-                                        'data-testid': 'account-rate-sync-indicator',
-                                      })}
-                                    >
-                                      {
-                                        <Icon
-                                          {...ui.props({ 'data-s-ad6b8b950': '', name: 'sync', size: 'xs' })}
-                                        />
-                                      }
-                                    </span>
-                                  ) : null}
                                 </span>
                               ),
                               'header-upstream_billing_rate': ({ column }: any) => (
@@ -3264,7 +2418,6 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
                                   {...ui.props({
                                     'data-s-ad6b8b950': '',
                                     account: row,
-                                    globalProbeEnabled: $.upstreamBillingProbeGloballyEnabled,
                                     now: $.upstreamBillingNow,
                                     probing: $.probingUpstreamBilling.has(row.id),
                                     onProbe: () => {
@@ -3354,144 +2507,29 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
                                     {'-'}
                                   </span>
                                 ),
-                              'cell-last_used_at': ({ value }: any) => (
-                                <span data-s-ad6b8b950="" className="views-admin-accounts-view__text-25">
-                                  {ui.text($.formatRelativeTime(value))}
-                                </span>
-                              ),
+                              'cell-last_used_at': AccountLastUsed,
                               'cell-created_at': ({ value }: any) => (
                                 <span data-s-ad6b8b950="" className="views-admin-accounts-view__text-25">
                                   {ui.text($.formatDateTime(value))}
                                 </span>
                               ),
-                              'cell-actions': ({ row }: any) => (
-                                <div data-s-ad6b8b950="" className="views-admin-accounts-view__panel-23">
-                                  {
-                                    <LiquidButton
-                                      {...ui.props({
-                                        'data-s-ad6b8b950': '',
-                                        variant: 'ghost',
-                                        onClick: () => {
-                                          $.handleEdit(row)
-                                        },
-                                        className: 'views-admin-accounts-view__action-7',
-                                      })}
-                                    >
-                                      {
-                                        <svg
-                                          {...ui.dom({
-                                            'data-s-ad6b8b950': '',
-                                            className: 'views-admin-accounts-view__icon-5',
-                                            fill: 'none',
-                                            stroke: 'currentColor',
-                                            viewBox: '0 0 24 24',
-                                            strokeWidth: '1.5',
-                                          })}
-                                        >
-                                          {
-                                            <path
-                                              data-s-ad6b8b950=""
-                                              strokeLinecap="round"
-                                              strokeLinejoin="round"
-                                              d="M16.862 4.487l1.687-1.688a1.875 1.875 0 112.652 2.652L10.582 16.07a4.5 4.5 0 01-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 011.13-1.897l8.932-8.931zm0 0L19.5 7.125M18 14v4.75A2.25 2.25 0 0115.75 21H5.25A2.25 2.25 0 013 18.75V8.25A2.25 2.25 0 015.25 6H10"
-                                            />
-                                          }
-                                        </svg>
-                                      }
-                                      {
-                                        <span
-                                          data-s-ad6b8b950=""
-                                          className="views-admin-accounts-view__text-28"
-                                        >
-                                          {ui.text($.t('common.edit'))}
-                                        </span>
-                                      }
+                              'cell-actions': ({ row }: { row: Account }) => (
+                                <div className="flex items-center gap-0.5">
+                                  <LiquidButton type="button" variant="ghost" size="sm" className="size-8 p-0 text-primary"
+                                    title={$.t('common.edit')} aria-label={$.t('common.edit')} onClick={() => $.handleEdit(row)}>
+                                    <Icon name="edit" size="sm" />
+                                  </LiquidButton>
+                                  <LiquidButton type="button" variant="ghost" size="sm" className="size-8 p-0 text-destructive"
+                                    title={$.t('admin.accounts.archiveAccount')} aria-label={$.t('admin.accounts.archiveAccount')}
+                                    onClick={() => $.handleArchive(row)}>
+                                    <Icon name="inbox" size="sm" />
+                                  </LiquidButton>
+                                  {hasAccountActions(row) && (
+                                    <LiquidButton type="button" variant="ghost" size="icon-sm"
+                                      title={$.t('common.more')} aria-label={$.t('common.more')} onClick={event => $.openMenu(row, event)}>
+                                      <Icon name="more" size="sm" />
                                     </LiquidButton>
-                                  }
-                                  {
-                                    <LiquidButton
-                                      {...ui.props({
-                                        'data-s-ad6b8b950': '',
-                                        variant: 'ghost',
-                                        onClick: () => {
-                                          $.handleDelete(row)
-                                        },
-                                        className: 'views-admin-accounts-view__action-8',
-                                      })}
-                                    >
-                                      {
-                                        <svg
-                                          {...ui.dom({
-                                            'data-s-ad6b8b950': '',
-                                            className: 'views-admin-accounts-view__icon-5',
-                                            fill: 'none',
-                                            stroke: 'currentColor',
-                                            viewBox: '0 0 24 24',
-                                            strokeWidth: '1.5',
-                                          })}
-                                        >
-                                          {
-                                            <path
-                                              data-s-ad6b8b950=""
-                                              strokeLinecap="round"
-                                              strokeLinejoin="round"
-                                              d="M14.74 9l-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 01-2.244 2.077H8.084a2.25 2.25 0 01-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 00-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 013.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 00-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 00-7.5 0"
-                                            />
-                                          }
-                                        </svg>
-                                      }
-                                      {
-                                        <span
-                                          data-s-ad6b8b950=""
-                                          className="views-admin-accounts-view__text-28"
-                                        >
-                                          {ui.text($.t('common.delete'))}
-                                        </span>
-                                      }
-                                    </LiquidButton>
-                                  }
-                                  {
-                                    <LiquidButton
-                                      {...ui.props({
-                                        'data-s-ad6b8b950': '',
-                                        variant: 'ghost',
-                                        onClick: ($event: any) => {
-                                          $.openMenu(row, $event)
-                                        },
-                                        className: 'views-admin-accounts-view__action-9',
-                                      })}
-                                    >
-                                      {
-                                        <svg
-                                          {...ui.dom({
-                                            'data-s-ad6b8b950': '',
-                                            className: 'views-admin-accounts-view__icon-5',
-                                            fill: 'none',
-                                            viewBox: '0 0 24 24',
-                                            stroke: 'currentColor',
-                                            strokeWidth: '1.5',
-                                          })}
-                                        >
-                                          {
-                                            <path
-                                              data-s-ad6b8b950=""
-                                              strokeLinecap="round"
-                                              strokeLinejoin="round"
-                                              d="M6.75 12a.75.75 0 11-1.5 0 .75.75 0 011.5 0zM12.75 12a.75.75 0 11-1.5 0 .75.75 0 011.5 0zM18.75 12a.75.75 0 11-1.5 0 .75.75 0 011.5 0z"
-                                            />
-                                          }
-                                        </svg>
-                                      }
-                                      {
-                                        <span
-                                          data-s-ad6b8b950=""
-                                          className="views-admin-accounts-view__text-28"
-                                        >
-                                          {ui.text($.t('common.more'))}
-                                        </span>
-                                      }
-                                    </LiquidButton>
-                                  }
+                                  )}
                                 </div>
                               ),
                             },
@@ -3519,6 +2557,14 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
           })}
         />
       }
+      {$.renewalAccount && (
+        <SubscriptionRenewalDialog
+          account={$.renewalAccount}
+          onUpdated={$.handleAccountUpdated}
+          onConflict={$.reload}
+          onClose={() => { $.renewalAccount = null }}
+        />
+      )}
       {
         <CreateAccountModal
           {...ui.props({
@@ -3549,26 +2595,6 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
         />
       }
       {
-        <BaseDialog
-          {...ui.props({
-            'data-s-ad6b8b950': '',
-            show: !!$.loginInfoAccount,
-            title: $.loginInfoAccount?.name || $.t('admin.accounts.loginInfo.title'),
-            width: 'normal',
-            onClose: () => {
-              $.loginInfoAccount = null
-            },
-          })}
-        >
-          {$.loginInfoAccount ? (
-            <AccountLoginFields
-              key={$.loginInfoAccount.id}
-              {...ui.props({ 'data-s-ad6b8b950': '', account: $.loginInfoAccount, readOnly: true })}
-            />
-          ) : null}
-        </BaseDialog>
-      }
-      {
         <ReAuthAccountModal
           {...ui.props({
             'data-s-ad6b8b950': '',
@@ -3576,62 +2602,6 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
             account: $.reAuthAcc,
             onClose: $.closeReAuthModal,
             onReauthorized: $.handleAccountUpdated,
-          })}
-        />
-      }
-      {
-        <AccountTestModal
-          {...ui.props({
-            'data-s-ad6b8b950': '',
-            show: $.showTest,
-            account: $.testingAcc,
-            onClose: $.closeTestModal,
-          })}
-        />
-      }
-      {$.bulkFingerprintTargets.length ? (
-        <BulkFingerprintModal
-          {...ui.props({
-            'data-s-ad6b8b950': '',
-            targets: $.bulkFingerprintTargets,
-            onClose: () => {
-              $.bulkFingerprintTargets = []
-            },
-            onSaved: $.removeSelectedAccounts,
-          })}
-        />
-      ) : null}
-      {
-        <ModelFingerprintModal
-          {...ui.props({
-            'data-s-ad6b8b950': '',
-            show: !!$.fingerprintAcc,
-            account: $.fingerprintAcc,
-            onClose: () => {
-              $.fingerprintAcc = null
-            },
-            onUpdate: $.updateFingerprint,
-          })}
-        />
-      }
-      {
-        <AccountStatsModal
-          {...ui.props({
-            'data-s-ad6b8b950': '',
-            show: $.showStats,
-            account: $.statsAcc,
-            onClose: $.closeStatsModal,
-          })}
-        />
-      }
-      {
-        <ScheduledTestsPanel
-          {...ui.props({
-            'data-s-ad6b8b950': '',
-            show: $.showSchedulePanel,
-            accountId: $.scheduleAcc?.id ?? null,
-            modelOptions: $.scheduleModelOptions,
-            onClose: $.closeSchedulePanel,
           })}
         />
       }
@@ -3645,17 +2615,14 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
             onClose: () => {
               $.menu.show = false
             },
-            onTest: $.handleTest,
-            onFingerprint: $.handleFingerprint,
-            onStats: $.handleViewStats,
-            onSchedule: $.handleSchedule,
-            onDuplicate: $.handleDuplicateAccount,
+            onQueryUsage: $.queryUsage,
+            queryingUsage: !!$.menu.acc && $.queryingUsage.has($.menu.acc.id),
+            onAccountUpdated: $.handleAccountUpdated,
             onReauth: $.handleReAuth,
             onRefreshToken: $.handleRefresh,
             onRecoverState: $.handleRecoverState,
             onResetQuota: $.handleResetQuota,
             onSetPrivacy: $.handleSetPrivacy,
-            onCreateSparkShadow: $.handleCreateSparkShadow,
           })}
         />
       }
@@ -3722,33 +2689,17 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
         <ConfirmDialog
           {...ui.props({
             'data-s-ad6b8b950': '',
-            show: $.showDeleteDialog,
-            title: $.t('admin.accounts.deleteAccount'),
-            message: $.t('admin.accounts.deleteConfirm', {
-              name: $.deletingAcc?.name,
+            show: $.showArchiveDialog,
+            title: $.t('admin.accounts.archiveAccount'),
+            message: $.t('admin.accounts.archiveConfirm', {
+              name: $.archivingAcc?.name,
             }),
-            confirmText: $.t('common.delete'),
+            confirmText: $.t('admin.accounts.archive'),
             cancelText: $.t('common.cancel'),
-            danger: true,
-            onConfirm: $.confirmDelete,
+            danger: false,
+            onConfirm: $.confirmArchive,
             onCancel: () => {
-              $.showDeleteDialog = false
-            },
-          })}
-        />
-      }
-      {
-        <ConfirmDialog
-          {...ui.props({
-            'data-s-ad6b8b950': '',
-            show: $.showCreateShadowDialog,
-            title: $.t('admin.accounts.createSparkShadow'),
-            message: $.t('admin.accounts.createSparkShadowConfirm', {
-              name: $.creatingShadowAcc?.name,
-            }),
-            onConfirm: $.confirmCreateSparkShadow,
-            onCancel: () => {
-              $.showCreateShadowDialog = false
+              $.showArchiveDialog = false
             },
           })}
         />
@@ -3771,8 +2722,8 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
           {
             <label data-s-ad6b8b950="" className="views-admin-accounts-view__label">
               {
-                <input
-                  {...ui.dom(
+                <LiquidCheckboxField
+                  {...ui.props(
                     {
                       'data-s-ad6b8b950': '',
                       type: 'checkbox',
@@ -3795,28 +2746,6 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
             </label>
           }
         </ConfirmDialog>
-      }
-      {
-        <ErrorPassthroughRulesModal
-          {...ui.props({
-            'data-s-ad6b8b950': '',
-            show: $.showErrorPassthrough,
-            onClose: () => {
-              $.showErrorPassthrough = false
-            },
-          })}
-        />
-      }
-      {
-        <TLSFingerprintProfilesModal
-          {...ui.props({
-            'data-s-ad6b8b950': '',
-            show: $.showTLSFingerprintProfiles,
-            onClose: () => {
-              $.showTLSFingerprintProfiles = false
-            },
-          })}
-        />
       }
       {
         <TotpStepUpDialog

@@ -1,4 +1,4 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidInput } from '@/components/liquid'
 import LoadingButtonContent from '@/components/common/LoadingButtonContent'
 import { ref, reactive, computed } from '@/ui/state'
 import { useI18n } from '@/i18n'
@@ -104,11 +104,6 @@ export default ui.view('SetupWizardView', [], [], [], (_ctx) => {
                   {ui.text($.t('setup.title'))}
                 </h1>
               }
-              {
-                <p data-s-0d0853aac="" className="views-setup-setup-wizard-view__description">
-                  {ui.text($.t('setup.description'))}
-                </p>
-              }
             </div>
           }
           {
@@ -213,7 +208,7 @@ export default ui.view('SetupWizardView', [], [], [], (_ctx) => {
                         </label>
                       }
                       {
-                        <input
+                        <LiquidInput
                           {...ui.dom(
                             {
                               'data-s-0d0853aac': '',
@@ -244,7 +239,7 @@ export default ui.view('SetupWizardView', [], [], [], (_ctx) => {
                         </label>
                       }
                       {
-                        <input
+                        <LiquidInput passwordToggle={false}
                           {...ui.dom(
                             {
                               'data-s-0d0853aac': '',
@@ -275,7 +270,7 @@ export default ui.view('SetupWizardView', [], [], [], (_ctx) => {
                         </label>
                       }
                       {
-                        <input
+                        <LiquidInput passwordToggle={false}
                           {...ui.dom(
                             {
                               'data-s-0d0853aac': '',
@@ -420,7 +415,7 @@ export default ui.view('SetupWizardView', [], [], [], (_ctx) => {
                         onClick: () => {
                           $.currentStep--
                         },
-                        className: 'btn btn-secondary',
+                        className: '',
                       })}
                     >
                       {
@@ -445,7 +440,7 @@ export default ui.view('SetupWizardView', [], [], [], (_ctx) => {
                         'data-s-0d0853aac': '',
                         onClick: $.nextStep,
                         disabled: !$.canProceed,
-                        className: 'btn btn-primary',
+                        className: '',
                       })}
                     >
                       {ui.text($.t('common.next'))}{' '}
@@ -468,7 +463,7 @@ export default ui.view('SetupWizardView', [], [], [], (_ctx) => {
                         'aria-busy': $.installing,
                         onClick: $.performInstall,
                         disabled: $.installing,
-                        className: 'btn btn-primary',
+                        className: '',
                       })}
                     >
                       {

@@ -1,6 +1,7 @@
 //! Personal-key HTTP authentication is separate from panel JWT authentication.
 mod abuse;
 mod admission;
+mod api;
 mod auth_health;
 mod billing_keys;
 mod claude_client;
@@ -19,6 +20,7 @@ mod key_billing;
 mod live;
 mod messages;
 mod model_list;
+mod openai;
 mod openai_session;
 mod platform_quota;
 mod profit;
@@ -46,7 +48,6 @@ use axum::{
     extract::{Request, State},
     http::{HeaderMap, StatusCode, header},
     response::{IntoResponse, Response},
-    routing::{get, post},
 };
 use serde_json::{Value, json};
 use std::net::IpAddr;
@@ -54,16 +55,13 @@ use std::net::IpAddr;
 #[derive(Clone)]
 struct Gateway {
     realtime: std::sync::Arc<realtime::Metrics>,
-    live_origins: live::Origins,
+    openai: std::sync::Arc<openai::Provider>,
     store: Store,
     failures: abuse::Failures,
     lookups: std::sync::Arc<auth_health::Lookups>,
-    manifests: model_list::ManifestCache,
     zone: chrono_tz::Tz,
     image_limiter: images::Limiter,
     image_tasks: std::sync::Arc<images::tasks::Queue>,
-    dispatch: count::Dispatch,
-    ws: responses_ws::Pool,
 }
 impl axum::extract::FromRef<Gateway> for Store {
     fn from_ref(gateway: &Gateway) -> Self {
@@ -88,83 +86,19 @@ pub(crate) fn router(
         concurrency <= tokio::sync::Semaphore::MAX_PERMITS,
         "api_key_auth_cache.lookup_concurrency exceeds service capacity"
     );
-    let mut routes = Router::new();
-    for path in [
-        "/v1/responses",
-        "/responses",
-        "/backend-api/codex/responses",
-    ] {
-        let mut method = post(responses_ws::http::ingress);
-        if openai_ws.enabled() {
-            method = method.get(responses_ws::ingress);
-        }
-        routes = routes
-            .route(path, method)
-            .route(&format!("{path}/"), post(responses_ws::http::ingress))
-            .route(
-                &format!("{path}/{{*suffix}}"),
-                post(responses_ws::http::ingress),
-            );
-    }
-    for path in [
-        "/v1/images/generations",
-        "/v1/images/edits",
-        "/images/generations",
-        "/images/edits",
-    ] {
-        routes = routes.route(path, post(images::ingress));
-    }
-    if paid {
-        routes = routes.route("/v1/messages", post(count::messages));
-    }
+    let routes = api::routes(paid, openai_ws.enabled());
     let gateway = std::sync::Arc::new(Gateway {
         realtime: Default::default(),
-        live_origins: live::Origins::new(&store.8.mcp_origins),
+        openai: std::sync::Arc::new(openai::Provider::new(&store, origin, reserve, openai_ws)?),
         image_tasks: Default::default(),
         image_limiter: images::Limiter::new(&store.8.image_concurrency),
-        ws: responses_ws::Pool::new(openai_ws, store.8.openai_ws.max_total_conns),
         store,
         failures: abuse::Failures::new(auth.invalid_abuse),
         lookups: std::sync::Arc::new(auth_health::Lookups::new(concurrency)),
-        manifests: Default::default(),
         zone,
-        dispatch: count::Dispatch::new(origin, reserve)?,
     });
     images::tasks::start(&gateway);
-    let routes = images::tasks::routes(routes);
     Ok(routes
-        .route(
-            "/api/v1/admin/ops/auth-cache-invalidation/health",
-            get(auth_health::read),
-        )
-        .route(key_billing::PATH, get(key_billing::read))
-        .route(key_billing::LEGACY, get(key_billing::read))
-        .route("/web_search", post(responses_ws::http::ingress))
-        .route("/v1/web_search", post(responses_ws::http::ingress))
-        .route("/alpha/search", post(responses_ws::http::ingress))
-        .route("/v1/alpha/search", post(responses_ws::http::ingress))
-        .route(
-            "/backend-api/codex/alpha/search",
-            post(responses_ws::http::ingress),
-        )
-        .route(live::CREATE, post(live::create))
-        .route(live::DIRECT_CREATE, post(live::create))
-        .route(live::control::CONTROL, get(live::control::handle))
-        .route(live::control::DIRECT_CONTROL, get(live::control::handle))
-        .route("/v1/embeddings", post(responses_ws::http::ingress))
-        .route("/embeddings", post(responses_ws::http::ingress))
-        .route("/v1/chat/completions", post(responses_ws::http::ingress))
-        .route("/chat/completions", post(responses_ws::http::ingress))
-        .route("/models", get(model_list::handle))
-        .route("/v1/models", get(model_list::handle))
-        .route("/backend-api/codex/models", get(model_list::handle))
-        .route(
-            "/api/v1/admin/dashboard/realtime",
-            get(responses_ws::dashboard),
-        )
-        .route("/v1/messages/count_tokens", post(count::handle))
-        .route("/messages/count_tokens", post(count::handle))
-        .route("/v1/usage", get(read))
         .layer(axum::Extension(gateway.clone()))
         .with_state((*gateway).clone()))
 }
@@ -212,11 +146,6 @@ impl Error {
         match self.1 {
             "gateway_queue_full" | "gateway_concurrency_limit" => {
                 json!({"type":"error","error":{"type":"rate_limit_error","code":self.1,"message":self.2}})
-            }
-            "prompt_guard_blocked"
-            | "prompt_guard_unavailable"
-            | "prompt_guard_invalid_response" => {
-                json!({"type":"error","error":{"type":if self.0==403 {"permission_error"}else{"api_error"},"code":self.1,"message":self.2}})
             }
             "upstream_http2_stream_error"
             | "upstream_stream_read_error"

@@ -36,8 +36,6 @@ export default ui.view('HomeView', [], [], [], (_ctx) => {
   const homeContent = computed(() => appStore.cachedPublicSettings?.home_content || '')
   const hasHomeContent = computed(() => homeContent.value.trim().length > 0)
   const compactHomeEnabled = computed(() => appStore.cachedPublicSettings?.compact_home_enabled === true)
-  // 模型广场为 opt-in 功能:仅在设置明确开启时展示入口
-  const showModelPlaza = computed(() => appStore.cachedPublicSettings?.model_plaza_enabled === true)
 
   // Check if homeContent is a URL (for iframe display)
   const isHomeContentUrl = computed(() => {
@@ -100,7 +98,6 @@ export default ui.view('HomeView', [], [], [], (_ctx) => {
     siteName,
     docUrl,
     t,
-    showModelPlaza,
     isDark,
     toggleTheme,
     isAuthenticated,
@@ -169,18 +166,6 @@ export default ui.view('HomeView', [], [], [], (_ctx) => {
                       >
                         {<Icon {...ui.props({ 'data-s-99762d844': '', name: 'book', size: 'md' })} />}
                       </a>
-                    ) : null}
-                    {$.showModelPlaza ? (
-                      <RouterLink
-                        {...ui.props({
-                          'data-s-99762d844': '',
-                          to: '/model-plaza',
-                          className: 'views-home-view__link views-home-view__plaza-button',
-                        })}
-                      >
-                        {<Icon {...ui.props({ 'data-s-99762d844': '', name: 'sparkles', size: 'md' })} />}
-                        {<span data-s-99762d844="">{ui.text($.t('nav.modelPlaza'))}</span>}
-                      </RouterLink>
                     ) : null}
                     {
                       <LiquidButton
@@ -312,18 +297,6 @@ export default ui.view('HomeView', [], [], [], (_ctx) => {
                         {<Icon {...ui.props({ 'data-s-99762d844': '', name: 'book', size: 'md' })} />}
                       </a>
                     ) : null}
-                    {$.showModelPlaza ? (
-                      <RouterLink
-                        {...ui.props({
-                          'data-s-99762d844': '',
-                          to: '/model-plaza',
-                          className: 'views-home-view__link-2 views-home-view__plaza-button',
-                        })}
-                      >
-                        {<Icon {...ui.props({ 'data-s-99762d844': '', name: 'sparkles', size: 'md' })} />}
-                        {<span data-s-99762d844="">{ui.text($.t('nav.modelPlaza'))}</span>}
-                      </RouterLink>
-                    ) : null}
                     {
                       <LiquidButton
                         {...ui.props({
@@ -423,7 +396,7 @@ export default ui.view('HomeView', [], [], [], (_ctx) => {
                                 {...ui.props({
                                   'data-s-99762d844': '',
                                   to: $.isAuthenticated ? $.dashboardPath : '/login',
-                                  className: 'views-home-view__router-link-5 btn btn-primary',
+                                  className: buttonVariants({ variant: 'default', className: 'views-home-view__router-link-5' }),
                                 })}
                               >
                                 {ui.text(
@@ -553,7 +526,7 @@ export default ui.view('HomeView', [], [], [], (_ctx) => {
                         }
                         {
                           <span data-s-99762d844="" className="views-home-view__text-5">
-                            {ui.text($.t('home.tags.subscriptionToApi'))}
+                            {ui.text($.t('home.tags.payAsYouGo'))}
                           </span>
                         }
                       </div>

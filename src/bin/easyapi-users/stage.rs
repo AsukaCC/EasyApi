@@ -77,7 +77,7 @@ pub struct Stage {
     pub(super) account_import_replay_audit: Option<super::account_import_replays::Audit>,
     pub(super) admin_balance_replay_audit: Option<super::balance_replays::Audit>,
     pub(super) voice_charge_audit: Option<super::voice_charges::Audit>,
-    pub(super) prompt_cache_audit: Option<super::prompt_cache::CacheAudit>,
+    pub(super) moderation_cache_audit: Option<super::prompt_cache::CacheAudit>,
     pub(super) web_search_audit: Option<serde_json::Value>,
     pub(super) security_settings_audit: Option<serde_json::Value>,
     pub(super) setting_rows_audit:
@@ -148,7 +148,7 @@ impl Stage {
         Ok(Self {
             codex_version_synced_at: None,
             claude_version_synced_at: None,
-            prompt_cache_audit: None,
+            moderation_cache_audit: None,
             antigravity_internal_errors: None,
             openai_selections: None,
             anthropic_capacity: None,

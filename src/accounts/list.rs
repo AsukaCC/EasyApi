@@ -29,6 +29,8 @@ pub(super) struct Filters {
     privacy_mode: String,
     #[serde(skip)]
     privacy_ids: Option<String>,
+    #[serde(skip)]
+    quota_blocked: Option<String>,
     subscription_tier: String,
     expiry_status: String,
     sort_by: String,
@@ -40,12 +42,43 @@ pub(super) struct Filters {
 }
 
 impl Filters {
+    fn push_schedulable(&self, query: &mut QueryBuilder<'_, Sqlite>) {
+        if let Some(ids) = &self.quota_blocked {
+            query.push("(d.schedulable AND a.id NOT IN (SELECT value FROM json_each(")
+                .push_bind(ids.clone())
+                .push(")))");
+        } else {
+            query.push("d.schedulable");
+        }
+    }
+
     pub(super) async fn resolve_privacy(
         &mut self,
         db: &mut sqlx::SqliteConnection,
         keys: &Keys,
         now: i64,
     ) -> Result<()> {
+        // Resolve encrypted limits only when they affect filtering or ordering before pagination.
+        if matches!(self.status.as_str(), "active" | "unschedulable")
+            || self.sort_by.trim().eq_ignore_ascii_case("schedulable")
+        {
+            let instant = chrono::DateTime::from_timestamp(now, 0).ok_or(Error::Storage)?;
+            let mut blocked = Vec::new();
+            let mut rows = sqlx::query_as::<_, (String, Vec<u8>)>(
+                "SELECT a.id,d.envelope FROM managed_upstream_accounts a
+                 JOIN upstream_account_data d ON d.account_id=a.id
+                 WHERE a.deleted_at IS NULL AND a.account_type='apikey' AND d.schedulable=1",
+            ).fetch(&mut *db);
+            while let Some((id, envelope)) = rows.try_next().await? {
+                let fields = crypto::open(keys, &id, &envelope)?;
+                if super::quota::eligibility(fields.extra.as_ref(), instant).is_none() {
+                    blocked.push(id);
+                }
+            }
+            if !blocked.is_empty() {
+                self.quota_blocked = Some(json!(blocked).to_string());
+            }
+        }
         if self.privacy_mode.is_empty() {
             return Ok(());
         }
@@ -129,8 +162,9 @@ impl Filters {
                     } else {
                         q.push(" AND coalesce(d.rate_limit_reset_at,0)<=")
                             .push_bind(now)
-                            .push(" AND d.schedulable=")
-                            .push_bind(status == "active");
+                            .push(" AND ");
+                        self.push_schedulable(&mut q);
+                        q.push("=").push_bind(status == "active");
                     }
                 }
             }
@@ -304,15 +338,6 @@ impl Record {
                 "upstream_billing_rate_sync_enabled",
             ],
         );
-        if let Some(mode) = fields
-            .extra
-            .as_ref()
-            .and_then(|e| e.get("request_integrity_mode"))
-            .and_then(Value::as_str)
-            .filter(|m| matches!(*m, "off" | "observe" | "enforce"))
-        {
-            extra.insert("request_integrity_mode".into(), mode.into());
-        }
         if matches!(
             self.account_type.as_str(),
             "apikey" | "oauth" | "setup-token"
@@ -366,6 +391,12 @@ impl Record {
             }
             extra.insert("model_rate_limits".to_owned(), visible.into());
         }
+        if let Some(snapshot) = fields.extra.as_ref()
+            .and_then(|values| values.get("model_fingerprint"))
+            .and_then(super::fingerprint::list_snapshot)
+        {
+            extra.insert("model_fingerprint".into(), snapshot);
+        }
         let mut proxy: Option<Value> = self
             .proxy
             .as_deref()
@@ -384,7 +415,6 @@ impl Record {
             .map(|us| chrono::DateTime::from_timestamp_micros(us).ok_or(Error::Storage))
             .transpose()?;
         let mut v = json!({"id":self.id,"name":self.name,"notes":fields.notes,"platform":self.platform,"type":self.account_type,"credentials":credentials,"extra":extra,"proxy_id":self.proxy_id,"proxy":proxy,"priority":self.priority,"concurrency":self.concurrency,"rate_multiplier":crate::groups::account_rate_number(self.rate_units),"auto_pause_on_expired":self.auto_pause,"expires_at":self.expires_at,"status":self.status,"schedulable":self.schedulable,"created_at":self.created_at,"updated_at":self.updated_at,"last_used_at":last_used_at});
-        super::protection::project(fields.extra.as_ref(), &mut v);
         if let Some(factor) = self.load_factor {
             v["load_factor"] = factor.into();
         }
@@ -645,9 +675,13 @@ impl Filters {
         } else {
             (" ASC", " NULLS LAST")
         };
+        query.push(" ORDER BY ");
+        if field == "d.schedulable" {
+            self.push_schedulable(&mut query);
+        } else {
+            query.push(field);
+        }
         query
-            .push(" ORDER BY ")
-            .push(field)
             .push(order)
             .push(nulls)
             .push(", a.id")

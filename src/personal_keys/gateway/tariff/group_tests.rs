@@ -1034,26 +1034,16 @@ fn grok_image_input_and_cache_use_frozen_group_rates() {
 }
 
 #[test]
-fn standalone_search_freezes_one_group_price_even_with_zero_tokens() {
-    for (value, units) in [
-        ("null", 1_000_000),
-        ("-1", 1_000_000),
-        ("0", 0),
-        ("0.00500001", 500_001),
-    ] {
-        let config = format!(r#"{{"web_search_price_per_call":{value}}}"#);
-        let quote = Quote::alpha_search(Some(&config), None).ok().unwrap();
-        let retry = Quote::alpha_search(Some(r#"{"web_search_price_per_call":9}"#), Some(&quote))
-            .ok()
-            .unwrap();
-        let stored: Quote = serde_json::from_slice(&serde_json::to_vec(&retry).unwrap()).unwrap();
-        let (base, charged) = stored
-            .cost(TextTokens::default(), 200_000_000, false)
-            .ok()
-            .unwrap();
-        assert_eq!(stored.mode(), "per_request");
-        assert_eq!((base.units(), charged.units()), (units, units * 2));
-    }
+fn standalone_search_freezes_the_default_price_even_with_zero_tokens() {
+    let quote = Quote::alpha_search(None).ok().unwrap();
+    let retry = Quote::alpha_search(Some(&quote)).ok().unwrap();
+    let stored: Quote = serde_json::from_slice(&serde_json::to_vec(&retry).unwrap()).unwrap();
+    let (base, charged) = stored
+        .cost(TextTokens::default(), 200_000_000, false)
+        .ok()
+        .unwrap();
+    assert_eq!(stored.mode(), "per_request");
+    assert_eq!((base.units(), charged.units()), (1_000_000, 2_000_000));
 }
 
 #[test]

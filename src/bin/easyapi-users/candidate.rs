@@ -130,21 +130,13 @@ impl Draft {
         let config = stage.install_payment_config(&path, store).await?;
         stage.install_directory_records(&path).await?;
         stage.install_mcp_credentials(&path, store).await?;
-        stage.install_usage_guide(&path).await?;
         stage.install_dashboard_aggregation(&path).await?;
         stage.install_usage_cleanup(&path, store).await?;
         stage.install_cleanup_replays(&path, store).await?;
         stage.install_balance_replays(&path, store).await?;
         stage.install_claude_resets(&path, store).await?;
         stage.install_account_import_replays(&path).await?;
-        for entity in [
-            super::duplicate_replays::DuplicateEntity::Group,
-            super::duplicate_replays::DuplicateEntity::Account,
-        ] {
-            stage
-                .install_duplicate_replays(entity, &path, store)
-                .await?;
-        }
+        stage.install_group_duplicate_replays(&path, store).await?;
         stage.install_restart_replays(&path).await?;
         stage.install_system_release_replays(&path, store).await?;
         stage.install_backup_records(&path, store).await?;
@@ -202,7 +194,6 @@ impl Draft {
             )
             .await?;
         stage.install_account_profit(&path).await?;
-        stage.install_scheduled_tests(&path, store).await?;
         for archive in super::fingerprint_history::Archive::ALL {
             archive.install(stage, &path, store).await?;
         }
@@ -213,7 +204,6 @@ impl Draft {
         for archive in [
             Observations::Ollama,
             Observations::Billing,
-            Observations::Protection,
             Observations::Fingerprint,
         ] {
             archive.install(stage, &path, store).await?;
@@ -233,7 +223,17 @@ impl Draft {
         stage.install_ops_alert_history(&path).await?;
         stage.install_billing_keys(&path, store).await?;
         stage.install_live_identities(&path, store).await?;
-        stage.install_prompt_history(&path, store).await?;
+        {
+            use sqlx::Connection;
+            let mut db = super::archive::open_copy(&path).await?;
+            let mut tx = db.begin().await?;
+            let hashes = stage.install_moderation_hashes(&mut tx).await?;
+            tx.commit().await?;
+            stage.moderation_cache_audit = Some(super::prompt_cache::CacheAudit {
+                redis_supplied: hashes.is_some(),
+                flagged_hashes: hashes,
+            });
+        }
         stage.install_monitor_config(&path).await?;
         stage.install_monitor_errors(&path).await?;
         stage.install_monitor_history(&path).await?;

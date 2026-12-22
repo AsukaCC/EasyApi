@@ -1,4 +1,4 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidInput, LiquidTextarea } from '@/components/liquid'
 import { reactive, computed, ref, watch } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import BaseDialog from '@/components/common/BaseDialog'
@@ -129,7 +129,7 @@ export default ui.view(
                       onClick: () => {
                         $.emit('cancel')
                       },
-                      className: 'btn btn-secondary',
+                      className: '',
                     })}
                   >
                     {ui.text($.t('common.cancel'))}
@@ -310,7 +310,7 @@ export default ui.view(
                   <div className="components-admin-payment-admin-refund-dialog__panel-14">
                     {<span className="components-admin-payment-admin-refund-dialog__text-9">{'¥'}</span>}
                     {
-                      <input
+                      <LiquidInput
                         {...ui.dom(
                           {
                             type: 'number',
@@ -348,7 +348,7 @@ export default ui.view(
               <div>
                 {<label className="input-label">{ui.text($.t('payment.admin.refundReason'))}</label>}
                 {
-                  <textarea
+                  <LiquidTextarea
                     {...ui.dom(
                       {
                         rows: '3',

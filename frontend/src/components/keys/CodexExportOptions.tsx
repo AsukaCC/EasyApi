@@ -1,3 +1,4 @@
+import { LiquidInput, LiquidCheckboxField } from '@/components/liquid'
 import { useI18n } from '@/i18n'
 import type { CodexExportSettings } from '@/utils/ccswitchImport'
 import './CodexExportOptions.css'
@@ -19,7 +20,7 @@ export default ui.view('CodexExportOptions', ['modelValue'], ['onUpdateModelValu
         <label data-s-0c03af7a2="" className="form-label">
           {ui.text($.t('keys.useKeyModal.codexOptions.model'))}{' '}
           {
-            <input
+            <LiquidInput
               {...ui.dom({
                 'data-s-0c03af7a2': '',
                 className: 'input',
@@ -36,8 +37,8 @@ export default ui.view('CodexExportOptions', ['modelValue'], ['onUpdateModelValu
       {
         <label data-s-0c03af7a2="" className="codex-export-options__toggle">
           {
-            <input
-              {...ui.dom({
+            <LiquidCheckboxField
+              {...ui.props({
                 'data-s-0c03af7a2': '',
                 type: 'checkbox',
                 'data-testid': 'codex-subagent-follow',
@@ -58,7 +59,7 @@ export default ui.view('CodexExportOptions', ['modelValue'], ['onUpdateModelValu
         <label data-s-0c03af7a2="" className="form-label">
           {ui.text($.t('keys.useKeyModal.codexOptions.subagent'))}{' '}
           {
-            <input
+            <LiquidInput
               {...ui.dom({
                 'data-s-0c03af7a2': '',
                 className: 'input',
@@ -75,8 +76,8 @@ export default ui.view('CodexExportOptions', ['modelValue'], ['onUpdateModelValu
       {
         <label data-s-0c03af7a2="" className="codex-export-options__toggle">
           {
-            <input
-              {...ui.dom({
+            <LiquidCheckboxField
+              {...ui.props({
                 'data-s-0c03af7a2': '',
                 type: 'checkbox',
                 'data-testid': 'codex-websocket',

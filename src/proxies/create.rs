@@ -209,7 +209,6 @@ pub(super) async fn save(
 pub(crate) enum Creation {
     Proxy,
     Account { scoped: bool },
-    AccountDuplicate { scoped: bool },
     AccountBatch { scoped: bool },
     CodexImport,
     ScopedCodexImport,
@@ -246,7 +245,6 @@ pub(crate) async fn create_once_on<T>(
                 resource,
                 Creation::Account { .. }
                     | Creation::AccountBatch { .. }
-                    | Creation::AccountDuplicate { .. }
             )
         {
             return Err(Error::ProxyFailure(

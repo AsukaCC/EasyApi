@@ -113,19 +113,6 @@ impl Store {
         if defaults.balance > Amount::default() {
             initial_credit(tx, &id, defaults.balance).await?;
         }
-        if defaults
-            .subscriptions
-            .as_array()
-            .is_some_and(|items| !items.is_empty())
-        {
-            crate::subscription_defaults::enqueue(
-                tx,
-                &id,
-                &defaults.subscriptions.to_string(),
-                true,
-            )
-            .await?;
-        }
         Ok((id, defaults))
     }
 }

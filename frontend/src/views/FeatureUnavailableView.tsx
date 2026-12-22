@@ -4,6 +4,7 @@ import AppLayout from '@/components/layout/AppLayout'
 import Icon from '@/components/icons/Icon'
 import { useAuthStore } from '@/stores'
 import { RouterLink } from '@/router/navigation'
+import { buttonVariants } from '@/components/liquid'
 import './FeatureUnavailableView.css'
 
 import * as ui from '@/ui/view'
@@ -29,7 +30,7 @@ export default ui.view('FeatureUnavailableView', [], [], [], (_ctx) => {
           {<p data-s-1f79267bc="">{ui.text($.t('featureUnavailable.description'))}</p>}
           {
             <RouterLink
-              {...ui.props({ 'data-s-1f79267bc': '', className: 'btn btn-primary', to: $.homePath })}
+              {...ui.props({ 'data-s-1f79267bc': '', className: buttonVariants({ variant: 'default' }), to: $.homePath })}
             >
               {<Icon {...ui.props({ 'data-s-1f79267bc': '', name: 'home', size: 'sm' })} />}{' '}
               {ui.text($.t('featureUnavailable.back'))}

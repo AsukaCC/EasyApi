@@ -13,9 +13,9 @@ export default {
     channelMonitor: 'Channel Monitor',
     // User-focused value proposition
     heroSubtitle: 'One Key, All AI Models',
-    heroDescription: 'No need to manage multiple subscriptions. Access Claude, GPT and more with a single API key',
+    heroDescription: 'Top up your points and use your API key to access OpenAI models.',
     tags: {
-      subscriptionToApi: 'Subscription to API',
+      payAsYouGo: 'Pay as you go',
       stickySession: 'Session Persistence',
       realtimeBilling: 'Pay As You Go'
     },
@@ -157,9 +157,7 @@ export default {
     daysLeft: '({days} days)',
     usedQuota: 'Used Quota',
     resetNow: 'Resetting soon',
-    subscriptionType: 'Subscription Type',
     billingType: 'Billing Type',
-    subscriptionExpires: 'Subscription Expires',
     // Usage stat cells
     todayRequests: 'Today Requests',
     todayInputTokens: 'Today Input',

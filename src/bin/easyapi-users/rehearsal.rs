@@ -306,7 +306,7 @@ pub(super) async fn run(
         summary["video_cache_audit"] = serde_json::to_value(&stage.video_cache_audit)?;
         summary["usage_billing_key_audit"] = serde_json::to_value(stage.billing_dedup)?;
         summary["voice_charge_audit"] = serde_json::to_value(&stage.voice_charge_audit)?;
-        summary["prompt_cache_audit"] = serde_json::to_value(&stage.prompt_cache_audit)?;
+        summary["moderation_cache_audit"] = serde_json::to_value(&stage.moderation_cache_audit)?;
         summary["web_search_audit"] = serde_json::to_value(&stage.web_search_audit)?;
         summary["security_settings_audit"] = serde_json::to_value(&stage.security_settings_audit)?;
         summary["usage_audit"] = serde_json::to_value(audit)?;

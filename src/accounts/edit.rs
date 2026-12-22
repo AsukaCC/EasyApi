@@ -27,6 +27,7 @@ struct Input {
     status: Option<String>,
     load_factor: Option<i64>,
     expires_at: Option<i64>,
+    subscription_renewal: Option<super::subscription_deadline::Renewal>,
     auto_pause_on_expired: Option<bool>,
     rate_multiplier: Option<serde_json::Number>,
     upstream_billing_probe_enabled: Option<bool>,
@@ -55,6 +56,7 @@ struct Current {
     platform: String,
     kind: String,
     spark_parent: Option<String>,
+    expires_at: Option<i64>,
 }
 
 fn replace_editor_fields(
@@ -267,10 +269,32 @@ async fn update(
     id: &str,
     mut input: Input,
 ) -> Result<Value> {
-    let current:Current=sqlx::query_as("SELECT d.envelope,d.concurrency,a.platform,a.account_type AS kind,
+    let current:Current=sqlx::query_as("SELECT d.envelope,d.concurrency,d.expires_at,a.platform,a.account_type AS kind,
         CASE WHEN a.quota_dimension='spark' THEN a.parent_account_id END AS spark_parent FROM managed_upstream_accounts a JOIN upstream_account_data d ON d.account_id=a.id WHERE a.id=? AND a.deleted_at IS NULL")
         .bind(id).fetch_optional(&mut *tx).await?.ok_or(Error::AccountNotFound)?;
     let mut private = crypto::open(&store.1, id, &current.envelope)?;
+    if current.platform == "openai" && current.kind == "apikey" {
+        if input.require_probe_account {
+            return Err(Error::Bad("Automatic billing probes are unavailable for API keys"));
+        }
+        if let Some(credentials) = &mut input.credentials {
+            super::retired_fields::api_credentials(credentials);
+        }
+        if let Some(extra) = &mut input.extra {
+            super::retired_fields::api_extra(extra);
+        }
+        input.auto_pause_on_expired = Some(false);
+        input.upstream_billing_probe_enabled = None;
+        input.upstream_billing_rate_sync_enabled = None;
+    }
+    if current.spark_parent.is_some()
+        && (input.subscription_renewal.is_some() || input.expires_at.is_some())
+    {
+        return Err(Error::Bad("Renew the parent account subscription"));
+    }
+    if let Some(renewal) = &input.subscription_renewal {
+        input.expires_at = Some(renewal.resolve(current.expires_at)?);
+    }
     use super::opencode::usage;
     if input
         .kind
@@ -378,13 +402,10 @@ async fn update(
     if input.load_factor.is_some_and(|v| v > 10000) {
         return Err(Error::Bad("load_factor must be <= 10000"));
     }
-    let mut concurrency = super::protection::sync_cap(
-        private.extra.as_mut(),
-        input
-            .concurrency
-            .map(i64::from)
-            .unwrap_or(current.concurrency),
-    );
+    let mut concurrency = input
+        .concurrency
+        .map(i64::from)
+        .unwrap_or(current.concurrency);
     if input.concurrency.is_some() && current.platform == "grok" && current.kind == "oauth" {
         concurrency = concurrency.max(1);
     }
@@ -425,16 +446,8 @@ async fn update(
             private.extra.get_or_insert_with(Map::new),
             &mut extra,
         )?;
-        // A supplied extra object replaces the integrity setting; omitting the
-        // entire object preserves it. JSON null selects the platform default.
-        let saved = private.extra.get_or_insert_with(Map::new);
-        let key = super::protection::INTEGRITY_MODE;
-        if let Some(mode) = extra.remove(key) {
-            saved.insert(key.into(), mode);
-        } else {
-            saved.remove(key);
-        }
-        super::protection::discard_managed_edit(private.extra.as_ref(), &mut extra);
+        super::retired_fields::discard(&mut extra);
+        extra.remove("codex_fingerprint_seed");
         if current.platform == "antigravity" {
             super::overages::edit(private.extra.get_or_insert_with(Map::new), &mut extra)?;
         }
@@ -460,7 +473,7 @@ async fn update(
             &mut extra,
             std::time::SystemTime::now().into(),
         )?;
-        if current.platform == "openai" {
+        if current.platform == "openai" && current.kind != "apikey" {
             use super::bulk_openai::{LONG_CONTEXT, billing_flag, propagate};
             let requested = extra
                 .remove(LONG_CONTEXT)
@@ -571,8 +584,6 @@ async fn update(
     if credentials_changed && !input.scoped_patch {
         super::cn_protocol::set_support(&current.platform, &current.kind, &mut private);
     }
-    super::protection::validate_integrity(private.extra.as_ref())
-        .map_err(super::protection::invalid_integrity)?;
     let sealed = crypto::seal(&store.1, id, &private)?;
     let (stamp, saved_status): (String, String) = sqlx::query_as(
         "UPDATE upstream_account_data SET envelope=?1,
@@ -606,13 +617,6 @@ async fn update(
         list::detail(&mut tx, store, id).await?
     };
     tx.commit().await?;
-    if credentials_changed
-        && !input.scoped_patch
-        && current.platform == "openai"
-        && current.kind == "apikey"
-    {
-        super::responses_probe::schedule(store, id.into());
-    }
     Ok(result)
 }
 
@@ -654,7 +658,7 @@ pub(super) async fn toggle_probe(
     struct Toggle {
         enabled: bool,
     }
-    let tx = super::protection::writer(&store, &actor).await?;
+    let (tx, _) = super::write_access(&store, &actor, super::ScopedPermission::FullAccess).await?;
     let id = account_id(&raw)?;
     let toggle: Toggle = serde_json::from_slice(&proxies::body_bytes(body)?)
         .map_err(|_| Error::Bad("Invalid request: enabled must be a boolean"))?;

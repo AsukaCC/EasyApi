@@ -383,11 +383,7 @@ export default ui.view(
                 }
                 {
                   <p className="components-payment-payment-status-panel__description">
-                    {ui.text(
-                      $.props.orderType === 'subscription'
-                        ? $.t('payment.result.subscriptionSuccess')
-                        : $.t('payment.result.success'),
-                    )}
+                        {ui.text($.t('payment.result.success'))}
                   </p>
                 }
                 {$.paidOrder ? (
@@ -460,7 +456,7 @@ export default ui.view(
                   </div>
                 ) : null}
                 {
-                  <LiquidButton {...ui.props({ className: 'btn btn-primary', onClick: $.handleDone })}>
+                  <LiquidButton {...ui.props({ className: '', onClick: $.handleDone })}>
                     {ui.text($.t('common.confirm'))}
                   </LiquidButton>
                 }
@@ -499,7 +495,7 @@ export default ui.view(
                   </p>
                 }
                 {
-                  <LiquidButton {...ui.props({ className: 'btn btn-primary', onClick: $.handleDone })}>
+                  <LiquidButton {...ui.props({ className: '', onClick: $.handleDone })}>
                     {ui.text($.t('common.confirm'))}
                   </LiquidButton>
                 }
@@ -544,7 +540,7 @@ export default ui.view(
                   </p>
                 }
                 {
-                  <LiquidButton {...ui.props({ className: 'btn btn-primary', onClick: $.handleDone })}>
+                  <LiquidButton {...ui.props({ className: '', onClick: $.handleDone })}>
                     {ui.text($.t('common.confirm'))}
                   </LiquidButton>
                 }
@@ -754,7 +750,7 @@ export default ui.view(
                           {...ui.props({
                             variant: 'outline',
                             'data-test': 'save-alipay-qr',
-                            className: 'components-payment-payment-status-panel__action-2 btn btn-secondary',
+                            className: 'components-payment-payment-status-panel__action-2',
                             onClick: $.saveQRCode,
                           })}
                         >
@@ -768,7 +764,7 @@ export default ui.view(
                     <LiquidButton
                       {...ui.props({
                         variant: 'outline',
-                        className: 'components-payment-payment-status-panel__action-3 btn btn-secondary',
+                        className: 'components-payment-payment-status-panel__action-3',
                         onClick: $.handleDone,
                       })}
                     >
@@ -839,7 +835,7 @@ export default ui.view(
                       <LiquidButton
                         {...ui.props({
                           variant: 'outline',
-                          className: 'components-payment-payment-status-panel__action-4 btn btn-secondary',
+                          className: 'components-payment-payment-status-panel__action-4',
                           onClick: $.reopenPopup,
                         })}
                       >
@@ -873,7 +869,7 @@ export default ui.view(
               <LiquidButton
                 {...ui.props({
                   variant: 'outline',
-                  className: 'components-payment-payment-status-panel__action-3 btn btn-secondary',
+                  className: 'components-payment-payment-status-panel__action-3',
                   disabled: $.cancelling,
                   onClick: $.handleCancel,
                 })}
@@ -898,7 +894,7 @@ export default ui.view(
                       <LiquidButton
                         {...ui.props({
                           variant: 'outline',
-                          className: 'components-payment-payment-status-panel__action-4 btn btn-secondary',
+                          className: 'components-payment-payment-status-panel__action-4',
                           onClick: $.reopenPopup,
                         })}
                       >
@@ -927,7 +923,7 @@ export default ui.view(
               <LiquidButton
                 {...ui.props({
                   variant: 'outline',
-                  className: 'components-payment-payment-status-panel__action-3 btn btn-secondary',
+                  className: 'components-payment-payment-status-panel__action-3',
                   disabled: $.cancelling,
                   onClick: $.handleCancel,
                 })}

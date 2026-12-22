@@ -225,17 +225,6 @@ impl<'a> Receipt<'a> {
             && self.auxiliary.output == 0
     }
 
-    async fn failover_error(&self, issue: StreamFailure, client_key: &str) -> Result<Error> {
-        let rules = crate::settings::error_rules::active(&self.gateway.store).await?;
-        let body = serde_json::to_vec(&serde_json::json!({"error":issue.body()}))?;
-        let rule = crate::settings::error_rules::matched(&rules, self.account.platform, 502, &body);
-        let error = rule.map_or_else(
-            || provider_error(502),
-            |rule| rejection::mapped_error(rule, 502, issue.message(), self.account, client_key),
-        );
-        Ok(error.with_stream_failure(&issue.diagnostic(), self.request_id.as_deref()))
-    }
-
     async fn settle(&mut self, completed: bool) -> Result<()> {
         let meter = paid::chat_meter(
             self.tokens
@@ -349,7 +338,7 @@ impl<'a> Receipt<'a> {
             ..Default::default()
         };
         let result = self
-            .read_stream(resp, out, deadline, &mut state, &call.key)
+            .read_stream(resp, out, deadline, &mut state)
             .await;
         if let Err(error) = &result
             && out.started()
@@ -366,7 +355,6 @@ impl<'a> Receipt<'a> {
         out: &mut Output<'_>,
         deadline: Option<tokio::time::Instant>,
         state: &mut StreamState<'_>,
-        client_key: &str,
     ) -> Result<Reply> {
         let mut headers = response_headers(
             resp.headers(),
@@ -488,7 +476,7 @@ impl<'a> Receipt<'a> {
                     let can_switch = self.can_retry(out);
                     let error = match end {
                         ReadEnd::Fault(issue) if can_switch => {
-                            self.failover_error(issue, client_key).await?
+                            provider_error(502).with_stream_failure(&issue.diagnostic(), self.request_id.as_deref())
                         }
                         ReadEnd::Fault(issue) => issue.chat_error(self.request_id.as_deref()),
                         ReadEnd::Timeout => upstream().with_upstream_status(502),

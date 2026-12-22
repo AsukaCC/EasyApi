@@ -21,7 +21,7 @@
   position: sticky;
   top: 0;
   z-index: var(--z-nav);
-  padding: calc(0.75rem + env(safe-area-inset-top, 0px)) clamp(1rem, 2vw, 2rem) 0;
+  padding: calc(0.75rem + env(safe-area-inset-top, 0px)) var(--page-inset) 0;
 }
 
 /* 玻璃材质由 styles/glass.scss 中的 .app-top-nav-shell 提供 */

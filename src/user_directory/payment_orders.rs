@@ -24,7 +24,6 @@ mod opening;
 mod pricing;
 mod provider_binding;
 pub(super) mod public_verify;
-mod purchase;
 mod recharge_limit;
 mod reconcile;
 mod record;

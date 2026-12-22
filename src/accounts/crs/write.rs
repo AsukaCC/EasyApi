@@ -4,7 +4,7 @@ use crate::{
     accounts::{
         Error, Result, billing_probe, bulk_openai, crypto,
         dto::{Object, PrivateFields},
-        edit, header_overrides, ollama, opencode, protection, record_change, tiers, weekly,
+        edit, header_overrides, ollama, opencode, record_change, tiers, weekly,
     },
 };
 use serde_json::Value;
@@ -34,9 +34,8 @@ fn merge_fields(
     {
         extra.remove(key);
     }
-    if current.is_some() {
-        protection::discard_managed_edit(Some(local), &mut extra);
-    }
+    crate::accounts::retired_fields::discard(&mut extra);
+    extra.remove("codex_fingerprint_seed");
     let same_key = credentials
         .get("api_key")
         .is_none_or(|key| Some(key) == fields.credentials.get("api_key"));
@@ -83,7 +82,10 @@ fn merge_fields(
     if !(old_ollama && same_key && ollama::eligible(platform, kind, &fields.credentials)) {
         ollama::clear(local);
     }
-    if platform == "openai" {
+    if platform == "openai" && kind == "apikey" {
+        crate::accounts::retired_fields::api_credentials(&mut fields.credentials);
+        crate::accounts::retired_fields::api_extra(local);
+    } else if platform == "openai" {
         bulk_openai::billing_flag(
             local
                 .entry(bulk_openai::LONG_CONTEXT)
@@ -200,21 +202,18 @@ pub(super) async fn save(
         .max_concurrent_tasks
         .filter(|v| source == Source::Console && *v > 0)
         .unwrap_or(3);
-    let concurrency = if current.is_some() {
-        protection::validate_integrity(fields.extra.as_ref())
-            .map_err(protection::invalid_integrity)?;
-        protection::sync_cap(fields.extra.as_mut(), i64::from(concurrency))
-    } else {
-        protection::prepare_new(platform, kind, &mut fields.extra, i64::from(concurrency))?
-    };
+    let concurrency = i64::from(concurrency);
     let priority = row.priority.filter(|v| (1..=100).contains(v)).unwrap_or(50);
     let sealed = crypto::seal(&store.1, &id, &fields)?;
-    let (created,stamp):(String,String) = sqlx::query_as("INSERT INTO upstream_account_data(account_id,envelope,credential_tag,batch_id,row_index,rate_units,auto_pause,concurrency,priority,status,schedulable,opencode_usage_group,ollama_usage_group)
-        VALUES(?1,?2,?3,?1,0,10000,1,?4,?5,?6,?7,?8,?9)
-        ON CONFLICT(account_id) DO UPDATE SET envelope=excluded.envelope,credential_tag=excluded.credential_tag,concurrency=excluded.concurrency,priority=excluded.priority,status=excluded.status,schedulable=excluded.schedulable,opencode_usage_group=excluded.opencode_usage_group,ollama_usage_group=excluded.ollama_usage_group,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') RETURNING created_at,updated_at")
+    let (created,stamp):(String,String) = sqlx::query_as("INSERT INTO upstream_account_data(account_id,envelope,credential_tag,batch_id,row_index,rate_units,auto_pause,concurrency,priority,status,schedulable,opencode_usage_group,ollama_usage_group,expires_at)
+        VALUES(?1,?2,?3,?1,0,10000,?11,?4,?5,?6,?7,?8,?9,?10)
+        ON CONFLICT(account_id) DO UPDATE SET envelope=excluded.envelope,auto_pause=CASE WHEN excluded.auto_pause=0 THEN 0 ELSE upstream_account_data.auto_pause END,credential_tag=excluded.credential_tag,concurrency=excluded.concurrency,priority=excluded.priority,status=excluded.status,schedulable=excluded.schedulable,opencode_usage_group=excluded.opencode_usage_group,ollama_usage_group=excluded.ollama_usage_group,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') RETURNING created_at,updated_at")
         .bind(&id).bind(&sealed).bind(crypto::credential_tag(&store.1,platform,kind,&fields.credentials)?)
         .bind(concurrency).bind(priority).bind(status).bind(row.schedulable.unwrap_or(false))
-        .bind(opencode::usage::group(&store.1,platform,kind,&fields.credentials)).bind(ollama::group(&store.1,platform,kind,&fields.credentials)).fetch_one(&mut *db).await?;
+        .bind(opencode::usage::group(&store.1,platform,kind,&fields.credentials)).bind(ollama::group(&store.1,platform,kind,&fields.credentials))
+        .bind(crate::accounts::subscription_deadline::initial(&fields.credentials, None)?)
+        .bind(platform != "openai" || kind != "apikey")
+        .fetch_one(&mut *db).await?;
     let tier = tiers::resolve(platform, &fields, &created);
     sqlx::query("UPDATE upstream_account_data SET subscription_tier=? WHERE account_id=?")
         .bind(tier)

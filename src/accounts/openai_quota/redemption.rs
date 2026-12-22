@@ -413,19 +413,53 @@ pub(in crate::accounts) fn check_automatic(store: &Store, id: &str) {
     });
 }
 
-fn should_reset(source: &Source, snapshot: Option<&Object>) -> bool {
+fn should_reset(
+    source: &Source,
+    snapshot: Option<&Object>,
+    config: &crate::settings::platform_gateway::Settings,
+    credits: Option<&Value>,
+) -> bool {
     let Some(extra) = source.row_extra.as_ref() else {
         return false;
     };
-    options::triggered(extra, snapshot.unwrap_or(extra), SystemTime::now().into())
+    let now: chrono::DateTime<chrono::Utc> = SystemTime::now().into();
+    if extra.get("auto_reset_credit_enabled") != Some(&Value::Bool(true)) {
+        return false;
+    }
+    let cached = credits.or_else(|| extra.get(RESET));
+    let lead_minutes = extra
+        .get(options::LEAD_MINUTES)
+        .and_then(Value::as_i64)
+        .unwrap_or_else(|| i64::from(config.reset_lead_minutes));
+    if (1..=10080).contains(&lead_minutes)
+        && let Some(items) = cached.and_then(|v| v["credits"].as_array())
+    {
+        let deadline = now + chrono::Duration::minutes(lead_minutes);
+        let expiring = items
+            .iter()
+            .filter_map(|item| {
+                item["expires_at"]
+                    .as_str()?
+                    .parse::<chrono::DateTime<chrono::Utc>>()
+                    .ok()
+            })
+            .any(|expires| expires > now && expires <= deadline);
+        if expiring {
+            return true;
+        }
+    }
+    options::triggered(extra, snapshot.unwrap_or(extra), now, config)
 }
 
 async fn automatic(store: &Store, id: &str) -> super::super::Result<()> {
-    let before = {
+    let (before, config) = {
         let mut db = store.0.acquire().await?;
-        Source::active_parent(store, &mut db, id).await?
+        (
+            Source::active_parent(store, &mut db, id).await?,
+            crate::settings::platform_gateway::load(&mut db).await?,
+        )
     };
-    if !should_reset(&before, None) {
+    if !should_reset(&before, None, &config, None) {
         return Ok(());
     }
     let headers = headers(&before)?;
@@ -438,21 +472,23 @@ async fn automatic(store: &Store, id: &str) -> super::super::Result<()> {
     if sqlx::query("INSERT INTO codex_auto_reset_backoff(account_id,retry_after) VALUES(?,unixepoch()+180) ON CONFLICT(account_id) DO UPDATE SET retry_after=excluded.retry_after WHERE retry_after<=unixepoch()")
         .bind(id).execute(&store.0).await?.rows_affected()==0 {return Ok(());}
     let usage = fetch(&before).await?;
-    let Some(windows) = usage.windows(false, SystemTime::now().into()) else {
-        return Ok(());
-    };
+    let windows = usage
+        .windows(false, SystemTime::now().into())
+        .unwrap_or_default();
     let Some(credit) = usage.selected_credit.as_deref() else {
         return Ok(());
     };
-    if !should_reset(&before, Some(&windows)) {
+    let credits = usage.reset_snapshot().unwrap_or(Value::Null);
+    if !should_reset(&before, Some(&windows), &config, Some(&credits)) {
         return Ok(());
     }
     let client = client(&before, headers)?;
     let mut tx = store.0.begin_with("BEGIN IMMEDIATE").await?;
     let current = Source::active_parent(store, &mut tx, id).await?;
+    let latest = crate::settings::platform_gateway::load(&mut tx).await?;
     if !before.same_source(&current)
-        || !should_reset(&current, None)
-        || !should_reset(&current, Some(&windows))
+        || !should_reset(&current, None, &latest, None)
+        || !should_reset(&current, Some(&windows), &latest, Some(&credits))
     {
         return Ok(());
     }

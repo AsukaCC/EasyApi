@@ -286,7 +286,7 @@ export default ui.view(
                   <LiquidButton
                     {...ui.props({
                       variant: 'outline',
-                      className: 'btn btn-secondary',
+                      className: '',
                       disabled: $.cancelling,
                       onClick: $.handleCancel,
                     })}
@@ -295,12 +295,12 @@ export default ui.view(
                   </LiquidButton>
                 ) : null}
                 {$.success ? (
-                  <LiquidButton {...ui.props({ className: 'btn btn-primary', onClick: $.handleDone })}>
+                  <LiquidButton {...ui.props({ className: '', onClick: $.handleDone })}>
                     {ui.text($.t('common.confirm'))}
                   </LiquidButton>
                 ) : null}
                 {$.expired ? (
-                  <LiquidButton {...ui.props({ className: 'btn btn-primary', onClick: $.handleClose })}>
+                  <LiquidButton {...ui.props({ className: '', onClick: $.handleClose })}>
                     {ui.text($.t('payment.result.backToRecharge'))}
                   </LiquidButton>
                 ) : null}
@@ -341,7 +341,7 @@ export default ui.view(
                   <LiquidButton
                     {...ui.props({
                       variant: 'outline',
-                      className: 'components-payment-payment-qrdialog__action btn btn-secondary',
+                      className: 'components-payment-payment-qrdialog__action',
                       onClick: $.reopenPopup,
                     })}
                   >

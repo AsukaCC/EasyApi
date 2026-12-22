@@ -104,26 +104,6 @@ export const FeatureFlags = {
     mode: 'opt-in',
     label: 'Available Channels',
   }),
-  subscription: defineFlag({
-    key: 'subscription_enabled',
-    mode: 'opt-out',
-    label: 'Subscription',
-  }),
-  modelPlaza: defineFlag({
-    key: 'model_plaza_enabled',
-    mode: 'opt-in',
-    label: 'Model Plaza',
-  }),
-  usageGuide: defineFlag({
-    key: 'usage_guide_enabled',
-    mode: 'opt-in',
-    label: 'Usage Guide',
-  }),
-  imageWorkbench: defineFlag({
-    key: 'image_workbench_enabled',
-    mode: 'opt-in',
-    label: 'Image Workbench',
-  }),
   payment: defineFlag({
     key: 'payment_enabled',
     mode: 'opt-out',

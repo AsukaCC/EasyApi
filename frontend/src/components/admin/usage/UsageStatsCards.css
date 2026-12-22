@@ -14,5 +14,5 @@
 .admin-usage-hint[data-s-95ac0940c] {
   margin: 0.2rem 0 0;
   color: var(--text-muted, #8b98aa);
-  font-size: 0.7rem;
+  font-size: var(--font-size-2xs);
 }

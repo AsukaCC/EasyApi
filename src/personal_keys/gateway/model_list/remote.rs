@@ -12,13 +12,7 @@ use std::collections::{BTreeMap, HashSet};
 #[path = "remote/tests.rs"]
 mod tests;
 
-pub(super) struct Pinned {
-    pub requests: Vec<(Member, std::result::Result<ManifestRequest, ManifestError>)>,
-    pub fallback: bool,
-}
-
 pub(super) struct Plan {
-    pub fixed: Option<Pinned>,
     pub selected: Vec<String>,
     pub forwarding: BTreeMap<String, String>,
 }
@@ -81,7 +75,7 @@ async fn fetch(
     if request.is_oauth() {
         return Fetched::oauth(request.oauth_body(&gateway.store).await?);
     }
-    let doc = gateway
+    let doc = gateway.openai
         .manifests
         .load(&gateway.store, &member.id, request)
         .await?;
@@ -105,30 +99,6 @@ impl Plan {
                 validator,
             ))
         };
-        if let Some(pinned) = self.fixed {
-            let results =
-                futures_util::future::join_all(pinned.requests.into_iter().map(
-                    |(member, request)| async move { fetch(gateway, &member, request).await },
-                ))
-                .await;
-            let mut bodies = Vec::new();
-            let mut last_error = None;
-            for result in results {
-                match result {
-                    Ok(body) => bodies.push(body.doc),
-                    Err(e) => last_error = Some(e),
-                }
-            }
-            if !bodies.is_empty() {
-                return finish(Fetched {
-                    doc: merge(bodies),
-                    original: None,
-                });
-            }
-            if !pinned.fallback {
-                return Ok(failure(last_error.expect("nonempty pinned requests")));
-            }
-        }
         let mut excluded = HashSet::new();
         let mut last_error = None;
         loop {
@@ -141,7 +111,7 @@ impl Plan {
                 .map_err(|_| Error::storage())?;
             let Some(member) = member else {
                 tx.commit().await?;
-                return Ok(last_error.map_or_else(|| no_accounts(false), failure));
+                return Ok(last_error.map_or_else(no_accounts, failure));
             };
             let request =
                 codex_catalog::manifest_request(&mut tx, &gateway.store, &member.id, version)
@@ -301,34 +271,6 @@ fn drop_retired(envelope: &mut Value) -> bool {
         }
     }
     changed
-}
-
-fn merge(mut bodies: Vec<Value>) -> Value {
-    let mut base = bodies[0].take();
-    let mut rows = Vec::new();
-    let mut slugs = HashSet::new();
-    let mut opaque = HashSet::new();
-    for body in std::iter::once(&mut base).chain(bodies.iter_mut().skip(1)) {
-        for row in body["models"]
-            .as_array_mut()
-            .expect("validated manifest")
-            .drain(..)
-        {
-            let keep = match row["slug"]
-                .as_str()
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-            {
-                Some(slug) => slugs.insert(slug.to_owned()),
-                None => opaque.insert(row.to_string()),
-            };
-            if keep {
-                rows.push(row);
-            }
-        }
-    }
-    base["models"] = Value::Array(rows);
-    base
 }
 
 fn filter(body: &mut Value, selected: &[String], forwarding: &BTreeMap<String, String>) -> bool {

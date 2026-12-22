@@ -224,8 +224,6 @@ async fn rejects_unproven_or_invalid_grants_and_rolls_back_a_broken_receipt() {
         .0,
         403
     );
-    assert_eq!(post(v.clone()).await.0, 423);
-    admin_compliance::acknowledge_fixture(&app, t).await;
     assert_eq!(post(v.clone()).await.0, 503);
     setup(&db).await;
     for payload in [

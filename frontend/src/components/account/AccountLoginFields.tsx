@@ -1,4 +1,4 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidInput } from '@/components/liquid'
 import { computed, onUnmounted, ref, watch } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import Icon from '@/components/icons/Icon'
@@ -12,7 +12,7 @@ import * as ui from '@/ui/view'
 
 export default ui.view(
   'AccountLoginFields',
-  ['modelValue', 'account', 'active', 'readonly'],
+  ['modelValue', 'account', 'active', 'readonly', 'compact'],
   ['onUpdateModelValue'],
   [],
   (ctx) => {
@@ -21,20 +21,22 @@ export default ui.view(
       account?: Account | null
       active?: boolean
       readonly?: boolean
+      compact?: boolean
     }>({
       modelValue: () => ({}),
       account: null,
       active: true,
       readonly: false,
+      compact: false,
     })
     const emit = ctx.events<{ 'update:modelValue': [value: AccountLoginCredentials] }>()
     const { t } = useI18n()
     const { copyToClipboard } = useClipboard()
     type FieldKey = keyof AccountLoginCredentials
     const fields = computed<{ key: FieldKey; label: string; secret: boolean }[]>(() => [
-      { key: 'login_username', label: t('admin.accounts.loginInfo.username'), secret: false },
-      { key: 'login_password', label: t('admin.accounts.loginInfo.password'), secret: true },
-      { key: 'login_totp_secret', label: t('admin.accounts.loginInfo.secret'), secret: true },
+      { key: 'login_username', label: t(props.compact ? 'admin.accounts.loginInfo.account' : 'admin.accounts.loginInfo.username'), secret: false },
+      { key: 'login_password', label: t(props.compact ? 'admin.accounts.loginInfo.shortPassword' : 'admin.accounts.loginInfo.password'), secret: true },
+      { key: 'login_totp_secret', label: props.compact ? '2FA' : t('admin.accounts.loginInfo.secret'), secret: true },
     ])
     const loaded = ref<AccountLoginCredentials>({})
     const revealed = ref<Partial<Record<FieldKey, boolean>>>({})
@@ -107,7 +109,7 @@ export default ui.view(
     })
     return () => (
       <section data-s-7578b9763="" className="account-login-fields">
-        {<h3 data-s-7578b9763="">{ui.text($.t('admin.accounts.loginInfo.title'))}</h3>}
+        {!props.compact && <h3 data-s-7578b9763="">{$.t('admin.accounts.loginInfo.title')}</h3>}
         {$.loading ? (
           <p data-s-7578b9763="" role="status">
             {ui.text($.t('common.loading'))}
@@ -123,7 +125,7 @@ export default ui.view(
                   variant: 'outline',
                   size: 'sm',
                   type: 'button',
-                  className: 'btn btn-secondary btn-sm',
+                  className: '',
                   title: $.t('common.retry'),
                   'aria-label': $.t('common.retry'),
                   onClick: () => {
@@ -148,7 +150,7 @@ export default ui.view(
                 {
                   <span data-s-7578b9763="" className="account-login-input">
                     {
-                      <input
+                      <LiquidInput passwordToggle={false}
                         {...ui.dom({
                           'data-s-7578b9763': '',
                           name: field.key,
@@ -176,7 +178,7 @@ export default ui.view(
                           'data-s-7578b9763': '',
                           variant: 'outline',
                           type: 'button',
-                          className: 'btn btn-secondary',
+                          className: '',
                           title: $.revealed[field.key]
                             ? $.t('admin.accounts.loginInfo.hide')
                             : $.t('admin.accounts.loginInfo.show'),
@@ -206,7 +208,7 @@ export default ui.view(
                           'data-s-7578b9763': '',
                           variant: 'outline',
                           type: 'button',
-                          className: 'btn btn-secondary',
+                          className: '',
                           disabled: !$.valueFor(field.key),
                           title: $.t('common.copy'),
                           'aria-label': $.t('common.copy'),
@@ -229,28 +231,21 @@ export default ui.view(
             {ui.text($.t('admin.accounts.loginInfo.invalidSecret'))}
           </p>
         ) : null}
-        {$.code ? (
+        {$.code || props.compact ? (
           <div data-s-7578b9763="" className="account-login-code">
-            {<span data-s-7578b9763="">{ui.text($.t('admin.accounts.loginInfo.code'))}</span>}
-            {<output data-s-7578b9763="">{ui.text($.code)}</output>}
-            {
-              <span data-s-7578b9763="">
-                {ui.text(
-                  $.t('admin.accounts.loginInfo.remaining', {
-                    seconds: $.remaining,
-                  }),
-                )}
-              </span>
-            }
+            <span>{$.t(props.compact ? 'admin.accounts.loginInfo.shortCode' : 'admin.accounts.loginInfo.code')}</span>
+            <output data-s-7578b9763="">{$.code || '—'}</output>
+            {$.code && <span>{$.t('admin.accounts.loginInfo.remaining', { seconds: $.remaining })}</span>}
             {
               <LiquidButton
                 {...ui.props({
                   'data-s-7578b9763': '',
                   variant: 'outline',
                   type: 'button',
-                  className: 'btn btn-secondary',
+                  className: '',
                   title: $.t('common.copy'),
                   'aria-label': $.t('common.copy'),
+                  disabled: !$.code,
                   onClick: $.copyCode,
                 })}
               >

@@ -17,74 +17,13 @@ use crate::{groups, settings::channel_monitor};
 use axum::extract::RawQuery;
 use axum::http::HeaderMap;
 use axum::{
-    Json, Router,
+    Json,
     extract::{State, rejection::JsonRejection},
     http::StatusCode,
     response::{IntoResponse, Response},
-    routing::get,
 };
 use serde_json::{Value, json};
 
-pub(crate) fn router(store: Store) -> Router {
-    Router::new()
-        .route(
-            "/api/v1/admin/channel-monitor-v2/config",
-            get(read).put(update),
-        )
-        .route(
-            "/api/v1/admin/channel-monitor-v2/dimensions",
-            get(admin_summary).layer(axum::Extension(Summary::Dimensions)),
-        )
-        .route(
-            "/api/v1/channel-monitor-v2/dimensions",
-            get(user_summary).layer(axum::Extension(Summary::Dimensions)),
-        )
-        .route(
-            "/api/v1/admin/channel-monitor-v2/users",
-            get(ranking::admin),
-        )
-        .route("/api/v1/channel-monitor-v2/users", get(ranking::user))
-        .route(
-            "/api/v1/channel-monitor-v2/snapshot",
-            get(overview::user).layer(axum::Extension(overview::Page::Snapshot)),
-        )
-        .route(
-            "/api/v1/channel-monitor-v2/models",
-            get(overview::user).layer(axum::Extension(overview::Page::Models)),
-        )
-        .route(
-            "/api/v1/admin/channel-monitor-v2/snapshot",
-            get(overview::admin).layer(axum::Extension(overview::Page::Snapshot)),
-        )
-        .route(
-            "/api/v1/admin/channel-monitor-v2/models",
-            get(overview::admin).layer(axum::Extension(overview::Page::Models)),
-        )
-        .route(
-            "/api/v1/admin/channel-monitor-v2/matrix",
-            get(overview::admin).layer(axum::Extension(overview::Page::Matrix)),
-        )
-        .route(
-            "/api/v1/channel-monitor-v2/matrix",
-            get(overview::user).layer(axum::Extension(overview::Page::Matrix)),
-        )
-        .route(
-            "/api/v1/channel-monitor-v2/public/matrix",
-            get(overview::public_matrix).layer(axum::middleware::from_fn_with_state(
-                store.clone(),
-                crate::settings::rate::public_ip,
-            )),
-        )
-        .route(
-            "/api/v1/channel-monitor-v2/errors",
-            get(user_summary).layer(axum::Extension(Summary::Errors)),
-        )
-        .route(
-            "/api/v1/admin/channel-monitor-v2/errors",
-            get(admin_summary).layer(axum::Extension(Summary::Errors)),
-        )
-        .with_state(store)
-}
 enum Error {
     Auth(auth::Error),
     Locked,

@@ -1,4 +1,4 @@
-use super::{Period, periods, refresh, signed};
+use super::{Period, periods, refresh, week_start};
 use crate::{
     Store,
     accounts::weekly::{Projection, Sample},
@@ -20,11 +20,12 @@ use serde_json::{Value, json};
 use sqlx::{QueryBuilder, SqliteConnection};
 use std::{cmp::Ordering, collections::BTreeMap};
 
+const PERIOD_KEYS: [&str; 4] = ["period_7d", "period_30d", "lifetime", "week"];
+
 enum Sort<'a> {
     Created,
     Expiry,
     Quota,
-    Subscription,
     Metric(usize, &'a str),
 }
 impl<'a> Sort<'a> {
@@ -33,19 +34,16 @@ impl<'a> Sort<'a> {
             "created_at" => Ok(Self::Created),
             "expires_at" => Ok(Self::Expiry),
             "quota_7d_utilization" => Ok(Self::Quota),
-            "period_30d_subscription_cost" => Ok(Self::Subscription),
             _ => {
                 let (prefix, metric) =
                     key.rsplit_once('_')
                         .ok_or(Error::Http(400, "", "Invalid sort_by"))?;
-                let index = match prefix {
-                    "period_7d" => 0,
-                    "period_30d" => 1,
-                    "lifetime" => 2,
-                    _ => return Err(Error::Http(400, "", "Invalid sort_by")),
-                };
+                let index = PERIOD_KEYS
+                    .iter()
+                    .position(|key| *key == prefix)
+                    .ok_or(Error::Http(400, "", "Invalid sort_by"))?;
                 match metric {
-                    "revenue" | "cost" | "profit" | "tokens" => Ok(Self::Metric(index, metric)),
+                    "revenue" | "cost" | "tokens" => Ok(Self::Metric(index, metric)),
                     _ => Err(Error::Http(400, "", "Invalid sort_by")),
                 }
             }
@@ -71,7 +69,6 @@ impl<'a> Sort<'a> {
             match m {
                 "revenue" => p.revenue,
                 "cost" => p.cost,
-                "profit" => p.profit,
                 _ => i128::from(p.tokens),
             }
         };
@@ -79,7 +76,6 @@ impl<'a> Sort<'a> {
             Self::Created => ordered(Some(a.created), Some(b.created), desc),
             Self::Expiry => ordered(a.account.expires_at, b.account.expires_at, desc),
             Self::Quota => ordered(a.rank.map(f64::to_bits), b.rank.map(f64::to_bits), desc),
-            Self::Subscription => ordered(a.cost, b.cost, desc),
             Self::Metric(i, m) => ordered(Some(metric(a, *i, m)), Some(metric(b, *i, m)), desc),
         };
         order
@@ -98,7 +94,6 @@ struct Account {
     created_at: String,
     created_us: Option<i64>,
     expires_at: Option<i64>,
-    cost_e10: Option<String>,
     quota_projection: Option<String>,
     used_percent: Option<f64>,
     reset_us: Option<i64>,
@@ -108,13 +103,12 @@ struct Account {
 struct Row {
     account: Account,
     created: DateTime<chrono::FixedOffset>,
-    cost: Option<i128>,
-    periods: [Period; 3],
+    periods: [Period; PERIOD_KEYS.len()],
     rank: Option<f64>,
     sample: Option<Sample>,
 }
 impl Row {
-    fn json(self) -> Value {
+    fn json(self, selected: Option<usize>) -> Value {
         let a = self.account;
         let mut quota = json!({"known":false,"used_percent":0,"remaining_percent":0});
         if let Some(s) = self.sample {
@@ -125,13 +119,13 @@ impl Row {
                 }
             }
         }
-        let [week, month, lifetime] = self.periods;
         let mut row = json!({"id":a.id,"name":a.name,"platform":a.platform,"subscription_tier":a.subscription_tier,
-            "status":a.status,"created_at":a.created_at,"quota_7d":quota,
-            "period_7d":week.json(),"period_30d":month.json(),"lifetime":lifetime.json()});
-        if let Some(cost) = self.cost {
-            row["subscription_cost_points"] = json!(signed(cost));
-            row["period_30d"]["subscription_cost_points"] = json!(signed(cost));
+            "status":a.status,"created_at":a.created_at,"quota_7d":quota});
+        for (index, key) in PERIOD_KEYS.iter().enumerate() {
+            // Clients without a period filter expect the original three fields.
+            if selected.map_or(*key != "week", |period| period == index) {
+                row[*key] = self.periods[index].json();
+            }
         }
         if let Some(t) = a.expires_at {
             row["expires_at"] = json!(t);
@@ -143,13 +137,11 @@ impl Row {
 async fn candidates(
     db: &mut SqliteConnection,
     p: &Params<'_>,
-    expiry: &str,
-    now: i64,
 ) -> Result<Vec<Account>> {
     let mut q=QueryBuilder::new("SELECT a.id,a.name,a.platform,d.subscription_tier,d.status,d.created_at,d.expires_at,
-       c.created_us,s.cost_e10,d.quota_projection,o.used_percent,o.reset_us,o.observed_us FROM upstream_accounts a
+       c.created_us,d.quota_projection,o.used_percent,o.reset_us,o.observed_us FROM upstream_accounts a
        LEFT JOIN bound_account_creation_times c ON c.account_id=a.id
-       JOIN upstream_account_data d ON d.account_id=a.id LEFT JOIN account_profit_settings s ON s.account_id=a.id
+       JOIN upstream_account_data d ON d.account_id=a.id
        LEFT JOIN account_weekly_observation o ON o.account_id=a.id WHERE a.deleted_at IS NULL");
     let platform = p.raw("platform").trim();
     if !platform.is_empty() {
@@ -170,39 +162,6 @@ async fn candidates(
             .push_bind(pattern)
             .push(" ESCAPE '\\')");
     }
-    match p.raw("status").trim() {
-        "temp_unschedulable" => {
-            q.push(" AND d.status='active' AND d.temp_unschedulable_until>")
-                .push_bind(now);
-        }
-        "rate_limited" => {
-            q.push(" AND d.status='active' AND d.rate_limit_reset_at>")
-                .push_bind(now)
-                .push(" AND coalesce(d.temp_unschedulable_until,0)<=")
-                .push_bind(now);
-        }
-        state @ ("active" | "unschedulable") => {
-            q.push(" AND d.status='active' AND d.schedulable=")
-                .push_bind(state == "active")
-                .push(" AND coalesce(d.rate_limit_reset_at,0)<=")
-                .push_bind(now)
-                .push(" AND coalesce(d.temp_unschedulable_until,0)<=")
-                .push_bind(now);
-        }
-        "" => (),
-        s => {
-            q.push(" AND d.status=").push_bind(s);
-        }
-    }
-    if expiry == "expired" {
-        q.push(" AND d.expires_at<=").push_bind(now);
-    }
-    if expiry == "expiring" {
-        q.push(" AND d.expires_at>")
-            .push_bind(now)
-            .push(" AND d.expires_at<=")
-            .push_bind(now + 7 * 86400);
-    }
     Ok(q.build_query_as().fetch_all(db).await?)
 }
 
@@ -211,15 +170,21 @@ async fn read(db: &mut SqliteConnection, p: &Params<'_>, zone: Tz) -> Result<Val
     if size > 100 {
         return Err(Error::Http(400, "", "Invalid page_size"));
     }
-    let expiry = p.raw("expiry_status").trim();
-    if !matches!(expiry, "" | "expired" | "expiring") {
-        return Err(Error::Http(
-            400,
-            "INVALID_EXPIRY_STATUS_FILTER",
-            "invalid expiry status filter",
-        ));
-    }
+    let selected = match p.raw("period").trim() {
+        "" => None,
+        period => Some(
+            PERIOD_KEYS
+                .iter()
+                .position(|key| *key == period)
+                .ok_or(Error::Http(400, "", "Invalid period"))?,
+        ),
+    };
     let sort = Sort::parse(p.get("sort_by").unwrap_or("created_at").trim())?;
+    if let (Some(period), Sort::Metric(index, _)) = (selected, &sort)
+        && period != *index
+    {
+        return Err(Error::Http(400, "", "Sort metric does not match period"));
+    }
     let desc = match p
         .get("sort_order")
         .unwrap_or("desc")
@@ -234,7 +199,7 @@ async fn read(db: &mut SqliteConnection, p: &Params<'_>, zone: Tz) -> Result<Val
     let now = DateTime::<Utc>::from(std::time::SystemTime::now());
     let today = now.with_timezone(&zone).date_naive();
     let tomorrow = today + Days::new(1);
-    let accounts = candidates(db, p, expiry, now.timestamp()).await?;
+    let accounts = candidates(db, p).await?;
     let total = accounts.len() as i64;
     let pages = ((total + size - 1) / size).max(1);
     let mut result = json!({"total":total,"pages":pages,"page":page,"page_size":size,"items":[]});
@@ -249,8 +214,20 @@ async fn read(db: &mut SqliteConnection, p: &Params<'_>, zone: Tz) -> Result<Val
             account.created_at = created.to_rfc3339_opts(chrono::SecondsFormat::AutoSi, true);
         }
         let birth = created.with_timezone(&zone).date_naive();
-        let starts = [today - Days::new(6), today - Days::new(29), birth];
-        let first = birth.min(starts[1]);
+        let mut starts = [
+            today - Days::new(6),
+            today - Days::new(29),
+            birth,
+            week_start(today),
+        ];
+        let first = if let Some(index) = selected {
+            let start = starts[index];
+            starts.fill(tomorrow);
+            starts[index] = start;
+            start
+        } else {
+            birth.min(starts[1])
+        };
         refresh(
             db,
             &account.id,
@@ -261,7 +238,7 @@ async fn read(db: &mut SqliteConnection, p: &Params<'_>, zone: Tz) -> Result<Val
             archive,
         )
         .await?;
-        let mut amounts = periods(
+        let amounts = periods(
             db,
             &account.id,
             first..tomorrow,
@@ -270,15 +247,6 @@ async fn read(db: &mut SqliteConnection, p: &Params<'_>, zone: Tz) -> Result<Val
             &mut BTreeMap::new(),
         )
         .await?;
-        let cost = account
-            .cost_e10
-            .as_deref()
-            .map(str::parse::<i128>)
-            .transpose()
-            .map_err(|_| Error::Storage)?;
-        if let Some(cost) = cost {
-            amounts[1].profit = amounts[1].revenue.checked_sub(cost).ok_or(Error::Storage)?;
-        }
         let projection: Projection =
             serde_json::from_str(account.quota_projection.as_deref().ok_or(Error::Storage)?)
                 .map_err(|_| Error::Storage)?;
@@ -298,7 +266,6 @@ async fn read(db: &mut SqliteConnection, p: &Params<'_>, zone: Tz) -> Result<Val
             account,
             created,
             periods: amounts,
-            cost,
             rank,
             sample,
         });
@@ -308,7 +275,7 @@ async fn read(db: &mut SqliteConnection, p: &Params<'_>, zone: Tz) -> Result<Val
         rows.into_iter()
             .skip(((page - 1) * size) as usize)
             .take(size as usize)
-            .map(Row::json)
+            .map(|row| row.json(selected))
             .collect(),
     );
     Ok(result)

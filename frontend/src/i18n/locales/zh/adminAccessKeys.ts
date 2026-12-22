@@ -183,7 +183,7 @@ export default {
       "category": "账户"
     },
     "accounts_ddelete": {
-      "label": "删除账户（影响共享分组）",
+      "label": "归档账号（影响共享分组）",
       "category": "账户"
     },
     "accounts_dgroups": {
@@ -253,38 +253,6 @@ export default {
     "payment_drefund": {
       "label": "发起退款及确认退款结果",
       "category": "财务"
-    },
-    "payment_dplans_dread": {
-      "label": "读取全部支付套餐",
-      "category": "财务"
-    },
-    "payment_dplans_dwrite": {
-      "label": "创建、修改和删除支付套餐",
-      "category": "财务"
-    },
-    "subscriptions_dread": {
-      "label": "读取全站订阅记录",
-      "category": "订阅"
-    },
-    "subscriptions_dassign": {
-      "label": "分配全站用户订阅",
-      "category": "订阅"
-    },
-    "subscriptions_dextend": {
-      "label": "延长订阅有效期",
-      "category": "订阅"
-    },
-    "subscriptions_drevoke": {
-      "label": "撤销订阅",
-      "category": "订阅"
-    },
-    "subscriptions_drestore": {
-      "label": "恢复订阅",
-      "category": "订阅"
-    },
-    "subscriptions_dreset": {
-      "label": "重置订阅额度",
-      "category": "订阅"
     },
     "announcements_dread": {
       "label": "读取所有公告与阅读记录",

@@ -253,8 +253,8 @@ async fn native_fingerprint_catalog_uses_account_mappings_and_rechecks_key_state
     let history = api(&app, "GET", &format!("{root}/history"), None, jwt)
         .await
         .1;
-    assert_eq!(history["data"]["items"], json!([cancelled]));
-    assert_eq!(history["data"]["total"], 1);
+    assert_eq!(history["data"]["items"], json!([]));
+    assert_eq!(history["data"]["total"], 0);
     sqlx::query("UPDATE upstream_account_data SET schedulable=0 WHERE account_id=?")
         .bind(&account)
         .execute(&db)
@@ -264,6 +264,9 @@ async fn native_fingerprint_catalog_uses_account_mappings_and_rechecks_key_state
     assert_eq!(status, 200);
     assert_eq!(skipped["data"]["status"], "skipped");
     assert_eq!(skipped["data"]["error"], "account_unavailable");
+    let history = api(&app, "GET", &format!("{root}/history"), None, jwt).await.1;
+    assert_eq!(history["data"]["items"], json!([]));
+    assert_eq!(history["data"]["total"], 0);
     assert_eq!(api(&app, "POST", &cancel, None, jwt).await.0, 409);
     sqlx::query("UPDATE upstream_account_data SET schedulable=1 WHERE account_id=?")
         .bind(&account)

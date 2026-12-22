@@ -1,5 +1,11 @@
 import { shallowRef as handleRef } from '@/ui/state'
 import { LiquidButton } from '@/components/liquid'
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuTrigger,
+} from '@asukacc/liquid-sc/dropdown-menu'
 import { formatDateValue } from '@/utils/datetime'
 import { ref, reactive, computed, onMounted, onUnmounted, watch } from '@/ui/state'
 import { useI18n } from '@/i18n'
@@ -13,6 +19,7 @@ import { formatReasoningEffortMapping } from '@/utils/format'
 import { getUsageServiceTierLabel } from '@/utils/usageServiceTier'
 import { resolveUsageRequestType, requestTypeToLegacyStream } from '@/utils/usageRequestType'
 import AppLayout from '@/components/layout/AppLayout'
+import AdminPageLayout from '@/components/layout/AdminPageLayout'
 import Pagination from '@/components/common/Pagination'
 import Select from '@/components/common/Select'
 import DateRangePicker from '@/components/common/DateRangePicker'
@@ -1008,7 +1015,148 @@ export default ui.view('UsageView', [], [], [], (ctx) => {
         {
           <AppLayout {...ui.props({ 'data-s-d59ce9f55': '' })}>
             {
-              <div data-s-d59ce9f55="" className="views-admin-usage-view__panel page-shell--wide usage-page">
+              <AdminPageLayout table={false} className="usage-page">
+                {
+                  <UsageFilters
+                    {...ui.props({
+                      'data-s-d59ce9f55': '',
+                      ref: ctx.attach('usageFiltersRef', usageFiltersRef),
+                      mode: $.activeTab,
+                      startDate: $.startDate,
+                      endDate: $.endDate,
+                      exporting: $.exporting,
+                      modelOptions: $.modelNameOptions,
+                      apiBasePath: $.usageApiBasePath,
+                      onChange: $.applyFilters,
+                      onRefresh: $.refreshData,
+                      onReset: $.resetFilters,
+                      onCleanup: $.openCleanupDialog,
+                      onExport: $.exportToExcel,
+                      modelValue: $.filters,
+                      onUpdateModelValue: ($next: any) => {
+                        $.filters = $next
+                      },
+                      slots: {
+                        'before-filters': () => (
+                          <>
+                            <div className="admin-row">
+                              {
+                                <div data-s-d59ce9f55="" className="views-admin-usage-view__panel-5">
+                                  {
+                                    <span data-s-d59ce9f55="" className="views-admin-usage-view__text">
+                                      {ui.text($.t('admin.dashboard.timeRange'))}
+                                      {':'}
+                                    </span>
+                                  }
+                                  {
+                                    <DateRangePicker
+                                      {...ui.props({
+                                        'data-s-d59ce9f55': '',
+                                        onChange: $.onDateRangeChange,
+                                        startDate: $.startDate,
+                                        onUpdateStartDate: ($next: any) => {
+                                          $.startDate = $next
+                                        },
+                                        endDate: $.endDate,
+                                        onUpdateEndDate: ($next: any) => {
+                                          $.endDate = $next
+                                        },
+                                      })}
+                                    />
+                                  }
+                                </div>
+                              }
+                              {
+                                <div data-s-d59ce9f55="" className="views-admin-usage-view__panel-6">
+                                  {
+                                    <span data-s-d59ce9f55="" className="views-admin-usage-view__text">
+                                      {ui.text($.t('admin.dashboard.granularity'))}
+                                      {':'}
+                                    </span>
+                                  }
+                                  {
+                                    <div data-s-d59ce9f55="" className="views-admin-usage-view__panel-7">
+                                      {
+                                        <Select
+                                          {...ui.props({
+                                            'data-s-d59ce9f55': '',
+                                            options: $.granularityOptions,
+                                            onChange: $.loadChartData,
+                                            modelValue: $.granularity,
+                                            onUpdateModelValue: ($next: any) => {
+                                              $.granularity = $next
+                                            },
+                                          })}
+                                        />
+                                      }
+                                    </div>
+                                  }
+                                </div>
+                              }
+                            </div>
+                            <div className="admin-row">
+                              {ui.list($.detailTabs, (tab) => (
+                                <LiquidButton
+                                  key={tab.key}
+                                  {...ui.props({
+                                    'data-s-d59ce9f55': '',
+                                    variant: 'ghost',
+                                    type: 'button',
+                                    'data-testid': 'usage-detail-tab',
+                                    className: [
+                                      'views-admin-usage-view__action',
+                                      $.activeTab === tab.key
+                                        ? 'views-admin-usage-view__action-4'
+                                        : 'views-admin-usage-view__action-5',
+                                    ],
+                                    onClick: () => {
+                                      $.switchTab(tab.key)
+                                    },
+                                  })}
+                                >
+                                  {<Icon {...ui.props({ 'data-s-d59ce9f55': '', name: tab.icon, size: 'sm' })} />}{' '}
+                                  {ui.text(tab.label)}
+                                </LiquidButton>
+                              ))}
+                            </div>
+                          </>
+                        ),
+                        'before-actions': () => $.isMergedUsagePage
+                          ? <ReceiptReview data-s-d59ce9f55="" />
+                          : null,
+                        'after-reset': () =>
+                          $.activeTab !== 'ranking' ? (
+                            <DropdownMenu>
+                              <DropdownMenuTrigger
+                                render={
+                                  <LiquidButton
+                                    type="button"
+                                    variant="outline"
+                                    title={$.t('admin.users.columnSettings')}
+                                  />
+                                }
+                              >
+                                <Icon name="grid" size="sm" />
+                                <span className="hidden sm:inline">{ui.text($.t('admin.users.columnSettings'))}</span>
+                              </DropdownMenuTrigger>
+                              <DropdownMenuContent align="end">
+                                {$.currentToggleableColumns.map((col) => (
+                                  <DropdownMenuCheckboxItem
+                                    key={col.key}
+                                    closeOnClick={false}
+                                    checked={$.isCurrentColumnVisible(col.key)}
+                                    onCheckedChange={() => $.toggleCurrentColumn(col.key)}
+                                  >
+                                    {col.label}
+                                  </DropdownMenuCheckboxItem>
+                                ))}
+                              </DropdownMenuContent>
+                            </DropdownMenu>
+                          ) : null,
+                      },
+                    })}
+                  />
+                }
                 {
                   <UsageStatsCards
                     {...ui.props({
@@ -1019,296 +1167,90 @@ export default ui.view('UsageView', [], [], [], (ctx) => {
                   />
                 }
                 {
-                  <div data-s-d59ce9f55="" className="views-admin-usage-view__panel-2">
+                  <div data-s-d59ce9f55="" className="views-admin-usage-view__panel-8">
                     {
-                      <div data-s-d59ce9f55="" className="views-admin-usage-view__panel-3 card">
-                        {
-                          <div data-s-d59ce9f55="" className="views-admin-usage-view__panel-4">
-                            {
-                              <div data-s-d59ce9f55="" className="views-admin-usage-view__panel-5">
-                                {
-                                  <span data-s-d59ce9f55="" className="views-admin-usage-view__text">
-                                    {ui.text($.t('admin.dashboard.timeRange'))}
-                                    {':'}
-                                  </span>
-                                }
-                                {
-                                  <DateRangePicker
-                                    {...ui.props({
-                                      'data-s-d59ce9f55': '',
-                                      onChange: $.onDateRangeChange,
-                                      startDate: $.startDate,
-                                      onUpdateStartDate: ($next: any) => {
-                                        $.startDate = $next
-                                      },
-                                      endDate: $.endDate,
-                                      onUpdateEndDate: ($next: any) => {
-                                        $.endDate = $next
-                                      },
-                                    })}
-                                  />
-                                }
-                              </div>
-                            }
-                            {
-                              <div data-s-d59ce9f55="" className="views-admin-usage-view__panel-6">
-                                {
-                                  <span data-s-d59ce9f55="" className="views-admin-usage-view__text">
-                                    {ui.text($.t('admin.dashboard.granularity'))}
-                                    {':'}
-                                  </span>
-                                }
-                                {
-                                  <div data-s-d59ce9f55="" className="views-admin-usage-view__panel-7">
-                                    {
-                                      <Select
-                                        {...ui.props({
-                                          'data-s-d59ce9f55': '',
-                                          options: $.granularityOptions,
-                                          onChange: $.loadChartData,
-                                          modelValue: $.granularity,
-                                          onUpdateModelValue: ($next: any) => {
-                                            $.granularity = $next
-                                          },
-                                        })}
-                                      />
-                                    }
-                                  </div>
-                                }
-                              </div>
-                            }
-                            {$.isMergedUsagePage ? (
-                              <ReceiptReview {...ui.props({ 'data-s-d59ce9f55': '' })} />
-                            ) : null}
-                          </div>
-                        }
-                      </div>
+                      <ModelDistributionChart
+                        {...ui.props({
+                          'data-s-d59ce9f55': '',
+                          modelStats: $.requestedModelStats,
+                          upstreamModelStats: $.upstreamModelStats,
+                          mappingModelStats: $.mappingModelStats,
+                          loading: $.modelStatsLoading,
+                          showSourceToggle: true,
+                          showMetricToggle: true,
+                          startDate: $.startDate,
+                          endDate: $.endDate,
+                          filters: $.breakdownFilters,
+                          source: $.modelDistributionSource,
+                          onUpdateSource: ($next: any) => {
+                            $.modelDistributionSource = $next
+                          },
+                          metric: $.modelDistributionMetric,
+                          onUpdateMetric: ($next: any) => {
+                            $.modelDistributionMetric = $next
+                          },
+                        })}
+                      />
                     }
                     {
-                      <div data-s-d59ce9f55="" className="views-admin-usage-view__panel-8">
-                        {
-                          <ModelDistributionChart
-                            {...ui.props({
-                              'data-s-d59ce9f55': '',
-                              modelStats: $.requestedModelStats,
-                              upstreamModelStats: $.upstreamModelStats,
-                              mappingModelStats: $.mappingModelStats,
-                              loading: $.modelStatsLoading,
-                              showSourceToggle: true,
-                              showMetricToggle: true,
-                              startDate: $.startDate,
-                              endDate: $.endDate,
-                              filters: $.breakdownFilters,
-                              source: $.modelDistributionSource,
-                              onUpdateSource: ($next: any) => {
-                                $.modelDistributionSource = $next
-                              },
-                              metric: $.modelDistributionMetric,
-                              onUpdateMetric: ($next: any) => {
-                                $.modelDistributionMetric = $next
-                              },
-                            })}
-                          />
-                        }
-                        {
-                          <GroupDistributionChart
-                            {...ui.props({
-                              'data-s-d59ce9f55': '',
-                              groupStats: $.groupStats,
-                              loading: $.chartsLoading,
-                              showMetricToggle: true,
-                              startDate: $.startDate,
-                              endDate: $.endDate,
-                              filters: $.breakdownFilters,
-                              metric: $.groupDistributionMetric,
-                              onUpdateMetric: ($next: any) => {
-                                $.groupDistributionMetric = $next
-                              },
-                            })}
-                          />
-                        }
-                      </div>
+                      <GroupDistributionChart
+                        {...ui.props({
+                          'data-s-d59ce9f55': '',
+                          groupStats: $.groupStats,
+                          loading: $.chartsLoading,
+                          showMetricToggle: true,
+                          startDate: $.startDate,
+                          endDate: $.endDate,
+                          filters: $.breakdownFilters,
+                          metric: $.groupDistributionMetric,
+                          onUpdateMetric: ($next: any) => {
+                            $.groupDistributionMetric = $next
+                          },
+                        })}
+                      />
+                    }
+                  </div>
+                }
+                {
+                  <div data-s-d59ce9f55="" className="views-admin-usage-view__panel-8">
+                    {
+                      <EndpointDistributionChart
+                        {...ui.props({
+                          'data-s-d59ce9f55': '',
+                          endpointStats: $.inboundEndpointStats,
+                          upstreamEndpointStats: $.upstreamEndpointStats,
+                          endpointPathStats: $.endpointPathStats,
+                          loading: $.endpointStatsLoading,
+                          showSourceToggle: true,
+                          showMetricToggle: true,
+                          title: $.t('usage.endpointDistribution'),
+                          startDate: $.startDate,
+                          endDate: $.endDate,
+                          filters: $.breakdownFilters,
+                          source: $.endpointDistributionSource,
+                          onUpdateSource: ($next: any) => {
+                            $.endpointDistributionSource = $next
+                          },
+                          metric: $.endpointDistributionMetric,
+                          onUpdateMetric: ($next: any) => {
+                            $.endpointDistributionMetric = $next
+                          },
+                        })}
+                      />
                     }
                     {
-                      <div data-s-d59ce9f55="" className="views-admin-usage-view__panel-8">
-                        {
-                          <EndpointDistributionChart
-                            {...ui.props({
-                              'data-s-d59ce9f55': '',
-                              endpointStats: $.inboundEndpointStats,
-                              upstreamEndpointStats: $.upstreamEndpointStats,
-                              endpointPathStats: $.endpointPathStats,
-                              loading: $.endpointStatsLoading,
-                              showSourceToggle: true,
-                              showMetricToggle: true,
-                              title: $.t('usage.endpointDistribution'),
-                              startDate: $.startDate,
-                              endDate: $.endDate,
-                              filters: $.breakdownFilters,
-                              source: $.endpointDistributionSource,
-                              onUpdateSource: ($next: any) => {
-                                $.endpointDistributionSource = $next
-                              },
-                              metric: $.endpointDistributionMetric,
-                              onUpdateMetric: ($next: any) => {
-                                $.endpointDistributionMetric = $next
-                              },
-                            })}
-                          />
-                        }
-                        {
-                          <TokenUsageTrend
-                            {...ui.props({
-                              'data-s-d59ce9f55': '',
-                              trendData: $.trendData,
-                              loading: $.chartsLoading,
-                            })}
-                          />
-                        }
-                      </div>
+                      <TokenUsageTrend
+                        {...ui.props({
+                          'data-s-d59ce9f55': '',
+                          trendData: $.trendData,
+                          loading: $.chartsLoading,
+                        })}
+                      />
                     }
                   </div>
                 }
                 {
                   <div data-s-d59ce9f55="" className="card">
-                    {
-                      <div data-s-d59ce9f55="" className="views-admin-usage-view__panel-9">
-                        {ui.list($.detailTabs, (tab) => (
-                          <LiquidButton
-                            key={tab.key}
-                            {...ui.props({
-                              'data-s-d59ce9f55': '',
-                              variant: 'ghost',
-                              type: 'button',
-                              'data-testid': 'usage-detail-tab',
-                              className: [
-                                'views-admin-usage-view__action',
-                                $.activeTab === tab.key
-                                  ? 'views-admin-usage-view__action-4'
-                                  : 'views-admin-usage-view__action-5',
-                              ],
-                              onClick: () => {
-                                $.switchTab(tab.key)
-                              },
-                            })}
-                          >
-                            {<Icon {...ui.props({ 'data-s-d59ce9f55': '', name: tab.icon, size: 'sm' })} />}{' '}
-                            {ui.text(tab.label)}
-                          </LiquidButton>
-                        ))}
-                      </div>
-                    }
-                    {
-                      <UsageFilters
-                        {...ui.props({
-                          'data-s-d59ce9f55': '',
-                          ref: ctx.attach('usageFiltersRef', usageFiltersRef),
-                          flat: true,
-                          mode: $.activeTab,
-                          className: 'views-admin-usage-view__usage-filters',
-                          startDate: $.startDate,
-                          endDate: $.endDate,
-                          exporting: $.exporting,
-                          modelOptions: $.modelNameOptions,
-                          apiBasePath: $.usageApiBasePath,
-                          onChange: $.applyFilters,
-                          onRefresh: $.refreshData,
-                          onReset: $.resetFilters,
-                          onCleanup: $.openCleanupDialog,
-                          onExport: $.exportToExcel,
-                          modelValue: $.filters,
-                          onUpdateModelValue: ($next: any) => {
-                            $.filters = $next
-                          },
-                          slots: {
-                            'after-reset': () =>
-                              $.activeTab !== 'ranking' ? (
-                                <div
-                                  {...ui.dom({
-                                    'data-s-d59ce9f55': '',
-                                    className: 'views-admin-usage-view__panel-10 filter-toolbar',
-                                    ref: ctx.attach('columnDropdownRef', columnDropdownRef),
-                                  })}
-                                >
-                                  {
-                                    <LiquidButton
-                                      {...ui.props({
-                                        'data-s-d59ce9f55': '',
-                                        variant: 'outline',
-                                        onClick: () => {
-                                          $.showColumnDropdown = !$.showColumnDropdown
-                                        },
-                                        className: 'views-admin-usage-view__action-2 btn btn-secondary',
-                                        title: $.t('admin.users.columnSettings'),
-                                      })}
-                                    >
-                                      {
-                                        <svg
-                                          {...ui.dom({
-                                            'data-s-d59ce9f55': '',
-                                            className: 'views-admin-usage-view__icon',
-                                            fill: 'none',
-                                            stroke: 'currentColor',
-                                            viewBox: '0 0 24 24',
-                                            strokeWidth: '1.5',
-                                          })}
-                                        >
-                                          {
-                                            <path
-                                              data-s-d59ce9f55=""
-                                              strokeLinecap="round"
-                                              strokeLinejoin="round"
-                                              d="M9 4.5v15m6-15v15m-10.875 0h15.75c.621 0 1.125-.504 1.125-1.125V5.625c0-.621-.504-1.125-1.125-1.125H4.125C3.504 4.5 3 5.004 3 5.625v12.75c0 .621.504 1.125 1.125 1.125z"
-                                            />
-                                          }
-                                        </svg>
-                                      }
-                                      {
-                                        <span data-s-d59ce9f55="" className="views-admin-usage-view__text-2">
-                                          {ui.text($.t('admin.users.columnSettings'))}
-                                        </span>
-                                      }
-                                    </LiquidButton>
-                                  }
-                                  {$.showColumnDropdown ? (
-                                    <div
-                                      data-s-d59ce9f55=""
-                                      className="views-admin-usage-view__panel-11 dropdown dropdown--menu"
-                                    >
-                                      {ui.list($.currentToggleableColumns, (col) => (
-                                        <LiquidButton
-                                          key={col.key}
-                                          {...ui.props({
-                                            'data-s-d59ce9f55': '',
-                                            variant: 'ghost',
-                                            onClick: () => {
-                                              $.toggleCurrentColumn(col.key)
-                                            },
-                                            className: 'views-admin-usage-view__action-3 dropdown-item',
-                                          })}
-                                        >
-                                          {<span data-s-d59ce9f55="">{ui.text(col.label)}</span>}
-                                          {$.isCurrentColumnVisible(col.key) ? (
-                                            <Icon
-                                              {...ui.props({
-                                                'data-s-d59ce9f55': '',
-                                                name: 'check',
-                                                size: 'sm',
-                                                className: 'views-admin-usage-view__icon-2',
-                                                strokeWidth: 2,
-                                              })}
-                                            />
-                                          ) : null}
-                                        </LiquidButton>
-                                      ))}
-                                    </div>
-                                  ) : null}
-                                </div>
-                              ) : null,
-                          },
-                        })}
-                      />
-                    }
                     {
                       <div
                         {...ui.dom({
@@ -1417,7 +1359,7 @@ export default ui.view('UsageView', [], [], [], (ctx) => {
                     })}
                   />
                 }
-              </div>
+              </AdminPageLayout>
             }
           </AppLayout>
         }

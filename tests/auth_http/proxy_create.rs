@@ -30,17 +30,12 @@ async fn create_validates_actor_and_preserves_two_explicit_endpoint_ids() {
     let member = login(&app, "b").await;
     let session = login_only(&app, "a").await;
     let jwt = session["access_token"].as_str();
-    for (token, expected) in [
-        (None, 401),
-        (member["access_token"].as_str(), 403),
-        (jwt, 423),
-    ] {
+    for (token, expected) in [(None, 401), (member["access_token"].as_str(), 403)] {
         assert_eq!(
             api(&app, "POST", PATH, Some(input()), token).await.0,
             expected
         );
     }
-    admin_compliance::acknowledge_fixture(&app, jwt).await;
     let create = |body| api(&app, "POST", PATH, Some(body), jwt);
     let (status, first) = create(input()).await;
     assert_eq!(status, 200);
@@ -211,14 +206,14 @@ async fn create_rechecks_retry_deadlines_and_rolls_back_when_receipt_cannot_comm
 }
 
 #[tokio::test]
-async fn creation_rechecks_acknowledgement_when_the_body_finishes() {
+async fn creation_rechecks_admin_role_when_the_body_finishes() {
     let (_dir, app, db) = fixture().await;
     let auth = login(&app, "a").await;
     let jwt = auth["access_token"].as_str().unwrap();
     // The middleware has admitted the session when the body starts arriving.
     let reading = db.clone();
     let body = Body::from_stream(futures_util::stream::once(async move {
-        sqlx::query("DELETE FROM admin_compliance_receipts")
+        sqlx::query("UPDATE users SET role='user' WHERE id='a'")
             .execute(&reading)
             .await
             .unwrap();
@@ -230,6 +225,6 @@ async fn creation_rechecks_acknowledgement_when_the_body_finishes() {
         .body(body)
         .unwrap();
     let response = app.oneshot(request).await.unwrap();
-    assert_eq!(response.status().as_u16(), 423);
+    assert_eq!(response.status().as_u16(), 403);
     assert_eq!(sqlx::query_as::<_,(i64,i64)>("SELECT (SELECT count(*) FROM upstream_proxies),(SELECT count(*) FROM proxy_create_receipts)").fetch_one(&db).await.unwrap(),(0,0));
 }

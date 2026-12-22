@@ -365,7 +365,7 @@ export default ui.view(
                   size: 'sm',
                   type: 'button',
                   'data-testid': 'grok-diagnostics-sync',
-                  className: 'btn btn-secondary btn-sm',
+                  className: '',
                   title: $.t('admin.accounts.grokModelDiagnostics.syncSavedConfig'),
                   'aria-label': `${$.t('admin.accounts.grokModelDiagnostics.syncCatalog')} — ${$.t('admin.accounts.grokModelDiagnostics.syncSavedConfig')}`,
                   disabled: ctx.props.syncing || ctx.props.loading,

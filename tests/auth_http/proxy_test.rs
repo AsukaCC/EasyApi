@@ -7,14 +7,9 @@ async fn manual_test_checks_access_and_returns_failure_as_a_measurement() {
     let jwt = admin["access_token"].as_str();
     let member = login(&app, "b").await;
     let missing = "admin/proxies/00000000-0000-4000-8000-000000000011/test";
-    for (token, status) in [
-        (None, 401),
-        (member["access_token"].as_str(), 403),
-        (jwt, 423),
-    ] {
+    for (token, status) in [(None, 401), (member["access_token"].as_str(), 403)] {
         assert_eq!(api(&app, "POST", missing, None, token).await.0, status);
     }
-    admin_compliance::acknowledge_fixture(&app, jwt).await;
     assert_eq!(
         api(&app, "POST", "admin/proxies/bad/test", None, jwt)
             .await
@@ -128,14 +123,9 @@ async fn quality_report_uses_original_grade_when_base_is_offline() {
     let jwt = admin["access_token"].as_str();
     let member = login(&app, "b").await;
     let missing = "admin/proxies/00000000-0000-4000-8000-000000000011/quality-check";
-    for (token, status) in [
-        (None, 401),
-        (member["access_token"].as_str(), 403),
-        (jwt, 423),
-    ] {
+    for (token, status) in [(None, 401), (member["access_token"].as_str(), 403)] {
         assert_eq!(api(&app, "POST", missing, None, token).await.0, status);
     }
-    admin_compliance::acknowledge_fixture(&app, jwt).await;
     let bad = api(&app, "POST", "admin/proxies/xyz/quality-check", None, jwt).await;
     assert_eq!(bad.0, 400);
     assert_eq!(

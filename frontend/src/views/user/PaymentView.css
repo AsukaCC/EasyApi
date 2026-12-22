@@ -7,7 +7,7 @@
 }
 .wallet-summary[data-s-fe5199b2b] {
   overflow: hidden;
-  padding: 1.25rem;
+  padding: clamp(1rem, 2vw, 1.25rem);
 }
 .wallet-summary__header[data-s-fe5199b2b] {
   display: flex;
@@ -43,7 +43,7 @@
 }
 .wallet-summary__rows[data-s-fe5199b2b] {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr));
   gap: 0.75rem 1.5rem;
   padding-top: 1rem;
 }
@@ -183,143 +183,6 @@
   color: var(--color-text-tertiary);
 }
 
-/* Subscription Dialog */
-.subscription-dialog-form[data-s-fe5199b2b] {
-  display: grid;
-  gap: 1rem;
-}
-.subscription-dialog__header[data-s-fe5199b2b] {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-}
-.subscription-dialog__badge[data-s-fe5199b2b] {
-  font-size: var(--font-size-xs);
-  padding: 0.125rem 0.5rem;
-  border-radius: var(--radius-full);
-  font-weight: 600;
-}
-.subscription-dialog__title[data-s-fe5199b2b] {
-  margin: 0;
-  font-size: var(--font-size-lg);
-  font-weight: 600;
-  color: var(--color-text-primary);
-}
-.subscription-dialog__price-row[data-s-fe5199b2b] {
-  display: flex;
-  align-items: baseline;
-  gap: 0.375rem;
-}
-.subscription-dialog__orig-price[data-s-fe5199b2b] {
-  font-size: var(--font-size-sm);
-  color: var(--color-text-tertiary);
-  text-decoration: line-through;
-}
-.subscription-dialog__price[data-s-fe5199b2b] {
-  font-size: var(--font-size-2xl);
-  font-weight: 700;
-}
-.subscription-dialog__validity[data-s-fe5199b2b] {
-  font-size: var(--font-size-sm);
-  color: var(--color-text-secondary);
-}
-.subscription-dialog__desc[data-s-fe5199b2b] {
-  margin: 0;
-  font-size: var(--font-size-sm);
-  color: var(--color-text-secondary);
-  line-height: 1.5;
-}
-.subscription-dialog__queue-note[data-s-fe5199b2b] {
-  padding: 0.75rem;
-  border: 1px solid color-mix(in srgb, var(--color-text-warning) 30%, transparent);
-  border-radius: var(--radius-md);
-  background: var(--glass-tint-warning);
-  color: var(--color-text-warning);
-  font-size: var(--type-caption-size);
-  line-height: var(--type-caption-line-height);
-  backdrop-filter: blur(var(--glass-layer-inset-blur)) saturate(var(--glass-saturate));
-}
-.subscription-dialog__limits-grid[data-s-fe5199b2b] {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 0.5rem;
-  padding: 0.75rem;
-  background: var(--color-surface-hover);
-  border-radius: var(--radius-lg);
-  border: 1px solid var(--color-border);
-}
-.subscription-dialog__limit-item[data-s-fe5199b2b] {
-  display: flex;
-  flex-direction: column;
-  gap: 0.125rem;
-}
-.subscription-dialog__limit-label[data-s-fe5199b2b] {
-  font-size: var(--font-size-xs);
-  color: var(--color-text-tertiary);
-}
-.subscription-dialog__limit-value[data-s-fe5199b2b] {
-  font-size: var(--font-size-sm);
-  font-weight: 600;
-  color: var(--color-text-primary);
-}
-.subscription-dialog__wallet[data-s-fe5199b2b] {
-  padding: 0.875rem 1rem;
-  border-radius: var(--radius-lg);
-  background: var(--color-surface-muted);
-  border: 1px solid var(--color-border);
-}
-.subscription-dialog__wallet-inner[data-s-fe5199b2b] {
-  display: grid;
-  gap: 0.5rem;
-}
-.subscription-dialog__wallet-row[data-s-fe5199b2b] {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: var(--font-size-sm);
-  color: var(--color-text-secondary);
-}
-.subscription-dialog__wallet-label[data-s-fe5199b2b] {
-  font-size: var(--font-size-xs);
-  color: var(--color-text-secondary);
-}
-.subscription-dialog__wallet-val[data-s-fe5199b2b] {
-  font-weight: 600;
-  color: var(--color-text-primary);
-  font-variant-numeric: tabular-nums;
-}
-.subscription-dialog__wallet-row--price .subscription-dialog__wallet-val[data-s-fe5199b2b] {
-  color: var(--color-text-brand);
-  font-size: var(--font-size-base);
-}
-.subscription-dialog__wallet-row--remaining[data-s-fe5199b2b] {
-  padding-top: 0.375rem;
-  border-top: 1px solid var(--color-border);
-}
-.subscription-dialog__wallet-row--remaining .subscription-dialog__wallet-val[data-s-fe5199b2b] {
-  color: var(--color-text-success);
-}
-.subscription-insufficient-points[data-s-fe5199b2b] {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-  padding-top: 0.5rem;
-  border-top: 1px dashed var(--color-border);
-}
-.subscription-insufficient-text[data-s-fe5199b2b] {
-  margin: 0;
-  font-size: var(--font-size-xs);
-  color: var(--color-text-warning);
-  font-weight: 500;
-}
-
-/* Renewal Modal Grid */
-.renewal-modal-grid[data-s-fe5199b2b] {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-  gap: 1rem;
-}
 @media (max-width: 639px) {
 .wallet-summary__header[data-s-fe5199b2b] {
     align-items: stretch;
@@ -329,9 +192,6 @@
     align-items: flex-start;
 }
 .wallet-summary__rows[data-s-fe5199b2b] {
-    grid-template-columns: 1fr;
-}
-.subscription-dialog__limits-grid[data-s-fe5199b2b] {
     grid-template-columns: 1fr;
 }
 }

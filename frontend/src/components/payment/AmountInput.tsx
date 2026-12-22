@@ -1,4 +1,4 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidInput } from '@/components/liquid'
 import { ref, computed, watch } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import './AmountInput.css'
@@ -140,7 +140,7 @@ export default ui.view(
                   </span>
                 }
                 {
-                  <input
+                  <LiquidInput
                     {...ui.dom({
                       'data-s-e3387ad29': '',
                       type: 'text',

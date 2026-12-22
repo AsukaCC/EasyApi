@@ -4,24 +4,19 @@ import { fileURLToPath } from 'node:url'
 
 import { describe, expect, it } from 'vitest'
 
-const componentPath = resolve(dirname(fileURLToPath(import.meta.url)), '../TablePageLayout.tsx')
-const componentSource = readFileSync(componentPath, 'utf8')
+const cssPath = resolve(dirname(fileURLToPath(import.meta.url)), '../TablePageLayout.css')
+const cssSource = readFileSync(cssPath, 'utf8')
 
 describe('TablePageLayout responsive table scrolling', () => {
-  it('does not disable the table horizontal scroll container in mobile mode', () => {
-    const tableWrapperBlocks = Array.from(
-      componentSource.matchAll(/([^{}]*:deep\(\.table-wrapper\)[^{}]*)\{([^{}]*)\}/g)
-    )
+  it('keeps the desktop table wrapper horizontally scrollable', () => {
+    const baseBlock = cssSource.match(/\.table-scroll-container[^{}]*\.table-wrapper[^{}]*\{([^{}]*)\}/)
+    expect(baseBlock?.[1]).toContain('overflow-x: auto')
+    expect(baseBlock?.[1]).not.toContain('scrollbar-gutter')
+  })
 
-    expect(tableWrapperBlocks.length).toBeGreaterThan(0)
-
-    const baseBlock = tableWrapperBlocks.find(([selector]) => !selector.includes('.mobile-mode'))
-    const mobileBlocks = tableWrapperBlocks.filter(([selector]) => selector.includes('.mobile-mode'))
-
-    expect(baseBlock?.[2]).toContain('overflow-x: auto')
-    expect(baseBlock?.[2]).not.toContain('scrollbar-gutter')
-    expect(mobileBlocks.every(([, , declarations]) => !declarations.includes('overflow-visible'))).toBe(
-      true
-    )
+  it('never disables horizontal scrolling at mobile widths', () => {
+    const mobile = cssSource.slice(cssSource.indexOf('@media (max-width: 767px)'))
+    expect(mobile).toContain('.table-wrapper')
+    expect(mobile).not.toMatch(/\.table-wrapper[^{}]*\{[^}]*overflow(?:-x)?:\s*(?:visible|hidden|clip)/)
   })
 })

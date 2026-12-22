@@ -103,7 +103,6 @@ struct Group {
     platform: String,
     model_forwarding: Option<String>,
     models: Option<String>,
-    pinned: Option<String>,
 }
 
 async fn groups(auth: &mut usage::Authorized) -> Result<Vec<Group>> {
@@ -113,8 +112,7 @@ async fn groups(auth: &mut usage::Authorized) -> Result<Vec<Group>> {
     }
     let ids = serde_json::to_string(&unique(ids))?;
     Ok(sqlx::query_as(
-        "SELECT g.id,g.platform,g.model_forwarding,g.admin_config->'models_list_config' models,
-         g.admin_config->'codex_models_manifest_config' pinned
+        "SELECT g.id,g.platform,g.model_forwarding,g.admin_config->'models_list_config' models
         FROM json_each(?) j JOIN managed_groups g ON g.id=j.value AND g.deleted_at IS NULL ORDER BY j.key",
     )
     .bind(ids)

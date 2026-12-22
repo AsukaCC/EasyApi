@@ -1,4 +1,4 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidInput, LiquidBadge } from '@/components/liquid'
 import { computed, reactive, ref, watch } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import { useRoute } from '@/router/navigation'
@@ -565,10 +565,10 @@ export default ui.view(
                                   </h3>
                                 }
                                 {
-                                  <span
-                                    {...ui.dom({
+                                  <LiquidBadge
+                                    {...ui.props({
                                       'data-testid': `profile-binding-${item.provider}-status`,
-                                      className: ['badge', item.bound ? 'badge-success' : 'badge-gray'],
+                                      size: 'sm', variant: item.bound ? 'success' : 'secondary',
                                     })}
                                   >
                                     {ui.text(
@@ -576,7 +576,7 @@ export default ui.view(
                                         ? $.t('profile.authBindings.status.bound')
                                         : $.t('profile.authBindings.status.notBound'),
                                     )}
-                                  </span>
+                                  </LiquidBadge>
                                 }
                               </div>
                             }
@@ -609,7 +609,7 @@ export default ui.view(
                                 className="components-user-profile-profile-identity-bindings-section__panel-8"
                               >
                                 {
-                                  <input
+                                  <LiquidInput
                                     {...ui.dom(
                                       {
                                         'data-testid': 'profile-binding-email-input',
@@ -641,7 +641,7 @@ export default ui.view(
                                       size: 'sm',
                                       'data-testid': 'profile-binding-email-send-code',
                                       type: 'button',
-                                      className: 'btn btn-secondary btn-sm',
+                                      className: '',
                                       disabled: $.isSendingEmailCode || $.isBindingEmail,
                                       onClick: $.sendEmailCode,
                                     })}
@@ -654,7 +654,7 @@ export default ui.view(
                                   </LiquidButton>
                                 }
                                 {
-                                  <input
+                                  <LiquidInput
                                     {...ui.dom(
                                       {
                                         'data-testid': 'profile-binding-email-code-input',
@@ -682,7 +682,7 @@ export default ui.view(
                                   />
                                 }
                                 {
-                                  <input
+                                  <LiquidInput passwordToggle={false}
                                     {...ui.dom(
                                       {
                                         'data-testid': 'profile-binding-email-password-input',
@@ -714,7 +714,7 @@ export default ui.view(
                                       'data-testid': 'profile-binding-email-submit',
                                       type: 'button',
                                       className:
-                                        'components-user-profile-profile-identity-bindings-section__action btn btn-primary btn-sm',
+                                        'components-user-profile-profile-identity-bindings-section__action',
                                       disabled: $.isBindingEmail,
                                       onClick: $.bindEmail,
                                     })}
@@ -739,7 +739,7 @@ export default ui.view(
                               size: 'sm',
                               'data-testid': 'profile-binding-email-toggle',
                               type: 'button',
-                              className: 'btn btn-secondary btn-sm',
+                              className: '',
                               onClick: $.toggleEmailForm,
                             })}
                           >
@@ -756,7 +756,7 @@ export default ui.view(
                               size: 'sm',
                               'data-testid': `profile-binding-${item.provider}-action`,
                               type: 'button',
-                              className: 'btn btn-primary btn-sm',
+                              className: '',
                               onClick: () => {
                                 $.startBinding(item.provider)
                               },
@@ -776,7 +776,7 @@ export default ui.view(
                               size: 'sm',
                               'data-testid': `profile-binding-${item.provider}-unbind`,
                               type: 'button',
-                              className: 'btn btn-secondary btn-sm',
+                              className: '',
                               disabled: $.unbindingProvider === item.provider,
                               onClick: () => {
                                 $.handleUnbindForItem(item.provider, item.label)

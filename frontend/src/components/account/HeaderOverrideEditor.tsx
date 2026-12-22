@@ -1,4 +1,4 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidInput } from '@/components/liquid'
 import { useI18n } from '@/i18n'
 import { createStableObjectKeyResolver } from '@/utils/stableObjectKey'
 import HeaderOverrideJsonTools from './HeaderOverrideJsonTools'
@@ -41,7 +41,7 @@ export default ui.view('HeaderOverrideEditor', ['rows'], ['onUpdateRows'], [], (
               className="components-account-header-override-editor__panel-2"
             >
               {
-                <input
+                <LiquidInput
                   {...ui.dom(
                     {
                       type: 'text',
@@ -62,7 +62,7 @@ export default ui.view('HeaderOverrideEditor', ['rows'], ['onUpdateRows'], [], (
                 />
               }
               {
-                <input
+                <LiquidInput
                   {...ui.dom(
                     {
                       type: 'text',

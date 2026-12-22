@@ -1,4 +1,4 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidInput } from '@/components/liquid'
 import { computed, onMounted, onUnmounted, ref, watch } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import { adminAPI } from '@/api/admin'
@@ -226,7 +226,7 @@ export default ui.view('OpenAIFastPolicyUserSelector', ['modelValue'], ['onUpdat
             />
           }
           {
-            <input
+            <LiquidInput
               {...ui.dom(
                 {
                   type: 'text',

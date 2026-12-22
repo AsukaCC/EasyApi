@@ -12,7 +12,7 @@ async fn delete_permissions_and_batch_validation_precede_mutation() {
     let b = login(&app, "b").await;
     let admin = a["access_token"].as_str();
     let missing = format!("{ROOT}/{}", uuid::Uuid::now_v7());
-    for (token, code) in [(None, 401), (b["access_token"].as_str(), 403), (admin, 423)] {
+    for (token, code) in [(None, 401), (b["access_token"].as_str(), 403)] {
         assert_eq!(api(&app, "DELETE", &missing, None, token).await.0, code);
         assert_eq!(
             api(&app, "POST", BATCH, Some(json!({"ids":["bad"]})), token)
@@ -21,7 +21,6 @@ async fn delete_permissions_and_batch_validation_precede_mutation() {
             code
         );
     }
-    admin_compliance::acknowledge_fixture(&app, admin).await;
     for data in [
         json!({}),
         json!({"ids":[]}),
@@ -338,10 +337,10 @@ async fn bulk_delete_rechecks_authorization_before_committing_the_next_uuid() {
         .fetch_all(&db)
         .await
         .unwrap();
-    sqlx::query("CREATE TRIGGER withdraw_ack AFTER UPDATE OF deleted_at ON upstream_proxies WHEN OLD.name='first' BEGIN DELETE FROM admin_compliance_receipts; END")
+    sqlx::query("CREATE TRIGGER withdraw_role AFTER UPDATE OF deleted_at ON upstream_proxies WHEN OLD.name='first' BEGIN UPDATE users SET role='user' WHERE id='a'; END")
         .execute(&db).await.unwrap();
     let (code, _) = api(&app, "POST", BATCH, Some(json!({"ids":ids})), admin).await;
-    assert_eq!(code, 423);
+    assert_eq!(code, 403);
     let current: Vec<String> = sqlx::query_scalar("SELECT name FROM current_upstream_proxies")
         .fetch_all(&db)
         .await

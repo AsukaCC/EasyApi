@@ -4,6 +4,8 @@
  */
 
 import { apiClient } from '../client'
+import type { ModelFingerprintSnapshot } from './modelFingerprint'
+import type { AccountLoginCredentials } from './accountLogin'
 
 export interface ClaudeResetCredit {
   label: string
@@ -40,7 +42,6 @@ import type {
   AccountUsageStatsResponse,
   AccountProfitResponse,
   AccountProfitListResponse,
-  AccountProfitSettings,
   TempUnschedulableStatus,
   AdminDataPayload,
   AdminDataImportResult,
@@ -67,7 +68,6 @@ export async function list(
     status?: string
     group?: string
     search?: string
-    privacy_mode?: string
     expiry_status?: string
     subscription_tier?: string
     lite?: string
@@ -102,10 +102,11 @@ export async function redeemClaudeResetCredit(id: string, idempotencyKey: string
   return data
 }
 
+export type AccountProfitRange = 'week' | 'period_30d' | 'lifetime'
+
 export interface AccountProfitListFilters {
+  period?: AccountProfitRange
   platform?: string
-  status?: string
-  expiry_status?: string
   subscription_tier?: string
   search?: string
   sort_by?: string
@@ -129,12 +130,6 @@ export async function listProfit(
   return data
 }
 
-export interface AccountListWithEtagResult {
-  notModified: boolean
-  etag: string | null
-  data: PaginatedResponse<Account> | null
-}
-
 export interface AccountSubscriptionTierOption {
   value: string
   label: string
@@ -147,60 +142,6 @@ export async function listSubscriptionTiers(platform?: string): Promise<AccountS
     params: platform ? { platform } : undefined
   })
   return data
-}
-
-export async function listWithEtag(
-  page: number = 1,
-  pageSize: number = 20,
-  filters?: {
-    platform?: string
-    type?: string
-    status?: string
-    group?: string
-    search?: string
-    privacy_mode?: string
-    expiry_status?: string
-    subscription_tier?: string
-    lite?: string
-    include_scheduler_score?: string
-    sort_by?: string
-    sort_order?: 'asc' | 'desc'
-  },
-  options?: {
-    signal?: AbortSignal
-    etag?: string | null
-  }
-): Promise<AccountListWithEtagResult> {
-  const headers: Record<string, string> = {}
-  if (options?.etag) {
-    headers['If-None-Match'] = options.etag
-  }
-
-  const response = await apiClient.get<PaginatedResponse<Account>>('/admin/accounts', {
-    params: {
-      page,
-      page_size: pageSize,
-      ...filters
-    },
-    headers,
-    signal: options?.signal,
-    validateStatus: (status) => (status >= 200 && status < 300) || status === 304
-  })
-
-  const etagHeader = typeof response.headers?.etag === 'string' ? response.headers.etag : null
-  if (response.status === 304) {
-    return {
-      notModified: true,
-      etag: etagHeader,
-      data: null
-    }
-  }
-
-  return {
-    notModified: false,
-    etag: etagHeader,
-    data: response.data
-  }
 }
 
 /**
@@ -229,50 +170,6 @@ export async function create(accountData: CreateAccountRequest): Promise<Account
 }
 
 /**
- * Duplicate an account while keeping credentials on the server.
- * @param id - Source account ID
- * @returns Newly created account
- */
-const duplicateOperationKeys = new Map<string, string>()
-
-function duplicateOperationStorageKey(id: string): string {
-  return `easysub2api:admin:account-duplicate:${id}`
-}
-
-function getStoredDuplicateOperationKey(id: string): string | null {
-  try {
-    return globalThis.sessionStorage?.getItem(duplicateOperationStorageKey(id)) ?? null
-  } catch {
-    return null
-  }
-}
-
-function storeDuplicateOperationKey(id: string, key: string | null): void {
-  try {
-    if (key) globalThis.sessionStorage?.setItem(duplicateOperationStorageKey(id), key)
-    else globalThis.sessionStorage?.removeItem(duplicateOperationStorageKey(id))
-  } catch {
-    // In-memory retry protection still works when browser storage is unavailable.
-  }
-}
-
-export async function duplicate(id: string): Promise<Account> {
-  let idempotencyKey = duplicateOperationKeys.get(id) ?? getStoredDuplicateOperationKey(id)
-  if (!idempotencyKey) {
-    const requestID = globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`
-    idempotencyKey = `account-duplicate-${id}-${requestID}`
-  }
-  duplicateOperationKeys.set(id, idempotencyKey)
-  storeDuplicateOperationKey(id, idempotencyKey)
-  const { data } = await apiClient.post<Account>(`/admin/accounts/${id}/duplicate`, undefined, {
-    headers: { 'Idempotency-Key': idempotencyKey }
-  })
-  duplicateOperationKeys.delete(id)
-  storeDuplicateOperationKey(id, null)
-  return data
-}
-
-/**
  * Update account
  * @param id - Account ID
  * @param updates - Fields to update
@@ -283,14 +180,55 @@ export async function update(id: string, updates: UpdateAccountRequest): Promise
   return data
 }
 
-/**
- * Delete account
- * @param id - Account ID
- * @returns Success confirmation
- */
-export async function deleteAccount(id: string): Promise<{ message: string }> {
-  const { data } = await apiClient.delete<{ message: string }>(`/admin/accounts/${id}`)
+export async function archiveAccount(id: string): Promise<void> {
+  await apiClient.post('/admin/accounts/' + encodeURIComponent(id) + '/archive')
+}
+
+export interface ArchivedAccount {
+  id: string
+  name: string
+  type: string
+  archived_at: string
+  archive_token: string
+  parent_name: string | null
+  subscription_tier: string | null
+  model_fingerprint: ModelFingerprintSnapshot | null
+  profit: Pick<AccountProfitResponse, 'week' | 'period_30d' | 'lifetime'> | null
+}
+
+export interface ArchivedProfile {
+  notes?: string | null
+  login?: AccountLoginCredentials
+  base_url?: string
+  has_api_key?: boolean
+}
+
+export async function getArchivedProfile(account: ArchivedAccount, signal: AbortSignal) {
+  const { data } = await apiClient.get<ArchivedProfile>('/admin/accounts/archive/' + encodeURIComponent(account.id), {
+    params: { archive_token: account.archive_token },
+    signal,
+  })
   return data
+}
+
+export async function listArchivedAccounts(page: number, pageSize: number, search: string, signal: AbortSignal) {
+  const { data } = await apiClient.get<PaginatedResponse<ArchivedAccount>>('/admin/accounts/archive', {
+    params: { page, page_size: pageSize, search },
+    signal,
+  })
+  return data
+}
+
+export async function restoreArchivedAccount(account: ArchivedAccount): Promise<void> {
+  await apiClient.post('/admin/accounts/archive/' + encodeURIComponent(account.id) + '/restore', null, {
+    params: { archive_token: account.archive_token },
+  })
+}
+
+export async function purgeArchivedAccount(account: ArchivedAccount): Promise<void> {
+  await apiClient.delete('/admin/accounts/archive/' + encodeURIComponent(account.id), {
+    params: { archive_token: account.archive_token },
+  })
 }
 
 /**
@@ -361,30 +299,23 @@ export async function applyOAuthCredentials(
  * @param days - Number of days (default: 30)
  * @returns Account usage statistics with history, summary, and models
  */
-export async function getStats(id: string, days: number = 30): Promise<AccountUsageStatsResponse> {
+export async function getStats(id: string, days: number = 30, signal?: AbortSignal): Promise<AccountUsageStatsResponse> {
   const { data } = await apiClient.get<AccountUsageStatsResponse>(`/admin/accounts/${id}/stats`, {
-    params: { days }
+    params: { days },
+    signal
   })
   return data
 }
 
 export async function getProfit(
   id: string,
-  params?: { from?: string; to?: string; page?: number; page_size?: number },
+  params?: { period?: AccountProfitRange; from?: string; to?: string; page?: number; page_size?: number },
   options?: { signal?: AbortSignal }
 ): Promise<AccountProfitResponse> {
   const { data } = await apiClient.get<AccountProfitResponse>(`/admin/accounts/${id}/profit`, {
     params,
     signal: options?.signal
   })
-  return data
-}
-
-export async function updateProfitSettings(
-  id: string,
-  payload: { subscription_cost_points: number | null }
-): Promise<AccountProfitSettings> {
-  const { data } = await apiClient.put<AccountProfitSettings>(`/admin/accounts/${id}/profit-settings`, payload)
   return data
 }
 
@@ -754,7 +685,6 @@ export async function exportData(options?: {
     type?: string
     status?: string
     group?: string
-    privacy_mode?: string
     expiry_status?: string
     subscription_tier?: string
     search?: string
@@ -767,12 +697,11 @@ export async function exportData(options?: {
   if (options?.ids && options.ids.length > 0) {
     params.ids = options.ids.join(',')
   } else if (options?.filters) {
-    const { platform, type, status, group, privacy_mode, expiry_status, subscription_tier, search, sort_by, sort_order } = options.filters
+    const { platform, type, status, group, expiry_status, subscription_tier, search, sort_by, sort_order } = options.filters
     if (platform) params.platform = platform
     if (type) params.type = type
     if (status) params.status = status
     if (group) params.group = group
-    if (privacy_mode) params.privacy_mode = privacy_mode
     if (expiry_status) params.expiry_status = expiry_status
     if (subscription_tier) params.subscription_tier = subscription_tier
     if (search) params.search = search
@@ -857,11 +786,8 @@ export async function revertProxyFallback(id: string): Promise<{ message: string
   return data
 }
 
-/**
- * Delete multiple accounts with bounded server-side concurrency.
- */
-export async function batchDelete(accountIds: string[]): Promise<BatchOperationResult> {
-  const { data } = await apiClient.post<BatchOperationResult>('/admin/accounts/batch-delete', {
+export async function batchArchive(accountIds: string[]): Promise<BatchOperationResult> {
+  const { data } = await apiClient.post<BatchOperationResult>('/admin/accounts/batch-archive', {
     account_ids: accountIds
   })
   return data
@@ -1006,18 +932,6 @@ export async function resetOpenAIQuota(id: string): Promise<OpenAIQuotaResetResu
   return data
 }
 
-export interface SparkShadowCreatePayload {
-  name?: string
-  priority?: number
-  concurrency?: number
-  group_ids?: string[]
-}
-
-export async function createSparkShadow(parentId: string, payload: SparkShadowCreatePayload): Promise<Account> {
-  const { data } = await apiClient.post<Account>(`/admin/accounts/${parentId}/shadow`, payload)
-  return data
-}
-
 export async function getUpstreamBillingProbeSettings(): Promise<UpstreamBillingProbeSettings> {
   const { data } = await apiClient.get<UpstreamBillingProbeSettings>('/admin/accounts/upstream-billing-probe/settings')
   return data
@@ -1031,10 +945,6 @@ export async function updateUpstreamBillingProbeSettings(
     settings
   )
   return data
-}
-
-export async function setUpstreamBillingProbeEnabled(id: string, enabled: boolean): Promise<void> {
-  await apiClient.put(`/admin/accounts/${id}/upstream-billing-probe`, { enabled })
 }
 
 export async function probeUpstreamBilling(id: string): Promise<UpstreamBillingProbeResult> {
@@ -1053,20 +963,17 @@ export async function probeUpstreamBillingBatch(accountIds: string[]): Promise<U
 export const accountsAPI = {
   list,
   listProfit,
-  listWithEtag,
   listSubscriptionTiers,
   getById,
   create,
-  duplicate,
   update,
-  delete: deleteAccount,
+  archive: archiveAccount,
   toggleStatus,
   testAccount,
   refreshCredentials,
   applyOAuthCredentials,
   getStats,
   getProfit,
-  updateProfitSettings,
   clearError,
   getUsage,
   getBatchUsage,
@@ -1093,7 +1000,7 @@ export const accountsAPI = {
   importData,
   importCodexSession,
   createOpenAICodexPAT,
-  batchDelete,
+  batchArchive,
   batchClearError,
   batchRefresh,
   setPrivacy,
@@ -1102,10 +1009,8 @@ export const accountsAPI = {
   resetOpenAIQuota,
   queryClaudeResetCredits,
   redeemClaudeResetCredit,
-  createSparkShadow,
   getUpstreamBillingProbeSettings,
   updateUpstreamBillingProbeSettings,
-  setUpstreamBillingProbeEnabled,
   probeUpstreamBilling,
   probeUpstreamBillingBatch,
 }

@@ -298,16 +298,8 @@ async fn bulk_metadata_handles_proxy_inheritance_and_probe_eligibility() {
         .unwrap();
     let key = &ids[0];
     let parent = &ids[1];
-    let (code, shadow) = api(
-        &app,
-        "POST",
-        &format!("admin/accounts/{parent}/shadow"),
-        Some(json!({})),
-        jwt,
-    )
-    .await;
-    assert_eq!(code, 200);
-    let child = shadow["data"]["id"].as_str().unwrap();
+    let child_id = legacy_shadow_id(&app, &db, jwt, parent).await;
+    let child = child_id.as_str();
     let bulk = |v| api(&app, "POST", PATH, Some(v), jwt);
     let read = async |id: &str| {
         api(&app, "GET", &format!("admin/accounts/{id}"), None, jwt)
@@ -416,16 +408,7 @@ async fn bulk_long_context_is_owned_by_parent_and_counts_selected_shadows() {
         .fetch_one(&db)
         .await
         .unwrap();
-    let (code, created) = api(
-        &app,
-        "POST",
-        &format!("admin/accounts/{parent}/shadow"),
-        Some(json!({})),
-        jwt,
-    )
-    .await;
-    assert_eq!(code, 200);
-    let child = created["data"]["id"].as_str().unwrap();
+    let child = legacy_shadow_id(&app, &db, jwt, &parent).await;
     let bulk = |v| api(&app, "POST", PATH, Some(v), jwt);
     let on = json!({"openai_long_context_billing_enabled":true});
     let off = json!({"openai_long_context_billing_enabled":false});
@@ -560,17 +543,12 @@ async fn toolbar_updates_match_original_results_and_roll_back_together() {
     let token = a["access_token"].as_str();
     let member = login(&app, "b").await;
     let call = async |body: Value| api(&app, "POST", PATH, Some(body), token).await;
-    for (jwt, expected) in [
-        (None, 401),
-        (member["access_token"].as_str(), 403),
-        (token, 423),
-    ] {
+    for (jwt, expected) in [(None, 401), (member["access_token"].as_str(), 403)] {
         assert_eq!(
             api(&app, "POST", PATH, Some(json!({})), jwt).await.0,
             expected
         );
     }
-    admin_compliance::acknowledge_fixture(&app, token).await;
     let ids = account_batch_reset::seed(&app, token.unwrap(), &["A", "B", "C"]).await;
     let selected = json!([ids[1].to_uppercase(), uuid::Uuid::now_v7(), ids[0], ids[1]]);
     let body = json!({"account_ids":selected,"schedulable":false,"filters":{"search":"C"}});
@@ -800,10 +778,10 @@ async fn bulk_group_edit_checks_all_groups_before_writes_and_reports_each_bindin
     );
     // Authorization can change between per-account commits.
     sqlx::query("CREATE TRIGGER withdraw_bulk_role AFTER INSERT ON account_scheduler_events
-                 WHEN NEW.event_type='account_groups_changed' BEGIN DELETE FROM admin_compliance_receipts; END")
+                 WHEN NEW.event_type='account_groups_changed' BEGIN UPDATE users SET role='user' WHERE id='a'; END")
         .execute(&db).await.unwrap();
     let denied = post(json!({"account_ids":ids,"group_ids":[g1]})).await;
-    assert_eq!(denied.0, 423);
+    assert_eq!(denied.0, 401);
     let remaining = bindings().await.unwrap();
     assert!(remaining.contains(&(ids[0].clone(), g1.clone(), 1)));
     assert!(remaining.contains(&(ids[1].clone(), g2.clone(), 1)));

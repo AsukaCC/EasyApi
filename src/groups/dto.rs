@@ -8,41 +8,12 @@ fn zero() -> Number {
 fn one() -> Number {
     1.into()
 }
-fn yes() -> bool {
-    true
-}
-fn downgrade() -> String {
-    "downgrade".into()
-}
-#[derive(Serialize, Deserialize)]
-pub(super) struct Mapping {
-    #[serde(default, deserialize_with = "crate::proxies::null_default")]
-    from: String,
-    #[serde(default, deserialize_with = "crate::proxies::null_default")]
-    to: String,
-    #[serde(
-        default,
-        deserialize_with = "crate::proxies::null_default",
-        skip_serializing_if = "String::is_empty"
-    )]
-    match_type: String,
-    #[serde(
-        default,
-        deserialize_with = "crate::proxies::null_default",
-        skip_serializing_if = "String::is_empty"
-    )]
-    model: String,
-}
 #[derive(Serialize, Deserialize)]
 pub(super) struct Discount {
-    #[serde(default, skip_serializing)]
-    pub levels: Option<Vec<i64>>,
     pub id: String,
     #[serde(default)]
     pub name: String,
     pub enabled: bool,
-    #[serde(default)]
-    pub apply_user_multiplier: bool,
     #[serde(
         default,
         skip_serializing_if = "String::is_empty",
@@ -106,23 +77,15 @@ impl Discount {
 // Only this allowlist is serialized, including for administrators visiting their own /keys.
 #[derive(Serialize, Deserialize)]
 pub(super) struct Config {
-    #[serde(default)]
-    pub level_rate_multipliers: BTreeMap<String, Number>,
+    #[serde(default, skip_serializing)]
+    pub color: Option<String>,
     #[serde(default)]
     pub dynamic_rate_rules: Vec<Discount>,
     pub daily_limit_usd: Option<Number>,
     pub weekly_limit_usd: Option<Number>,
     pub monthly_limit_usd: Option<Number>,
-    #[serde(default = "yes")]
-    long_context_pricing_enabled: bool,
     #[serde(default)]
     allow_image_generation: bool,
-    #[serde(default)]
-    image_count_billing: bool,
-    #[serde(default)]
-    pub(super) image_rate_independent: bool,
-    #[serde(default = "one")]
-    pub(super) image_rate_multiplier: Number,
     #[serde(default)]
     video_rate_independent: bool,
     #[serde(default = "one")]
@@ -135,15 +98,11 @@ pub(super) struct Config {
     pub(super) peak_end: String,
     #[serde(default = "one")]
     pub(super) peak_rate_multiplier: Number,
-    pub(super) image_price_1k: Option<Number>,
-    pub(super) image_price_2k: Option<Number>,
-    pub(super) image_price_4k: Option<Number>,
     video_price_480p: Option<Number>,
     video_price_720p: Option<Number>,
     video_price_1080p: Option<Number>,
     #[serde(default, skip_serializing_if = "VideoPrices::is_empty")]
     video_model_prices: VideoPrices,
-    web_search_price_per_call: Option<Number>,
     search_price_per_1k: Option<Number>,
     audio_realtime_price_per_min: Option<Number>,
     audio_tts_price_per_million_chars: Option<Number>,
@@ -159,17 +118,7 @@ pub(super) struct Config {
     #[serde(default)]
     ccs_codex_ws_enabled: bool,
     #[serde(default)]
-    require_oauth_only: bool,
-    #[serde(default)]
-    require_privacy_set: bool,
-    #[serde(default)]
     rpm_limit: i64,
-    #[serde(default)]
-    max_reasoning_effort: String,
-    #[serde(default = "downgrade")]
-    max_reasoning_effort_over_limit: String,
-    #[serde(default)]
-    reasoning_effort_mappings: Vec<Mapping>,
 }
 
 type RawVideoPrices = BTreeMap<String, Option<BTreeMap<String, Option<Number>>>>;

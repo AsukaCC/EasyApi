@@ -149,7 +149,13 @@ pub(super) async fn config_snapshot(
         .unwrap_or_default(),
     };
     let env = std::env::var("ALIPAY_MOBILE_PRECREATE_DEEP_LINK").ok();
-    let cfg = display(&inputs, &pk, levels, env.as_deref())
+    let mut cfg = display(&inputs, &pk, levels, env.as_deref())
         .map_err(|_| Error::WalletPolicyUnavailable)?;
+    let fields = cfg.as_object_mut().ok_or(Error::PaymentConfigUnproven)?;
+    fields.remove("subscription_enabled");
+    fields.remove("subscription_usd_to_cny_rate");
+    // Older sites could disable recharge while selling plans. Payment availability
+    // now follows the payment feature and its visibility settings.
+    fields.insert("balance_disabled".into(), serde_json::Value::Bool(false));
     Ok((inputs, cfg))
 }

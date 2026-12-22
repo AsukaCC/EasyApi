@@ -83,7 +83,7 @@ export default ui.view(
                       onClick: () => {
                         ctx.emit('close')
                       },
-                      className: 'btn btn-secondary',
+                      className: '',
                     })}
                   >
                     {ui.text($.t('channelStatus.closeDetail'))}

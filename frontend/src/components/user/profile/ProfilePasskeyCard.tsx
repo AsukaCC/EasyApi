@@ -1,4 +1,4 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidInput } from '@/components/liquid'
 import { formatDateWithOptions } from '@/utils/datetime'
 import { ref, watch } from '@/ui/state'
 import { useI18n } from '@/i18n'
@@ -176,7 +176,7 @@ export default ui.view('ProfilePasskeyCard', ['enabled'], [], ['enabled'], (ctx)
             <LiquidButton
               {...ui.props({
                 type: 'button',
-                className: 'btn btn-primary',
+                className: '',
                 disabled: $.busy,
                 onClick: () => {
                   $.showAddForm = true
@@ -219,7 +219,7 @@ export default ui.view('ProfilePasskeyCard', ['enabled'], [], ['enabled'], (ctx)
                             </label>
                           }
                           {
-                            <input
+                            <LiquidInput
                               {...ui.dom(
                                 {
                                   id: 'passkey-name',
@@ -251,7 +251,7 @@ export default ui.view('ProfilePasskeyCard', ['enabled'], [], ['enabled'], (ctx)
                             </label>
                           }
                           {
-                            <input
+                            <LiquidInput passwordToggle={false}
                               {...ui.dom(
                                 {
                                   id: 'passkey-add-password',
@@ -284,7 +284,7 @@ export default ui.view('ProfilePasskeyCard', ['enabled'], [], ['enabled'], (ctx)
                           {...ui.props({
                             variant: 'outline',
                             type: 'button',
-                            className: 'btn btn-secondary',
+                            className: '',
                             disabled: $.busy,
                             onClick: $.cancelAdd,
                           })}
@@ -296,7 +296,7 @@ export default ui.view('ProfilePasskeyCard', ['enabled'], [], ['enabled'], (ctx)
                         <LiquidButton
                           {...ui.props({
                             type: 'submit',
-                            className: 'btn btn-primary',
+                            className: '',
                             disabled: $.busy || $.newPassword.length === 0,
                           })}
                         >
@@ -376,7 +376,7 @@ export default ui.view('ProfilePasskeyCard', ['enabled'], [], ['enabled'], (ctx)
                                 variant: 'outline',
                                 size: 'sm',
                                 type: 'button',
-                                className: 'btn btn-secondary btn-sm',
+                                className: '',
                                 disabled: $.busy,
                                 onClick: () => {
                                   $.renamePasskey(credential)
@@ -393,7 +393,7 @@ export default ui.view('ProfilePasskeyCard', ['enabled'], [], ['enabled'], (ctx)
                                 size: 'sm',
                                 type: 'button',
                                 className:
-                                  'components-user-profile-profile-passkey-card__action btn btn-ghost btn-sm',
+                                  'components-user-profile-profile-passkey-card__action',
                                 disabled: $.busy,
                                 onClick: () => {
                                   $.deletePasskey(credential)
@@ -456,7 +456,7 @@ export default ui.view('ProfilePasskeyCard', ['enabled'], [], ['enabled'], (ctx)
                             </label>
                           }
                           {
-                            <input
+                            <LiquidInput passwordToggle={false}
                               {...ui.dom(
                                 {
                                   id: 'passkey-delete-password',
@@ -488,7 +488,7 @@ export default ui.view('ProfilePasskeyCard', ['enabled'], [], ['enabled'], (ctx)
                               {...ui.props({
                                 variant: 'outline',
                                 type: 'button',
-                                className: 'btn btn-secondary',
+                                className: '',
                                 disabled: $.busy,
                                 onClick: $.closeDeleteDialog,
                               })}
@@ -501,7 +501,7 @@ export default ui.view('ProfilePasskeyCard', ['enabled'], [], ['enabled'], (ctx)
                               {...ui.props({
                                 variant: 'destructive',
                                 type: 'submit',
-                                className: 'btn btn-danger',
+                                className: '',
                                 disabled: $.busy || $.deletePassword.length === 0,
                               })}
                             >

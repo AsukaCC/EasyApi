@@ -1,5 +1,5 @@
 import { shallowRef as handleRef } from '@/ui/state'
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidInput } from '@/components/liquid'
 import { computed, onMounted, onUnmounted, ref, watch } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import TurnstileWidget from '@/components/CaptchaChallenge'
@@ -328,7 +328,7 @@ export default ui.view(
         })}
       >
         {
-          <input
+          <LiquidInput
             {...ui.dom(
               {
                 'data-s-214c6c391': '',
@@ -352,7 +352,7 @@ export default ui.view(
           />
         }
         {
-          <input
+          <LiquidInput passwordToggle={false}
             {...ui.dom(
               {
                 'data-s-214c6c391': '',
@@ -403,7 +403,7 @@ export default ui.view(
         {$.emailVerifyEnabled ? (
           <div data-s-214c6c391="" className="components-auth-pending-oauth-create-account-form__panel-2">
             {
-              <input
+              <LiquidInput
                 {...ui.dom(
                   {
                     'data-s-214c6c391': '',
@@ -435,7 +435,7 @@ export default ui.view(
                   variant: 'outline',
                   'data-testid': `${ctx.props.testIdPrefix}-create-account-send-code`,
                   type: 'button',
-                  className: 'components-auth-pending-oauth-create-account-form__action btn btn-secondary',
+                  className: 'components-auth-pending-oauth-create-account-form__action',
                   disabled:
                     ctx.props.isSubmitting ||
                     $.isSendingCode ||
@@ -468,7 +468,7 @@ export default ui.view(
           </p>
         ) : null}
         {$.invitationCodeEnabled ? (
-          <input
+          <LiquidInput
             {...ui.dom(
               {
                 'data-s-214c6c391': '',
@@ -497,7 +497,7 @@ export default ui.view(
               'data-s-214c6c391': '',
               'data-testid': `${ctx.props.testIdPrefix}-create-account-submit`,
               type: 'button',
-              className: 'components-auth-pending-oauth-create-account-form__field btn btn-primary',
+              className: 'components-auth-pending-oauth-create-account-form__field',
               disabled:
                 ctx.props.isSubmitting ||
                 !$.email.trim() ||
@@ -516,7 +516,7 @@ export default ui.view(
               'data-s-214c6c391': '',
               variant: 'outline',
               type: 'button',
-              className: 'components-auth-pending-oauth-create-account-form__field btn btn-secondary',
+              className: 'components-auth-pending-oauth-create-account-form__field',
               disabled: ctx.props.isSubmitting,
               onClick: $.emitSwitchToBind,
             })}

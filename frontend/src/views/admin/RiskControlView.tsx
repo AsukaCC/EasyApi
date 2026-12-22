@@ -1,10 +1,12 @@
-import { LiquidButton } from '@/components/liquid'
+import { InputGroup, InputGroupAddon, InputGroupInput } from '@asukacc/liquid-sc/input-group'
+import { LiquidButton, LiquidInput, LiquidTextarea, buttonVariants } from '@/components/liquid'
 import ModerationEngineSettings from '@/components/admin/ModerationEngineSettings'
 import DateTimePicker from '@/components/common/DateTimePicker'
 import LoadingState from '@/components/common/LoadingState'
 import { computed, onMounted, onUnmounted, reactive, ref } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import AppLayout from '@/components/layout/AppLayout'
+import AdminPageLayout from '@/components/layout/AdminPageLayout'
 import BaseDialog from '@/components/common/BaseDialog'
 import Icon from '@/components/icons/Icon'
 import Select from '@/components/common/Select'
@@ -1415,17 +1417,115 @@ export default ui.view('RiskControlView', [], [], [], (_ctx) => {
     inputDetailText,
   })
   return () => (
-    <AppLayout
-      {...ui.props({
-        slots: {
-          'header-actions': () => (
+    <AppLayout>
+      <AdminPageLayout
+        table={false}
+        slots={{
+          filters: () => (
+            <div className="filter-grid">
+              <InputGroup className="max-md:col-span-full">
+                <InputGroupAddon align="inline-start"><Icon name="search" size="sm" /></InputGroupAddon>
+                <InputGroupInput type="search" aria-label={$.t('admin.riskControl.filters.search')}
+                  placeholder={$.t('admin.riskControl.filters.search')} value={$.filters.search}
+                  onChange={event => { $.filters.search = event.currentTarget.value.trim() }}
+                  onKeyUp={ui.event(['enter'], $.reloadLogsFromFirstPage)} />
+              </InputGroup>
+              {
+                <Select
+                  {...ui.props({
+                    options: $.resultOptions,
+                    onChange: $.reloadLogsFromFirstPage,
+                    modelValue: $.filters.result,
+                    onUpdateModelValue: ($next: any) => {
+                      $.filters.result = $next
+                    },
+                  })}
+                />
+              }
+              {
+                <Select
+                  {...ui.props({
+                    options: $.groupFilterOptions,
+                    onChange: $.reloadLogsFromFirstPage,
+                    modelValue: $.filters.group_id,
+                    onUpdateModelValue: ($next: any) => {
+                      $.filters.group_id = $next
+                    },
+                  })}
+                />
+              }
+              {
+                <Select
+                  {...ui.props({
+                    options: $.endpointOptions,
+                    onChange: $.reloadLogsFromFirstPage,
+                    modelValue: $.filters.endpoint,
+                    onUpdateModelValue: ($next: any) => {
+                      $.filters.endpoint = $next
+                    },
+                  })}
+                />
+              }
+              {
+                <DateTimePicker
+                  {...ui.props({
+                    type: 'datetime-local',
+                    className: 'input',
+                    title: $.t('admin.riskControl.filters.from'),
+                    onChange: $.reloadLogsFromFirstPage,
+                    modelValue: $.filters.from,
+                    onUpdateModelValue: ($next: any) => {
+                      $.filters.from = $next
+                    },
+                  })}
+                />
+              }
+              {
+                <DateTimePicker
+                  {...ui.props({
+                    type: 'datetime-local',
+                    className: 'input',
+                    title: $.t('admin.riskControl.filters.to'),
+                    onChange: $.reloadLogsFromFirstPage,
+                    modelValue: $.filters.to,
+                    onUpdateModelValue: ($next: any) => {
+                      $.filters.to = $next
+                    },
+                  })}
+                />
+              }
+            </div>
+          ),
+          actions: () => (
             <>
               {
                 <LiquidButton
                   {...ui.props({
                     variant: 'outline',
                     type: 'button',
-                    className: 'views-admin-risk-control-view__action btn btn-secondary',
+                    className: 'views-admin-risk-control-view__action',
+                    disabled: $.logsLoading,
+                    onClick: $.loadLogs,
+                  })}
+                >
+                  {
+                    <Icon
+                      {...ui.props({
+                        name: 'refresh',
+                        size: 'sm',
+                        className: $.logsLoading ? 'views-admin-risk-control-view__icon-7' : '',
+                      })}
+                    />
+                  }{' '}
+                  {ui.text($.t('admin.riskControl.refresh'))}
+                </LiquidButton>
+              }
+              {
+                <LiquidButton
+                  {...ui.props({
+                    variant: 'outline',
+                    type: 'button',
+                    className: 'views-admin-risk-control-view__action',
                     disabled: $.statusLoading,
                     onClick: () => {
                       $.loadStatus(false)
@@ -1448,7 +1548,7 @@ export default ui.view('RiskControlView', [], [], [], (_ctx) => {
                 <LiquidButton
                   {...ui.props({
                     type: 'button',
-                    className: 'views-admin-risk-control-view__action btn btn-primary',
+                    className: 'views-admin-risk-control-view__action',
                     onClick: $.openSettings,
                   })}
                 >
@@ -1458,11 +1558,9 @@ export default ui.view('RiskControlView', [], [], [], (_ctx) => {
               }
             </>
           ),
-        },
-      })}
-    >
-      {
-        <div className="views-admin-risk-control-view__panel">
+        }}
+      >
+        <div className="page-stack">
           {$.loading ? (
             <LoadingState {...ui.props({ variant: 'page' })} />
           ) : (
@@ -1999,28 +2097,6 @@ export default ui.view('RiskControlView', [], [], [], (_ctx) => {
                               }
                             </div>
                           }
-                          {
-                            <LiquidButton
-                              {...ui.props({
-                                variant: 'outline',
-                                type: 'button',
-                                className: 'views-admin-risk-control-view__action btn btn-secondary',
-                                disabled: $.logsLoading,
-                                onClick: $.loadLogs,
-                              })}
-                            >
-                              {
-                                <Icon
-                                  {...ui.props({
-                                    name: 'refresh',
-                                    size: 'sm',
-                                    className: $.logsLoading ? 'views-admin-risk-control-view__icon-7' : '',
-                                  })}
-                                />
-                              }{' '}
-                              {ui.text($.t('admin.riskControl.refresh'))}
-                            </LiquidButton>
-                          }
                         </div>
                       }
                       {
@@ -2063,96 +2139,6 @@ export default ui.view('RiskControlView', [], [], [], (_ctx) => {
                               ) : null}
                             </div>
                           ) : null}
-                        </div>
-                      }
-                      {
-                        <div className="views-admin-risk-control-view__panel-44">
-                          {
-                            <Select
-                              {...ui.props({
-                                options: $.resultOptions,
-                                onChange: $.reloadLogsFromFirstPage,
-                                modelValue: $.filters.result,
-                                onUpdateModelValue: ($next: any) => {
-                                  $.filters.result = $next
-                                },
-                              })}
-                            />
-                          }
-                          {
-                            <Select
-                              {...ui.props({
-                                options: $.groupFilterOptions,
-                                onChange: $.reloadLogsFromFirstPage,
-                                modelValue: $.filters.group_id,
-                                onUpdateModelValue: ($next: any) => {
-                                  $.filters.group_id = $next
-                                },
-                              })}
-                            />
-                          }
-                          {
-                            <Select
-                              {...ui.props({
-                                options: $.endpointOptions,
-                                onChange: $.reloadLogsFromFirstPage,
-                                modelValue: $.filters.endpoint,
-                                onUpdateModelValue: ($next: any) => {
-                                  $.filters.endpoint = $next
-                                },
-                              })}
-                            />
-                          }
-                          {
-                            <input
-                              {...ui.dom(
-                                {
-                                  type: 'search',
-                                  className: 'input',
-                                  placeholder: $.t('admin.riskControl.filters.search'),
-                                  onKeyUp: ui.event(['enter'], $.reloadLogsFromFirstPage),
-                                },
-                                ui.control(
-                                  'input',
-                                  'search',
-                                  $.filters.search,
-                                  ($next: any) => {
-                                    $.filters.search = $next
-                                  },
-                                  ['trim'],
-                                  undefined,
-                                ),
-                              )}
-                            />
-                          }
-                          {
-                            <DateTimePicker
-                              {...ui.props({
-                                type: 'datetime-local',
-                                className: 'input',
-                                title: $.t('admin.riskControl.filters.from'),
-                                onChange: $.reloadLogsFromFirstPage,
-                                modelValue: $.filters.from,
-                                onUpdateModelValue: ($next: any) => {
-                                  $.filters.from = $next
-                                },
-                              })}
-                            />
-                          }
-                          {
-                            <DateTimePicker
-                              {...ui.props({
-                                type: 'datetime-local',
-                                className: 'input',
-                                title: $.t('admin.riskControl.filters.to'),
-                                onChange: $.reloadLogsFromFirstPage,
-                                modelValue: $.filters.to,
-                                onUpdateModelValue: ($next: any) => {
-                                  $.filters.to = $next
-                                },
-                              })}
-                            />
-                          }
                         </div>
                       }
                     </div>
@@ -2467,7 +2453,7 @@ export default ui.view('RiskControlView', [], [], [], (_ctx) => {
                           {...ui.props({
                             variant: 'outline',
                             type: 'button',
-                            className: 'btn btn-secondary',
+                            className: '',
                             onClick: () => {
                               $.settingsOpen = false
                             },
@@ -2480,7 +2466,7 @@ export default ui.view('RiskControlView', [], [], [], (_ctx) => {
                         <LiquidButton
                           {...ui.props({
                             type: 'button',
-                            className: 'views-admin-risk-control-view__action btn btn-primary',
+                            className: 'views-admin-risk-control-view__action',
                             disabled: $.saving,
                             onClick: $.saveConfig,
                           })}
@@ -2595,7 +2581,7 @@ export default ui.view('RiskControlView', [], [], [], (_ctx) => {
                                 </label>
                               }
                               {
-                                <input
+                                <LiquidInput
                                   {...ui.dom(
                                     {
                                       type: 'url',
@@ -2625,7 +2611,7 @@ export default ui.view('RiskControlView', [], [], [], (_ctx) => {
                                 </label>
                               }
                               {
-                                <input
+                                <LiquidInput
                                   {...ui.dom(
                                     {
                                       type: 'text',
@@ -2655,7 +2641,7 @@ export default ui.view('RiskControlView', [], [], [], (_ctx) => {
                                 </label>
                               }
                               {
-                                <input
+                                <LiquidInput
                                   {...ui.dom(
                                     { type: 'number', min: '500', max: '30000', className: 'input' },
                                     ui.control(
@@ -2681,7 +2667,7 @@ export default ui.view('RiskControlView', [], [], [], (_ctx) => {
                                 </label>
                               }
                               {
-                                <input
+                                <LiquidInput
                                   {...ui.dom(
                                     { type: 'number', min: '0', max: '5', className: 'input' },
                                     ui.control(
@@ -2709,7 +2695,7 @@ export default ui.view('RiskControlView', [], [], [], (_ctx) => {
                               {
                                 <div className="views-admin-risk-control-view__panel-52">
                                   {
-                                    <input
+                                    <LiquidInput
                                       {...ui.dom(
                                         {
                                           type: 'number',
@@ -2801,7 +2787,7 @@ export default ui.view('RiskControlView', [], [], [], (_ctx) => {
                                       {...ui.props({
                                         variant: 'outline',
                                         type: 'button',
-                                        className: 'views-admin-risk-control-view__action btn btn-secondary',
+                                        className: 'views-admin-risk-control-view__action',
                                         disabled:
                                           $.apiKeyTesting ||
                                           $.inputApiKeyCount === 0 ||
@@ -2834,7 +2820,7 @@ export default ui.view('RiskControlView', [], [], [], (_ctx) => {
                                       {...ui.props({
                                         variant: 'outline',
                                         type: 'button',
-                                        className: 'views-admin-risk-control-view__action btn btn-secondary',
+                                        className: 'views-admin-risk-control-view__action',
                                         disabled:
                                           $.apiKeyTesting ||
                                           $.effectiveStoredApiKeyCount === 0 ||
@@ -2855,7 +2841,7 @@ export default ui.view('RiskControlView', [], [], [], (_ctx) => {
                                       {...ui.props({
                                         variant: 'outline',
                                         type: 'button',
-                                        className: 'views-admin-risk-control-view__action btn btn-secondary',
+                                        className: 'views-admin-risk-control-view__action',
                                         onClick: $.toggleClearApiKey,
                                       })}
                                     >
@@ -2945,7 +2931,7 @@ export default ui.view('RiskControlView', [], [], [], (_ctx) => {
                                     </div>
                                   }
                                   {
-                                    <textarea
+                                    <LiquidTextarea
                                       {...ui.dom(
                                         {
                                           className: 'views-admin-risk-control-view__field-2 input',
@@ -3047,7 +3033,7 @@ export default ui.view('RiskControlView', [], [], [], (_ctx) => {
                                         </div>
                                       }
                                       {
-                                        <textarea
+                                        <LiquidTextarea
                                           {...ui.dom(
                                             {
                                               className: 'views-admin-risk-control-view__field-3 input',
@@ -3108,7 +3094,7 @@ export default ui.view('RiskControlView', [], [], [], (_ctx) => {
                                                 </div>
                                               }
                                               {
-                                                <label className="views-admin-risk-control-view__label btn btn-secondary">
+                                                <label className={buttonVariants({ variant: 'outline', className: 'views-admin-risk-control-view__label cursor-pointer' })}>
                                                   {<Icon {...ui.props({ name: 'plus', size: 'sm' })} />}{' '}
                                                   {ui.text($.t('admin.riskControl.addAuditTestImage'))}{' '}
                                                   {
@@ -3616,7 +3602,7 @@ export default ui.view('RiskControlView', [], [], [], (_ctx) => {
                                 />
                               }
                               {
-                                <input
+                                <LiquidInput
                                   {...ui.dom(
                                     {
                                       type: 'search',
@@ -3817,7 +3803,7 @@ export default ui.view('RiskControlView', [], [], [], (_ctx) => {
                             </label>
                           }
                           {
-                            <input
+                            <LiquidInput
                               {...ui.dom(
                                 { type: 'number', min: '1', max: '32', className: 'input' },
                                 ui.control(
@@ -3843,7 +3829,7 @@ export default ui.view('RiskControlView', [], [], [], (_ctx) => {
                             </label>
                           }
                           {
-                            <input
+                            <LiquidInput
                               {...ui.dom(
                                 { type: 'number', min: '100', max: '100000', className: 'input' },
                                 ui.control(
@@ -3947,7 +3933,7 @@ export default ui.view('RiskControlView', [], [], [], (_ctx) => {
                                         variant: 'outline',
                                         type: 'button',
                                         className:
-                                          'views-admin-risk-control-view__action-13 btn btn-secondary',
+                                          'views-admin-risk-control-view__action-13',
                                         disabled:
                                           $.hashActionLoading || ($.status?.flagged_hash_count ?? 0) === 0,
                                         onClick: $.clearFlaggedHashes,
@@ -3972,7 +3958,7 @@ export default ui.view('RiskControlView', [], [], [], (_ctx) => {
                               {
                                 <div className="views-admin-risk-control-view__panel-96">
                                   {
-                                    <input
+                                    <LiquidInput
                                       {...ui.dom(
                                         {
                                           type: 'text',
@@ -3998,7 +3984,7 @@ export default ui.view('RiskControlView', [], [], [], (_ctx) => {
                                         variant: 'outline',
                                         type: 'button',
                                         className:
-                                          'views-admin-risk-control-view__action-14 btn btn-secondary',
+                                          'views-admin-risk-control-view__action-14',
                                         disabled: $.hashActionLoading || !$.isFlaggedHashInputValid,
                                         onClick: $.deleteFlaggedHash,
                                       })}
@@ -4026,7 +4012,7 @@ export default ui.view('RiskControlView', [], [], [], (_ctx) => {
                                 </label>
                               }
                               {
-                                <input
+                                <LiquidInput
                                   {...ui.dom(
                                     { type: 'number', min: '400', max: '599', className: 'input' },
                                     ui.control(
@@ -4052,7 +4038,7 @@ export default ui.view('RiskControlView', [], [], [], (_ctx) => {
                                 </label>
                               }
                               {
-                                <input
+                                <LiquidInput
                                   {...ui.dom(
                                     { type: 'text', className: 'input' },
                                     ui.control(
@@ -4162,7 +4148,7 @@ export default ui.view('RiskControlView', [], [], [], (_ctx) => {
                                 </label>
                               }
                               {
-                                <input
+                                <LiquidInput
                                   {...ui.dom(
                                     { type: 'number', min: '1', max: '1000', className: 'input' },
                                     ui.control(
@@ -4188,7 +4174,7 @@ export default ui.view('RiskControlView', [], [], [], (_ctx) => {
                                 </label>
                               }
                               {
-                                <input
+                                <LiquidInput
                                   {...ui.dom(
                                     { type: 'number', min: '1', max: '8760', className: 'input' },
                                     ui.control(
@@ -4232,7 +4218,7 @@ export default ui.view('RiskControlView', [], [], [], (_ctx) => {
                               {...ui.props({
                                 variant: 'outline',
                                 type: 'button',
-                                className: 'views-admin-risk-control-view__action-14 btn btn-secondary',
+                                className: 'views-admin-risk-control-view__action-14',
                                 onClick: $.resetRiskThresholds,
                               })}
                             >
@@ -4293,7 +4279,7 @@ export default ui.view('RiskControlView', [], [], [], (_ctx) => {
                                   {
                                     <div className="views-admin-risk-control-view__panel-52">
                                       {
-                                        <input
+                                        <LiquidInput
                                           {...ui.dom(
                                             {
                                               id: `risk-threshold-${row.category}`,
@@ -4452,7 +4438,7 @@ export default ui.view('RiskControlView', [], [], [], (_ctx) => {
                             </div>
                           }
                           {
-                            <textarea
+                            <LiquidTextarea
                               {...ui.dom(
                                 {
                                   className: 'views-admin-risk-control-view__field-8 input',
@@ -4494,7 +4480,7 @@ export default ui.view('RiskControlView', [], [], [], (_ctx) => {
                             </label>
                           }
                           {
-                            <input
+                            <LiquidInput
                               {...ui.dom(
                                 { type: 'number', min: '1', max: '3650', className: 'input' },
                                 ui.control(
@@ -4520,7 +4506,7 @@ export default ui.view('RiskControlView', [], [], [], (_ctx) => {
                             </label>
                           }
                           {
-                            <input
+                            <LiquidInput
                               {...ui.dom(
                                 { type: 'number', min: '1', max: '3', className: 'input' },
                                 ui.control(
@@ -4586,7 +4572,7 @@ export default ui.view('RiskControlView', [], [], [], (_ctx) => {
                           {...ui.props({
                             variant: 'outline',
                             type: 'button',
-                            className: 'btn btn-secondary',
+                            className: '',
                             onClick: $.closeInputDetail,
                           })}
                         >
@@ -4725,7 +4711,7 @@ export default ui.view('RiskControlView', [], [], [], (_ctx) => {
             </BaseDialog>
           }
         </div>
-      }
+      </AdminPageLayout>
     </AppLayout>
   )
 })

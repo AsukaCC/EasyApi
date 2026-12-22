@@ -100,7 +100,6 @@ export interface User {
   balance_notify_enabled: boolean
   balance_notify_threshold: number | null
   balance_notify_extra_emails: NotifyEmailEntry[]
-  subscriptions?: UserSubscription[] // User's active subscriptions
   last_active_at?: string | null
   created_at: string
   updated_at: string
@@ -115,7 +114,6 @@ export interface AdminUser extends User {
   group_rates?: Record<string, number>
   // 当前并发数（仅管理员列表接口返回）
   current_concurrency?: number
-	user_level?: number
 	usage_7d?: number
 }
 
@@ -238,12 +236,6 @@ export interface CustomEndpoint {
   description: string
 }
 
-export interface LoginAgreementDocument {
-  id: string
-  title: string
-  content_md: string
-}
-
 export interface PublicSettings {
   registration_enabled: boolean
   email_verify_enabled: boolean
@@ -253,11 +245,6 @@ export interface PublicSettings {
   promo_code_enabled: boolean
   password_reset_enabled: boolean
   invitation_code_enabled: boolean
-  login_agreement_enabled?: boolean
-  login_agreement_mode?: 'modal' | 'checkbox' | string
-  login_agreement_updated_at?: string
-  login_agreement_revision?: string
-  login_agreement_documents?: LoginAgreementDocument[]
   turnstile_enabled: boolean
   tencent_captcha_enabled?: boolean
   tencent_captcha_app_id?: string
@@ -279,9 +266,6 @@ export interface PublicSettings {
   compact_home_enabled: boolean
   hide_ccs_import_button: boolean
   payment_enabled: boolean
-  subscription_enabled?: boolean
-  payment_balance_disabled?: boolean
-  site_billing_mode?: 'recharge_and_subscription' | 'recharge_only' | 'subscription_only' | string
   risk_control_enabled: boolean
   table_default_page_size: number
   table_page_size_options: number[]
@@ -316,10 +300,6 @@ export interface PublicSettings {
   /** When true, user monitor hides the user ranking tab and /users payload. */
   channel_monitor_hide_user_ranking?: boolean
 	available_channels_enabled: boolean
-	model_plaza_enabled: boolean
-	model_plaza_require_auth: boolean
-	usage_guide_enabled: boolean
-	image_workbench_enabled: boolean
   service_quota_enabled: boolean
   affiliate_enabled: boolean
   support_tickets_enabled?: boolean
@@ -342,43 +322,12 @@ export interface CurrentUserResponse extends User {
   run_mode?: 'standard' | 'simple'
 }
 
-// ==================== Subscription Types ====================
-
-export interface Subscription {
-  id: string
-  user_id: string
-  name: string
-  url: string
-  type: 'clash' | 'v2ray' | 'surge' | 'quantumult' | 'shadowrocket'
-  update_interval: number // in hours
-  last_updated: string | null
-  node_count: number
-  is_active: boolean
-  created_at: string
-  updated_at: string
-}
-
-export interface CreateSubscriptionRequest {
-  name: string
-  url: string
-  type: Subscription['type']
-  update_interval?: number
-}
-
-export interface UpdateSubscriptionRequest {
-  name?: string
-  url?: string
-  type?: Subscription['type']
-  update_interval?: number
-  is_active?: boolean
-}
-
 // ==================== Announcement Types ====================
 
 export type AnnouncementStatus = 'draft' | 'active' | 'archived'
 export type AnnouncementNotifyMode = 'silent' | 'popup' | 'banner'
 
-export type AnnouncementConditionType = 'subscription' | 'balance' | 'user' | 'level'
+export type AnnouncementConditionType = 'balance' | 'user'
 
 export type AnnouncementOperator = 'in' | 'gt' | 'gte' | 'lt' | 'lte' | 'eq'
 
@@ -388,9 +337,6 @@ export interface AnnouncementCondition {
   group_ids?: string[]
   value?: number
   user_ids?: string[]
-  level_tier_ids?: string[]
-  /** @deprecated Fixed numeric levels are retained only for old payloads. */
-  levels?: number[]
 }
 
 export interface AnnouncementConditionGroup {
@@ -454,7 +400,6 @@ export interface AnnouncementUserReadStatus {
   username: string
   balance?: number
   available_balance?: number
-  level: number
   eligible: boolean
   read_at?: string
 }
@@ -609,21 +554,8 @@ export interface OpenAIMessagesDispatchModelConfig {
   exact_model_mappings?: Record<string, string>
 }
 
-export interface ReasoningEffortMapping {
-  from: string
-  to: string
-  /** Optional model scope. Empty/omitted means all models. */
-  model?: string
-  /** How the model scope is matched. Defaults to exact when model is set. */
-  match_type?: ReasoningEffortMatchType
-}
-
-export type ReasoningEffortMatchType = 'exact' | 'prefix' | 'suffix'
-export type ReasoningEffortOverLimitPolicy = 'downgrade' | 'deny'
-
 export interface DynamicRateOffer {
   model?: string
-  apply_user_multiplier?: boolean
   discount_coefficient: number
   group_id: string
   group_name: string
@@ -631,7 +563,7 @@ export interface DynamicRateOffer {
   rule_name: string
   start_at: string
   end_at: string
-  status: 'participating' | 'below_threshold' | 'quota_exhausted' | 'group_unavailable' | 'subscription_required' | 'subscription_limited' | 'level_required'
+  status: 'participating' | 'below_threshold' | 'quota_exhausted' | 'group_unavailable' | 'subscription_required' | 'subscription_limited'
   activation_spend: number
   usage_7d: number
   personal_quota_amount: number
@@ -640,7 +572,6 @@ export interface DynamicRateOffer {
 
 export interface GroupDynamicRateRule {
 	model?: string
-	apply_user_multiplier?: boolean
 	id: string
 	name: string
 	enabled: boolean
@@ -658,10 +589,6 @@ export interface GroupDynamicRateRule {
 	discount_coefficient?: number
 	/** @deprecated compatibility with pre-migration clients */
 	multiplier?: number
-	/** @deprecated level scoping is no longer used */
-	level_tier_ids?: string[]
-	/** @deprecated numeric level scoping is no longer used */
-	levels?: number[]
 	activation_spend: number
 	/** @deprecated Legacy daily quota field. */
 	quota_amount?: number
@@ -673,16 +600,13 @@ export interface Group {
   i18n?: GroupI18n
   id: string
   name: string
+  color?: string
   description: string | null
   platform: GroupPlatform
 	rate_multiplier: number
 	effective_rate_multiplier?: number
-	level_rate_multipliers: Record<string, number>
 	dynamic_rate_rules: GroupDynamicRateRule[]
   rpm_limit?: number // Group-level RPM cap (0 = unlimited); overrides user-level rpm_limit when set
-  max_reasoning_effort?: string // OpenAI/Codex reasoning ceiling; empty means unlimited
-  max_reasoning_effort_over_limit?: ReasoningEffortOverLimitPolicy
-  reasoning_effort_mappings?: ReasoningEffortMapping[]
   is_exclusive: boolean
   status: 'active' | 'inactive'
   subscription_type: SubscriptionType
@@ -692,15 +616,7 @@ export interface Group {
   weekly_limit_points?: number | null
   monthly_limit_usd: number | null
   monthly_limit_points?: number | null
-  long_context_pricing_enabled: boolean
-  // 图片生成计费配置
-  image_count_billing: boolean
   allow_image_generation: boolean
-  image_rate_independent: boolean
-  image_rate_multiplier: number
-  image_price_1k: number | null
-  image_price_2k: number | null
-  image_price_4k: number | null
   video_rate_independent: boolean
   video_rate_multiplier: number
   video_price_480p: number | null
@@ -708,8 +624,6 @@ export interface Group {
   video_price_1080p: number | null
   // Optional model-family x resolution overrides for Grok video pricing.
   video_model_prices?: VideoModelPrices
-  // Codex 网页搜索单次价格（USD/次）；null 表示使用默认价 0.01
-  web_search_price_per_call: number | null
   // Grok Voice 显式定价（分组级）
   search_price_per_1k: number | null
   audio_realtime_price_per_min: number | null
@@ -732,8 +646,6 @@ export interface Group {
   ccs_codex_ws_enabled: boolean
   default_mapped_model?: string
   messages_dispatch_model_config?: OpenAIMessagesDispatchModelConfig
-  require_oauth_only: boolean
-  require_privacy_set: boolean
   created_at: string
   updated_at: string
 }
@@ -742,13 +654,6 @@ export interface AdminGroup extends Group {
   force_openai_fast?: boolean
   force_openai_ultrafast?: boolean
   free_openai_fast?: boolean
-  model_pricing: import('@/api/admin/channels').ChannelModelPricing[]
-  // 分组利润控制（token 平台可启用；margin/buffer 为小数存储）。
-  // 仅管理员可见：与 rate_multiplier 相乘即可反推上游成本上限，不得下放到 Group。
-  profit_control_enabled: boolean
-  profit_min_margin: number
-  profit_safety_buffer: number
-
   // 模型路由配置（仅管理员可见，内部信息）
   model_routing: Record<string, string[]> | null
   model_routing_enabled: boolean
@@ -763,7 +668,6 @@ export interface AdminGroup extends Group {
   messages_dispatch_model_config?: OpenAIMessagesDispatchModelConfig
   model_forwarding?: Record<string, string>
   models_list_config?: ModelsListConfig
-  codex_models_manifest_config?: CodexModelsManifestConfig
 
   // 分组排序
   sort_order: number
@@ -772,13 +676,6 @@ export interface AdminGroup extends Group {
 export interface ModelsListConfig {
   enabled: boolean
   models: string[]
-}
-
-// 固定账号获取 Codex Model Manifest 配置（仅 openai 分组）
-export interface CodexModelsManifestConfig {
-  enabled: boolean
-  account_ids: string[]
-  fallback_to_scheduler: boolean
 }
 
 export interface ApiKey {
@@ -847,10 +744,10 @@ export interface UpdateApiKeyRequest {
 export interface CreateGroupRequest {
   i18n?: GroupI18n
   name: string
+  color?: string
   description?: string | null
   platform?: GroupPlatform
 	rate_multiplier?: number
-	level_rate_multipliers?: Record<string, number>
 	dynamic_rate_rules?: GroupDynamicRateRule[]
   is_exclusive?: boolean
   subscription_type?: SubscriptionType
@@ -863,22 +760,13 @@ export interface CreateGroupRequest {
   weekly_limit_usd?: number | null
   /** @deprecated Compatibility aliases; these values are platform points. */
   monthly_limit_usd?: number | null
-  long_context_pricing_enabled?: boolean
-  model_pricing?: import('@/api/admin/channels').ChannelModelPricing[]
-  image_count_billing?: boolean
   allow_image_generation?: boolean
-  image_rate_independent?: boolean
-  image_rate_multiplier?: number
-  image_price_1k?: number | null
-  image_price_2k?: number | null
-  image_price_4k?: number | null
   video_rate_independent?: boolean
   video_rate_multiplier?: number
   video_price_480p?: number | null
   video_price_720p?: number | null
   video_price_1080p?: number | null
   video_model_prices?: VideoModelPrices
-  web_search_price_per_call?: number | null
   search_price_per_1k?: number | null
   audio_realtime_price_per_min?: number | null
   audio_tts_price_per_million_chars?: number | null
@@ -887,16 +775,11 @@ export interface CreateGroupRequest {
   peak_start?: string
   peak_end?: string
   peak_rate_multiplier?: number
-  // 分组利润控制（五个 token 平台；margin/buffer 为小数）
-  profit_control_enabled?: boolean
-  profit_min_margin?: number
-  profit_safety_buffer?: number
   claude_code_only?: boolean
   fallback_group_id?: string | null
   fallback_group_id_on_invalid_request?: string | null
   model_forwarding?: Record<string, string>
   models_list_config?: ModelsListConfig
-  codex_models_manifest_config?: CodexModelsManifestConfig
   allow_messages_dispatch?: boolean
   allow_live?: boolean
   ccs_codex_ws_enabled?: boolean
@@ -908,11 +791,6 @@ export interface CreateGroupRequest {
   force_openai_fast?: boolean
   force_openai_ultrafast?: boolean
   free_openai_fast?: boolean
-  max_reasoning_effort?: string
-  max_reasoning_effort_over_limit?: ReasoningEffortOverLimitPolicy
-  reasoning_effort_mappings?: ReasoningEffortMapping[]
-  require_oauth_only?: boolean
-  require_privacy_set?: boolean
   // 从指定分组复制账号
   copy_accounts_from_group_ids?: string[]
 }
@@ -920,10 +798,10 @@ export interface CreateGroupRequest {
 export interface UpdateGroupRequest {
   i18n?: GroupI18n
   name?: string
+  color?: string
   description?: string | null
   platform?: GroupPlatform
 	rate_multiplier?: number
-	level_rate_multipliers?: Record<string, number>
 	dynamic_rate_rules?: GroupDynamicRateRule[]
   is_exclusive?: boolean
   status?: 'active' | 'inactive'
@@ -937,22 +815,13 @@ export interface UpdateGroupRequest {
   weekly_limit_usd?: number | null
   /** @deprecated Compatibility aliases; these values are platform points. */
   monthly_limit_usd?: number | null
-  long_context_pricing_enabled?: boolean
-  model_pricing?: import('@/api/admin/channels').ChannelModelPricing[]
-  image_count_billing?: boolean
   allow_image_generation?: boolean
-  image_rate_independent?: boolean
-  image_rate_multiplier?: number
-  image_price_1k?: number | null
-  image_price_2k?: number | null
-  image_price_4k?: number | null
   video_rate_independent?: boolean
   video_rate_multiplier?: number
   video_price_480p?: number | null
   video_price_720p?: number | null
   video_price_1080p?: number | null
   video_model_prices?: VideoModelPrices
-  web_search_price_per_call?: number | null
   search_price_per_1k?: number | null
   audio_realtime_price_per_min?: number | null
   audio_tts_price_per_million_chars?: number | null
@@ -961,16 +830,11 @@ export interface UpdateGroupRequest {
   peak_start?: string
   peak_end?: string
   peak_rate_multiplier?: number
-  // 分组利润控制（五个 token 平台；margin/buffer 为小数）
-  profit_control_enabled?: boolean
-  profit_min_margin?: number
-  profit_safety_buffer?: number
   claude_code_only?: boolean
   fallback_group_id?: string | null
   fallback_group_id_on_invalid_request?: string | null
   model_forwarding?: Record<string, string>
   models_list_config?: ModelsListConfig
-  codex_models_manifest_config?: CodexModelsManifestConfig
   allow_messages_dispatch?: boolean
   allow_live?: boolean
   ccs_codex_ws_enabled?: boolean
@@ -982,11 +846,6 @@ export interface UpdateGroupRequest {
   force_openai_fast?: boolean
   force_openai_ultrafast?: boolean
   free_openai_fast?: boolean
-  max_reasoning_effort?: string
-  max_reasoning_effort_over_limit?: ReasoningEffortOverLimitPolicy
-  reasoning_effort_mappings?: ReasoningEffortMapping[]
-  require_oauth_only?: boolean
-  require_privacy_set?: boolean
   copy_accounts_from_group_ids?: string[]
 }
 
@@ -1209,10 +1068,6 @@ export interface GrokModelDiagnosticItem { requested: string; upstream?: string;
 export interface GrokModelDiagnostics { state: string; endpoint?: string; fetched_at?: string; expires_at?: string; models: string[]; last_attempt?: GrokCatalogAttempt; mappings: GrokModelDiagnosticItem[] }
 export interface Account {
   grok_model_diagnostics?: GrokModelDiagnostics
-  anti_degradation?: boolean
-  protection_scope?: string
-  protection_mode?: string
-  protection_policy_version?: number
   id: string
   name: string
   notes?: string | null
@@ -1230,8 +1085,6 @@ export interface Account {
   // Extra fields including Codex usage, OpenAI compact capability, and model-level rate limits.
   extra?: (CodexUsageSnapshot & OpenAICompactState & {
     model_rate_limits?: Record<string, { rate_limited_at: string; rate_limit_reset_at: string }>
-    upstream_billing_probe_enabled?: boolean
-    upstream_billing_rate_sync_enabled?: boolean
     upstream_billing_probe?: UpstreamBillingProbeSnapshot
     codex_reset_credit_snapshot?: {
       available_count?: number
@@ -1295,10 +1148,6 @@ export interface Account {
   rpm_sticky_buffer?: number | null
   user_msg_queue_mode?: string | null  // "serialize" | "throttle" | null
 
-  // TLS指纹伪装（仅 Anthropic OAuth/SetupToken 账号有效）
-  enable_tls_fingerprint?: boolean | null
-  tls_fingerprint_profile_id?: string | null
-
   // 会话ID伪装（仅 Anthropic OAuth/SetupToken 账号有效）
   // 启用后将在15分钟内固定 metadata.user_id 中的 session ID
   session_id_masking_enabled?: boolean | null
@@ -1312,6 +1161,7 @@ export interface Account {
   custom_base_url?: string | null
 
   // API Key 账号配额限制
+  quota_exhausted?: boolean
   quota_limit?: number | null
   quota_used?: number | null
   quota_daily_limit?: number | null
@@ -1347,10 +1197,8 @@ export interface Account {
 export interface AccountProfitPeriod {
   revenue_points: number
   cost_usd: number
-  profit_points: number
   requests: number
   tokens: number
-  subscription_cost_points?: number | null
 }
 
 export type AccountTodayProfit = AccountProfitPeriod
@@ -1367,17 +1215,11 @@ export interface AccountProfitResponse {
   period_7d: AccountProfitPeriod
   period_30d: AccountProfitPeriod
   lifetime: AccountProfitPeriod
-  subscription_cost_points?: number | null
   history: AccountProfitDailyRecord[]
   total: number
   page: number
   page_size: number
   has_more: boolean
-}
-
-export interface AccountProfitSettings {
-  subscription_cost_points?: number | null
-  updated_at?: string | null
 }
 
 export interface AccountProfitQuota7d {
@@ -1397,11 +1239,11 @@ export interface AccountProfitListItem {
   status: Account['status']
   created_at: string
   expires_at?: number | null
-  subscription_cost_points?: number | null
   quota_7d: AccountProfitQuota7d
-  period_7d: AccountProfitPeriod
-  period_30d: AccountProfitPeriod
-  lifetime: AccountProfitPeriod
+  week?: AccountProfitPeriod
+  period_7d?: AccountProfitPeriod
+  period_30d?: AccountProfitPeriod
+  lifetime?: AccountProfitPeriod
 }
 
 export interface AccountProfitListResponse {
@@ -1582,8 +1424,6 @@ export interface CodexUsageSnapshot {
 }
 
 export type OpenAICompactMode = 'auto' | 'force_on' | 'force_off'
-export type OpenAIResponsesMode = 'auto' | 'force_responses' | 'force_chat_completions'
-export type OpenAIEndpointCapability = 'chat_completions' | 'embeddings'
 
 export interface OpenAICompactState {
   openai_compact_mode?: OpenAICompactMode
@@ -1591,11 +1431,6 @@ export interface OpenAICompactState {
   openai_compact_checked_at?: string
   openai_compact_last_status?: number
   openai_compact_last_error?: string
-}
-
-export interface OpenAIResponsesState {
-  openai_responses_mode?: OpenAIResponsesMode
-  openai_responses_supported?: boolean
 }
 
 export interface CreateAccountRequest {
@@ -1613,7 +1448,6 @@ export interface CreateAccountRequest {
   group_ids?: string[]
   expires_at?: number | null
   auto_pause_on_expired?: boolean
-  upstream_billing_probe_enabled?: boolean
   confirm_mixed_channel_risk?: boolean
 }
 
@@ -1632,9 +1466,8 @@ export interface UpdateAccountRequest {
   status?: 'active' | 'inactive' | 'error'
   group_ids?: string[]
   expires_at?: number | null
+  subscription_renewal?: { previous: number; days: 30 } | { previous: number; until: number }
   auto_pause_on_expired?: boolean
-  upstream_billing_probe_enabled?: boolean
-  upstream_billing_rate_sync_enabled?: boolean
 }
 
 export type GrokMediaEligibilityMode = 'auto' | 'enabled' | 'disabled'
@@ -1866,7 +1699,6 @@ export interface UsageLog {
   user?: User
   api_key?: ApiKey
   group?: Group
-  subscription?: UserSubscription
 }
 
 export interface UsageLogAccountSummary {
@@ -1945,8 +1777,6 @@ export interface GenerateRedeemCodesRequest {
   count: number
   type: RedeemCodeType
   value: number
-  group_id?: string | null // 订阅类型专用
-  validity_days?: number // 订阅类型专用
 	bonus_validity_days?: number
   expires_at?: string | null
   expires_in_days?: number
@@ -2158,124 +1988,6 @@ export interface ChangePasswordRequest {
   new_password: string
 }
 
-// ==================== User Subscription Types ====================
-
-export interface ResetCardExpiry {
-  expires_at: string
-  count: number
-}
-
-export interface ResetCardSummary {
-  available_count: number
-  expired_count: number
-  consumed_count: number
-  next_expiry_at: string | null
-  expiry_breakdown: ResetCardExpiry[]
-}
-
-export interface UserSubscription {
-  id: string
-  user_id: string
-  group_id: string
-  status: 'active' | 'expired' | 'revoked' | 'suspended'
-  starts_at: string
-  daily_usage_usd: number
-  daily_usage_points?: number
-  weekly_usage_usd: number
-  weekly_usage_points?: number
-  monthly_usage_usd: number
-  monthly_usage_points?: number
-  daily_window_start: string | null
-  weekly_window_start: string | null
-  monthly_window_start: string | null
-  created_at: string
-  updated_at: string
-  revoked_at?: string | null
-  expires_at: string | null
-  user?: User
-  group?: Group
-  reset_cards: ResetCardSummary
-}
-
-export interface PendingSubscription {
-  id: string
-  user_id: string
-  group_id: string
-  platform: string
-  validity_days: number
-  reset_card_count?: number
-  reset_card_validity_days?: number
-  source_type: string
-  source_id?: string
-  blocked_by_subscription_id?: string | null
-  expected_activation_at?: string | null
-  status: 'PENDING' | 'ACTIVATED' | 'CANCELLED'
-  activated_subscription_id?: string | null
-  activation_mode?: 'direct' | 'scheduled' | 'immediate' | ''
-  forfeited_subscription_ids?: string[]
-  activated_at?: string | null
-  last_error?: string
-  notes?: string
-  created_at: string
-  updated_at: string
-  group?: Group
-}
-
-export interface SubscriptionGrantResult {
-  activation_status: 'active' | 'pending'
-  subscription?: UserSubscription
-  pending_subscription?: PendingSubscription
-}
-
-export interface SubscriptionProgress {
-  subscription_id: string
-  daily: {
-    used: number
-    limit: number | null
-    used_points?: number
-    limit_points?: number | null
-    remaining_points?: number | null
-    percentage: number
-    reset_in_seconds: number | null
-  } | null
-  weekly: {
-    used: number
-    limit: number | null
-    used_points?: number
-    limit_points?: number | null
-    remaining_points?: number | null
-    percentage: number
-    reset_in_seconds: number | null
-  } | null
-  monthly: {
-    used: number
-    limit: number | null
-    used_points?: number
-    limit_points?: number | null
-    remaining_points?: number | null
-    percentage: number
-    reset_in_seconds: number | null
-  } | null
-  expires_at: string | null
-  days_remaining: number | null
-}
-
-export interface AssignSubscriptionRequest {
-  user_id: string
-  group_id: string
-  validity_days?: number
-}
-
-export interface BulkAssignSubscriptionRequest {
-  user_ids: string[]
-  group_id: string
-  validity_days?: number
-}
-
-export interface ExtendSubscriptionRequest {
-  days: number
-}
-
 // ==================== Query Parameters ====================
 
 export interface UserErrorRequest {
@@ -2350,6 +2062,8 @@ export interface AccountUsageHistory {
 }
 
 export interface AccountUsageSummary {
+  five_hour?: WindowStats
+  seven_day?: WindowStats
   days: number
   actual_days_used: number
   total_cost: number // Account cost (account multiplier)
@@ -2561,53 +2275,8 @@ export interface TotpLogin2FARequest {
   totp_code: string
 }
 
-// ==================== Scheduled Test Types ====================
-
-export interface ScheduledTestPlan {
-  id: string
-  account_id: string
-  model_id: string
-  cron_expression: string
-  enabled: boolean
-  max_results: number
-  auto_recover: boolean
-  last_run_at: string | null
-  next_run_at: string | null
-  created_at: string
-  updated_at: string
-}
-
-export interface ScheduledTestResult {
-  id: string
-  plan_id: string
-  status: string
-  response_text: string
-  error_message: string
-  latency_ms: number
-  started_at: string
-  finished_at: string
-  created_at: string
-}
-
-export interface CreateScheduledTestPlanRequest {
-  account_id: string
-  model_id: string
-  cron_expression: string
-  enabled?: boolean
-  max_results?: number
-  auto_recover?: boolean
-}
-
-export interface UpdateScheduledTestPlanRequest {
-  model_id?: string
-  cron_expression?: string
-  enabled?: boolean
-  max_results?: number
-  auto_recover?: boolean
-}
-
 // Payment types
-export type { SubscriptionPlan, PaymentOrder, CheckoutInfoResponse } from './payment'
+export type { PaymentOrder, CheckoutInfoResponse } from './payment'
 
 export type {
   PlatformQuotaItem,

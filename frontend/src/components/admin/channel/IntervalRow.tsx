@@ -1,4 +1,4 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidInput } from '@/components/liquid'
 import { computed } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import Icon from '@/components/icons/Icon'
@@ -72,7 +72,7 @@ export default ui.view('IntervalRow', ['interval', 'mode'], ['onUpdate', 'onRemo
                 </label>
               }
               {
-                <input
+                <LiquidInput
                   {...ui.dom({
                     value: ctx.props.interval.min_tokens,
                     onInput: ($event: any) => {
@@ -99,7 +99,7 @@ export default ui.view('IntervalRow', ['interval', 'mode'], ['onUpdate', 'onRemo
                 </label>
               }
               {
-                <input
+                <LiquidInput
                   {...ui.dom({
                     value: ctx.props.interval.max_tokens ?? '',
                     onInput: ($event: any) => {
@@ -126,7 +126,7 @@ export default ui.view('IntervalRow', ['interval', 'mode'], ['onUpdate', 'onRemo
                 </label>
               }
               {
-                <input
+                <LiquidInput
                   {...ui.dom({
                     value: ctx.props.interval.input_price,
                     onInput: ($event: any) => {
@@ -153,7 +153,7 @@ export default ui.view('IntervalRow', ['interval', 'mode'], ['onUpdate', 'onRemo
                 </label>
               }
               {
-                <input
+                <LiquidInput
                   {...ui.dom({
                     value: ctx.props.interval.output_price,
                     onInput: ($event: any) => {
@@ -177,7 +177,7 @@ export default ui.view('IntervalRow', ['interval', 'mode'], ['onUpdate', 'onRemo
                 </label>
               }
               {
-                <input
+                <LiquidInput
                   {...ui.dom({
                     value: ctx.props.interval.cache_write_price,
                     onInput: ($event: any) => {
@@ -201,7 +201,7 @@ export default ui.view('IntervalRow', ['interval', 'mode'], ['onUpdate', 'onRemo
                 </label>
               }
               {
-                <input
+                <LiquidInput
                   {...ui.dom({
                     value: ctx.props.interval.cache_write_1h_price,
                     onInput: ($event: any) => {
@@ -225,7 +225,7 @@ export default ui.view('IntervalRow', ['interval', 'mode'], ['onUpdate', 'onRemo
                 </label>
               }
               {
-                <input
+                <LiquidInput
                   {...ui.dom({
                     value: ctx.props.interval.cache_write_12h_price,
                     onInput: ($event: any) => {
@@ -249,7 +249,7 @@ export default ui.view('IntervalRow', ['interval', 'mode'], ['onUpdate', 'onRemo
                 </label>
               }
               {
-                <input
+                <LiquidInput
                   {...ui.dom({
                     value: ctx.props.interval.cache_read_price,
                     onInput: ($event: any) => {
@@ -279,7 +279,7 @@ export default ui.view('IntervalRow', ['interval', 'mode'], ['onUpdate', 'onRemo
                 </label>
               }
               {
-                <input
+                <LiquidInput
                   {...ui.dom({
                     value: ctx.props.interval.tier_label,
                     onInput: ($event: any) => {
@@ -301,7 +301,7 @@ export default ui.view('IntervalRow', ['interval', 'mode'], ['onUpdate', 'onRemo
                 </label>
               }
               {
-                <input
+                <LiquidInput
                   {...ui.dom({
                     value: ctx.props.interval.min_tokens,
                     onInput: ($event: any) => {
@@ -328,7 +328,7 @@ export default ui.view('IntervalRow', ['interval', 'mode'], ['onUpdate', 'onRemo
                 </label>
               }
               {
-                <input
+                <LiquidInput
                   {...ui.dom({
                     value: ctx.props.interval.max_tokens ?? '',
                     onInput: ($event: any) => {
@@ -355,7 +355,7 @@ export default ui.view('IntervalRow', ['interval', 'mode'], ['onUpdate', 'onRemo
                 </label>
               }
               {
-                <input
+                <LiquidInput
                   {...ui.dom({
                     value: ctx.props.interval.per_request_price,
                     onInput: ($event: any) => {

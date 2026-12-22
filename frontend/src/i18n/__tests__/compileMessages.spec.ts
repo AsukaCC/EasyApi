@@ -8,9 +8,8 @@ describe('runtime-only locale compilation', () => {
     i18n.global.mergeLocaleMessage('en', en)
     i18n.global.mergeLocaleMessage('zh', zh)
     i18n.global.locale.value = 'en'
-    expect(i18n.global.t('admin.accounts.protection.title')).toBe('Account protection')
-    expect(i18n.global.t('admin.accounts.protection.batchResult', { success: 2, failed: 1 })).toBe('Enabled: 2; failed: 1')
+    expect(i18n.global.t('admin.accounts.title')).toBe('Account Management')
     i18n.global.locale.value = 'zh'
-    expect(i18n.global.t('admin.accounts.protection.title')).toBe('账号保护')
+    expect(i18n.global.t('admin.accounts.title')).toBe('账号管理')
   })
 })

@@ -8,14 +8,12 @@ import { createNavigation, type RouteRecordRaw, type RouteLocationNormalized } f
 import { useAuthStore } from '@/stores/auth'
 import { useAppStore } from '@/stores/app'
 import { useAdminSettingsStore } from '@/stores/adminSettings'
-import { useAdminComplianceStore } from '@/stores/adminCompliance'
 import { useNavigationLoadingState } from '@/composables/useNavigationLoading'
 import { useRoutePrefetch } from '@/composables/useRoutePrefetch'
 import { getSetupStatus } from '@/api/setup'
 import { ensureRouteMessages } from '@/i18n'
 import { resolveCompletedSetupRedirectPath } from './setupRedirect'
 import { resolveRouteDocumentTitle } from './title'
-import { resolveSiteBillingMode } from '@/utils/siteBillingMode'
 
 /**
  * Route definitions with lazy loading
@@ -159,48 +157,6 @@ const routes: RouteRecordRaw[] = [
       title: 'Key Usage',
     }
   },
-  {
-    path: '/legal/:documentId',
-    name: 'LegalDocument',
-    component: () => import('@/views/public/LegalDocumentView'),
-    meta: {
-      requiresAuth: false,
-      title: 'Legal Document'
-    }
-  },
-  {
-    path: '/model-plaza',
-    name: 'ModelPlaza',
-    component: () => import('@/views/ModelPlazaView'),
-    meta: {
-      requiresAuth: false,
-      title: 'Model Plaza',
-      titleKey: 'modelPlaza.title'
-    }
-  },
-  {
-    path: '/admin/model-plaza/settings',
-    name: 'AdminModelPlazaSettings',
-    component: () => import('@/views/admin/ModelPlazaSettingsView'),
-    meta: {
-      requiresAuth: true,
-      requiresAdmin: true,
-      title: 'Model Plaza Settings',
-      titleKey: 'admin.settings.sections.feature-model-plaza',
-    },
-  },
-  {
-    path: '/admin/usage-guide/settings',
-    name: 'AdminUsageGuideSettings',
-    component: () => import('@/views/admin/UsageGuideSettingsView'),
-    meta: {
-      requiresAuth: true,
-      requiresAdmin: true,
-      title: 'Usage Guide Settings',
-      titleKey: 'admin.settings.sections.feature-usage-guide',
-      descriptionKey: 'admin.settings.sectionDescriptions.feature-usage-guide',
-    },
-  },
 
   // ==================== User Routes ====================
   {
@@ -218,19 +174,6 @@ const routes: RouteRecordRaw[] = [
       titleKey: 'dashboard.title',
       descriptionKey: 'dashboard.welcomeMessage'
     }
-  },
-  {
-    path: '/usage-guide',
-    name: 'UsageGuide',
-    component: () => import('@/views/user/UsageGuideView'),
-    meta: {
-      requiresAuth: true,
-      requiresAdmin: false,
-      title: 'Usage Guide',
-      titleKey: 'usageGuide.title',
-      descriptionKey: 'usageGuide.description',
-      userFeature: 'usage-guide',
-    },
   },
   {
     path: '/keys',
@@ -257,19 +200,6 @@ const routes: RouteRecordRaw[] = [
     }
   },
   {
-    path: '/image-workbench',
-    name: 'ImageWorkbench',
-    component: () => import('@/views/user/ImageWorkbenchView'),
-    meta: {
-      requiresAuth: true,
-      requiresAdmin: false,
-      title: 'Image Workbench',
-      titleKey: 'imageWorkbench.title',
-      descriptionKey: 'imageWorkbench.description',
-      userFeature: 'image-workbench',
-    },
-  },
-  {
     path: '/redeem',
     name: 'Redeem',
     component: () => import('@/views/user/RedeemView'),
@@ -290,8 +220,7 @@ const routes: RouteRecordRaw[] = [
       requiresAdmin: false,
       title: 'Affiliate',
       titleKey: 'affiliate.title',
-      descriptionKey: 'affiliate.description',
-      userFeature: 'affiliate'
+      descriptionKey: 'affiliate.description'
     }
   },
   {
@@ -343,31 +272,15 @@ const routes: RouteRecordRaw[] = [
     }
   },
   {
-    path: '/subscriptions',
-    name: 'Subscriptions',
-    component: () => import('@/views/user/SubscriptionsView'),
-    meta: {
-      requiresAuth: true,
-      requiresAdmin: false,
-      title: 'My Subscriptions',
-      titleKey: 'userSubscriptions.title',
-      descriptionKey: 'userSubscriptions.description',
-      requiresSubscription: true
-    }
-  },
-  {
     path: '/purchase',
-    name: 'PurchaseSubscription',
+    name: 'Recharge',
     component: () => import('@/views/user/PaymentView'),
-    props: { checkoutMode: 'recharge' },
     meta: {
       requiresAuth: true,
       requiresAdmin: false,
-      title: 'Purchase Subscription',
-      titleKey: 'nav.buySubscription',
-      descriptionKey: 'purchase.description',
-      requiresPayment: true,
-      userFeature: 'payment'
+      title: 'Recharge Points',
+      titleKey: 'nav.recharge',
+      descriptionKey: 'purchase.rechargeDescription'
     }
   },
   {
@@ -532,18 +445,6 @@ const routes: RouteRecordRaw[] = [
     }
   },
   {
-    path: '/admin/users/levels',
-    name: 'AdminUserLevels',
-    component: () => import('@/views/admin/UserLevelsView'),
-    meta: {
-      requiresAuth: true,
-      requiresAdmin: true,
-      title: 'User Levels',
-      titleKey: 'admin.users.levels.title',
-      descriptionKey: 'admin.users.levels.description'
-    }
-  },
-  {
     path: '/admin/users/point-changes',
     name: 'AdminPointChanges',
     component: () => import('@/views/admin/PointChangesView'),
@@ -561,68 +462,44 @@ const routes: RouteRecordRaw[] = [
       descriptionKey: 'admin.groups.description'
     }
   },
+  { path: '/settings/upstream', redirect: '/admin/platform-gateway' },
   {
-    path: '/admin/channels',
-    redirect: '/admin/channels/pricing'
-  },
-  {
-    path: '/admin/channels/pricing',
-    name: 'AdminChannels',
-    component: () => import('@/views/admin/ChannelsView'),
+    path: '/admin/platform-gateway',
+    name: 'AdminPlatformGateway',
+    component: () => import('@/views/admin/PlatformGatewayView'),
     meta: {
       requiresAuth: true,
       requiresAdmin: true,
-      title: 'Channel Management',
-      titleKey: 'admin.channels.title',
-      descriptionKey: 'admin.channels.description'
-    }
-  },
-  {
-    path: '/admin/channels/monitor',
-    name: 'AdminChannelMonitor',
-    component: () => import('@/views/admin/ChannelMonitorView'),
-    meta: {
-      requiresAuth: true,
-      requiresAdmin: true,
-      title: 'Channel Monitor',
-      titleKey: 'admin.channelMonitor.title',
-      descriptionKey: 'admin.channelMonitor.description'
-    }
-  },
-  {
-    path: '/admin/channels/monitor/settings',
-    name: 'AdminChannelMonitorSettings',
-    component: () => import('@/views/admin/ChannelMonitorFeatureSettingsView'),
-    meta: {
-      requiresAuth: true,
-      requiresAdmin: true,
-      title: 'Channel Monitor Settings',
-      titleKey: 'admin.settings.sections.feature-channel-monitor',
-      descriptionKey: 'admin.settings.sectionDescriptions.feature-channel-monitor',
+      title: 'Platform Gateway',
+      titleKey: 'nav.platformGateway',
     },
   },
   {
-    path: '/monitor',
-    name: 'ChannelStatus',
-    component: () => import('@/views/user/ChannelStatusView'),
-    meta: {
-      requiresAuth: false,
-      requiresAdmin: false,
-      title: 'Channel Status',
-      titleKey: 'nav.channelStatus',
-      userFeature: 'channel-monitor'
-    }
-  },
-  {
-    path: '/admin/subscriptions',
-    name: 'AdminSubscriptions',
-    component: () => import('@/views/admin/SubscriptionsView'),
+    path: '/admin/gateway-traffic',
+    name: 'AdminGatewayTraffic',
+    component: () => import('@/views/admin/GatewayTrafficView'),
     meta: {
       requiresAuth: true,
       requiresAdmin: true,
-      title: 'Subscription Management',
-      titleKey: 'admin.subscriptions.title',
-      descriptionKey: 'admin.subscriptions.description'
+      title: 'Gateway Traffic',
+      titleKey: 'nav.gatewayTraffic',
+      descriptionKey: 'gatewayTraffic.description',
+    },
+  },
+  { path: '/admin/channel', redirect: '/admin/gateway-traffic' },
+  { path: '/admin/channels', redirect: '/admin/gateway-traffic' },
+  { path: '/admin/channels/pricing', redirect: '/admin/gateway-traffic' },
+  { path: '/admin/channels/monitor', redirect: '/admin/gateway-traffic' },
+  { path: '/admin/channels/monitor/settings', redirect: '/admin/gateway-traffic' },
+  {
+    path: '/admin/accounts/monitor',
+    name: 'AdminAccountMonitor',
+    component: () => import('@/views/admin/AccountMonitorView'),
+    meta: {
+      requiresAuth: true,
+      requiresAdmin: true,
+      title: 'Account Monitor',
+      titleKey: 'nav.accountMonitor'
     }
   },
   {
@@ -635,6 +512,17 @@ const routes: RouteRecordRaw[] = [
       title: 'Account Management',
       titleKey: 'admin.accounts.title',
       descriptionKey: 'admin.accounts.description'
+    }
+  },
+  {
+    path: '/admin/accounts/archive',
+    name: 'AdminAccountArchive',
+    component: () => import('@/views/admin/AccountArchiveView'),
+    meta: {
+      requiresAuth: true,
+      requiresAdmin: true,
+      title: 'Archived Accounts',
+      titleKey: 'nav.accountArchive'
     }
   },
   {
@@ -734,19 +622,11 @@ const routes: RouteRecordRaw[] = [
   },
   {
     path: '/admin/settings/features/channel-monitor',
-    redirect: '/admin/channels/monitor/settings',
+    redirect: '/admin/gateway-traffic',
   },
   {
     path: '/admin/settings/features/available-channels',
-    redirect: '/admin/channels/pricing',
-  },
-  {
-    path: '/admin/settings/features/model-plaza',
-    redirect: '/admin/model-plaza/settings',
-  },
-  {
-    path: '/admin/settings/features/usage-guide',
-    redirect: '/admin/usage-guide/settings',
+    redirect: '/admin/settings/features',
   },
   {
     path: '/admin/settings/features/payment',
@@ -776,20 +656,6 @@ const routes: RouteRecordRaw[] = [
       descriptionKey: 'admin.settings.description',
       settingsTabs: ['general'],
       settingsSection: 'platform',
-    },
-  },
-  {
-    path: '/admin/settings/compliance',
-    name: 'AdminSettingsCompliance',
-    component: () => import('@/views/admin/SettingsView'),
-    meta: {
-      requiresAuth: true,
-      requiresAdmin: true,
-      title: 'Login & Compliance Settings',
-      titleKey: 'admin.settings.title',
-      descriptionKey: 'admin.settings.description',
-      settingsTabs: ['agreement'],
-      settingsSection: 'compliance',
     },
   },
   {
@@ -848,19 +714,6 @@ const routes: RouteRecordRaw[] = [
       title: 'Risk Control',
       titleKey: 'admin.riskControl.title',
       descriptionKey: 'admin.riskControl.description'
-    }
-  },
-  {
-    path: '/admin/prompt-audit',
-    name: 'AdminPromptAudit',
-    component: () => import('@/features/prompt-audit/PromptAuditView'),
-    meta: {
-      requiresAuth: true,
-      requiresAdmin: true,
-      title: 'Prompt Audit',
-      titleKey: 'admin.promptAudit.title',
-      descriptionKey: 'admin.promptAudit.description',
-      requiresRiskControl: true
     }
   },
   {
@@ -991,18 +844,6 @@ const routes: RouteRecordRaw[] = [
     }
   },
   {
-    path: '/admin/orders/plans',
-    name: 'AdminPaymentPlans',
-    component: () => import('@/views/admin/orders/AdminPaymentPlansView'),
-    meta: {
-      requiresAuth: true,
-      requiresAdmin: true,
-      title: 'Subscription Plans',
-      titleKey: 'nav.paymentPlans',
-      requiresPayment: true
-    }
-  },
-  {
     path: '/admin/orders/settings',
     name: 'AdminPaymentSettings',
     component: () => import('@/views/admin/SettingsView'),
@@ -1053,7 +894,7 @@ const navigationLoading = useNavigationLoadingState()
 const navigationIDs = new WeakMap<RouteLocationNormalized, number>()
 // 延迟初始化预加载，传入 router 实例
 let routePrefetch: ReturnType<typeof useRoutePrefetch> | null = null
-const BACKEND_MODE_ALLOWED_PATHS = ['/login', '/key-usage', '/setup', '/monitor', '/payment/result', '/payment/airwallex', '/legal']
+const BACKEND_MODE_ALLOWED_PATHS = ['/login', '/key-usage', '/setup', '/payment/result', '/payment/airwallex', '/legal']
 const BACKEND_MODE_CALLBACK_PATHS = [
   '/auth/callback',
   '/auth/dingtalk/callback',
@@ -1069,13 +910,8 @@ type UserFeature = NonNullable<import('@/router/navigation').RouteMeta['userFeat
 function publicUserFeatureEnabled(settings: ReturnType<typeof useAppStore>['cachedPublicSettings'], feature: UserFeature): boolean | undefined {
   if (!settings) return undefined
   const values: Record<UserFeature, boolean | undefined> = {
-    'channel-monitor': settings.channel_monitor_enabled,
     'available-channels': settings.available_channels_enabled,
-    'model-plaza': settings.model_plaza_enabled,
-    'usage-guide': settings.usage_guide_enabled,
-    'image-workbench': settings.image_workbench_enabled,
     payment: settings.payment_enabled,
-    affiliate: settings.affiliate_enabled,
   }
   return values[feature]
 }
@@ -1149,42 +985,7 @@ router.beforeEach(async (to, _from, next) => {
       next(authStore.isAdmin ? '/admin/dashboard' : '/dashboard')
       return
     }
-    // Model Plaza:公开路由但受「启用开关 + 可选强制登录」双重控制(后端同口径 fail-closed)
-    if (to.path === '/model-plaza') {
-      if (!appStore.publicSettingsLoaded) {
-        try {
-          await appStore.fetchPublicSettings()
-        } catch (error) {
-          console.warn('Failed to load public settings in route guard', error)
-        }
-      }
-      const plazaSettings = appStore.cachedPublicSettings
-      // 仅在设置成功加载且明确为 false 时拦截(瞬时加载失败视为未知,由后端 404 兜底)
-      if (appStore.publicSettingsLoaded && plazaSettings?.model_plaza_enabled === false) {
-        if (authStore.isAuthenticated && authStore.isAdmin) {
-          await adminSettingsStore.fetch()
-          if (!adminSettingsStore.modelPlazaEnabled) {
-            next({ path: '/feature-unavailable', query: { feature: 'model-plaza' } })
-            return
-          }
-        } else {
-          next({ path: '/feature-unavailable', query: { feature: 'model-plaza' } })
-          return
-        }
-      }
-      if (plazaSettings?.model_plaza_require_auth === true && !authStore.isAuthenticated) {
-        next({ path: '/login', query: { redirect: to.fullPath } })
-        return
-      }
-      // Backend mode:登录的非管理员也不可见(匿名由下方公共拦截处理,广场不在白名单)
-      if (appStore.backendModeEnabled && authStore.isAuthenticated && !authStore.isAdmin) {
-        next('/login')
-        return
-      }
-    }
     // Public feature pages still follow the published user-visibility switch.
-    // This keeps /monitor reachable without JWT while avoiding a public bypass
-    // when an administrator has withdrawn the feature from users.
     if (to.meta.userFeature) {
       if (!appStore.publicSettingsLoaded) {
         try {
@@ -1228,25 +1029,10 @@ router.beforeEach(async (to, _from, next) => {
     return
   }
 
-  if (requiresAdmin && authStore.isAdmin) {
-    const adminComplianceStore = useAdminComplianceStore()
-    if (!adminComplianceStore.initialized) {
-      try {
-        await adminComplianceStore.fetchStatus()
-      } catch (error) {
-        const err = error as { status?: number; code?: string; metadata?: Record<string, string> }
-        if (err.status === 423 && err.code === 'ADMIN_COMPLIANCE_ACK_REQUIRED') {
-          adminComplianceStore.requireAcknowledgement(err.metadata)
-        }
-      }
-    }
-  }
-
-
   // 公共设置可能尚未加载（App 的 onMounted 异步拉取晚于首次导航，且纯静态部署
   // 无 __APP_CONFIG__ 注入）。此时 cachedPublicSettings 为空会把 payment/risk_control
   // 误判为“未启用”而错误拦截，故这里先确保设置加载完成。
-  if ((to.meta.userFeature || (!authStore.isAdmin && to.meta.requiresPayment) || to.meta.requiresRiskControl || to.meta.requiresSubscription) && !appStore.publicSettingsLoaded) {
+  if ((to.meta.userFeature || (!authStore.isAdmin && to.meta.requiresPayment)) && !appStore.publicSettingsLoaded) {
     try {
       await appStore.fetchPublicSettings()
     } catch (error) {
@@ -1281,32 +1067,11 @@ router.beforeEach(async (to, _from, next) => {
     }
   }
 
-  if (
-    to.meta.requiresRiskControl &&
-    appStore.publicSettingsLoaded &&
-    appStore.cachedPublicSettings?.risk_control_enabled === false
-  ) {
-    next(authStore.isAdmin ? '/admin/dashboard' : '/dashboard')
-    return
-  }
-
-  // 仅充值站点不开放用户订阅管理页。统一字段优先，旧布尔字段继续兼容。
-  if (
-    to.meta.requiresSubscription &&
-    appStore.publicSettingsLoaded &&
-    resolveSiteBillingMode(appStore.cachedPublicSettings) === 'recharge_only'
-  ) {
-    next(authStore.isAdmin ? '/admin/dashboard' : '/dashboard')
-    return
-  }
-
   // 简易模式下限制访问某些页面
   if (authStore.isSimpleMode) {
     const restrictedPaths = [
       '/admin/groups',
-      '/admin/subscriptions',
       '/admin/redeem',
-      '/subscriptions',
       '/redeem'
     ]
 

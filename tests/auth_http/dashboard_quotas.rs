@@ -20,7 +20,7 @@ async fn realtime_capacity_is_instance_scoped_and_rechecks_admin_session() {
     assert_eq!(status, 200);
     assert_eq!(
         body["data"],
-        json!({"active_requests":0,"requests_per_minute":0,"average_response_time":0,"error_rate":0,"ws_pool_connections":0,"ws_pool_max_connections":512})
+        json!({"active_requests":0,"requests_per_minute":0,"average_response_time":0,"error_rate":0,"ws_pool_connections":0,"ws_pool_max_connections":0})
     );
     sqlx::query("UPDATE users SET role='user' WHERE id='a'")
         .execute(&db)

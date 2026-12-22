@@ -7,7 +7,6 @@ use crate::{groups::ModelPricing, image_request::output::Tier, wallet::Amount};
 use bigdecimal::BigDecimal;
 use num_traits::Zero;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 
 #[derive(Serialize, Deserialize)]
 pub(in crate::personal_keys::gateway) struct Schedule {
@@ -16,6 +15,8 @@ pub(in crate::personal_keys::gateway) struct Schedule {
     token: Option<GroupTextQuote>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     only_without_images: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    fallback_without_usage: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     empty_request: Option<Unit>,
 }
@@ -87,15 +88,14 @@ impl Unit {
 
 fn tier_unit(
     target: TextModel<'_>,
-    config: &Value,
     group: Option<&ModelPricing>,
     channel: Option<&ModelPricing>,
     tier: Tier,
 ) -> Result<Unit> {
-    let (label, field, tenths): (&str, &str, i64) = match tier {
-        Tier::One => ("1K", "image_price_1k", 10),
-        Tier::Two => ("2K", "image_price_2k", 15),
-        Tier::Four => ("4K", "image_price_4k", 20),
+    let (label, tenths): (&str, i64) = match tier {
+        Tier::One => ("1K", 10),
+        Tier::Two => ("2K", 15),
+        Tier::Four => ("4K", 20),
     };
     let model = target.name;
     let catalog = target.catalog;
@@ -106,14 +106,6 @@ fn tier_unit(
                 && group.is_none()
                 && r.billing_mode == "video")
     });
-    if group.is_some()
-        && let Some(r) = per_image
-    {
-        return Unit::rule(r, label);
-    }
-    if let Some(n) = config[field].as_number() {
-        return Ok(Unit::fixed(decimal(n)?));
-    }
     if let Some(r) = per_image {
         return Unit::rule(r, label);
     }
@@ -148,7 +140,6 @@ pub(in crate::personal_keys::gateway) struct GeminiImagePrice {
 impl GeminiImagePrice {
     pub(in crate::personal_keys::gateway) fn resolve(
         target: TextModel<'_>,
-        config: &Value,
         group: Option<&ModelPricing>,
         channel: Option<&ModelPricing>,
         input: Option<&str>,
@@ -166,7 +157,6 @@ impl GeminiImagePrice {
         } else {
             Some(tier_unit(
                 target,
-                config,
                 group,
                 channel,
                 size.unwrap_or(Tier::Two),
@@ -241,65 +231,27 @@ impl Schedule {
     pub(in crate::personal_keys::gateway) fn resolve(
         target: TextModel<'_>,
         at: i64,
-        config: &Value,
-        group: Option<&ModelPricing>,
-        channel: Option<&ModelPricing>,
         pricing: ImagePricing<'_>,
     ) -> Result<Self> {
-        let (forced, tier, effort) = match pricing {
-            ImagePricing::Endpoint => (config["image_count_billing"] == true, None, None),
-            ImagePricing::Responses { tier, effort } => (false, tier, effort),
+        let (tier, effort) = match pricing {
+            ImagePricing::Endpoint => (None, None),
+            ImagePricing::Responses { tier, effort } => (tier, effort),
         };
-        let model = target.name;
-        let catalog = target.catalog;
-        let rule = group.or(channel);
-        let token_rule = rule.filter(|r| matches!(r.billing_mode.as_str(), "" | "token"));
-        let token = if forced {
-            None
-        } else if let Some(r) = token_rule {
-            Some(if group.is_some() {
-                r.group_price(target, tier, effort)?
-            } else {
-                r.channel_price(
-                    target,
-                    tier,
-                    effort,
-                    at,
-                    config["long_context_pricing_enabled"] != false,
-                )?
-            })
-        } else if matches!(pricing, ImagePricing::Endpoint)
-            && rule.is_none()
-            && catalog.lookup_at(model, Some(at)).is_some()
-        {
-            Some(target.catalog_quote(None, at, None)?)
-        } else {
-            None
-        };
-        let mut tiers = [
-            tier_unit(target, config, group, channel, Tier::One)?,
-            tier_unit(target, config, group, channel, Tier::Two)?,
-            tier_unit(target, config, group, channel, Tier::Four)?,
-        ];
-        if let Some(multiplier) =
-            rule.and_then(|r| r.reasoning_effort_multipliers.as_ref()?.get(effort?))
-        {
-            let factor = decimal(multiplier)?;
-            for unit in tiers.iter_mut().filter(|u| u.billing_mode.is_some()) {
-                unit.default *= &factor;
-                for (_, _, price) in &mut unit.context {
-                    *price *= &factor;
-                }
-            }
-        }
+        let token = target
+            .catalog
+            .lookup_at(target.name, Some(at))
+            .map(|_| target.catalog_quote(tier, at, effort))
+            .transpose()?;
         Ok(Self {
             token,
-            only_without_images: !forced && rule.is_none(),
-            empty_request: rule
-                .filter(|r| matches!(r.billing_mode.as_str(), "per_request" | "image" | "video"))
-                .map(|r| Unit::rule(r, ""))
-                .transpose()?,
-            tiers,
+            only_without_images: false,
+            fallback_without_usage: true,
+            empty_request: None,
+            tiers: [
+                tier_unit(target, None, None, Tier::One)?,
+                tier_unit(target, None, None, Tier::Two)?,
+                tier_unit(target, None, None, Tier::Four)?,
+            ],
         })
     }
     fn unit(&self, tier: Tier, count: u64) -> &Unit {
@@ -359,11 +311,12 @@ impl Quote {
         let output = &meter.output;
         let count_price =
             |s: &Schedule| s.total(output.tier, output.count, meter.reported_input.into());
-        let token = self
-            .customer
-            .token
-            .as_ref()
-            .filter(|_| !self.customer.only_without_images || output.count == 0);
+        // Existing receipts retain their original token/count selection during settlement.
+        let token = self.customer.token.as_ref().filter(|_| {
+            output.count == 0
+                || !self.customer.only_without_images
+                    && (!self.customer.fallback_without_usage || generated > 0)
+        });
         let (base, details) = if let Some(q) = token {
             let (parts, increased) = q.image_parts(tokens, generated)?;
             let base = parts.iter().sum();
@@ -401,7 +354,10 @@ impl Quote {
                 None => self.account.as_ref().map(count_price),
             },
         };
-        let mode = if token.is_some() || self.customer.only_without_images && output.count == 0 {
+        let mode = if token.is_some()
+            || (self.customer.only_without_images || self.customer.fallback_without_usage)
+                && output.count == 0
+        {
             Some("token".to_owned())
         } else {
             self.customer

@@ -24,7 +24,6 @@ pub(crate) struct Member {
     pub platform: String,
     pub openai_official: bool,
     pub grok_official: Option<bool>,
-    pub pin_eligible: bool,
     pub visible: bool,
     pub api_key: bool,
     pub raw_chat: bool,
@@ -165,10 +164,10 @@ async fn read_members(
                   CASE WHEN ?3 THEN d.last_used_us ELSE d.priority END,ag.priority,a.id"
     ).bind(group).bind(platform).bind(excluded.is_some()).fetch(db);
     let mut result = Vec::new();
-    while let Some((id, platform, kind, envelope, parent, pin_eligible, ready)) =
+    while let Some((id, platform, kind, envelope, parent, eligible, ready)) =
         rows.try_next().await?
     {
-        if excluded.is_some_and(|set| !pin_eligible || !ready || set.contains(&id)) {
+        if excluded.is_some_and(|set| !eligible || !ready || set.contains(&id)) {
             continue;
         }
         let private = crypto::open(keys, &id, envelope.as_deref().ok_or(Error::Storage)?)?;
@@ -216,9 +215,8 @@ async fn read_members(
             id,
             openai_official,
             grok_official: (platform == "grok").then(|| grok_official(base, kind == "oauth")),
-            pin_eligible,
             platform,
-            visible: pin_eligible && ready,
+            visible: eligible && ready,
             api_key,
             raw_chat,
             oauth: openai && kind == "oauth",

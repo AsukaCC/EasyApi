@@ -1,6 +1,6 @@
 import { useRef, useEffect, type ComponentProps } from 'react'
+import { InputGroup, InputGroupAddon, InputGroupInput } from '@asukacc/liquid-sc/input-group'
 import Icon from '@/components/icons/Icon'
-import './SearchInput.css'
 
 type Props = ComponentProps<'div'> & {
   modelValue: string
@@ -9,6 +9,7 @@ type Props = ComponentProps<'div'> & {
   onUpdateModelValue?: (value: string) => void
   onSearch?: (value: string) => void
 }
+
 export default function SearchInput({
   modelValue,
   onUpdateModelValue,
@@ -21,15 +22,14 @@ export default function SearchInput({
   const timer = useRef<number | undefined>(undefined)
   useEffect(() => () => window.clearTimeout(timer.current), [])
   return (
-    <div {...attrs} data-s-d32dca15a="" className={`search-input ${className}`}>
-      <div data-s-d32dca15a="" className="search-input__leading-icon">
-        <Icon data-s-d32dca15a="" name="search" size="md" className="search-input__icon" />
-      </div>
-      <input
-        data-s-d32dca15a=""
+    <InputGroup {...attrs} className={`w-full ${className}`.trim()}>
+      <InputGroupAddon align="inline-start">
+        <Icon name="search" size="sm" className="text-muted-foreground" />
+      </InputGroupAddon>
+      <InputGroupInput
         type="text"
-        className="search-input__field input"
         placeholder={placeholder}
+        aria-label={placeholder}
         value={modelValue}
         onChange={(event) => {
           const value = event.currentTarget.value
@@ -38,6 +38,6 @@ export default function SearchInput({
           timer.current = window.setTimeout(() => onSearch?.(value), debounceMs)
         }}
       />
-    </div>
+    </InputGroup>
   )
 }

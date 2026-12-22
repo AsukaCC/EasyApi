@@ -1,3 +1,4 @@
+import { LiquidCheckboxField } from '@/components/liquid'
 import { useI18n } from '@/i18n'
 import {
   OPENAI_IMAGE_SIZE_TIERS,
@@ -61,8 +62,8 @@ export default ui.view(
                 })}
               >
                 {
-                  <input
-                    {...ui.dom({
+                  <LiquidCheckboxField
+                    {...ui.props({
                       type: 'checkbox',
                       className:
                         'rounded border-gray-300 text-primary-600 focus:ring-primary-500 dark:border-dark-500',

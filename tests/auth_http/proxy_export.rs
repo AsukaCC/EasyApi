@@ -133,10 +133,9 @@ async fn guard_precedes_validation_and_decryption() {
     let a = login_only(&app, "a").await;
     let jwt = a["access_token"].as_str();
     let b = login(&app, "b").await;
-    for (token, status) in [(None, 401), (jwt, 423), (b["access_token"].as_str(), 403)] {
+    for (token, status) in [(None, 401), (b["access_token"].as_str(), 403)] {
         assert_eq!(api(&app, "GET", ROUTE, None, token).await.0, status);
     }
-    admin_compliance::acknowledge_fixture(&app, jwt).await;
     let bundle = json!({"data":{"accounts":[],"proxies":[{"name":"broken","protocol":"http","host":"test.invalid","port":80}]}});
     assert_eq!(
         api(&app, "POST", ROUTE, Some(bundle), jwt).await.1["data"]["proxy_created"],

@@ -1,6 +1,6 @@
-use super::{auth_sources, registration};
+use super::registration;
 use crate::{Store, decimal::Decimal, wallet::Amount};
-use serde_json::{Number, Value};
+use serde_json::Number;
 use sqlx::{Sqlite, Transaction};
 use std::collections::HashMap;
 
@@ -10,7 +10,6 @@ pub struct EmailSignupDefaults {
     pub bonus_validity_days: i64,
     pub concurrency: i64,
     pub rpm_limit: i64,
-    pub subscriptions: Value,
 }
 
 impl Store {
@@ -25,8 +24,8 @@ impl Store {
         provider: &str,
         flag: &str,
     ) -> Result<EmailSignupDefaults, sqlx::Error> {
-        let (balance, subscriptions): (String, String) = sqlx::query_as(
-            "SELECT default_balance,subscriptions FROM effective_user_creation_policy",
+        let balance: String = sqlx::query_scalar(
+            "SELECT default_balance FROM effective_user_creation_policy",
         )
         .fetch_one(&mut **tx)
         .await?;
@@ -43,7 +42,6 @@ impl Store {
                 registration::deployment_concurrency()
             },
             rpm_limit: limits.default_user_rpm_limit,
-            subscriptions: auth_sources::subscriptions(&subscriptions),
         };
         let prefix = format!("auth_source_default_{provider}_");
         let rows:Vec<(String,String)> = sqlx::query_as("SELECT substr(name,length(?1)+1),value FROM auth_source_default_settings WHERE name GLOB ?1||'*'").bind(prefix).fetch_all(&mut **tx).await?;
@@ -78,13 +76,6 @@ impl Store {
             .filter(|d| *d > 0)
         {
             plan.bonus_validity_days = days;
-        }
-        let subscriptions = auth_sources::subscriptions(setting("subscriptions"));
-        if subscriptions
-            .as_array()
-            .is_some_and(|items| !items.is_empty())
-        {
-            plan.subscriptions = subscriptions;
         }
         Ok(plan)
     }

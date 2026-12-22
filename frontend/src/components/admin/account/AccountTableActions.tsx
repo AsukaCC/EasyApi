@@ -26,7 +26,7 @@ export default ui.view('AccountTableActions', ['loading'], ['onRefresh', 'onCrea
             disabled: ctx.props.loading,
             'aria-label': $.t('common.refresh'),
             title: $.t('common.refresh'),
-            className: 'btn btn-secondary',
+            className: '',
           })}
         >
           {<Icon {...ui.props({ 'data-s-83e9cb8d5': '', name: 'refresh', size: 'md' })} />}
@@ -41,7 +41,7 @@ export default ui.view('AccountTableActions', ['loading'], ['onRefresh', 'onCrea
             onClick: () => {
               ctx.emit('create')
             },
-            className: 'btn btn-primary',
+            className: '',
           })}
         >
           {ui.text($.t('admin.accounts.createAccount'))}

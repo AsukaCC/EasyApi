@@ -1,4 +1,4 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidInput } from '@/components/liquid'
 import { ref, computed, onMounted, onBeforeUnmount, watch } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import { useAppStore } from '@/stores/app'
@@ -171,6 +171,7 @@ export default ui.view(
     }
 
     const addCustom = () => {
+      if (props.accountType === 'apikey') return
       const model = customModel.value.trim()
       if (!model) return
       if (props.modelValue.includes(model)) {
@@ -436,7 +437,7 @@ export default ui.view(
                       {
                         <div data-s-822d981e6="" className="model-whitelist__search">
                           {
-                            <input
+                            <LiquidInput
                               {...ui.dom(
                                 {
                                   'data-s-822d981e6': '',
@@ -608,7 +609,7 @@ export default ui.view(
               }
             </div>
           }
-          {
+          {ctx.props.accountType !== 'apikey' && (
             <div data-s-822d981e6="" className="model-whitelist__custom">
               {
                 <label data-s-822d981e6="" className="model-whitelist__label">
@@ -618,7 +619,7 @@ export default ui.view(
               {
                 <div data-s-822d981e6="" className="model-whitelist__custom-row">
                   {
-                    <input
+                    <LiquidInput
                       {...ui.dom(
                         {
                           'data-s-822d981e6': '',
@@ -662,7 +663,7 @@ export default ui.view(
                 </div>
               }
             </div>
-          }
+          )}
         </div>
       ),
       { handle: exposedHandle },

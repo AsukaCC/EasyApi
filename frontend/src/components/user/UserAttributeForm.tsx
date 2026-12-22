@@ -1,3 +1,4 @@
+import { LiquidInput, LiquidTextarea, LiquidCheckboxField } from '@/components/liquid'
 import DateTimePicker from '@/components/common/DateTimePicker'
 import LoadingSpinner from '@/components/common/LoadingSpinner'
 import { ref, watch, onMounted } from '@/ui/state'
@@ -142,7 +143,7 @@ export default ui.view('UserAttributeForm', ['userId', 'modelValue'], ['onUpdate
               </label>
             }
             {attr.type === 'text' || attr.type === 'email' || attr.type === 'url' ? (
-              <input
+              <LiquidInput passwordToggle={false}
                 {...ui.dom(
                   {
                     type: attr.type === 'text' ? 'text' : attr.type,
@@ -164,7 +165,7 @@ export default ui.view('UserAttributeForm', ['userId', 'modelValue'], ['onUpdate
                 )}
               />
             ) : attr.type === 'number' ? (
-              <input
+              <LiquidInput
                 {...ui.dom(
                   {
                     type: 'number',
@@ -200,7 +201,7 @@ export default ui.view('UserAttributeForm', ['userId', 'modelValue'], ['onUpdate
                 })}
               />
             ) : attr.type === 'textarea' ? (
-              <textarea
+              <LiquidTextarea
                 {...ui.dom(
                   {
                     required: attr.required,
@@ -237,8 +238,8 @@ export default ui.view('UserAttributeForm', ['userId', 'modelValue'], ['onUpdate
                 {ui.list(attr.options, (opt) => (
                   <label key={opt.value} className="components-user-user-attribute-form__label">
                     {
-                      <input
-                        {...ui.dom({
+                      <LiquidCheckboxField
+                        {...ui.props({
                           type: 'checkbox',
                           value: opt.value,
                           checked: $.isOptionSelected(attr.id, opt.value),

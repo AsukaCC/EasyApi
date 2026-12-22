@@ -1,4 +1,6 @@
-import { LiquidButton } from '@/components/liquid'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@asukacc/liquid-sc/tooltip'
+import { InputGroup, InputGroupAddon, InputGroupInput } from '@asukacc/liquid-sc/input-group'
+import { LiquidButton, LiquidInput, LiquidTextarea, LiquidCheckboxField, LiquidBadge, LiquidSelect } from '@/components/liquid'
 import { formatDateValue } from '@/utils/datetime'
 import DateTimePicker from '@/components/common/DateTimePicker'
 import LoadingButtonContent from '@/components/common/LoadingButtonContent'
@@ -10,7 +12,7 @@ import { adminAPI } from '@/api/admin'
 import type { Proxy, ProxyAccountSummary, ProxyProtocol, ProxyQualityCheckResult } from '@/types'
 import type { Column } from '@/components/common/types'
 import AppLayout from '@/components/layout/AppLayout'
-import TablePageLayout from '@/components/layout/TablePageLayout'
+import AdminPageLayout from '@/components/layout/AdminPageLayout'
 import DataTable from '@/components/common/DataTable'
 import Pagination from '@/components/common/Pagination'
 import BaseDialog from '@/components/common/BaseDialog'
@@ -28,7 +30,7 @@ import { useSwipeSelect } from '@/composables/useSwipeSelect'
 import { useTableSelection } from '@/composables/useTableSelection'
 import { getPersistedPageSize } from '@/composables/usePersistedPageSize'
 import { formatDateTime } from '@/utils/format'
-import { proxyExpiryBadgeClass, proxyExpiryLabelKey } from '@/utils/proxyExpiry'
+import { proxyExpiryBadgeVariant, proxyExpiryLabelKey } from '@/utils/proxyExpiry'
 import './ProxiesView.css'
 
 import * as ui from '@/ui/view'
@@ -730,11 +732,11 @@ export default ui.view('ProxiesView', [], [], [], (ctx) => {
     qualityReport.value = null
   }
 
-  const qualityStatusClass = (status: string) => {
-    if (status === 'pass') return 'badge-success'
-    if (status === 'warn') return 'badge-warning'
-    if (status === 'challenge') return 'badge-danger'
-    return 'badge-danger'
+  const qualityStatusVariant = (status: string): 'success' | 'warning' | 'destructive' => {
+    if (status === 'pass') return 'success'
+    if (status === 'warn') return 'warning'
+    if (status === 'challenge') return 'destructive'
+    return 'destructive'
   }
 
   const qualityStatusLabel = (status: string) => {
@@ -791,13 +793,13 @@ export default ui.view('ProxiesView', [], [], [], (ctx) => {
     return params ? t(key, params) : t(key)
   }
 
-  const expiryBadgeClass = (row: Proxy): string => proxyExpiryBadgeClass(row.expires_at, row.status)
+  const expiryBadgeVariant = (row: Proxy) => proxyExpiryBadgeVariant(row.expires_at, row.status)
 
-  const qualityOverallClass = (status?: string) => {
-    if (status === 'healthy') return 'badge-success'
-    if (status === 'warn') return 'badge-warning'
-    if (status === 'challenge') return 'badge-danger'
-    return 'badge-danger'
+  const qualityOverallVariant = (status?: string): 'success' | 'warning' | 'destructive' => {
+    if (status === 'healthy') return 'success'
+    if (status === 'warn') return 'warning'
+    if (status === 'challenge') return 'destructive'
+    return 'destructive'
   }
 
   const qualityOverallLabel = (status?: string) => {
@@ -1150,10 +1152,10 @@ export default ui.view('ProxiesView', [], [], [], (ctx) => {
     flagUrl,
     formatLocation,
     openAccountsModal,
-    qualityOverallClass,
+    qualityOverallVariant,
     qualityOverallLabel,
     formatDateTime,
-    expiryBadgeClass,
+    expiryBadgeVariant,
     expiryLabel,
     testingProxyIds,
     handleTestConnection,
@@ -1203,7 +1205,7 @@ export default ui.view('ProxiesView', [], [], [], (ctx) => {
     qualityReport,
     formatDateValue,
     qualityTargetLabel,
-    qualityStatusClass,
+    qualityStatusVariant,
     qualityStatusLabel,
     showAccountsModal,
     accountsProxy,
@@ -1212,266 +1214,163 @@ export default ui.view('ProxiesView', [], [], [], (ctx) => {
     proxyAccounts,
   })
   return () => (
-    <AppLayout
-      {...ui.props({
-        'data-s-351e75741': '',
-        slots: {
-          'header-actions': () => (
-            <>
-              {
-                <LiquidButton
-                  {...ui.props({
-                    'data-s-351e75741': '',
-                    variant: 'outline',
-                    onClick: $.loadProxies,
-                    disabled: $.loading,
-                    className: 'btn btn-secondary',
-                    title: $.t('common.refresh'),
-                  })}
-                >
-                  {
-                    <Icon
-                      {...ui.props({
-                        'data-s-351e75741': '',
-                        name: 'refresh',
-                        size: 'md',
-                        className: $.loading ? 'views-admin-proxies-view__icon-11' : '',
-                      })}
-                    />
-                  }
-                </LiquidButton>
-              }
-              {
-                <LiquidButton
-                  {...ui.props({
-                    'data-s-351e75741': '',
-                    variant: 'outline',
-                    onClick: $.handleBatchTest,
-                    disabled: $.batchTesting || $.loading,
-                    className: 'btn btn-secondary',
-                    title: $.t('admin.proxies.testConnection'),
-                  })}
-                >
-                  {
-                    <Icon
-                      {...ui.props({
-                        'data-s-351e75741': '',
-                        name: 'play',
-                        size: 'md',
-                        className: 'views-admin-proxies-view__icon-2',
-                      })}
-                    />
-                  }{' '}
-                  {ui.text($.t('admin.proxies.testConnection'))}
-                </LiquidButton>
-              }
-              {
-                <LiquidButton
-                  {...ui.props({
-                    'data-s-351e75741': '',
-                    variant: 'outline',
-                    onClick: $.handleBatchQualityCheck,
-                    disabled: $.batchQualityChecking || $.loading,
-                    className: 'btn btn-secondary',
-                    title: $.t('admin.proxies.batchQualityCheck'),
-                  })}
-                >
-                  {
-                    <Icon
-                      {...ui.props({
-                        'data-s-351e75741': '',
-                        name: 'shield',
-                        size: 'md',
-                        className: [
-                          'views-admin-proxies-view__icon-2',
-                          $.batchQualityChecking ? 'views-admin-proxies-view__icon-12' : '',
-                        ],
-                      })}
-                    />
-                  }{' '}
-                  {ui.text($.t('admin.proxies.batchQualityCheck'))}
-                </LiquidButton>
-              }
-              {
-                <LiquidButton
-                  {...ui.props({
-                    'data-s-351e75741': '',
-                    variant: 'outline',
-                    onClick: () => {
-                      $.showImportData = true
-                    },
-                    className: 'btn btn-secondary',
-                  })}
-                >
-                  {ui.text($.t('admin.proxies.dataImport'))}
-                </LiquidButton>
-              }
-              {
-                <LiquidButton
-                  {...ui.props({
-                    'data-s-351e75741': '',
-                    variant: 'outline',
-                    onClick: () => {
-                      $.showExportDataDialog = true
-                    },
-                    className: 'btn btn-secondary',
-                  })}
-                >
-                  {ui.text(
-                    $.selectedCount > 0
-                      ? $.t('admin.proxies.dataExportSelected')
-                      : $.t('admin.proxies.dataExport'),
-                  )}
-                </LiquidButton>
-              }
-              {
-                <LiquidButton
-                  {...ui.props({
-                    'data-s-351e75741': '',
-                    onClick: () => {
-                      $.showCreateModal = true
-                    },
-                    className: 'btn btn-primary',
-                  })}
-                >
-                  {
-                    <Icon
-                      {...ui.props({
-                        'data-s-351e75741': '',
-                        name: 'plus',
-                        size: 'md',
-                        className: 'views-admin-proxies-view__icon-2',
-                      })}
-                    />
-                  }{' '}
-                  {ui.text($.t('admin.proxies.createProxy'))}
-                </LiquidButton>
-              }
-            </>
-          ),
-        },
-      })}
-    >
+    <AppLayout data-s-351e75741="">
       {
-        <TablePageLayout
+        <AdminPageLayout
           {...ui.props({
             'data-s-351e75741': '',
             slots: {
-              filters: () => (
-                <div data-s-351e75741="" className="toolbar-surface toolbar-row">
+              actions: () => (
+                <>
                   {
-                    <div data-s-351e75741="" className="toolbar-group toolbar-group--grow">
-                      {
-                        <div data-s-351e75741="" className="views-admin-proxies-view__panel-2">
-                          {
-                            <Icon
-                              {...ui.props({
-                                'data-s-351e75741': '',
-                                name: 'search',
-                                size: 'md',
-                                className: 'views-admin-proxies-view__icon',
-                              })}
-                            />
-                          }
-                          {
-                            <input
-                              {...ui.dom(
-                                {
-                                  'data-s-351e75741': '',
-                                  type: 'text',
-                                  placeholder: $.t('admin.proxies.searchProxies'),
-                                  className: 'views-admin-proxies-view__field input',
-                                  onInput: $.handleSearch,
-                                },
-                                ui.control(
-                                  'input',
-                                  'text',
-                                  $.searchQuery,
-                                  ($next: any) => {
-                                    $.searchQuery = $next
-                                  },
-                                  [],
-                                  undefined,
-                                ),
-                              )}
-                            />
-                          }
-                        </div>
-                      }
-                      {
-                        <div data-s-351e75741="" className="views-admin-proxies-view__panel-3">
-                          {
-                            <Select
-                              {...ui.props({
-                                'data-s-351e75741': '',
-                                options: $.protocolOptions,
-                                placeholder: $.t('admin.proxies.allProtocols'),
-                                onChange: $.loadProxies,
-                                modelValue: $.filters.protocol,
-                                onUpdateModelValue: ($next: any) => {
-                                  $.filters.protocol = $next
-                                },
-                              })}
-                            />
-                          }
-                        </div>
-                      }
-                      {
-                        <div data-s-351e75741="" className="views-admin-proxies-view__panel-4">
-                          {
-                            <Select
-                              {...ui.props({
-                                'data-s-351e75741': '',
-                                options: $.statusOptions,
-                                placeholder: $.t('admin.proxies.allStatus'),
-                                onChange: $.loadProxies,
-                                modelValue: $.filters.status,
-                                onUpdateModelValue: ($next: any) => {
-                                  $.filters.status = $next
-                                },
-                              })}
-                            />
-                          }
-                        </div>
-                      }
-                    </div>
+                    <LiquidButton
+                      variant="outline" size="icon" disabled={$.loading} onClick={$.loadProxies}
+                      aria-label={$.t('common.refresh')} title={$.t('common.refresh')}
+                    >
+                      <Icon name="refresh" size="md" className={$.loading ? 'animate-spin' : ''} />
+                    </LiquidButton>
                   }
                   {
-                    <div data-s-351e75741="" className="toolbar-group toolbar-group--end">
+                    <LiquidButton
+                      {...ui.props({
+                        variant: 'outline',
+                        onClick: $.handleBatchTest,
+                        disabled: $.batchTesting || $.loading,
+                        title: $.t('admin.proxies.testConnection'),
+                      })}
+                    >
+                      {
+                        <Icon name="play" size="md" />
+                      }{' '}
+                      {ui.text($.t('admin.proxies.testConnection'))}
+                    </LiquidButton>
+                  }
+                  {
+                    <LiquidButton
+                      {...ui.props({
+                        variant: 'outline',
+                        onClick: $.handleBatchQualityCheck,
+                        disabled: $.batchQualityChecking || $.loading,
+                        title: $.t('admin.proxies.batchQualityCheck'),
+                      })}
+                    >
+                      {
+                        <Icon
+                          {...ui.props({
+                            name: 'shield',
+                            size: 'md',
+                            className: $.batchQualityChecking ? 'animate-pulse' : '',
+                          })}
+                        />
+                      }{' '}
+                      {ui.text($.t('admin.proxies.batchQualityCheck'))}
+                    </LiquidButton>
+                  }
+                  {
+                    <LiquidButton
+                      {...ui.props({
+                        variant: 'outline',
+                        onClick: () => {
+                          $.showImportData = true
+                        },
+                      })}
+                    >
+                      {ui.text($.t('admin.proxies.dataImport'))}
+                    </LiquidButton>
+                  }
+                  {
+                    <LiquidButton
+                      {...ui.props({
+                        variant: 'outline',
+                        onClick: () => {
+                          $.showExportDataDialog = true
+                        },
+                      })}
+                    >
+                      {ui.text(
+                        $.selectedCount > 0
+                          ? $.t('admin.proxies.dataExportSelected')
+                          : $.t('admin.proxies.dataExport'),
+                      )}
+                    </LiquidButton>
+                  }
+                  {
+                    <LiquidButton
+                      {...ui.props({
+                        onClick: () => {
+                          $.showCreateModal = true
+                        },
+                      })}
+                    >
+                      {
+                        <Icon name="plus" size="md" />
+                      }{' '}
+                      {ui.text($.t('admin.proxies.createProxy'))}
+                    </LiquidButton>
+                  }
+                  {$.selectedCount > 0 ? (
+                    <div className="flex flex-wrap items-center gap-2">
                       {
                         <LiquidButton
                           {...ui.props({
-                            'data-s-351e75741': '',
                             variant: 'destructive',
                             onClick: $.openBatchDelete,
-                            disabled: $.selectedCount === 0,
-                            className: 'btn btn-danger',
                             title: $.t('admin.proxies.batchDeleteAction'),
                           })}
                         >
                           {
-                            <Icon
-                              {...ui.props({
-                                'data-s-351e75741': '',
-                                name: 'trash',
-                                size: 'md',
-                                className: 'views-admin-proxies-view__icon-2',
-                              })}
-                            />
+                            <Icon name="trash" size="md" />
                           }{' '}
                           {ui.text($.t('admin.proxies.batchDeleteAction'))}
                         </LiquidButton>
                       }
                     </div>
-                  }
+                  ) : null}
+                </>
+              ),
+              filters: () => (
+                <div className="flex w-full min-w-0 flex-wrap items-center gap-2">
+                  <InputGroup className="w-full md:w-auto md:min-w-52 md:flex-1">
+                    <InputGroupAddon align="inline-start">
+                      <Icon name="search" size="sm" />
+                    </InputGroupAddon>
+                    <InputGroupInput
+                      type="text"
+                      aria-label={$.t('admin.proxies.searchProxies')}
+                      placeholder={$.t('admin.proxies.searchProxies')}
+                      value={$.searchQuery}
+                      onInput={$.handleSearch}
+                      onChange={(event) => { $.searchQuery = event.currentTarget.value }}
+                    />
+                  </InputGroup>
+                  <LiquidSelect
+                    className="min-w-0 flex-[1_1_9rem] md:max-w-52"
+                    label={$.t('admin.proxies.columns.protocol')}
+                    options={$.protocolOptions}
+                    value={$.filters.protocol}
+                    onChange={(value) => {
+                      $.filters.protocol = value
+                      $.loadProxies()
+                    }}
+                  />
+                  <LiquidSelect
+                    className="min-w-0 flex-[1_1_9rem] md:max-w-52"
+                    label={$.t('admin.proxies.columns.status')}
+                    options={$.statusOptions}
+                    value={$.filters.status}
+                    onChange={(value) => {
+                      $.filters.status = value
+                      $.loadProxies()
+                    }}
+                  />
                 </div>
               ),
-              table: () => (
+              default: () => (
                 <div
                   {...ui.dom({
                     'data-s-351e75741': '',
                     ref: ctx.attach('proxyTableRef', proxyTableRef),
-                    className: 'views-admin-proxies-view__panel-6',
+                    className: 'flex min-h-0 min-w-0 flex-1 flex-col',
                   })}
                 >
                   {
@@ -1487,11 +1386,10 @@ export default ui.view('ProxiesView', [], [], [], (ctx) => {
                         onSort: $.handleSort,
                         slots: {
                           'header-select': () => (
-                            <input
-                              {...ui.dom({
-                                'data-s-351e75741': '',
+                            <LiquidCheckboxField
+                              {...ui.props({
                                 type: 'checkbox',
-                                className: 'views-admin-proxies-view__field-2',
+                                'aria-label': $.t('common.selectAll'),
                                 checked: $.allVisibleSelected,
                                 onClick: ui.event(['stop'], () => {}),
                                 onNativeChange: ($event: any) => {
@@ -1501,11 +1399,10 @@ export default ui.view('ProxiesView', [], [], [], (ctx) => {
                             />
                           ),
                           'cell-select': ({ row }: any) => (
-                            <input
-                              {...ui.dom({
-                                'data-s-351e75741': '',
+                            <LiquidCheckboxField
+                              {...ui.props({
                                 type: 'checkbox',
-                                className: 'views-admin-proxies-view__field-2',
+                                'aria-label': `${$.t('common.selectOption')} ${row.name || row.id}`,
                                 checked: $.selectedProxyIds.has(row.id),
                                 onClick: ui.event(['stop'], () => {}),
                                 onNativeChange: ($event: any) => {
@@ -1515,155 +1412,87 @@ export default ui.view('ProxiesView', [], [], [], (ctx) => {
                             />
                           ),
                           'cell-name': ({ value }: any) => (
-                            <span data-s-351e75741="" className="views-admin-proxies-view__text">
+                            <span className="block max-w-56 truncate font-semibold" title={value}>
                               {ui.text(value)}
                             </span>
                           ),
                           'cell-protocol': ({ value }: any) =>
                             value ? (
-                              <span
-                                {...ui.dom({
-                                  'data-s-351e75741': '',
-                                  className: [
-                                    'badge',
-                                    value.startsWith('socks5') ? 'badge-primary' : 'badge-gray',
-                                  ],
+                              <LiquidBadge
+                                {...ui.props({
+                                  size: 'sm', variant: value.startsWith('socks5') ? 'info' : 'secondary',
                                 })}
                               >
                                 {ui.text(value.toUpperCase())}
-                              </span>
+                              </LiquidBadge>
                             ) : (
-                              <span data-s-351e75741="" className="views-admin-proxies-view__text-2">
+                              <span className="text-muted-foreground">
                                 {'-'}
                               </span>
                             ),
                           'cell-address': ({ row }: any) => (
-                            <div data-s-351e75741="" className="views-admin-proxies-view__panel-7">
-                              {
-                                <code data-s-351e75741="" className="views-admin-proxies-view__code code">
-                                  {ui.text(row.host)}
-                                  {':'}
-                                  {ui.text(row.port)}
-                                </code>
-                              }
-                              {
-                                <div data-s-351e75741="" className="views-admin-proxies-view__panel-8">
-                                  {
-                                    <button
-                                      {...ui.dom({
-                                        'data-s-351e75741': '',
-                                        type: 'button',
-                                        className: 'views-admin-proxies-view__action',
-                                        title: $.t('admin.proxies.copyProxyUrl'),
-                                        onClick: ui.event(['stop'], () => {
-                                          $.copyProxyUrl(row)
-                                        }),
-                                        onContextMenu: ui.event(['prevent'], () => {
-                                          $.toggleCopyMenu(row.id)
-                                        }),
-                                      })}
-                                    >
-                                      {
-                                        <Icon
-                                          {...ui.props({ 'data-s-351e75741': '', name: 'copy', size: 'sm' })}
-                                        />
-                                      }
-                                    </button>
-                                  }
-                                  {$.copyMenuProxyId === row.id ? (
-                                    <div data-s-351e75741="" className="views-admin-proxies-view__panel-9">
-                                      {ui.list($.getCopyFormats(row), (fmt) => (
-                                        <button
-                                          key={fmt.label}
-                                          {...ui.dom({
-                                            'data-s-351e75741': '',
-                                            className: 'views-admin-proxies-view__action-2',
-                                            onClick: ui.event(['stop'], () => {
-                                              $.copyFormat(fmt.value)
-                                            }),
-                                          })}
-                                        >
-                                          {
-                                            <span
-                                              data-s-351e75741=""
-                                              className="views-admin-proxies-view__text-3"
-                                            >
-                                              {ui.text(fmt.label)}
-                                            </span>
-                                          }
-                                        </button>
-                                      ))}
-                                    </div>
-                                  ) : null}
-                                </div>
-                              }
+                            <div className="inline-flex items-center gap-1">
+                              <code className="tabular-nums">{row.host}:{row.port}</code>
+                              <div className="relative">
+                                <LiquidButton type="button" variant="ghost" size="icon-sm"
+                                  aria-label={$.t('admin.proxies.copyProxyUrl')} title={$.t('admin.proxies.copyProxyUrl')}
+                                  onClick={ui.event(['stop'], () => $.copyProxyUrl(row))}
+                                  onContextMenu={ui.event(['prevent'], () => $.toggleCopyMenu(row.id))}>
+                                  <Icon name="copy" size="sm" />
+                                </LiquidButton>
+                                {$.copyMenuProxyId === row.id ? (
+                                  <div className="absolute right-0 z-10 grid rounded-md border bg-popover p-1 shadow-md">
+                                    {ui.list($.getCopyFormats(row), (fmt) => (
+                                      <LiquidButton key={fmt.label} variant="ghost" size="sm" className="justify-start"
+                                        onClick={ui.event(['stop'], () => $.copyFormat(fmt.value))}>
+                                        {ui.text(fmt.label)}
+                                      </LiquidButton>
+                                    ))}
+                                  </div>
+                                ) : null}
+                              </div>
                             </div>
                           ),
                           'cell-auth': ({ row }: any) =>
                             row.username || row.password ? (
-                              <div data-s-351e75741="" className="views-admin-proxies-view__panel-7">
-                                {
-                                  <div data-s-351e75741="" className="views-admin-proxies-view__panel-10">
-                                    {row.username ? (
-                                      <span data-s-351e75741="" className="views-admin-proxies-view__text-4">
-                                        {ui.text(row.username)}
-                                      </span>
-                                    ) : null}
-                                    {row.password ? (
-                                      <span data-s-351e75741="" className="views-admin-proxies-view__text-5">
-                                        {ui.text($.visiblePasswordIds.has(row.id) ? row.password : '••••••')}
-                                      </span>
-                                    ) : null}
-                                  </div>
-                                }
+                              <div className="inline-flex items-center gap-1">
+                                <div className="grid gap-1">
+                                  {row.username ? <span>{ui.text(row.username)}</span> : null}
+                                  {row.password ? (
+                                    <span className="font-mono text-xs text-muted-foreground">
+                                      {ui.text($.visiblePasswordIds.has(row.id) ? row.password : '••••••')}
+                                    </span>
+                                  ) : null}
+                                </div>
                                 {row.password ? (
-                                  <button
-                                    {...ui.dom({
-                                      'data-s-351e75741': '',
-                                      type: 'button',
-                                      className: 'views-admin-proxies-view__action-3',
-                                      onClick: ui.event(['stop'], () => {
-                                        $.visiblePasswordIds.has(row.id)
-                                          ? $.visiblePasswordIds.delete(row.id)
-                                          : $.visiblePasswordIds.add(row.id)
-                                      }),
-                                    })}
-                                  >
-                                    {
-                                      <Icon
-                                        {...ui.props({
-                                          'data-s-351e75741': '',
-                                          name: $.visiblePasswordIds.has(row.id) ? 'eyeOff' : 'eye',
-                                          size: 'sm',
-                                        })}
-                                      />
-                                    }
-                                  </button>
+                                  <LiquidButton type="button" variant="ghost" size="icon-sm"
+                                    aria-label={$.t('admin.proxies.password')} aria-pressed={$.visiblePasswordIds.has(row.id)}
+                                    onClick={ui.event(['stop'], () => {
+                                      if ($.visiblePasswordIds.has(row.id)) $.visiblePasswordIds.delete(row.id)
+                                      else $.visiblePasswordIds.add(row.id)
+                                    })}>
+                                    <Icon name={$.visiblePasswordIds.has(row.id) ? 'eyeOff' : 'eye'} size="sm" />
+                                  </LiquidButton>
                                 ) : null}
                               </div>
-                            ) : (
-                              <span data-s-351e75741="" className="views-admin-proxies-view__text-2">
-                                {'-'}
-                              </span>
-                            ),
+                            ) : <span className="text-muted-foreground">-</span>,
                           'cell-location': ({ row }: any) => (
-                            <div data-s-351e75741="" className="views-admin-proxies-view__panel-11">
+                            <div className="flex items-center gap-2">
                               {row.country_code ? (
                                 <img
                                   {...ui.dom({
-                                    'data-s-351e75741': '',
                                     src: $.flagUrl(row.country_code),
                                     alt: row.country || row.country_code,
-                                    className: 'views-admin-proxies-view__image',
+                                    className: 'h-3 w-4 object-cover',
                                   })}
                                 />
                               ) : null}
                               {$.formatLocation(row) ? (
-                                <span data-s-351e75741="" className="views-admin-proxies-view__text-6">
+                                <span className="text-sm">
                                   {ui.text($.formatLocation(row))}
                                 </span>
                               ) : (
-                                <span data-s-351e75741="" className="views-admin-proxies-view__text-2">
+                                <span className="text-muted-foreground">
                                   {'-'}
                                 </span>
                               )}
@@ -1673,10 +1502,9 @@ export default ui.view('ProxiesView', [], [], [], (ctx) => {
                             (value || 0) > 0 ? (
                               <LiquidButton
                                 {...ui.props({
-                                  'data-s-351e75741': '',
                                   variant: 'ghost',
                                   type: 'button',
-                                  className: 'views-admin-proxies-view__action-4',
+                                  className: 'tabular-nums',
                                   onClick: () => {
                                     $.openAccountsModal(row)
                                   },
@@ -1689,7 +1517,7 @@ export default ui.view('ProxiesView', [], [], [], (ctx) => {
                                 )}
                               </LiquidButton>
                             ) : (
-                              <span data-s-351e75741="" className="views-admin-proxies-view__text-7">
+                              <span className="text-muted-foreground tabular-nums">
                                 {ui.text(
                                   $.t('admin.groups.accountsCount', {
                                     count: 0,
@@ -1698,45 +1526,39 @@ export default ui.view('ProxiesView', [], [], [], (ctx) => {
                               </span>
                             ),
                           'cell-latency': ({ row }: any) => (
-                            <div data-s-351e75741="" className="views-admin-proxies-view__panel-12">
+                            <div className="grid justify-items-start gap-1 tabular-nums">
                               {row.latency_status === 'failed' ? (
-                                <span
-                                  {...ui.dom({
-                                    'data-s-351e75741': '',
-                                    className: 'badge badge-danger',
+                                <LiquidBadge
+                                  {...ui.props({
+                                    size: 'sm', variant: 'destructive',
                                     title: row.latency_message || undefined,
                                   })}
                                 >
                                   {ui.text($.t('admin.proxies.latencyFailed'))}
-                                </span>
+                                </LiquidBadge>
                               ) : typeof row.latency_ms === 'number' ? (
-                                <span
-                                  {...ui.dom({
-                                    'data-s-351e75741': '',
-                                    className: [
-                                      'badge',
-                                      row.latency_ms < 200 ? 'badge-success' : 'badge-warning',
-                                    ],
+                                <LiquidBadge
+                                  {...ui.props({
+                                    size: 'sm', variant: row.latency_ms < 200 ? 'success' : 'warning',
                                   })}
                                 >
                                   {ui.text(row.latency_ms)}
                                   {'ms '}
-                                </span>
+                                </LiquidBadge>
                               ) : (
-                                <span data-s-351e75741="" className="views-admin-proxies-view__text-2">
+                                <span className="text-muted-foreground">
                                   {'-'}
                                 </span>
                               )}
                               {typeof row.quality_checked === 'number' ? (
                                 <div
                                   {...ui.dom({
-                                    'data-s-351e75741': '',
-                                    className: 'views-admin-proxies-view__panel-13',
+                                    className: 'flex items-center gap-1 text-xs tabular-nums',
                                     title: row.quality_summary || undefined,
                                   })}
                                 >
                                   {
-                                    <span data-s-351e75741="">
+                                    <span>
                                       {ui.text(
                                         $.t('admin.proxies.qualityInline', {
                                           grade: row.quality_grade || '-',
@@ -1746,14 +1568,12 @@ export default ui.view('ProxiesView', [], [], [], (ctx) => {
                                     </span>
                                   }
                                   {
-                                    <span
-                                      {...ui.dom({
-                                        'data-s-351e75741': '',
-                                        className: ['badge', $.qualityOverallClass(row.quality_status)],
-                                      })}
+                                    <LiquidBadge
+                                      size="sm"
+                                      variant={$.qualityOverallVariant(row.quality_status)}
                                     >
                                       {ui.text($.qualityOverallLabel(row.quality_status))}
-                                    </span>
+                                    </LiquidBadge>
                                   }
                                 </div>
                               ) : null}
@@ -1761,168 +1581,65 @@ export default ui.view('ProxiesView', [], [], [], (ctx) => {
                           ),
                           'cell-expiry': ({ row }: any) =>
                             !row.expires_at ? (
-                              <span data-s-351e75741="" className="views-admin-proxies-view__text-2">
+                              <span className="text-muted-foreground">
                                 {ui.text($.t('admin.proxies.neverExpires'))}
                               </span>
                             ) : (
-                              <div data-s-351e75741="" className="views-admin-proxies-view__panel-10">
+                              <div className="grid justify-items-start gap-1 tabular-nums">
                                 {
-                                  <span data-s-351e75741="" className="views-admin-proxies-view__text-4">
+                                  <span className="text-sm">
                                     {ui.text($.formatDateTime(row.expires_at))}
                                   </span>
                                 }
-                                {
-                                  <span
-                                    {...ui.dom({
-                                      'data-s-351e75741': '',
-                                      className: $.expiryBadgeClass(row),
-                                    })}
-                                  >
+                                {$.expiryBadgeVariant(row) ? (
+                                  <LiquidBadge size="sm" variant={$.expiryBadgeVariant(row)!}>
+                                    {ui.text($.expiryLabel(row))}
+                                  </LiquidBadge>
+                                ) : (
+                                  <span className="status-text--neutral">
                                     {ui.text($.expiryLabel(row))}
                                   </span>
-                                }
+                                )}
                               </div>
                             ),
                           'cell-created_at': ({ row }: any) => (
-                            <span data-s-351e75741="" className="views-admin-proxies-view__text-8">
+                            <span className="text-sm tabular-nums">
                               {ui.text($.formatDateTime(row.created_at))}
                             </span>
                           ),
                           'cell-status': ({ value }: any) => (
-                            <span
-                              {...ui.dom({
-                                'data-s-351e75741': '',
-                                className: [
-                                  'badge',
-                                  value === 'active'
-                                    ? 'badge-success'
-                                    : value === 'expired'
-                                      ? 'badge-danger'
-                                      : 'badge-danger',
-                                ],
+                            <LiquidBadge
+                              {...ui.props({
+                                size: 'sm', variant: value === 'active' ? 'success' : 'destructive',
                               })}
                             >
                               {ui.text($.t('admin.accounts.status.' + value))}
-                            </span>
+                            </LiquidBadge>
                           ),
                           'cell-actions': ({ row }: any) => (
-                            <div data-s-351e75741="" className="views-admin-proxies-view__panel-14">
-                              {
-                                <button
-                                  {...ui.dom({
-                                    'data-s-351e75741': '',
-                                    'aria-busy': $.testingProxyIds.has(row.id),
-                                    onClick: () => {
-                                      $.handleTestConnection(row)
-                                    },
-                                    disabled: $.testingProxyIds.has(row.id),
-                                    className: 'views-admin-proxies-view__action-5',
-                                  })}
-                                >
-                                  {$.testingProxyIds.has(row.id) ? (
-                                    <LoadingSpinner
-                                      {...ui.props({
-                                        'data-s-351e75741': '',
-                                        size: 'sm',
-                                        color: 'inherit',
-                                        decorative: true,
-                                      })}
-                                    />
-                                  ) : (
-                                    <Icon
-                                      {...ui.props({
-                                        'data-s-351e75741': '',
-                                        name: 'checkCircle',
-                                        size: 'sm',
-                                      })}
-                                    />
-                                  )}
-                                  {
-                                    <span data-s-351e75741="" className="views-admin-proxies-view__code">
-                                      {ui.text($.t('admin.proxies.testConnection'))}
-                                    </span>
-                                  }
-                                </button>
-                              }
-                              {
-                                <button
-                                  {...ui.dom({
-                                    'data-s-351e75741': '',
-                                    'aria-busy': $.qualityCheckingProxyIds.has(row.id),
-                                    onClick: () => {
-                                      $.handleQualityCheck(row)
-                                    },
-                                    disabled: $.qualityCheckingProxyIds.has(row.id),
-                                    className: 'views-admin-proxies-view__action-6',
-                                  })}
-                                >
-                                  {$.qualityCheckingProxyIds.has(row.id) ? (
-                                    <LoadingSpinner
-                                      {...ui.props({
-                                        'data-s-351e75741': '',
-                                        size: 'sm',
-                                        color: 'inherit',
-                                        decorative: true,
-                                      })}
-                                    />
-                                  ) : (
-                                    <Icon
-                                      {...ui.props({ 'data-s-351e75741': '', name: 'shield', size: 'sm' })}
-                                    />
-                                  )}
-                                  {
-                                    <span data-s-351e75741="" className="views-admin-proxies-view__code">
-                                      {ui.text($.t('admin.proxies.qualityCheck'))}
-                                    </span>
-                                  }
-                                </button>
-                              }
-                              {
-                                <LiquidButton
-                                  {...ui.props({
-                                    'data-s-351e75741': '',
-                                    variant: 'ghost',
-                                    onClick: () => {
-                                      $.handleEdit(row)
-                                    },
-                                    className: 'views-admin-proxies-view__action-7',
-                                  })}
-                                >
-                                  {
-                                    <Icon
-                                      {...ui.props({ 'data-s-351e75741': '', name: 'edit', size: 'sm' })}
-                                    />
-                                  }
-                                  {
-                                    <span data-s-351e75741="" className="views-admin-proxies-view__code">
-                                      {ui.text($.t('common.edit'))}
-                                    </span>
-                                  }
-                                </LiquidButton>
-                              }
-                              {
-                                <LiquidButton
-                                  {...ui.props({
-                                    'data-s-351e75741': '',
-                                    variant: 'ghost',
-                                    onClick: () => {
-                                      $.handleDelete(row)
-                                    },
-                                    className: 'views-admin-proxies-view__action-8',
-                                  })}
-                                >
-                                  {
-                                    <Icon
-                                      {...ui.props({ 'data-s-351e75741': '', name: 'trash', size: 'sm' })}
-                                    />
-                                  }
-                                  {
-                                    <span data-s-351e75741="" className="views-admin-proxies-view__code">
-                                      {ui.text($.t('common.delete'))}
-                                    </span>
-                                  }
-                                </LiquidButton>
-                              }
+                            <div className="inline-flex items-center gap-1">
+                              {([
+                                { icon: 'checkCircle', label: $.t('admin.proxies.testConnection'), onClick: () => $.handleTestConnection(row), busy: $.testingProxyIds.has(row.id) },
+                                { icon: 'shield', label: $.t('admin.proxies.qualityCheck'), onClick: () => $.handleQualityCheck(row), busy: $.qualityCheckingProxyIds.has(row.id) },
+                                { icon: 'edit', label: $.t('common.edit'), onClick: () => $.handleEdit(row), busy: false },
+                                { icon: 'trash', label: $.t('common.delete'), onClick: () => $.handleDelete(row), busy: false },
+                              ] as const).map((action) => (
+                                <Tooltip key={action.icon}>
+                                  <TooltipTrigger render={
+                                    <LiquidButton variant="ghost" size="icon-sm"
+                                      className={action.icon === 'trash' ? 'text-destructive' : undefined}
+                                      aria-label={action.label} onClick={action.onClick}
+                                      disabled={action.busy} aria-busy={action.busy} />
+                                  }>
+                                    {action.busy ? (
+                                      <LoadingSpinner size="sm" color="inherit" decorative />
+                                    ) : (
+                                      <Icon name={action.icon} size="sm" />
+                                    )}
+                                  </TooltipTrigger>
+                                  <TooltipContent>{action.label}</TooltipContent>
+                                </Tooltip>
+                              ))}
                             </div>
                           ),
                           empty: () => (
@@ -1979,21 +1696,21 @@ export default ui.view('ProxiesView', [], [], [], (ctx) => {
                         variant: 'outline',
                         onClick: $.closeCreateModal,
                         type: 'button',
-                        className: 'btn btn-secondary',
+                        className: '',
                       })}
                     >
                       {ui.text($.t('common.cancel'))}
                     </LiquidButton>
                   }
                   {$.createMode === 'standard' ? (
-                    <button
-                      {...ui.dom({
+                    <LiquidButton
+                      {...ui.props({
                         'data-s-351e75741': '',
                         'aria-busy': $.submitting,
                         type: 'submit',
                         form: 'create-proxy-form',
                         disabled: $.submitting,
-                        className: 'btn btn-primary',
+                        className: '',
                       })}
                     >
                       {
@@ -2007,7 +1724,7 @@ export default ui.view('ProxiesView', [], [], [], (ctx) => {
                           {ui.text($.t('common.create'))}
                         </LoadingButtonContent>
                       }
-                    </button>
+                    </LiquidButton>
                   ) : (
                     <LiquidButton
                       {...ui.props({
@@ -2016,7 +1733,7 @@ export default ui.view('ProxiesView', [], [], [], (ctx) => {
                         onClick: $.handleBatchCreate,
                         type: 'button',
                         disabled: $.submitting || $.batchParseResult.valid === 0,
-                        className: 'btn btn-primary',
+                        className: '',
                       })}
                     >
                       {
@@ -2138,7 +1855,7 @@ export default ui.view('ProxiesView', [], [], [], (ctx) => {
                     </label>
                   }
                   {
-                    <input
+                    <LiquidInput
                       {...ui.dom(
                         {
                           'data-s-351e75741': '',
@@ -2193,7 +1910,7 @@ export default ui.view('ProxiesView', [], [], [], (ctx) => {
                         </label>
                       }
                       {
-                        <input
+                        <LiquidInput
                           {...ui.dom(
                             {
                               'data-s-351e75741': '',
@@ -2225,7 +1942,7 @@ export default ui.view('ProxiesView', [], [], [], (ctx) => {
                         </label>
                       }
                       {
-                        <input
+                        <LiquidInput
                           {...ui.dom(
                             {
                               'data-s-351e75741': '',
@@ -2261,7 +1978,7 @@ export default ui.view('ProxiesView', [], [], [], (ctx) => {
                     </label>
                   }
                   {
-                    <input
+                    <LiquidInput
                       {...ui.dom(
                         {
                           'data-s-351e75741': '',
@@ -2294,7 +2011,7 @@ export default ui.view('ProxiesView', [], [], [], (ctx) => {
                   {
                     <div data-s-351e75741="" className="views-admin-proxies-view__panel-8">
                       {
-                        <input
+                        <LiquidInput passwordToggle={false}
                           {...ui.dom(
                             {
                               'data-s-351e75741': '',
@@ -2358,11 +2075,11 @@ export default ui.view('ProxiesView', [], [], [], (ctx) => {
                             'data-s-351e75741': '',
                             variant: 'ghost',
                             type: 'button',
-                            className: [
-                              'btn btn-sm',
+                            size: 'sm', className: [
+                              '',
                               $.createForm.expires_at === $.addDaysToBase('', d)
-                                ? 'btn-primary'
-                                : 'btn-secondary',
+                                ? ''
+                                : '',
                             ],
                             onClick: () => {
                               $.createExpiresDays = d
@@ -2379,7 +2096,7 @@ export default ui.view('ProxiesView', [], [], [], (ctx) => {
                     </div>
                   }
                   {
-                    <input
+                    <LiquidInput
                       {...ui.dom(
                         {
                           'data-s-351e75741': '',
@@ -2483,7 +2200,7 @@ export default ui.view('ProxiesView', [], [], [], (ctx) => {
                     </label>
                   }
                   {
-                    <textarea
+                    <LiquidTextarea
                       {...ui.dom(
                         {
                           'data-s-351e75741': '',
@@ -2624,21 +2341,21 @@ export default ui.view('ProxiesView', [], [], [], (ctx) => {
                         variant: 'outline',
                         onClick: $.closeEditModal,
                         type: 'button',
-                        className: 'btn btn-secondary',
+                        className: '',
                       })}
                     >
                       {ui.text($.t('common.cancel'))}
                     </LiquidButton>
                   }
                   {$.editingProxy ? (
-                    <button
-                      {...ui.dom({
+                    <LiquidButton
+                      {...ui.props({
                         'data-s-351e75741': '',
                         'aria-busy': $.submitting,
                         type: 'submit',
                         form: 'edit-proxy-form',
                         disabled: $.submitting,
-                        className: 'btn btn-primary',
+                        className: '',
                       })}
                     >
                       {
@@ -2652,7 +2369,7 @@ export default ui.view('ProxiesView', [], [], [], (ctx) => {
                           {ui.text($.t('common.update'))}
                         </LoadingButtonContent>
                       }
-                    </button>
+                    </LiquidButton>
                   ) : null}
                 </div>
               ),
@@ -2676,7 +2393,7 @@ export default ui.view('ProxiesView', [], [], [], (ctx) => {
                     </label>
                   }
                   {
-                    <input
+                    <LiquidInput
                       {...ui.dom(
                         { 'data-s-351e75741': '', type: 'text', required: true, className: 'input' },
                         ui.control(
@@ -2725,7 +2442,7 @@ export default ui.view('ProxiesView', [], [], [], (ctx) => {
                         </label>
                       }
                       {
-                        <input
+                        <LiquidInput
                           {...ui.dom(
                             { 'data-s-351e75741': '', type: 'text', required: true, className: 'input' },
                             ui.control(
@@ -2751,7 +2468,7 @@ export default ui.view('ProxiesView', [], [], [], (ctx) => {
                         </label>
                       }
                       {
-                        <input
+                        <LiquidInput
                           {...ui.dom(
                             {
                               'data-s-351e75741': '',
@@ -2786,7 +2503,7 @@ export default ui.view('ProxiesView', [], [], [], (ctx) => {
                     </label>
                   }
                   {
-                    <input
+                    <LiquidInput
                       {...ui.dom(
                         { 'data-s-351e75741': '', type: 'text', className: 'input' },
                         ui.control(
@@ -2814,7 +2531,7 @@ export default ui.view('ProxiesView', [], [], [], (ctx) => {
                   {
                     <div data-s-351e75741="" className="views-admin-proxies-view__panel-8">
                       {
-                        <input
+                        <LiquidInput passwordToggle={false}
                           {...ui.dom(
                             {
                               'data-s-351e75741': '',
@@ -2902,11 +2619,11 @@ export default ui.view('ProxiesView', [], [], [], (ctx) => {
                             'data-s-351e75741': '',
                             variant: 'ghost',
                             type: 'button',
-                            className: [
-                              'btn btn-sm',
+                            size: 'sm', className: [
+                              '',
                               $.editForm.expires_at === $.addDaysToBase($.editBaseDate, d)
-                                ? 'btn-primary'
-                                : 'btn-secondary',
+                                ? ''
+                                : '',
                             ],
                             onClick: () => {
                               $.editExpiresDays = d
@@ -2923,7 +2640,7 @@ export default ui.view('ProxiesView', [], [], [], (ctx) => {
                     </div>
                   }
                   {
-                    <input
+                    <LiquidInput
                       {...ui.dom(
                         {
                           'data-s-351e75741': '',
@@ -3112,7 +2829,7 @@ export default ui.view('ProxiesView', [], [], [], (ctx) => {
                         'data-s-351e75741': '',
                         variant: 'outline',
                         onClick: $.closeQualityReportDialog,
-                        className: 'btn btn-secondary',
+                        className: '',
                       })}
                     >
                       {ui.text($.t('common.close'))}
@@ -3250,17 +2967,13 @@ export default ui.view('ProxiesView', [], [], [], (ctx) => {
                               {
                                 <td data-s-351e75741="" className="views-admin-proxies-view__cell-2">
                                   {
-                                    <span
-                                      {...ui.dom({
-                                        'data-s-351e75741': '',
-                                        className: [
-                                          'views-admin-proxies-view__text-12 badge',
-                                          $.qualityStatusClass(item.status),
-                                        ],
-                                      })}
+                                    <LiquidBadge
+                                      size="sm"
+                                      variant={$.qualityStatusVariant(item.status)}
+                                      className="views-admin-proxies-view__text-12"
                                     >
                                       {ui.text($.qualityStatusLabel(item.status))}
-                                    </span>
+                                    </LiquidBadge>
                                   }
                                 </td>
                               }
@@ -3319,7 +3032,7 @@ export default ui.view('ProxiesView', [], [], [], (ctx) => {
                         'data-s-351e75741': '',
                         variant: 'outline',
                         onClick: $.closeAccountsModal,
-                        className: 'btn btn-secondary',
+                        className: '',
                       })}
                     >
                       {ui.text($.t('common.close'))}

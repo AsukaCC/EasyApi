@@ -51,7 +51,7 @@ async fn download(g: &Gateway, account: &Account, url: &str) -> Option<String> {
             }
             response?
         } else {
-            let client = g
+            let client = g.openai
                 .dispatch
                 .account_client(&account.id, None, &dest.url, addresses, None)
                 .ok()?;

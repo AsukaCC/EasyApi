@@ -1,4 +1,5 @@
 import { LiquidButton } from '@/components/liquid'
+import { Dialog, DialogContent } from '@asukacc/liquid-sc/dialog'
 import { ref, computed, onMounted, onBeforeUnmount, watch } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import { storeToRefs } from '@/ui/state'
@@ -154,26 +155,18 @@ export default ui.view('AnnouncementBell', [], [], [], (_ctx) => {
           ) : null}
         </LiquidButton>
       }
-      {
-        <ui.Portal {...ui.props({ 'data-s-f6aea3e28': '', to: 'body' })}>
-          {
-            <ui.Transition {...ui.props({ 'data-s-f6aea3e28': '', name: 'modal-fade' })}>
-              {$.isModalOpen ? (
-                <div
-                  {...ui.dom({
-                    'data-s-f6aea3e28': '',
-                    className: 'components-common-announcement-bell__panel modal-overlay',
-                    onClick: $.closeModal,
-                  })}
-                >
-                  {
-                    <div
-                      {...ui.dom({
-                        'data-s-f6aea3e28': '',
-                        className: 'components-common-announcement-bell__panel-2 modal-content',
-                        onClick: ui.event(['stop'], () => {}),
-                      })}
-                    >
+      <Dialog
+        open={$.isModalOpen}
+        onOpenChange={(open) => {
+          if (!open) $.closeModal()
+        }}
+      >
+        {$.isModalOpen ? (
+          <DialogContent
+            data-s-f6aea3e28=""
+            showCloseButton={false}
+            className="components-common-announcement-bell__panel-2 p-0 overflow-hidden sm:max-w-xl"
+          >
                       {
                         <div data-s-f6aea3e28="" className="components-common-announcement-bell__panel-3">
                           {
@@ -563,34 +556,21 @@ export default ui.view('AnnouncementBell', [], [], [], (_ctx) => {
                           )}
                         </div>
                       }
-                    </div>
-                  }
-                </div>
-              ) : null}
-            </ui.Transition>
-          }
-        </ui.Portal>
-      }
-      {
-        <ui.Portal {...ui.props({ 'data-s-f6aea3e28': '', to: 'body' })}>
-          {
-            <ui.Transition {...ui.props({ 'data-s-f6aea3e28': '', name: 'modal-fade' })}>
-              {$.detailModalOpen && $.selectedAnnouncement ? (
-                <div
-                  {...ui.dom({
-                    'data-s-f6aea3e28': '',
-                    className: 'components-common-announcement-bell__panel-26 modal-overlay',
-                    onClick: $.closeDetail,
-                  })}
-                >
-                  {
-                    <div
-                      {...ui.dom({
-                        'data-s-f6aea3e28': '',
-                        className: 'components-common-announcement-bell__panel-27 modal-content',
-                        onClick: ui.event(['stop'], () => {}),
-                      })}
-                    >
+          </DialogContent>
+        ) : null}
+      </Dialog>
+      <Dialog
+        open={Boolean($.detailModalOpen && $.selectedAnnouncement)}
+        onOpenChange={(open) => {
+          if (!open) $.closeDetail()
+        }}
+      >
+        {$.detailModalOpen && $.selectedAnnouncement ? (
+          <DialogContent
+            data-s-f6aea3e28=""
+            showCloseButton={false}
+            className="components-common-announcement-bell__panel-27 p-0 overflow-hidden sm:max-w-2xl"
+          >
                       {
                         <div data-s-f6aea3e28="" className="components-common-announcement-bell__panel-28">
                           {
@@ -959,14 +939,9 @@ export default ui.view('AnnouncementBell', [], [], [], (_ctx) => {
                           }
                         </div>
                       }
-                    </div>
-                  }
-                </div>
-              ) : null}
-            </ui.Transition>
-          }
-        </ui.Portal>
-      }
+          </DialogContent>
+        ) : null}
+      </Dialog>
     </div>
   )
 })

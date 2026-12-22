@@ -1,6 +1,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, type ComputedRef } from '@/ui/state'
 
 export interface ThemeColors {
+  dark: boolean
   textPrimary: string
   textSecondary: string
   textTertiary: string
@@ -9,6 +10,7 @@ export interface ThemeColors {
 }
 
 const FALLBACK_COLORS: ThemeColors = {
+  dark: false,
   textPrimary: '#09090b',
   textSecondary: '#3f3f46',
   textTertiary: '#62626b',
@@ -62,6 +64,7 @@ function readThemeColors(): ThemeColors {
     styles.getPropertyValue(token).trim() || fallback
 
   return {
+    dark: document.documentElement.classList.contains('dark'),
     textPrimary: readToken('--color-text-primary', FALLBACK_COLORS.textPrimary),
     textSecondary: readToken('--color-text-secondary', FALLBACK_COLORS.textSecondary),
     textTertiary: readToken('--color-text-tertiary', FALLBACK_COLORS.textTertiary),

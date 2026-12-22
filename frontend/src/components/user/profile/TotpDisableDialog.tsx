@@ -1,4 +1,4 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidInput } from '@/components/liquid'
 import { ref, onMounted, onUnmounted, computed } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import { useAppStore } from '@/stores/app'
@@ -197,7 +197,7 @@ export default ui.view('TotpDisableDialog', [], ['onClose', 'onSuccess'], [], (c
                       {
                         <div className="components-user-profile-totp-disable-dialog__panel-9">
                           {
-                            <input
+                            <LiquidInput
                               {...ui.dom(
                                 {
                                   type: 'text',
@@ -225,7 +225,7 @@ export default ui.view('TotpDisableDialog', [], ['onClose', 'onSuccess'], [], (c
                                 variant: 'outline',
                                 type: 'button',
                                 className:
-                                  'components-user-profile-totp-disable-dialog__action btn btn-secondary',
+                                  'components-user-profile-totp-disable-dialog__action',
                                 disabled: $.sendingCode || $.codeCooldown > 0,
                                 onClick: $.handleSendCode,
                               })}
@@ -250,7 +250,7 @@ export default ui.view('TotpDisableDialog', [], ['onClose', 'onSuccess'], [], (c
                         </label>
                       }
                       {
-                        <input
+                        <LiquidInput passwordToggle={false}
                           {...ui.dom(
                             {
                               id: 'password',
@@ -281,7 +281,7 @@ export default ui.view('TotpDisableDialog', [], ['onClose', 'onSuccess'], [], (c
                           {...ui.props({
                             variant: 'outline',
                             type: 'button',
-                            className: 'btn btn-secondary',
+                            className: '',
                             onClick: () => {
                               ctx.emit('close')
                             },
@@ -295,7 +295,7 @@ export default ui.view('TotpDisableDialog', [], ['onClose', 'onSuccess'], [], (c
                           {...ui.props({
                             variant: 'destructive',
                             type: 'submit',
-                            className: 'btn btn-danger',
+                            className: '',
                             disabled: $.loading || !$.canSubmit,
                           })}
                         >

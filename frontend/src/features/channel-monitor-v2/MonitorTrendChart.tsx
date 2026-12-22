@@ -1,4 +1,4 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidBadge } from '@/components/liquid'
 import { formatDateWithOptions } from '@/utils/datetime'
 import { useI18n } from '@/i18n'
 import { computed, ref, watch } from '@/ui/state'
@@ -280,9 +280,9 @@ export default ui.view('MonitorTrendChart', ['trend', 'coverage', 'loading'], []
                 </span>
               }
               {
-                <span className="features-channel-monitor-v2-monitor-trend-chart__text-6 badge badge-gray">
+                <LiquidBadge size="sm" variant="secondary" className="features-channel-monitor-v2-monitor-trend-chart__text-6">
                   {ui.text($.bucketLabel)}
-                </span>
+                </LiquidBadge>
               }
               {
                 <LiquidButton

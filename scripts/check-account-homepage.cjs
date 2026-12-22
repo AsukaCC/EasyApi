@@ -21,14 +21,10 @@ async function run() {
         { name, type: 'apikey', platform: 'openai', credentials, extra: { upstream_model_catalog: {
           config_hash: configHash, synced_at: '2026-01-03T00:00:00Z', catalog: { models: ['relay-custom-model'] },
         } } },
-        { name: 'Parent', type: 'oauth', platform: 'openai', credentials: {
-          access_token: randomUUID(), email: 'parent@example.test', plan_type: 'plus',
-          subscription_expires_at: '2030-04-15T12:00:00Z', chatgpt_account_id: 'fixture-id',
-        }, extra: { privacy_mode: 'training_off' } },
       ],
       proxies: [],
     } })
-    assert.equal(imported.account_created, 2)
+    assert.equal(imported.account_created, 1)
     const member = { email: 'member@example.test', password: randomUUID() }
     await server.call('admin/users', 'POST', member)
     const auth = await request(server.base, '/api/v1/auth/login', 'POST', null, member)
@@ -51,44 +47,8 @@ async function run() {
         assert.equal(await link.getAttribute('target'), '_blank')
         assert.equal(await link.getAttribute('rel'), 'noopener noreferrer')
         const rows = page.locator(width === 1280 ? 'tbody tr' : '.data-table__mobile-card')
-        const parent = rows.filter({ has: page.getByText('Parent', { exact: true }) })
-        const more = parent.locator('.views-admin-accounts-view__action-9')
-        await more.evaluate(el => el.scrollIntoView({block:'center',behavior:'instant'}))
-        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
         const activate = control => mobile ? control.tap() : control.click()
-        await activate(more)
-        await activate(page.getByRole('button', {name:'Create Spark Shadow',exact:true}))
-        const dialog = page.getByRole('dialog')
-        const [created] = await Promise.all([
-          page.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname.endsWith('/shadow')),
-          dialog.getByRole('button', {name:'Confirm',exact:true}).click(),
-        ])
-        assert.equal(created.status(), 200)
-        const data = (await created.json()).data
-        assert.equal(data.concurrency, 16)
-        assert.equal(data.extra.anti_degrade.max_concurrency, 16)
-        const child = rows.filter({ has: page.getByText('Parent (Spark)', { exact: true }) })
-        const email = child.getByText('parent@example.test', { exact: true })
-        await email.waitFor()
-        assert.equal(await email.getAttribute('title'), 'parent@example.test · fixture-id')
-        assert.match(await child.locator('.account-expiry').innerText(), /2030-04-15/)
-        await page.reload()
-        const childMenu = child.locator('.views-admin-accounts-view__action-9')
-        await childMenu.evaluate(el => el.scrollIntoView({block:'center',behavior:'instant'}))
-        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
-        await activate(childMenu)
-        const [catalog] = await Promise.all([
-          page.waitForResponse(r => new URL(r.url()).pathname === '/api/v1/admin/accounts/'+data.id+'/models'),
-          activate(page.locator('.action-menu-content').getByRole('button',{name:'Test Connection',exact:true})),
-        ])
-        assert.equal(catalog.status(), 200)
-        const models = (await catalog.json()).data
-        assert.deepEqual(models.map(m => m.id), ['gpt-5.3-codex-spark'])
-        await page.getByRole('dialog').getByText('GPT-5.3 Codex Spark',{exact:true}).waitFor()
-        console.log('Verified original Spark test model picker at width', width)
-        console.log('Verified account homepage and Spark shadow creation at width', width)
-        await server.call('admin/accounts/'+data.id, 'DELETE')
-        await page.reload()
+        console.log('Verified account homepage at width', width)
         const relay = rows.filter({has:page.getByRole('link',{name,exact:true})})
         const relayMenu = relay.locator('.views-admin-accounts-view__action-9')
         await relayMenu.evaluate(el => el.scrollIntoView({block:'center',behavior:'instant'}))

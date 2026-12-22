@@ -13,7 +13,6 @@ pub(super) struct Provider {
     code: Option<&'static str>,
     // Returned only to the requesting client. The history writer uses status and kind.
     pub(super) client_body: Option<Box<[u8]>>,
-    pub(super) skip_monitoring: bool,
     retry_before_output: bool,
     pool_retries: Option<u8>,
 }
@@ -111,8 +110,7 @@ impl Provider {
                 .map_err(|_| Error::storage())?;
         }
         let diagnostics_limit = if needs_body { 64 * 1024 } else { 8192 };
-        let rules = crate::settings::error_rules::active(store).await?;
-        let (limit, deadline) = if status == 400 || !rules.is_empty() {
+        let (limit, deadline) = if status == 400 {
             (512 * 1024, Duration::from_secs(30))
         } else {
             (diagnostics_limit, Duration::from_millis(250))
@@ -137,7 +135,6 @@ impl Provider {
         } else {
             None
         };
-        let rule = crate::settings::error_rules::matched(&rules, "anthropic", status, &raw);
         let compatibility = status == 400
             && !route.passthrough
             && store.8.failover_on_400
@@ -161,9 +158,6 @@ impl Provider {
                 "Upstream request failed after retries",
             );
         }
-        if let Some(rule) = rule {
-            error = Self::rule_response(rule, route, status, &raw, complete);
-        }
         error.4 = Some(Box::new(Self {
             diagnostic: None,
             trace: None,
@@ -181,9 +175,7 @@ impl Provider {
                 None
             },
             retry_before_output: retry,
-            skip_monitoring: rule.is_some_and(|r| r.skip_monitoring),
-            client_body: (rule.is_none()
-                && !retry
+            client_body: (!retry
                 && status == 400
                 && route.handles_error(status)
                 && complete
@@ -191,36 +183,6 @@ impl Provider {
             .then(|| raw.into_boxed_slice()),
         }));
         Ok(error)
-    }
-
-    fn rule_response(
-        rule: &crate::settings::error_rules::Config,
-        route: &crate::accounts::dispatch::Route,
-        status: u16,
-        raw: &[u8],
-        complete: bool,
-    ) -> Error {
-        let code = if rule.passthrough_code {
-            status
-        } else {
-            rule.response_code
-                .and_then(|n| u16::try_from(n).ok())
-                .filter(|n| (100..=999).contains(n))
-                .unwrap_or(502)
-        };
-        let message = if rule.passthrough_body && complete {
-            super::count::response::upstream_message(raw).unwrap_or_default()
-        } else if rule.passthrough_body {
-            "Upstream request failed".to_owned()
-        } else {
-            rule.custom_message.clone().unwrap_or_default()
-        };
-        let message = if route.can_return_error_body(message.as_bytes()) {
-            &message
-        } else {
-            "Upstream request failed"
-        };
-        Error::new(code, "upstream_error", message)
     }
 
     pub(super) async fn stream_error(
@@ -247,12 +209,7 @@ impl Provider {
                 .await
                 .map_err(|_| Error::storage())?;
         }
-        let rules = crate::settings::error_rules::active(store).await?;
-        let rule = crate::settings::error_rules::matched(&rules, "anthropic", status, raw);
-        let mut e = rule.map_or_else(
-            || messages::provider_error(status),
-            |r| Self::rule_response(r, route, status, raw, true),
-        );
+        let mut e = messages::provider_error(status);
         e.4 = Some(Box::new(Self {
             diagnostic: None,
             trace: None,
@@ -263,7 +220,6 @@ impl Provider {
             client_body: None,
             pool_retries: None,
             retry_before_output: !started,
-            skip_monitoring: rule.is_some_and(|r| r.skip_monitoring),
         }));
         Ok(e)
     }
@@ -336,7 +292,6 @@ impl Provider {
             client_body: None,
             pool_retries: None,
             retry_before_output: false,
-            skip_monitoring: false,
         }));
         e
     }
@@ -357,7 +312,6 @@ impl Error {
             client_body: None,
             pool_retries: None,
             retry_before_output: false,
-            skip_monitoring: false,
         }));
         self
     }
@@ -483,19 +437,17 @@ impl Error {
         .any(|text| message.contains(text))
     }
     fn excluded_from_history(&self) -> bool {
-        self.4.as_ref().is_some_and(|p| p.skip_monitoring)
-            || matches!(
-                self.1,
-                "INVALID_API_KEY"
-                    | "API_KEY_REQUIRED"
-                    | "API_KEY_DISABLED"
-                    | "ACCESS_DENIED"
-                    | "USER_INACTIVE"
-                    | "GROUP_DELETED"
-                    | "GROUP_DISABLED"
-                    | "GROUP_NOT_ALLOWED"
-            )
-            || (self.1 == "permission_error" && self.2 == super::usage::UNASSIGNED_GROUP)
+        matches!(
+            self.1,
+            "INVALID_API_KEY"
+                | "API_KEY_REQUIRED"
+                | "API_KEY_DISABLED"
+                | "ACCESS_DENIED"
+                | "USER_INACTIVE"
+                | "GROUP_DELETED"
+                | "GROUP_DISABLED"
+                | "GROUP_NOT_ALLOWED"
+        ) || (self.1 == "permission_error" && self.2 == super::usage::UNASSIGNED_GROUP)
     }
 }
 

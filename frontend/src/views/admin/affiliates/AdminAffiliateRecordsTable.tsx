@@ -1,9 +1,10 @@
-import { LiquidButton } from '@/components/liquid'
+import { InputGroup, InputGroupAddon, InputGroupInput } from '@asukacc/liquid-sc/input-group'
+import { LiquidBadge, LiquidButton } from '@/components/liquid'
 import DateTimePicker from '@/components/common/DateTimePicker'
 import { computed, defineComponent, h, onMounted, reactive, ref, type PropType } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import AppLayout from '@/components/layout/AppLayout'
-import TablePageLayout from '@/components/layout/TablePageLayout'
+import AdminPageLayout from '@/components/layout/AdminPageLayout'
 import DataTable from '@/components/common/DataTable'
 import Pagination from '@/components/common/Pagination'
 import BaseDialog from '@/components/common/BaseDialog'
@@ -204,6 +205,12 @@ export default ui.view('AdminAffiliateRecordsTable', ['type'], ['onOpen'], [], (
     }
   }
 
+  function recordKey(row: AffiliateRecord) {
+    if ('ledger_id' in row) return `transfer:${row.ledger_id}`
+    if ('order_id' in row) return `rebate:${row.order_id}:${row.rebate_recipient}:${row.recipient_id}`
+    return `invite:${row.inviter_id}:${row.invitee_id}`
+  }
+
   const UserCell = defineComponent({
     props: {
       id: { type: String, required: true },
@@ -213,30 +220,21 @@ export default ui.view('AdminAffiliateRecordsTable', ['type'], ['onOpen'], [], (
     },
     emits: ['open'],
     setup(cellProps, { emit }) {
-      return () =>
-        h('div', { class: 'views-admin-affiliates-admin-affiliate-records-table__panel-3' }, [
-          h(
-            'div',
-            { class: 'views-admin-affiliates-admin-affiliate-records-table__panel-4' },
-            `#${cellProps.id}`,
-          ),
-          h(
-            cellProps.clickable ? 'button' : 'div',
-            {
-              class: cellProps.clickable
-                ? 'views-admin-affiliates-admin-affiliate-records-table__state'
-                : 'views-admin-affiliates-admin-affiliate-records-table__state-2',
-              type: cellProps.clickable ? 'button' : undefined,
-              onClick: cellProps.clickable ? () => emit('open', cellProps.id) : undefined,
-            },
-            cellProps.email || '-',
-          ),
-          h(
-            'div',
-            { class: 'views-admin-affiliates-admin-affiliate-records-table__panel-5' },
-            cellProps.username || '-',
-          ),
-        ])
+      return () => (
+        <div className="max-w-56 space-y-1">
+          {cellProps.clickable ? (
+            <LiquidButton type="button" variant="ghost" size="sm" className="max-w-full px-0 font-semibold"
+              title={cellProps.email} onClick={() => emit('open', cellProps.id)}>
+              <span className="truncate">{cellProps.email || '-'}</span>
+            </LiquidButton>
+          ) : (
+            <div className="truncate font-semibold" title={cellProps.email}>{cellProps.email || '-'}</div>
+          )}
+          <div className="truncate text-xs text-muted-foreground tabular-nums" title={cellProps.username}>
+            #{cellProps.id} · {cellProps.username || '-'}
+          </div>
+        </div>
+      )
     },
   })
 
@@ -251,8 +249,8 @@ export default ui.view('AdminAffiliateRecordsTable', ['type'], ['onOpen'], [], (
           'span',
           {
             class: amountProps.strong
-              ? 'views-admin-affiliates-admin-affiliate-records-table__state-3'
-              : 'views-admin-affiliates-admin-affiliate-records-table__text-2',
+              ? 'font-semibold tabular-nums'
+              : 'tabular-nums',
           },
           formatPoints(amountProps.value),
         )
@@ -267,7 +265,7 @@ export default ui.view('AdminAffiliateRecordsTable', ['type'], ['onOpen'], [], (
       return () => {
         const value = amountProps.value
         if (value === null || value === undefined) {
-          return h('span', { class: 'views-admin-affiliates-admin-affiliate-records-table__render' }, '-')
+          return h('span', { class: 'text-muted-foreground' }, '-')
         }
         return h(AmountText, { value })
       }
@@ -330,116 +328,62 @@ export default ui.view('AdminAffiliateRecordsTable', ['type'], ['onOpen'], [], (
     formatPercent,
   })
   return () => (
-    <AppLayout
-      {...ui.props({
-        slots: {
-          'header-actions': () => (
-            <LiquidButton
-              {...ui.props({
-                variant: 'outline',
-                className: 'views-admin-affiliates-admin-affiliate-records-table__action btn btn-secondary',
-                disabled: $.loading,
-                title: $.t('common.refresh'),
-                onClick: $.loadRecords,
-              })}
-            >
-              {
-                <Icon
-                  {...ui.props({
-                    name: 'refresh',
-                    size: 'md',
-                    className: $.loading
-                      ? 'views-admin-affiliates-admin-affiliate-records-table__icon-2'
-                      : '',
-                  })}
-                />
-              }
-            </LiquidButton>
-          ),
-        },
-      })}
-    >
+    <AppLayout>
       {
-        <TablePageLayout
+        <AdminPageLayout
           {...ui.props({
             slots: {
+              actions: () => (
+                <LiquidButton
+                  variant="outline" size="icon" disabled={$.loading} onClick={$.loadRecords}
+                  aria-label={$.t('common.refresh')} title={$.t('common.refresh')}
+                >
+                  <Icon name="refresh" size="md" className={$.loading ? 'animate-spin' : ''} />
+                </LiquidButton>
+              ),
               filters: () => (
-                <div className="toolbar-surface toolbar-row">
-                  {
-                    <div className="toolbar-group toolbar-group--grow">
-                      {
-                        <div className="views-admin-affiliates-admin-affiliate-records-table__panel-2">
-                          {
-                            <Icon
-                              {...ui.props({
-                                name: 'search',
-                                size: 'md',
-                                className: 'views-admin-affiliates-admin-affiliate-records-table__icon',
-                              })}
-                            />
-                          }
-                          {
-                            <input
-                              {...ui.dom(
-                                {
-                                  type: 'text',
-                                  className:
-                                    'views-admin-affiliates-admin-affiliate-records-table__field input',
-                                  placeholder: $.t('admin.affiliates.records.searchPlaceholder'),
-                                  onInput: $.debounceLoad,
-                                },
-                                ui.control(
-                                  'input',
-                                  'text',
-                                  $.filters.search,
-                                  ($next: any) => {
-                                    $.filters.search = $next
-                                  },
-                                  [],
-                                  undefined,
-                                ),
-                              )}
-                            />
-                          }
-                        </div>
-                      }
-                      {
-                        <DateTimePicker
-                          {...ui.props({
-                            type: 'date',
-                            className: 'views-admin-affiliates-admin-affiliate-records-table__field-2 input',
-                            title: $.t('admin.affiliates.records.startAt'),
-                            onChange: $.reloadFromFirstPage,
-                            modelValue: $.filters.start_at,
-                            onUpdateModelValue: ($next: any) => {
-                              $.filters.start_at = $next
-                            },
-                          })}
-                        />
-                      }
-                      {
-                        <DateTimePicker
-                          {...ui.props({
-                            type: 'date',
-                            className: 'views-admin-affiliates-admin-affiliate-records-table__field-2 input',
-                            title: $.t('admin.affiliates.records.endAt'),
-                            onChange: $.reloadFromFirstPage,
-                            modelValue: $.filters.end_at,
-                            onUpdateModelValue: ($next: any) => {
-                              $.filters.end_at = $next
-                            },
-                          })}
-                        />
-                      }
-                    </div>
-                  }
+                <div className="flex w-full min-w-0 flex-wrap items-center gap-2">
+                  <InputGroup className="w-full md:w-auto md:min-w-52 md:flex-1">
+                    <InputGroupAddon align="inline-start">
+                      <Icon name="search" size="sm" />
+                    </InputGroupAddon>
+                    <InputGroupInput
+                      type="text"
+                      aria-label={$.t('admin.affiliates.records.searchPlaceholder')}
+                      placeholder={$.t('admin.affiliates.records.searchPlaceholder')}
+                      value={$.filters.search}
+                      onInput={$.debounceLoad}
+                      onChange={(event) => { $.filters.search = event.currentTarget.value }}
+                    />
+                  </InputGroup>
+                  <div className="min-w-0 flex-[1_1_10rem] md:max-w-52">
+                    <DateTimePicker
+                      type="date"
+                      title={$.t('admin.affiliates.records.startAt')}
+                      aria-label={$.t('admin.affiliates.records.startAt')}
+                      modelValue={$.filters.start_at}
+                      onUpdateModelValue={(value: string) => { $.filters.start_at = value }}
+                      onChange={$.reloadFromFirstPage}
+                    />
+                  </div>
+                  <div className="min-w-0 flex-[1_1_10rem] md:max-w-52">
+                    <DateTimePicker
+                      type="date"
+                      title={$.t('admin.affiliates.records.endAt')}
+                      aria-label={$.t('admin.affiliates.records.endAt')}
+                      modelValue={$.filters.end_at}
+                      onUpdateModelValue={(value: string) => { $.filters.end_at = value }}
+                      onChange={$.reloadFromFirstPage}
+                    />
+                  </div>
                 </div>
               ),
-              table: () => (
+              default: () => (
                 <DataTable
                   {...ui.props({
                     columns: $.columns,
                     data: $.records,
+                    rowKey: recordKey,
                     loading: $.loading,
                     serverSideSort: true,
                     defaultSortKey: 'created_at',
@@ -492,27 +436,21 @@ export default ui.view('AdminAffiliateRecordsTable', ['type'], ['onOpen'], [], (
                         />
                       ),
                       'cell-aff_code': ({ row }: any) => (
-                        <span className="views-admin-affiliates-admin-affiliate-records-table__text">
-                          {ui.text(row.aff_code || '-')}
-                        </span>
+                        <code className="font-semibold tabular-nums">{row.aff_code || '-'}</code>
                       ),
                       'cell-order': ({ row }: any) => (
-                        <div className="views-admin-affiliates-admin-affiliate-records-table__panel-3">
-                          {
-                            <div className="views-admin-affiliates-admin-affiliate-records-table__panel-4">
-                              {'#'}
-                              {ui.text(row.order_id)}
-                            </div>
-                          }
-                          {
-                            <div className="views-admin-affiliates-admin-affiliate-records-table__panel-5">
-                              {ui.text(row.out_trade_no)}
-                            </div>
-                          }
+                        <div className="max-w-52 space-y-1 tabular-nums">
+                          <div className="font-semibold">#{row.order_id}</div>
+                          <div className="truncate text-xs text-muted-foreground" title={row.out_trade_no}>
+                            {row.out_trade_no}
+                          </div>
                         </div>
                       ),
-                      'cell-payment_type': ({ row }: any) =>
-                        ui.text($.t('payment.methods.' + row.payment_type, row.payment_type || '-')),
+                      'cell-payment_type': ({ row }: any) => (
+                        <LiquidBadge size="sm" variant="secondary">
+                          {$.t('payment.methods.' + row.payment_type, row.payment_type || '-')}
+                        </LiquidBadge>
+                      ),
                       'cell-order_status': ({ row }: any) => (
                         <OrderStatusBadge {...ui.props({ status: row.order_status })} />
                       ),
@@ -523,7 +461,7 @@ export default ui.view('AdminAffiliateRecordsTable', ['type'], ['onOpen'], [], (
                         <AmountText {...ui.props({ value: row.order_amount })} />
                       ),
                       'cell-pay_amount': ({ row }: any) => (
-                        <span className="views-admin-affiliates-admin-affiliate-records-table__text-2">
+                        <span className="tabular-nums">
                           {ui.text($.formatCNY(row.pay_amount))}
                         </span>
                       ),
@@ -531,10 +469,10 @@ export default ui.view('AdminAffiliateRecordsTable', ['type'], ['onOpen'], [], (
                         <AmountText {...ui.props({ value: row.rebate_amount, strong: true })} />
                       ),
                       'cell-reversed_points': ({ row }: any) => (
-                        <div className="views-admin-affiliates-admin-affiliate-records-table__panel-3">
+                        <div className="grid gap-1">
                           {<AmountText {...ui.props({ value: row.reversed_points })} />}
                           {row.reserved_reversal_points > 0 ? (
-                            <span className="views-admin-affiliates-admin-affiliate-records-table__text-3">
+                            <span className="text-xs text-muted-foreground tabular-nums">
                               {ui.text(
                                 $.t('admin.affiliates.records.reservedReversalPoints', {
                                   amount: $.formatPoints(row.reserved_reversal_points),
@@ -563,7 +501,7 @@ export default ui.view('AdminAffiliateRecordsTable', ['type'], ['onOpen'], [], (
                         <NullableAmountText {...ui.props({ value: row.history_quota_after })} />
                       ),
                       'cell-created_at': ({ row }: any) => (
-                        <span className="views-admin-affiliates-admin-affiliate-records-table__text-3">
+                        <span className="text-xs text-muted-foreground tabular-nums">
                           {ui.text($.formatDateTime(row.created_at))}
                         </span>
                       ),

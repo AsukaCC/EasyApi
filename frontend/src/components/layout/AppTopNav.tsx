@@ -7,7 +7,6 @@ import { useAuthStore } from '@/stores/auth'
 import { useOnboardingStore } from '@/stores/onboarding'
 import { inGatewayScope } from '@/router/scope'
 import { FeatureFlags, makeSidebarFlag } from '@/utils/featureFlags'
-import { resolveSiteBillingMode } from '@/utils/siteBillingMode'
 import { sanitizeSvg } from '@/utils/sanitize'
 import { sanitizeUrl } from '@/utils/url'
 import { getNavigationIndicatorGeometry, setNavigationIndicatorGeometry } from '@/utils/navigationMotion'
@@ -49,23 +48,8 @@ export default ui.view('AppTopNav', [], [], [], (ctx) => {
     sanitizeUrl(appStore.siteLogo || '', { allowRelative: true, allowDataUrl: true }),
   )
 
-  const flagChannelMonitor = makeSidebarFlag(FeatureFlags.channelMonitor)
   const flagPayment = makeSidebarFlag(FeatureFlags.payment)
-  const flagSubscription = makeSidebarFlag(FeatureFlags.subscription)
   const flagAvailableChannels = makeSidebarFlag(FeatureFlags.availableChannels)
-  const flagUsageGuide = makeSidebarFlag(FeatureFlags.usageGuide)
-  const flagImageWorkbench = makeSidebarFlag(FeatureFlags.imageWorkbench)
-  const flagAffiliate = makeSidebarFlag(FeatureFlags.affiliate)
-  const purchaseNavLabel = computed(() => {
-    switch (resolveSiteBillingMode(appStore.cachedPublicSettings)) {
-      case 'recharge_only':
-        return t('nav.recharge')
-      case 'subscription_only':
-        return t('nav.subscribe')
-      default:
-        return t('nav.buySubscription')
-    }
-  })
   const supportSummary = ref({ total: 0, unread: 0, featureEnabled: false, loaded: false })
   const flagSupportTickets = () =>
     appStore.cachedPublicSettings?.support_tickets_enabled === true ||
@@ -86,56 +70,19 @@ export default ui.view('AppTopNav', [], [], [], (ctx) => {
     return visible.filter((item) => !item.hideInSimpleMode)
   }
 
-  // 菜单顺序:高频核心(仪表盘/生图/密钥/用量)→ 账务闭环(购买/订阅/订单/兑换)
-  // → 渠道信息(可用渠道/渠道状态)→ 其他(推广/自定义),同类相邻。
   function buildSelfNavItems(withDashboard: boolean): NavItem[] {
     const items: NavItem[] = []
     if (withDashboard) {
-      items.push(
-        { path: '/dashboard', label: t('nav.dashboard'), icon: 'home' },
-        {
-          path: '/image-workbench',
-          label: t('nav.imageWorkbench'),
-          icon: 'photo',
-          hideInSimpleMode: true,
-          featureFlag: flagImageWorkbench,
-        },
-      )
-    } else {
-      items.push(
-        { path: '/keys', label: t('nav.apiKeys'), icon: 'key' },
-        {
-          path: '/image-workbench',
-          label: t('nav.imageWorkbench'),
-          icon: 'photo',
-          hideInSimpleMode: true,
-          featureFlag: flagImageWorkbench,
-        },
-      )
+      items.push({ path: '/dashboard', label: t('nav.dashboard'), icon: 'home' })
     }
     items.push(
-      ...(withDashboard ? [{ path: '/keys', label: t('nav.apiKeys'), icon: 'key' }] : []),
+      { path: '/keys', label: t('nav.apiKeys'), icon: 'key' },
       { path: '/usage', label: t('nav.usage'), icon: 'chart', hideInSimpleMode: true },
       {
-        path: '/usage-guide',
-        label: t('nav.usageGuide'),
-        icon: 'document',
-        hideInSimpleMode: true,
-        featureFlag: flagUsageGuide,
-      },
-      {
         path: '/purchase',
-        label: purchaseNavLabel.value,
+        label: t('nav.recharge'),
         icon: 'dollar',
         hideInSimpleMode: true,
-        featureFlag: flagPayment,
-      },
-      {
-        path: '/subscriptions',
-        label: t('nav.mySubscriptions'),
-        icon: 'creditCard',
-        hideInSimpleMode: true,
-        featureFlag: flagSubscription,
       },
       {
         path: '/orders',
@@ -160,13 +107,11 @@ export default ui.view('AppTopNav', [], [], [], (ctx) => {
         hideInSimpleMode: true,
         featureFlag: flagAvailableChannels,
       },
-      { path: '/monitor', label: t('nav.channelStatus'), icon: 'chartBar', featureFlag: flagChannelMonitor },
       {
         path: '/affiliate',
         label: t('nav.affiliate'),
         icon: 'users',
         hideInSimpleMode: true,
-        featureFlag: flagAffiliate,
       },
       { path: '/profile', label: t('nav.profile'), icon: 'user' },
       ...customMenuItemsForUser.value.map((item): NavItem => ({

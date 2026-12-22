@@ -1,4 +1,4 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidInput, buttonVariants } from '@/components/liquid'
 import LoadingButtonContent from '@/components/common/LoadingButtonContent'
 import { ref, reactive, computed, onMounted, watch } from '@/ui/state'
 import { useRoute } from '@/router/navigation'
@@ -285,7 +285,7 @@ export default ui.view('ResetPasswordView', [], [], [], (_ctx) => {
                       {...ui.props({
                         'data-s-d569a85de': '',
                         to: '/login',
-                        className: 'views-auth-reset-password-view__router-link-2 btn btn-primary',
+                        className: buttonVariants({ variant: 'default', className: 'views-auth-reset-password-view__router-link-2' }),
                       })}
                     >
                       {<Icon {...ui.props({ 'data-s-d569a85de': '', name: 'login', size: 'md' })} />}{' '}
@@ -327,7 +327,7 @@ export default ui.view('ResetPasswordView', [], [], [], (_ctx) => {
                         </div>
                       }
                       {
-                        <input
+                        <LiquidInput
                           {...ui.dom({
                             'data-s-d569a85de': '',
                             id: 'email',
@@ -367,7 +367,7 @@ export default ui.view('ResetPasswordView', [], [], [], (_ctx) => {
                         </div>
                       }
                       {
-                        <input
+                        <LiquidInput passwordToggle={false}
                           {...ui.dom(
                             {
                               'data-s-d569a85de': '',
@@ -444,7 +444,7 @@ export default ui.view('ResetPasswordView', [], [], [], (_ctx) => {
                         </div>
                       }
                       {
-                        <input
+                        <LiquidInput passwordToggle={false}
                           {...ui.dom(
                             {
                               'data-s-d569a85de': '',
@@ -504,7 +504,7 @@ export default ui.view('ResetPasswordView', [], [], [], (_ctx) => {
                     'aria-busy': $.isLoading,
                     type: 'submit',
                     disabled: $.isLoading,
-                    className: 'views-auth-reset-password-view__action-2 btn btn-primary',
+                    className: 'views-auth-reset-password-view__action-2',
                   })}
                 >
                   {

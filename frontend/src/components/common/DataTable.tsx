@@ -1,4 +1,5 @@
 import { computed, ref, onMounted, onUnmounted, watch, nextTick } from '@/ui/state'
+import { LiquidCheckbox } from '@/components/liquid'
 import { usePageLoading } from '@/composables/usePageLoading'
 import { useVirtualizer, observeElementRect as observeElementRectDefault } from '@/ui/virtual'
 import { useI18n } from '@/i18n'
@@ -20,6 +21,7 @@ export default ui.view(
     'expandableActions',
     'actionsCount',
     'rowKey',
+    'expandedRowKey',
     'defaultSortKey',
     'defaultSortOrder',
     'sortStorageKey',
@@ -214,6 +216,7 @@ export default ui.view(
       expandableActions?: boolean
       actionsCount?: number // 操作按钮总数，用于判断是否需要展开功能
       rowKey?: string | ((row: any) => string | number)
+      expandedRowKey?: string | number | null
       /**
        * Default sort configuration (only applied when there is no persisted sort state)
        */
@@ -1051,8 +1054,17 @@ export default ui.view(
       measureElement,
       virtualPaddingBottom,
     })
+    const bodyProps = { 'data-s-be0b18855': '', className: 'data-table__body table-body' }
+    const isExpanded = (row: any, index: number) =>
+      props.expandedRowKey != null && resolveRowKey(row, index) === props.expandedRowKey
+
     return Object.assign(
-      () => (
+      () => {
+        // Measure a record and its detail row together so virtual scrolling retains one index per record.
+        const grouped = !!ctx.slots['row-details'] && !$.isInitialLoading
+        const Body = grouped ? ui.Fragment : 'tbody'
+        const RowGroup = grouped ? 'tbody' : ui.Fragment
+        return (
         <div
           {...ui.dom({
             'data-s-be0b18855': '',
@@ -1138,21 +1150,15 @@ export default ui.view(
                     <div data-s-be0b18855="" className="data-table__mobile-selection">
                       {
                         <label data-s-be0b18855="" className="data-table__selection-label">
-                          {
-                            <input
-                              {...ui.dom({
-                                'data-s-be0b18855': '',
-                                type: 'checkbox',
-                                className: 'data-table__checkbox',
-                                checked: $.allVisibleSelected,
-                                indeterminate: $.someVisibleSelected,
-                                'data-test': 'select-all-mobile',
-                                onNativeChange: ($event: any) => {
-                                  $.toggleAllVisible(($event.target as HTMLInputElement).checked)
-                                },
-                              })}
-                            />
-                          }
+                          <LiquidCheckbox
+                            className="data-table__checkbox"
+                            checked={$.allVisibleSelected}
+                            indeterminate={$.someVisibleSelected}
+                            data-test="select-all-mobile"
+                            onCheckedChange={(checked) => {
+                              $.toggleAllVisible(Boolean(checked))
+                            }}
+                          />
                           {<span data-s-be0b18855="">{ui.text($.t('common.selectAll'))}</span>}
                         </label>
                       }
@@ -1176,27 +1182,20 @@ export default ui.view(
                       })}
                     >
                       {ctx.props.selectable ? (
-                        <div data-s-be0b18855="" className="data-table__mobile-row-selection">
-                          {
-                            <input
-                              {...ui.dom({
-                                'data-s-be0b18855': '',
-                                type: 'checkbox',
-                                className: 'data-table__checkbox',
-                                checked: $.isRowSelected(row, index),
-                                'aria-label': $.getRowSelectionLabel(row, index),
-                                'data-test': 'select-row',
-                                onClick: ui.event(['stop'], () => {}),
-                                onNativeChange: ($event: any) => {
-                                  $.toggleRowSelection(
-                                    row,
-                                    index,
-                                    ($event.target as HTMLInputElement).checked,
-                                  )
-                                },
-                              })}
-                            />
-                          }
+                        <div
+                          data-s-be0b18855=""
+                          className="data-table__mobile-row-selection"
+                          onClick={(event) => event.stopPropagation()}
+                        >
+                          <LiquidCheckbox
+                            className="data-table__checkbox"
+                            checked={$.isRowSelected(row, index)}
+                            aria-label={$.getRowSelectionLabel(row, index)}
+                            data-test="select-row"
+                            onCheckedChange={(checked) => {
+                              $.toggleRowSelection(row, index, Boolean(checked))
+                            }}
+                          />
                           {$.isRefreshing ? (
                             <span
                               data-s-be0b18855=""
@@ -1285,6 +1284,7 @@ export default ui.view(
                           ) : null}
                         </div>
                       ) : null}
+                      {isExpanded(row, index) && ctx.slot('row-details', { row })}
                     </div>
                   ))}
                 </>
@@ -1333,22 +1333,16 @@ export default ui.view(
                                   'data-table__header-cell data-table__selection-cell sticky-header-cell glass-sticky-cell',
                               })}
                             >
-                              {
-                                <input
-                                  {...ui.dom({
-                                    'data-s-be0b18855': '',
-                                    type: 'checkbox',
-                                    className: 'data-table__checkbox',
-                                    checked: $.allVisibleSelected,
-                                    indeterminate: $.someVisibleSelected,
-                                    'aria-label': $.t('common.selectAll'),
-                                    'data-test': 'select-all',
-                                    onNativeChange: ($event: any) => {
-                                      $.toggleAllVisible(($event.target as HTMLInputElement).checked)
-                                    },
-                                  })}
-                                />
-                              }
+                              <LiquidCheckbox
+                                className="data-table__checkbox"
+                                checked={$.allVisibleSelected}
+                                indeterminate={$.someVisibleSelected}
+                                aria-label={$.t('common.selectAll')}
+                                data-test="select-all"
+                                onCheckedChange={(checked) => {
+                                  $.toggleAllVisible(Boolean(checked))
+                                }}
+                              />
                             </th>
                           ) : null}
                           {ui.list(ctx.props.columns, (column, index) => (
@@ -1468,7 +1462,7 @@ export default ui.view(
                     </thead>
                   }
                   {
-                    <tbody data-s-be0b18855="" className="data-table__body table-body">
+                    <Body {...(grouped ? {} : bodyProps)}>
                       {$.isInitialLoading ? (
                         ui.list(5, (i) => (
                           <tr key={i} data-s-be0b18855="" className="data-table__skeleton-row">
@@ -1512,31 +1506,22 @@ export default ui.view(
                         ))
                       ) : ctx.props.data && ctx.props.data.length > 0 ? (
                         <>
-                          {$.virtualPaddingTop > 0 ? (
-                            <tr data-s-be0b18855="" aria-hidden="true">
-                              {
-                                <td
-                                  {...ui.dom({
-                                    'data-s-be0b18855': '',
-                                    colSpan: $.tableColumnCount,
-                                    style: {
-                                      height: `${$.virtualPaddingTop}px`,
-                                      padding: 0,
-                                      border: 'none',
-                                    },
-                                  })}
-                                />
-                              }
-                            </tr>
-                          ) : null}
+                          {$.virtualPaddingTop > 0 && (
+                            <RowGroup>
+                              <tr aria-hidden="true">
+                                <td colSpan={$.tableColumnCount} style={{ height: $.virtualPaddingTop, padding: 0, border: 'none' }} />
+                              </tr>
+                            </RowGroup>
+                          )}
                           {ui.list($.renderRows, (item) => (
+                            <RowGroup key={$.resolveRowKey(item.row, item.index)}
+                              {...(grouped ? { ...bodyProps, 'data-index': item.index, ref: item.measure ? $.measureElement : undefined } : {})}>
                             <tr
-                              key={$.resolveRowKey(item.row, item.index)}
                               {...ui.dom({
                                 'data-s-be0b18855': '',
                                 'data-row-id': $.resolveRowKey(item.row, item.index),
                                 'data-index': item.index,
-                                ref: item.measure ? $.measureElement : undefined,
+                                ref: item.measure && !grouped ? $.measureElement : undefined,
                                 className: [
                                   'data-table__row',
                                   {
@@ -1554,27 +1539,17 @@ export default ui.view(
                                 <td
                                   data-s-be0b18855=""
                                   className="data-table__body-cell data-table__selection-cell"
+                                  onClick={(event) => event.stopPropagation()}
                                 >
-                                  {
-                                    <input
-                                      {...ui.dom({
-                                        'data-s-be0b18855': '',
-                                        type: 'checkbox',
-                                        className: 'data-table__checkbox',
-                                        checked: $.isRowSelected(item.row, item.index),
-                                        'aria-label': $.getRowSelectionLabel(item.row, item.index),
-                                        'data-test': 'select-row',
-                                        onClick: ui.event(['stop'], () => {}),
-                                        onNativeChange: ($event: any) => {
-                                          $.toggleRowSelection(
-                                            item.row,
-                                            item.index,
-                                            ($event.target as HTMLInputElement).checked,
-                                          )
-                                        },
-                                      })}
-                                    />
-                                  }
+                                  <LiquidCheckbox
+                                    className="data-table__checkbox"
+                                    checked={$.isRowSelected(item.row, item.index)}
+                                    aria-label={$.getRowSelectionLabel(item.row, item.index)}
+                                    data-test="select-row"
+                                    onCheckedChange={(checked) => {
+                                      $.toggleRowSelection(item.row, item.index, Boolean(checked))
+                                    }}
+                                  />
                                   {$.isRefreshing ? (
                                     <span
                                       data-s-be0b18855=""
@@ -1637,27 +1612,25 @@ export default ui.view(
                                 </td>
                               ))}
                             </tr>
+                            {grouped && isExpanded(item.row, item.index) && (
+                              <tr className="data-table__detail-row">
+                                <td colSpan={$.tableColumnCount}>
+                                  {ctx.slot('row-details', { row: item.row })}
+                                </td>
+                              </tr>
+                            )}
+                            </RowGroup>
                           ))}
-                          {$.virtualPaddingBottom > 0 ? (
-                            <tr data-s-be0b18855="" aria-hidden="true">
-                              {
-                                <td
-                                  {...ui.dom({
-                                    'data-s-be0b18855': '',
-                                    colSpan: $.tableColumnCount,
-                                    style: {
-                                      height: `${$.virtualPaddingBottom}px`,
-                                      padding: 0,
-                                      border: 'none',
-                                    },
-                                  })}
-                                />
-                              }
-                            </tr>
-                          ) : null}
+                          {$.virtualPaddingBottom > 0 && (
+                            <RowGroup>
+                              <tr aria-hidden="true">
+                                <td colSpan={$.tableColumnCount} style={{ height: $.virtualPaddingBottom, padding: 0, border: 'none' }} />
+                              </tr>
+                            </RowGroup>
+                          )}
                         </>
                       ) : null}
-                    </tbody>
+                    </Body>
                   }
                 </table>
               }
@@ -1698,7 +1671,8 @@ export default ui.view(
             </span>
           ) : null}
         </div>
-      ),
+        )
+      },
       { handle: exposedHandle },
     )
   },

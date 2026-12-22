@@ -1,4 +1,4 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidInput } from '@/components/liquid'
 import { computed, onMounted, ref } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import AppLayout from '@/components/layout/AppLayout'
@@ -88,37 +88,32 @@ export default ui.view('AvailableChannelsView', [], [], [], (_ctx) => {
     userGroupRates,
   })
   return () => (
-    <AppLayout
-      {...ui.props({
-        slots: {
-          'header-actions': () => (
-            <LiquidButton
-              {...ui.props({
-                variant: 'outline',
-                onClick: $.loadChannels,
-                disabled: $.loading,
-                className: 'btn btn-secondary',
-                title: $.t('common.refresh', 'Refresh'),
-              })}
-            >
-              {
-                <Icon
-                  {...ui.props({
-                    name: 'refresh',
-                    size: 'md',
-                    className: $.loading ? 'views-user-available-channels-view__icon-2' : '',
-                  })}
-                />
-              }
-            </LiquidButton>
-          ),
-        },
-      })}
-    >
+    <AppLayout>
       {
         <TablePageLayout
           {...ui.props({
             slots: {
+              actions: () => (
+                <LiquidButton
+                  {...ui.props({
+                    variant: 'outline',
+                    onClick: $.loadChannels,
+                    disabled: $.loading,
+                    className: '',
+                    title: $.t('common.refresh', 'Refresh'),
+                  })}
+                >
+                  {
+                    <Icon
+                      {...ui.props({
+                        name: 'refresh',
+                        size: 'md',
+                        className: $.loading ? 'views-user-available-channels-view__icon-2' : '',
+                      })}
+                    />
+                  }
+                </LiquidButton>
+              ),
               filters: () => (
                 <div className="toolbar-surface toolbar-row">
                   {
@@ -133,7 +128,7 @@ export default ui.view('AvailableChannelsView', [], [], [], (_ctx) => {
                         />
                       }
                       {
-                        <input
+                        <LiquidInput
                           {...ui.dom(
                             {
                               type: 'text',

@@ -505,10 +505,7 @@ pub(crate) async fn select(
                 .fetch_one(&mut *db)
                 .await
                 .map_err(|_| Unavailable::Storage)?;
-        let mut data = super::crypto::open(keys, &id, &cipher).map_err(|_| Unavailable::Storage)?;
-        if let Some(extra) = &mut data.extra {
-            super::protection::omit_concurrency_metadata(extra);
-        }
+        let data = super::crypto::open(keys, &id, &cipher).map_err(|_| Unavailable::Storage)?;
         let extra = |key: &str| data.extra.as_ref().and_then(|e| e.get(key));
         if oauth
             && !capacity::allows_rpm(

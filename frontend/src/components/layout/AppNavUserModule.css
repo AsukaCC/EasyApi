@@ -64,18 +64,6 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
-.app-nav-user-balance-subscription[data-s-e559dee4d] {
-  align-self: stretch;
-}
-.app-nav-user-balance-subscription[data-s-e559dee4d] .components-common-subscription-progress-mini__action {
-  min-width: 2.75rem;
-  height: 100%;
-  border: 1px solid var(--color-border-subtle);
-  border-radius: var(--radius-md);
-  background: var(--glass-layer-inset-bg);
-  -webkit-backdrop-filter: blur(var(--glass-layer-inset-blur)) saturate(var(--glass-saturate));
-  backdrop-filter: blur(var(--glass-layer-inset-blur)) saturate(var(--glass-saturate));
-}
 .app-nav-user-tool[data-s-e559dee4d] {
   display: inline-flex;
   align-items: center;

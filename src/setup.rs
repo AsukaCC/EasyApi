@@ -133,6 +133,20 @@ pub async fn serve_initial_setup(
     {
         return Ok(Some(listener));
     }
+    if std::env::var("AUTO_SETUP").is_ok_and(|v| matches!(v.as_str(), "true" | "1" | "yes")) {
+        let email = std::env::var("ADMIN_EMAIL").unwrap_or_default();
+        let password = std::env::var("ADMIN_PASSWORD").unwrap_or_default();
+        anyhow::ensure!(
+            !email.trim().is_empty() && !password.trim().is_empty(),
+            "AUTO_SETUP requires ADMIN_EMAIL and ADMIN_PASSWORD"
+        );
+        // Use the wizard's validation and atomic first-install transaction.
+        match setup.install(email, password).await {
+            Ok(()) | Err(SetupError::Installed) => return Ok(Some(listener)),
+            Err(SetupError::Invalid(reason)) => anyhow::bail!("AUTO_SETUP: {reason}"),
+            Err(SetupError::Internal) => anyhow::bail!("automatic installation failed"),
+        }
+    }
     let app = crate::setup_routes(setup.clone());
     let app = match web_root {
         Some(root) => crate::web::with_web(app, root.to_owned()),

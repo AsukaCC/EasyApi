@@ -1,4 +1,5 @@
 import LoadingSpinner from './LoadingSpinner'
+import { LiquidButton, LiquidInput } from '@/components/liquid'
 import { ref, reactive, computed, onMounted, onUnmounted, nextTick, watch } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import { adminAPI } from '@/api/admin'
@@ -199,7 +200,7 @@ export default ui.view(
         })}
       >
         {
-          <button
+          <LiquidButton variant="outline"
             {...ui.dom({
               'data-s-9a544af7d': '',
               ref: ctx.attach('triggerRef', triggerRef),
@@ -235,7 +236,7 @@ export default ui.view(
                 }
               </span>
             }
-          </button>
+          </LiquidButton>
         }
         {
           <ui.Portal {...ui.props({ 'data-s-9a544af7d': '', to: 'body' })}>
@@ -266,7 +267,7 @@ export default ui.view(
                               />
                             }
                             {
-                              <input
+                              <LiquidInput
                                 {...ui.dom(
                                   {
                                     'data-s-9a544af7d': '',
@@ -292,7 +293,7 @@ export default ui.view(
                           </div>
                         }
                         {ctx.props.proxies.length > 0 ? (
-                          <button
+                          <LiquidButton variant="ghost"
                             {...ui.dom({
                               'data-s-9a544af7d': '',
                               'aria-busy': $.batchTesting,
@@ -315,7 +316,7 @@ export default ui.view(
                             ) : (
                               <Icon {...ui.props({ 'data-s-9a544af7d': '', name: 'play', size: 'sm' })} />
                             )}
-                          </button>
+                          </LiquidButton>
                         ) : null}
                       </div>
                     }
@@ -429,7 +430,7 @@ export default ui.view(
                               </div>
                             }
                             {
-                              <button
+                              <LiquidButton variant="ghost"
                                 {...ui.dom({
                                   'data-s-9a544af7d': '',
                                   'aria-busy': $.testingProxyIds.has(proxy.id),
@@ -454,7 +455,7 @@ export default ui.view(
                                 ) : (
                                   <Icon {...ui.props({ 'data-s-9a544af7d': '', name: 'play', size: 'xs' })} />
                                 )}
-                              </button>
+                              </LiquidButton>
                             }
                             {ctx.props.modelValue === proxy.id ? (
                               <Icon

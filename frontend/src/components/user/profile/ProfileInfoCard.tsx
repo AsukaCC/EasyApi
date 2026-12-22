@@ -1,3 +1,4 @@
+import { LiquidBadge } from '@/components/liquid'
 import { formatDateWithOptions } from '@/utils/datetime'
 import { computed } from '@/ui/state'
 import { useI18n } from '@/i18n'
@@ -261,12 +262,9 @@ export default ui.view(
                                   </h2>
                                 }
                                 {
-                                  <span
-                                    {...ui.dom({
-                                      className: [
-                                        'badge',
-                                        ctx.props.user?.role === 'admin' ? 'badge-primary' : 'badge-gray',
-                                      ],
+                                  <LiquidBadge
+                                    {...ui.props({
+                                      size: 'sm', variant: ctx.props.user?.role === 'admin' ? 'info' : 'secondary',
                                     })}
                                   >
                                     {ui.text(
@@ -274,17 +272,12 @@ export default ui.view(
                                         ? $.t('profile.administrator')
                                         : $.t('profile.user'),
                                     )}
-                                  </span>
+                                  </LiquidBadge>
                                 }
                                 {
-                                  <span
-                                    {...ui.dom({
-                                      className: [
-                                        'badge',
-                                        ctx.props.user?.status === 'active'
-                                          ? 'badge-success'
-                                          : 'badge-danger',
-                                      ],
+                                  <LiquidBadge
+                                    {...ui.props({
+                                      size: 'sm', variant: ctx.props.user?.status === 'active' ? 'success' : 'destructive',
                                     })}
                                   >
                                     {ui.text(
@@ -292,7 +285,7 @@ export default ui.view(
                                         ? $.t('common.active')
                                         : $.t('common.disabled'),
                                     )}
-                                  </span>
+                                  </LiquidBadge>
                                 }
                               </div>
                             }

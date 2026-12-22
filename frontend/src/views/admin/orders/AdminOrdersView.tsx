@@ -1,4 +1,6 @@
-import { LiquidButton } from '@/components/liquid'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@asukacc/liquid-sc/tooltip'
+import { InputGroup, InputGroupAddon, InputGroupInput } from '@asukacc/liquid-sc/input-group'
+import { LiquidButton, LiquidSelect } from '@/components/liquid'
 import { ref, reactive, computed, onMounted } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import { useRouter } from '@/router/navigation'
@@ -8,7 +10,7 @@ import { extractI18nErrorMessage } from '@/utils/apiError'
 import { canDirectRefund, formatOrderDateTime } from '@/components/payment/orderUtils'
 import type { PaymentOrder } from '@/types/payment'
 import AppLayout from '@/components/layout/AppLayout'
-import TablePageLayout from '@/components/layout/TablePageLayout'
+import AdminPageLayout from '@/components/layout/AdminPageLayout'
 import Pagination from '@/components/common/Pagination'
 import BaseDialog from '@/components/common/BaseDialog'
 import Select from '@/components/common/Select'
@@ -21,6 +23,26 @@ import { formatCNY, formatPoints } from '@/utils/format'
 import './AdminOrdersView.css'
 
 import * as ui from '@/ui/view'
+
+function OrderAction({ label, icon, busy, onClick }: {
+  label: string
+  icon: React.ComponentProps<typeof Icon>['name']
+  busy?: boolean
+  onClick: () => void
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger render={
+        <LiquidButton variant="ghost" size="icon-sm" aria-label={label}
+          className={icon === 'trash' ? 'text-destructive' : undefined}
+          disabled={busy} aria-busy={busy} onClick={onClick} />
+      }>
+        <Icon name={icon} size="sm" className={busy ? 'animate-spin' : ''} />
+      </TooltipTrigger>
+      <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
+  )
+}
 
 export default ui.view('AdminOrdersView', [], [], [], (_ctx) => {
   interface AuditLog {
@@ -114,7 +136,6 @@ export default ui.view('AdminOrdersView', [], [], [], (_ctx) => {
   const orderTypeFilterOptions = computed(() => [
     { value: '', label: t('payment.admin.allOrderTypes') },
     { value: 'balance', label: t('payment.admin.balanceOrder') },
-    { value: 'subscription', label: t('payment.admin.subscriptionOrder') },
   ])
 
   async function showOrderDetail(order: PaymentOrder) {
@@ -264,119 +285,67 @@ export default ui.view('AdminOrdersView', [], [], [], (_ctx) => {
     confirmDeleteOrder,
   })
   return () => (
-    <AppLayout
-      {...ui.props({
-        'data-s-b09d4341d': '',
-        slots: {
-          'header-actions': () => (
-            <LiquidButton
-              {...ui.props({
-                'data-s-b09d4341d': '',
-                variant: 'outline',
-                onClick: $.loadOrders,
-                disabled: $.ordersLoading,
-                className: 'btn btn-secondary',
-                title: $.t('common.refresh'),
-              })}
-            >
-              {
-                <Icon
-                  {...ui.props({
-                    'data-s-b09d4341d': '',
-                    name: 'refresh',
-                    size: 'md',
-                    className: $.ordersLoading ? 'views-admin-orders-admin-orders-view__icon' : '',
-                  })}
-                />
-              }
-            </LiquidButton>
-          ),
-        },
-      })}
-    >
+    <AppLayout data-s-b09d4341d="">
       {
-        <TablePageLayout
+        <AdminPageLayout
           {...ui.props({
             'data-s-b09d4341d': '',
             slots: {
+              actions: () => (
+                <LiquidButton
+                  variant="outline" size="icon" disabled={$.ordersLoading} onClick={$.loadOrders}
+                  aria-label={$.t('common.refresh')} title={$.t('common.refresh')}
+                >
+                  <Icon name="refresh" size="md" className={$.ordersLoading ? 'animate-spin' : ''} />
+                </LiquidButton>
+              ),
               filters: () => (
-                <div data-s-b09d4341d="" className="toolbar-surface toolbar-row">
-                  {
-                    <div data-s-b09d4341d="" className="toolbar-group toolbar-group--grow">
-                      {
-                        <div data-s-b09d4341d="" className="views-admin-orders-admin-orders-view__panel-4">
-                          {
-                            <input
-                              {...ui.dom(
-                                {
-                                  'data-s-b09d4341d': '',
-                                  type: 'text',
-                                  placeholder: $.t('payment.admin.searchOrders'),
-                                  className: 'input',
-                                  onInput: $.debounceLoadOrders,
-                                },
-                                ui.control(
-                                  'input',
-                                  'text',
-                                  $.orderSearch,
-                                  ($next: any) => {
-                                    $.orderSearch = $next
-                                  },
-                                  [],
-                                  undefined,
-                                ),
-                              )}
-                            />
-                          }
-                        </div>
-                      }
-                      {
-                        <Select
-                          {...ui.props({
-                            'data-s-b09d4341d': '',
-                            options: $.statusFilterOptions,
-                            className: 'views-admin-orders-admin-orders-view__field',
-                            onChange: $.loadOrders,
-                            modelValue: $.orderFilters.status,
-                            onUpdateModelValue: ($next: any) => {
-                              $.orderFilters.status = $next
-                            },
-                          })}
-                        />
-                      }
-                      {
-                        <Select
-                          {...ui.props({
-                            'data-s-b09d4341d': '',
-                            options: $.paymentTypeFilterOptions,
-                            className: 'views-admin-orders-admin-orders-view__field-2',
-                            onChange: $.loadOrders,
-                            modelValue: $.orderFilters.payment_type,
-                            onUpdateModelValue: ($next: any) => {
-                              $.orderFilters.payment_type = $next
-                            },
-                          })}
-                        />
-                      }
-                      {
-                        <Select
-                          {...ui.props({
-                            'data-s-b09d4341d': '',
-                            options: $.orderTypeFilterOptions,
-                            className: 'views-admin-orders-admin-orders-view__field',
-                            onChange: $.loadOrders,
-                            modelValue: $.orderFilters.order_type,
-                            onUpdateModelValue: ($next: any) => {
-                              $.orderFilters.order_type = $next
-                            },
-                          })}
-                        />
-                      }
-                    </div>
-                  }
+                <div className="flex w-full min-w-0 flex-wrap items-center gap-2">
+                  <InputGroup className="w-full md:w-auto md:min-w-52 md:flex-1">
+                    <InputGroupAddon align="inline-start">
+                      <Icon name="search" size="sm" />
+                    </InputGroupAddon>
+                    <InputGroupInput
+                      type="text"
+                      aria-label={$.t('payment.admin.searchOrders')}
+                      placeholder={$.t('payment.admin.searchOrders')}
+                      value={$.orderSearch}
+                      onInput={$.debounceLoadOrders}
+                      onChange={(event) => { $.orderSearch = event.currentTarget.value }}
+                    />
+                  </InputGroup>
+                  <div className="min-w-0 flex-[1_1_9rem] md:max-w-52">
+                    <Select
+                      ariaLabel={$.t('payment.admin.allStatuses')}
+                      options={$.statusFilterOptions}
+                      modelValue={$.orderFilters.status}
+                      onUpdateModelValue={(value: string) => { $.orderFilters.status = value }}
+                      onChange={$.loadOrders}
+                    />
+                  </div>
+                  <LiquidSelect
+                    className="min-w-0 flex-[1_1_9rem] md:max-w-52"
+                    label={$.t('payment.admin.allPaymentTypes')}
+                    options={$.paymentTypeFilterOptions}
+                    value={$.orderFilters.payment_type}
+                    onChange={(value) => {
+                      $.orderFilters.payment_type = value
+                      $.loadOrders()
+                    }}
+                  />
+                  <LiquidSelect
+                    className="min-w-0 flex-[1_1_9rem] md:max-w-52"
+                    label={$.t('payment.admin.allOrderTypes')}
+                    options={$.orderTypeFilterOptions}
+                    value={$.orderFilters.order_type}
+                    onChange={(value) => {
+                      $.orderFilters.order_type = value
+                      $.loadOrders()
+                    }}
+                  />
                 </div>
               ),
-              table: () => (
+              default: () => (
                 <OrderTable
                   {...ui.props({
                     'data-s-b09d4341d': '',
@@ -384,160 +353,32 @@ export default ui.view('AdminOrdersView', [], [], [], (_ctx) => {
                     loading: $.ordersLoading,
                     showUser: true,
                     slots: {
-                      actions: ({ row }: any) => (
-                        <div data-s-b09d4341d="" className="views-admin-orders-admin-orders-view__panel-6">
-                          {
-                            <LiquidButton
-                              {...ui.props({
-                                'data-s-b09d4341d': '',
-                                variant: 'ghost',
-                                onClick: () => {
-                                  $.showOrderDetail(row)
-                                },
-                                className: 'views-admin-orders-admin-orders-view__action',
-                              })}
-                            >
-                              {<Icon {...ui.props({ 'data-s-b09d4341d': '', name: 'eye', size: 'sm' })} />}{' '}
-                              {ui.text($.t('common.view'))}
-                            </LiquidButton>
-                          }
+                      actions: ({ row }: { row: PaymentOrder }) => (
+                        <div className="inline-flex items-center gap-1">
+                          <OrderAction label={$.t('common.view')} icon="eye" onClick={() => $.showOrderDetail(row)} />
                           {row.status === 'PENDING' ? (
-                            <LiquidButton
-                              {...ui.props({
-                                'data-s-b09d4341d': '',
-                                variant: 'ghost',
-                                onClick: () => {
-                                  $.handleCancelOrder(row)
-                                },
-                                className: 'views-admin-orders-admin-orders-view__action-2',
-                              })}
-                            >
-                              {<Icon {...ui.props({ 'data-s-b09d4341d': '', name: 'x', size: 'sm' })} />}{' '}
-                              {ui.text($.t('payment.orders.cancel'))}
-                            </LiquidButton>
+                            <OrderAction label={$.t('payment.orders.cancel')} icon="x" onClick={() => $.handleCancelOrder(row)} />
                           ) : null}
                           {row.status === 'FAILED' ? (
-                            <LiquidButton
-                              {...ui.props({
-                                'data-s-b09d4341d': '',
-                                variant: 'ghost',
-                                onClick: () => {
-                                  $.handleRetryOrder(row)
-                                },
-                                className: 'views-admin-orders-admin-orders-view__action-3',
-                              })}
-                            >
-                              {
-                                <Icon
-                                  {...ui.props({ 'data-s-b09d4341d': '', name: 'refresh', size: 'sm' })}
-                                />
-                              }{' '}
-                              {ui.text($.t('payment.admin.retry'))}
-                            </LiquidButton>
+                            <OrderAction label={$.t('payment.admin.retry')} icon="refresh" onClick={() => $.handleRetryOrder(row)} />
                           ) : null}
                           {row.status === 'CANCELLED' ? (
-                            <LiquidButton
-                              {...ui.props({
-                                'data-s-b09d4341d': '',
-                                variant: 'destructive',
-                                className: 'btn btn-danger btn-xs',
-                                onClick: () => {
-                                  $.deleteTarget = row
-                                },
-                              })}
-                            >
-                              {<Icon {...ui.props({ 'data-s-b09d4341d': '', name: 'trash', size: 'sm' })} />}{' '}
-                              {ui.text($.t('common.delete'))}
-                            </LiquidButton>
+                            <OrderAction label={$.t('common.delete')} icon="trash" onClick={() => { $.deleteTarget = row }} />
                           ) : null}
                           {row.status === 'REFUND_REQUESTED' && $.canDirectRefund(row) ? (
                             <>
                               {row.refund_amount ? (
-                                <span
-                                  data-s-b09d4341d=""
-                                  className="views-admin-orders-admin-orders-view__text"
-                                >
-                                  {ui.text($.formatCNY(row.refund_amount))}
-                                </span>
+                                <span className="text-sm font-medium tabular-nums">{$.formatCNY(row.refund_amount)}</span>
                               ) : null}
-                              {
-                                <LiquidButton
-                                  {...ui.props({
-                                    'data-s-b09d4341d': '',
-                                    variant: 'ghost',
-                                    onClick: () => {
-                                      $.openRefundDialog(row)
-                                    },
-                                    className: 'views-admin-orders-admin-orders-view__action-4',
-                                  })}
-                                >
-                                  {
-                                    <Icon
-                                      {...ui.props({ 'data-s-b09d4341d': '', name: 'check', size: 'sm' })}
-                                    />
-                                  }{' '}
-                                  {ui.text($.t('payment.admin.approveRefund'))}
-                                </LiquidButton>
-                              }
+                              <OrderAction label={$.t('payment.admin.approveRefund')} icon="check" onClick={() => $.openRefundDialog(row)} />
                             </>
                           ) : row.status === 'REFUND_FAILED' && $.canDirectRefund(row) ? (
-                            <LiquidButton
-                              {...ui.props({
-                                'data-s-b09d4341d': '',
-                                variant: 'ghost',
-                                onClick: () => {
-                                  $.openRefundDialog(row)
-                                },
-                                className: 'views-admin-orders-admin-orders-view__action-4',
-                              })}
-                            >
-                              {
-                                <Icon
-                                  {...ui.props({ 'data-s-b09d4341d': '', name: 'refresh', size: 'sm' })}
-                                />
-                              }{' '}
-                              {ui.text($.t('payment.admin.retryRefund'))}
-                            </LiquidButton>
+                            <OrderAction label={$.t('payment.admin.retryRefund')} icon="refresh" onClick={() => $.openRefundDialog(row)} />
                           ) : row.status === 'REFUND_PENDING' ? (
-                            <LiquidButton
-                              {...ui.props({
-                                'data-s-b09d4341d': '',
-                                variant: 'ghost',
-                                disabled: $.refundQueryingIds.has(row.id),
-                                onClick: () => {
-                                  $.handleQueryRefund(row)
-                                },
-                                className: 'views-admin-orders-admin-orders-view__action-5',
-                              })}
-                            >
-                              {
-                                <Icon
-                                  {...ui.props({
-                                    'data-s-b09d4341d': '',
-                                    name: 'refresh',
-                                    size: 'sm',
-                                    className: $.refundQueryingIds.has(row.id)
-                                      ? 'views-admin-orders-admin-orders-view__icon'
-                                      : '',
-                                  })}
-                                />
-                              }{' '}
-                              {ui.text($.t('payment.admin.queryRefundStatus'))}
-                            </LiquidButton>
+                            <OrderAction label={$.t('payment.admin.queryRefundStatus')} icon="refresh"
+                              busy={$.refundQueryingIds.has(row.id)} onClick={() => $.handleQueryRefund(row)} />
                           ) : $.canDirectRefund(row) ? (
-                            <LiquidButton
-                              {...ui.props({
-                                'data-s-b09d4341d': '',
-                                variant: 'ghost',
-                                onClick: () => {
-                                  $.openRefundDialog(row)
-                                },
-                                className: 'views-admin-orders-admin-orders-view__action-6',
-                              })}
-                            >
-                              {<Icon {...ui.props({ 'data-s-b09d4341d': '', name: 'dollar', size: 'sm' })} />}{' '}
-                              {ui.text($.t('payment.admin.refund'))}
-                            </LiquidButton>
+                            <OrderAction label={$.t('payment.admin.refund')} icon="dollar" onClick={() => $.openRefundDialog(row)} />
                           ) : null}
                         </div>
                       ),
@@ -970,7 +811,7 @@ export default ui.view('AdminOrdersView', [], [], [], (_ctx) => {
                       {...ui.props({
                         'data-s-b09d4341d': '',
                         variant: 'outline',
-                        className: 'btn btn-secondary',
+                        className: '',
                         disabled: $.deleteSubmitting,
                         onClick: () => {
                           $.deleteTarget = null
@@ -985,7 +826,7 @@ export default ui.view('AdminOrdersView', [], [], [], (_ctx) => {
                       {...ui.props({
                         'data-s-b09d4341d': '',
                         variant: 'destructive',
-                        className: 'btn btn-danger',
+                        className: '',
                         disabled: $.deleteSubmitting,
                         onClick: $.confirmDeleteOrder,
                       })}

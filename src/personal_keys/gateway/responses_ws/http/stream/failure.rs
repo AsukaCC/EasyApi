@@ -250,7 +250,6 @@ impl Failure {
         events: &Events<'_>,
         headers: &HeaderMap,
     ) -> Result<Option<Rejection>> {
-        let semantic = self.semantic;
         if self.content_refusal {
             return Ok(Some(super::super::rejection::content_refusal(
                 403,
@@ -258,28 +257,6 @@ impl Failure {
                 events.account,
                 &events.call.key,
             )));
-        }
-        if !(self.retry && self.capacity) {
-            let rules = crate::settings::error_rules::active(&events.gateway.store).await?;
-            if let Some(rule) = crate::settings::error_rules::matched(
-                &rules,
-                events.account.platform,
-                semantic,
-                &self.bytes,
-            ) {
-                let error = super::super::rejection::mapped_error(
-                    rule,
-                    semantic,
-                    &self.message,
-                    events.account,
-                    &events.call.key,
-                );
-                return Ok(Some(Rejection {
-                    error,
-                    switch: false,
-                    same_account: 0,
-                }));
-            }
         }
         if events.account.platform == "grok" && self.rate_limited() {
             return Ok(Some(self.quota_error(headers, events.call.retry_after_cap)));
@@ -360,7 +337,7 @@ impl Failure {
             cap,
             SystemTime::now(),
         );
-        error.6 = crate::personal_keys::gateway::recovery::Advice::read(
+        error.6 = crate::personal_keys::gateway::recovery::read(
             semantic,
             &serde_json::from_slice(&self.bytes).unwrap_or(Value::Null),
             self.capacity,

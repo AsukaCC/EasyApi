@@ -129,7 +129,7 @@ export default ui.view('AdminComplianceDialog', [], [], [], (_ctx) => {
                     'data-s-cb6cc0c95': '',
                     variant: 'outline',
                     type: 'button',
-                    className: 'btn btn-secondary',
+                    className: '',
                     disabled: $.complianceStore.submitting,
                     onClick: $.logout,
                   })}
@@ -142,7 +142,7 @@ export default ui.view('AdminComplianceDialog', [], [], [], (_ctx) => {
                   {...ui.props({
                     'data-s-cb6cc0c95': '',
                     type: 'button',
-                    className: 'btn btn-primary',
+                    className: '',
                     disabled: !$.canSubmit || $.complianceStore.submitting,
                     onClick: $.submit,
                   })}

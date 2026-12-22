@@ -1,7 +1,8 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidBadge, LiquidButton } from '@/components/liquid'
 import LoadingSpinner from '@/components/common/LoadingSpinner'
+import DataTable from '@/components/common/DataTable'
+import type { Column } from '@/components/common/types'
 import { computed, onMounted, onBeforeUnmount, ref, watch } from '@/ui/state'
-import { useMediaQuery } from '@/ui/browser'
 import { useI18n } from '@/i18n'
 import { useAppStore } from '@/stores/app'
 import Select from '@/components/common/Select'
@@ -16,9 +17,6 @@ import * as ui from '@/ui/view'
 export default ui.view('OpsAlertEventsCard', [], [], [], (_ctx) => {
   const { t } = useI18n()
   const appStore = useAppStore()
-
-  // 与 DataTable 一致：< 768px 切换为卡片视图，避免宽表在移动端被截断。
-  const isDesktopViewport = useMediaQuery('(min-width: 768px)')
 
   const PAGE_SIZE = 10
 
@@ -147,9 +145,9 @@ export default ui.view('OpsAlertEventsCard', [], [], [], (_ctx) => {
     }
   }
 
-  function onScroll(e: Event) {
-    const el = e.target as HTMLElement | null
-    if (!el) return
+  function onScroll(e: React.UIEvent<HTMLDivElement>) {
+    const el = e.target
+    if (!(el instanceof HTMLElement) || el.scrollHeight <= el.clientHeight) return
     const nearBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 120
     if (nearBottom) loadMore()
   }
@@ -381,7 +379,16 @@ export default ui.view('OpsAlertEventsCard', [], [], [], (_ctx) => {
     return s.toUpperCase()
   }
 
-  const empty = computed(() => events.value.length === 0 && !loading.value)
+  const columns = computed<Column[]>(() => [
+    { key: 'fired_at', label: t('admin.ops.alertEvents.table.time') },
+    { key: 'severity', label: t('admin.ops.alertEvents.table.severity') },
+    { key: 'platform', label: t('admin.ops.alertEvents.table.platform') },
+    { key: 'rule_id', label: t('admin.ops.alertEvents.table.ruleId') },
+    { key: 'title', label: t('admin.ops.alertEvents.table.title') },
+    { key: 'duration', label: t('admin.ops.alertEvents.table.duration') },
+    { key: 'dimensions', label: t('admin.ops.alertEvents.table.dimensions') },
+    { key: 'email', label: t('admin.ops.alertEvents.table.email') },
+  ])
 
   const $ = ui.bindings({
     t,
@@ -395,8 +402,7 @@ export default ui.view('OpsAlertEventsCard', [], [], [], (_ctx) => {
     emailSentOptions,
     loading,
     loadFirstPage,
-    empty,
-    onScroll,
+    columns,
     events,
     openDetail,
     severityBadgeClass,
@@ -405,7 +411,6 @@ export default ui.view('OpsAlertEventsCard', [], [], [], (_ctx) => {
     formatDateTime,
     formatDurationLabel,
     formatDimensionsSummary,
-    isDesktopViewport,
     getDimensionString,
     loadingMore,
     hasMore,
@@ -533,327 +538,51 @@ export default ui.view('OpsAlertEventsCard', [], [], [], (_ctx) => {
           }
         </div>
       }
-      {$.loading ? (
-        <div className="views-admin-ops-components-ops-alert-events-card__panel-4">
-          {<LoadingSpinner {...ui.props({ size: 'sm', color: 'inherit', decorative: true })} />}{' '}
-          {ui.text($.t('admin.ops.alertEvents.loading'))}
-        </div>
-      ) : $.empty ? (
-        <div className="views-admin-ops-components-ops-alert-events-card__panel-5">
-          {ui.text($.t('admin.ops.alertEvents.empty'))}
-        </div>
-      ) : (
-        <div className="views-admin-ops-components-ops-alert-events-card__panel-6">
-          {
-            <div
-              {...ui.dom({
-                className: 'views-admin-ops-components-ops-alert-events-card__panel-7',
-                onScroll: $.onScroll,
-              })}
-            >
-              {!$.isDesktopViewport ? (
-                <div className="views-admin-ops-components-ops-alert-events-card__panel-8">
-                  {ui.list($.events, (row) => (
-                    <div
-                      key={row.id}
-                      {...ui.dom({
-                        className: 'views-admin-ops-components-ops-alert-events-card__panel-9',
-                        onClick: () => {
-                          $.openDetail(row)
-                        },
-                      })}
-                    >
-                      {
-                        <div className="views-admin-ops-components-ops-alert-events-card__panel-3">
-                          {
-                            <span
-                              {...ui.dom({
-                                className: [
-                                  'views-admin-ops-components-ops-alert-events-card__text',
-                                  $.severityBadgeClass(String(row.severity || '')),
-                                ],
-                              })}
-                            >
-                              {ui.text(row.severity || '-')}
-                            </span>
-                          }
-                          {
-                            <span
-                              {...ui.dom({
-                                className: [
-                                  'views-admin-ops-components-ops-alert-events-card__text-2',
-                                  $.statusBadgeClass(row.status),
-                                ],
-                              })}
-                            >
-                              {ui.text($.formatStatusLabel(row.status))}
-                            </span>
-                          }
-                          {
-                            <span className="views-admin-ops-components-ops-alert-events-card__text-3">
-                              {ui.text($.formatDateTime(row.fired_at || row.created_at))}
-                            </span>
-                          }
-                        </div>
-                      }
-                      {
-                        <div className="views-admin-ops-components-ops-alert-events-card__panel-10">
-                          {ui.text(row.title || '-')}
-                        </div>
-                      }
-                      {row.description ? (
-                        <div className="views-admin-ops-components-ops-alert-events-card__panel-11">
-                          {ui.text(row.description)}
-                        </div>
-                      ) : null}
-                      {
-                        <div className="views-admin-ops-components-ops-alert-events-card__panel-12">
-                          {
-                            <span>
-                              {
-                                <span className="views-admin-ops-components-ops-alert-events-card__text-4">
-                                  {'#'}
-                                  {ui.text(row.rule_id)}
-                                </span>
-                              }
-                              {' · '}
-                              {ui.text($.formatDurationLabel(row))}
-                            </span>
-                          }
-                          {
-                            <span className="views-admin-ops-components-ops-alert-events-card__text-5">
-                              {row.email_sent ? (
-                                <Icon
-                                  {...ui.props({
-                                    name: 'checkCircle',
-                                    size: 'xs',
-                                    className: 'views-admin-ops-components-ops-alert-events-card__icon-3',
-                                  })}
-                                />
-                              ) : (
-                                <Icon
-                                  {...ui.props({
-                                    name: 'ban',
-                                    size: 'xs',
-                                    className: 'views-admin-ops-components-ops-alert-events-card__icon-4',
-                                  })}
-                                />
-                              )}{' '}
-                              {ui.text(
-                                row.email_sent
-                                  ? $.t('admin.ops.alertEvents.table.emailSent')
-                                  : $.t('admin.ops.alertEvents.table.emailIgnored'),
-                              )}
-                            </span>
-                          }
-                        </div>
-                      }
-                      {
-                        <div className="views-admin-ops-components-ops-alert-events-card__panel-13">
-                          {ui.text($.formatDimensionsSummary(row))}
-                        </div>
-                      }
-                    </div>
-                  ))}
+      <div className="min-w-0">
+        <div className="max-h-96 overflow-y-auto" onScrollCapture={onScroll}>
+          <DataTable className="md:max-h-96" columns={$.columns} data={$.events}
+            loading={$.loading} rowKey="id" clickableRows stickyFirstColumn={false}
+            expandableActions={false} resizableColumns={false} onRowClick={$.openDetail}
+            slots={{
+              'cell-fired_at': ({ row }: { row: AlertEvent }) => formatDateTime(row.fired_at || row.created_at),
+              'cell-severity': ({ row }: { row: AlertEvent }) => (
+                <div className="flex flex-wrap gap-1">
+                  <LiquidBadge size="sm" variant={/^(p0|critical)$/i.test(row.severity) ? 'destructive'
+                    : /^(p1|warning)$/i.test(row.severity) ? 'warning' : 'secondary'}>{row.severity || '-'}</LiquidBadge>
+                  <LiquidBadge size="sm" variant={row.status === 'firing' ? 'destructive' : 'secondary'}>
+                    {formatStatusLabel(row.status)}
+                  </LiquidBadge>
                 </div>
-              ) : (
-                <table className="views-admin-ops-components-ops-alert-events-card__table">
-                  {
-                    <thead className="views-admin-ops-components-ops-alert-events-card__header">
-                      {
-                        <tr>
-                          {
-                            <th className="views-admin-ops-components-ops-alert-events-card__heading-2">
-                              {ui.text($.t('admin.ops.alertEvents.table.time'))}
-                            </th>
-                          }
-                          {
-                            <th className="views-admin-ops-components-ops-alert-events-card__heading-2">
-                              {ui.text($.t('admin.ops.alertEvents.table.severity'))}
-                            </th>
-                          }
-                          {
-                            <th className="views-admin-ops-components-ops-alert-events-card__heading-2">
-                              {ui.text($.t('admin.ops.alertEvents.table.platform'))}
-                            </th>
-                          }
-                          {
-                            <th className="views-admin-ops-components-ops-alert-events-card__heading-2">
-                              {ui.text($.t('admin.ops.alertEvents.table.ruleId'))}
-                            </th>
-                          }
-                          {
-                            <th className="views-admin-ops-components-ops-alert-events-card__heading-2">
-                              {ui.text($.t('admin.ops.alertEvents.table.title'))}
-                            </th>
-                          }
-                          {
-                            <th className="views-admin-ops-components-ops-alert-events-card__heading-2">
-                              {ui.text($.t('admin.ops.alertEvents.table.duration'))}
-                            </th>
-                          }
-                          {
-                            <th className="views-admin-ops-components-ops-alert-events-card__heading-2">
-                              {ui.text($.t('admin.ops.alertEvents.table.dimensions'))}
-                            </th>
-                          }
-                          {
-                            <th className="views-admin-ops-components-ops-alert-events-card__heading-3">
-                              {ui.text($.t('admin.ops.alertEvents.table.email'))}
-                            </th>
-                          }
-                        </tr>
-                      }
-                    </thead>
-                  }
-                  {
-                    <tbody className="views-admin-ops-components-ops-alert-events-card__body">
-                      {ui.list($.events, (row) => (
-                        <tr
-                          key={row.id}
-                          {...ui.dom({
-                            className: 'views-admin-ops-components-ops-alert-events-card__row',
-                            onClick: () => {
-                              $.openDetail(row)
-                            },
-                            title: row.title || '',
-                          })}
-                        >
-                          {
-                            <td className="views-admin-ops-components-ops-alert-events-card__cell">
-                              {ui.text($.formatDateTime(row.fired_at || row.created_at))}
-                            </td>
-                          }
-                          {
-                            <td className="views-admin-ops-components-ops-alert-events-card__cell-2">
-                              {
-                                <div className="views-admin-ops-components-ops-alert-events-card__panel-14">
-                                  {
-                                    <span
-                                      {...ui.dom({
-                                        className: [
-                                          'views-admin-ops-components-ops-alert-events-card__text',
-                                          $.severityBadgeClass(String(row.severity || '')),
-                                        ],
-                                      })}
-                                    >
-                                      {ui.text(row.severity || '-')}
-                                    </span>
-                                  }
-                                  {
-                                    <span
-                                      {...ui.dom({
-                                        className: [
-                                          'views-admin-ops-components-ops-alert-events-card__text-2',
-                                          $.statusBadgeClass(row.status),
-                                        ],
-                                      })}
-                                    >
-                                      {ui.text($.formatStatusLabel(row.status))}
-                                    </span>
-                                  }
-                                </div>
-                              }
-                            </td>
-                          }
-                          {
-                            <td className="views-admin-ops-components-ops-alert-events-card__cell">
-                              {ui.text($.getDimensionString(row, 'platform') || '-')}
-                            </td>
-                          }
-                          {
-                            <td className="views-admin-ops-components-ops-alert-events-card__cell">
-                              {
-                                <span className="views-admin-ops-components-ops-alert-events-card__text-4">
-                                  {'#'}
-                                  {ui.text(row.rule_id)}
-                                </span>
-                              }
-                            </td>
-                          }
-                          {
-                            <td className="views-admin-ops-components-ops-alert-events-card__cell-3">
-                              {
-                                <div className="views-admin-ops-components-ops-alert-events-card__panel-15">
-                                  {ui.text(row.title || '-')}
-                                </div>
-                              }
-                              {row.description ? (
-                                <div className="views-admin-ops-components-ops-alert-events-card__panel-16">
-                                  {ui.text(row.description)}
-                                </div>
-                              ) : null}
-                            </td>
-                          }
-                          {
-                            <td className="views-admin-ops-components-ops-alert-events-card__cell">
-                              {ui.text($.formatDurationLabel(row))}
-                            </td>
-                          }
-                          {
-                            <td className="views-admin-ops-components-ops-alert-events-card__cell-4">
-                              {ui.text($.formatDimensionsSummary(row))}
-                            </td>
-                          }
-                          {
-                            <td className="views-admin-ops-components-ops-alert-events-card__cell-5">
-                              {
-                                <span
-                                  {...ui.dom({
-                                    className: 'views-admin-ops-components-ops-alert-events-card__text-6',
-                                    title: row.email_sent
-                                      ? $.t('admin.ops.alertEvents.table.emailSent')
-                                      : $.t('admin.ops.alertEvents.table.emailIgnored'),
-                                  })}
-                                >
-                                  {row.email_sent ? (
-                                    <Icon
-                                      {...ui.props({
-                                        name: 'checkCircle',
-                                        size: 'sm',
-                                        className: 'views-admin-ops-components-ops-alert-events-card__icon-3',
-                                      })}
-                                    />
-                                  ) : (
-                                    <Icon
-                                      {...ui.props({
-                                        name: 'ban',
-                                        size: 'sm',
-                                        className: 'views-admin-ops-components-ops-alert-events-card__icon-4',
-                                      })}
-                                    />
-                                  )}
-                                  {
-                                    <span className="views-admin-ops-components-ops-alert-events-card__text-7">
-                                      {ui.text(
-                                        row.email_sent
-                                          ? $.t('admin.ops.alertEvents.table.emailSent')
-                                          : $.t('admin.ops.alertEvents.table.emailIgnored'),
-                                      )}
-                                    </span>
-                                  }
-                                </span>
-                              }
-                            </td>
-                          }
-                        </tr>
-                      ))}
-                    </tbody>
-                  }
-                </table>
-              )}
-              {$.loadingMore ? (
-                <div className="views-admin-ops-components-ops-alert-events-card__panel-17">
-                  {<LoadingSpinner {...ui.props({ size: 'sm', color: 'inherit', decorative: true })} />}{' '}
-                  {ui.text($.t('admin.ops.alertEvents.loading'))}
+              ),
+              'cell-platform': ({ row }: { row: AlertEvent }) => getDimensionString(row, 'platform') || '-',
+              'cell-rule_id': ({ row }: { row: AlertEvent }) => '#' + row.rule_id,
+              'cell-title': ({ row }: { row: AlertEvent }) => (
+                <div className="max-w-72 text-start">
+                  <LiquidButton type="button" variant="link" className="h-auto max-w-full p-0 font-semibold"
+                    onClick={event => { event.stopPropagation(); void openDetail(row) }}>
+                    <span className="truncate">{row.title || '-'}</span>
+                  </LiquidButton>
+                  {row.description && <div className="truncate text-xs text-muted-foreground" title={row.description}>{row.description}</div>}
                 </div>
-              ) : !$.hasMore && $.events.length > 0 ? (
-                <div className="views-admin-ops-components-ops-alert-events-card__panel-18">{' - '}</div>
-              ) : null}
-            </div>
-          }
+              ),
+              'cell-duration': ({ row }: { row: AlertEvent }) => formatDurationLabel(row),
+              'cell-dimensions': ({ row }: { row: AlertEvent }) => formatDimensionsSummary(row),
+              'cell-email': ({ row }: { row: AlertEvent }) => (
+                <span className="inline-flex items-center gap-1">
+                  <Icon name={row.email_sent ? 'checkCircle' : 'ban'} size="sm" />
+                  {t(row.email_sent ? 'admin.ops.alertEvents.table.emailSent' : 'admin.ops.alertEvents.table.emailIgnored')}
+                </span>
+              ),
+              empty: () => t('admin.ops.alertEvents.empty'),
+            }} />
         </div>
-      )}
+        {!$.loading && $.hasMore && $.events.length > 0 && (
+          <LiquidButton variant="ghost" size="sm" className="mt-2 w-full" disabled={$.loadingMore} onClick={loadMore}>
+            {$.loadingMore && <LoadingSpinner size="sm" decorative />}
+            {t($.loadingMore ? 'admin.ops.alertEvents.loading' : 'common.more')}
+          </LiquidButton>
+        )}
+      </div>
       {
         <BaseDialog
           {...ui.props({
@@ -947,7 +676,7 @@ export default ui.view('OpsAlertEventsCard', [], [], [], (_ctx) => {
                                     variant: 'outline',
                                     size: 'sm',
                                     type: 'button',
-                                    className: 'btn btn-secondary btn-sm',
+                                    className: '',
                                     disabled: $.detailActionLoading,
                                     onClick: $.silenceAlert,
                                   })}
@@ -964,7 +693,7 @@ export default ui.view('OpsAlertEventsCard', [], [], [], (_ctx) => {
                                 variant: 'outline',
                                 size: 'sm',
                                 type: 'button',
-                                className: 'btn btn-secondary btn-sm',
+                                className: '',
                                 disabled: $.detailActionLoading,
                                 onClick: $.manualResolve,
                               })}

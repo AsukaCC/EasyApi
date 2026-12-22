@@ -94,7 +94,7 @@ pub(super) async fn apply(
     let mut failed = Vec::new();
     let mut results = Vec::with_capacity(ids.len());
     for raw in ids {
-        let mut tx = super::protection::writer(store, actor).await?;
+        let (mut tx, _) = super::write_access(store, actor, super::ScopedPermission::FullAccess).await?;
         let result = async {
             let id = proxies::database_uuid(&raw)
                 .ok_or(Error::Storage)?

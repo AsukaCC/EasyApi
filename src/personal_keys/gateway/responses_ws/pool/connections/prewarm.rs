@@ -1,5 +1,5 @@
 //! Grow the native pool after an admitted request. Spare sockets carry no model frames.
-use super::{AccountPool, Binding, Connections, Slot, State};
+use super::{AccountPool, Binding, Connections, Slot};
 use crate::{
     gemini_config::OpenAiWs,
     personal_keys::gateway::{
@@ -70,26 +70,6 @@ fn needed(pool: &AccountPool, cfg: &OpenAiWs, capacity: usize) -> usize {
         .min(cfg.max_idle_per_account.saturating_sub(pool.idle.len()))
 }
 
-pub(super) fn reclaim(state: &mut State, wanted: &str) -> Option<watch::Receiver<()>> {
-    for (id, pool) in &mut state.accounts {
-        if id != wanted
-            && let Some(index) = pool.idle.iter().position(|s| s.spare)
-        {
-            let changes = pool.changed.subscribe();
-            pool.warm.active.take();
-            pool.idle.swap_remove(index);
-            return Some(changes);
-        }
-    }
-    for (id, pool) in &mut state.accounts {
-        if id != wanted && pool.warm.active.as_ref().is_some_and(|job| job.dialing) {
-            pool.warm.active.take();
-            return Some(pool.changed.subscribe());
-        }
-    }
-    None
-}
-
 impl Slot {
     pub(in crate::personal_keys::gateway::responses_ws) fn replenish(
         &self,
@@ -105,7 +85,6 @@ impl Slot {
             cfg.account_capacity(route.account.concurrency, route.account.oauth.is_some());
         let (previous, finished, mut cancel) = {
             let mut state = sockets.0.lock().unwrap();
-            let available = g.ws.capacity.saturating_sub(state.reserved);
             let pool = state.accounts.get_mut(&self.account).expect("live slot");
             let previous = if pool.warm.active.as_ref().is_some_and(|job| {
                 self.max_idle == 0 || job.binding != self.binding || job.capacity != capacity
@@ -114,7 +93,7 @@ impl Slot {
             } else {
                 None
             };
-            let count = needed(pool, cfg, capacity).min(available);
+            let count = needed(pool, cfg, capacity);
             let warm = &mut pool.warm;
             if (count == 0 && previous.is_none())
                 || self.binding.credentials != route.account.credential_tag
@@ -169,13 +148,11 @@ impl Slot {
                     .accounts
                     .get(&account.id)
                     .map_or(0, |pool| needed(pool, cfg, capacity))
-                    .min(g.ws.capacity.saturating_sub(state.reserved))
             };
             for _ in 0..count {
                 let slot = {
                     let mut state = sockets.0.lock().unwrap();
                     if cancel.has_changed().is_err()
-                        || state.reserved >= g.ws.capacity
                         || !state
                             .accounts
                             .get(&account.id)

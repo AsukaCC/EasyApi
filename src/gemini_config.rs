@@ -7,7 +7,7 @@ pub(crate) mod user_message_queue;
 pub(crate) use dashboard_aggregation::Aggregation;
 mod image_concurrency;
 mod image_tasks;
-pub(crate) mod openai_gateway;
+pub(crate) use gateway_core::policy as openai_gateway;
 mod openai_http2;
 mod openai_ws;
 pub(crate) mod scheduler_weights;

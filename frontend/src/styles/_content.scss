@@ -1,3 +1,4 @@
+@layer components {
 .markdown-body {
   color: var(--color-text-secondary);
   font-size: var(--font-size-sm);
@@ -41,3 +42,4 @@
 .theme-tour-popover .driver-popover-prev-btn { border-color: var(--glass-border) !important; color: var(--color-text-secondary) !important; background: var(--glass-bg-interactive) !important; }
 .theme-tour-popover button:hover { border-color: var(--glass-border-hover) !important; box-shadow: var(--glass-shadow-hover) !important; -webkit-backdrop-filter: blur(var(--glass-blur-xs-hover)) saturate(var(--glass-saturate-hover)) !important; backdrop-filter: blur(var(--glass-blur-xs-hover)) saturate(var(--glass-saturate-hover)) !important; }
 .driver-popover-arrow { z-index: 100000001 !important; }
+}

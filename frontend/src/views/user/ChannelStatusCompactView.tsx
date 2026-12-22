@@ -414,7 +414,7 @@ export default ui.view('ChannelStatusCompactView', [], [], [], (_ctx) => {
                         'data-s-3650f4355': '',
                         variant: 'outline',
                         type: 'button',
-                        className: 'btn btn-secondary btn-icon',
+                        size: 'icon', className: '',
                         title: $.t('common.refresh'),
                         disabled: $.loading,
                         onClick: () => {

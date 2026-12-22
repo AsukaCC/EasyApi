@@ -250,14 +250,9 @@ async fn user_rpm_status_reads_primary_groups_and_current_minute_only() {
     let normal = login(&app, &owner).await;
     let path = format!("admin/users/{owner}/rpm-status");
     let jwt = operator["access_token"].as_str();
-    for (token, status) in [
-        (None, 401),
-        (normal["access_token"].as_str(), 403),
-        (jwt, 423),
-    ] {
+    for (token, status) in [(None, 401), (normal["access_token"].as_str(), 403)] {
         assert_eq!(api(&app, "GET", &path, None, token).await.0, status);
     }
-    admin_compliance::acknowledge_fixture(&app, jwt).await;
     assert_eq!(
         api(&app, "GET", "admin/users/bad/rpm-status", None, jwt)
             .await
@@ -455,10 +450,9 @@ async fn admin_lists_only_the_requested_owners_live_keys() {
     let jwt = operator["access_token"].as_str();
     let member = ordinary["access_token"].as_str();
     let path = format!("admin/users/{owner}/api-keys");
-    for (token, status) in [(None, 401), (member, 403), (jwt, 423)] {
+    for (token, status) in [(None, 401), (member, 403)] {
         assert_eq!(api(&app, "GET", &path, None, token).await.0, status);
     }
-    admin_compliance::acknowledge_fixture(&app, jwt).await;
     let mut ids = Vec::new();
     for (token, name) in [
         (member, "A"),

@@ -62,15 +62,18 @@ impl Snapshot {
         self.group_id = None;
     }
 
+    pub(super) fn parse(mut raw: Value) -> Result<Self> {
+        if let Some(object) = raw.as_object_mut() {
+            object.retain(|_, v| !v.is_null());
+        }
+        serde_json::from_value(raw).map_err(|_| Error::Storage)
+    }
+    
     pub(super) fn visible(raw: Value, now: DateTime<Utc>) -> Result<Option<Self>> {
         if raw.is_null() {
             return Ok(None);
         }
-        let mut raw = raw;
-        if let Some(object) = raw.as_object_mut() {
-            object.retain(|_, v| !v.is_null());
-        }
-        let mut s: Self = serde_json::from_value(raw).map_err(|_| Error::Storage)?;
+        let mut s = Self::parse(raw)?;
         let end = s.finished_at.unwrap_or(if s.expires_at == zero() {
             s.started_at
         } else {

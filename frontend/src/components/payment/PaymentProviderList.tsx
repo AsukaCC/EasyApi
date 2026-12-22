@@ -98,7 +98,7 @@ export default ui.view(
                             $.emit('refresh')
                           },
                           disabled: ctx.props.loading,
-                          className: 'btn btn-secondary btn-sm',
+                          className: '',
                           title: $.t('common.refresh'),
                         })}
                       >
@@ -118,15 +118,16 @@ export default ui.view(
                     {
                       <LiquidButton
                         {...ui.props({
-                          variant: 'ghost',
+                          variant: ctx.props.canCreate ? 'default' : 'outline',
+                          size: 'sm',
                           type: 'button',
                           onClick: () => {
                             $.emit('create')
                           },
                           disabled: !ctx.props.canCreate,
                           className: ctx.props.canCreate
-                            ? 'btn btn-primary btn-sm'
-                            : 'components-payment-payment-provider-list__action-2 btn btn-secondary btn-sm',
+                            ? ''
+                            : 'components-payment-payment-provider-list__action-2',
                         })}
                       >
                         {ui.text($.t('admin.settings.payment.createProvider'))}
@@ -218,7 +219,7 @@ export default ui.view(
                       onClick: () => {
                         $.emit('create')
                       },
-                      className: 'components-payment-payment-provider-list__action btn btn-primary btn-sm',
+                      className: 'components-payment-payment-provider-list__action',
                     })}
                   >
                     {ui.text($.t('admin.settings.payment.createProvider'))}

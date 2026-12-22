@@ -60,132 +60,6 @@ export interface DeleteUserResponse {
   mode: 'permanently_deleted'
 }
 
-export interface UserLevelRuleTier {
-	id: string
-	rule_id: string
-	name: string
-	sort_order: number
-	min_spend: number
-	default_multiplier?: number | null
-	created_at: string
-	updated_at: string
-}
-
-export interface UserLevelRule {
-	id: string
-	name: string
-	window_days: 7 | 14 | 30
-	enabled: boolean
-	is_default?: boolean
-	created_at: string
-	updated_at: string
-	tiers: UserLevelRuleTier[]
-	assigned_user_count: number
-	reference_count: number
-}
-
-export interface UserLevelRuleTierInput {
-	id?: string
-	name: string
-	sort_order: number
-	min_spend: number
-	default_multiplier?: number | null
-}
-
-export interface UserLevelProfile {
-	user_id: string
-	level: number
-	configured: boolean
-	usage_7d: number
-	window_from: string
-	calculated_at: string
-	rules: Array<{
-		rule_id: string
-		rule_name: string
-		window_days: number
-		enabled: boolean
-		spend: number
-		window_from: string
-		calculated_at: string
-		current_tier_id?: string
-		current_tier_name?: string
-		current_tier_order: number
-		min_spend: number
-		default_multiplier?: number | null
-		tiers?: UserLevelRuleTier[]
-	}>
-	current_tier_ids: string[]
-	user_level_multiplier?: number | null
-}
-
-export async function listLevelRules(): Promise<UserLevelRule[]> {
-	const { data } = await apiClient.get<UserLevelRule[]>('/admin/users/level-rules')
-	return data
-}
-
-export async function getLevelRule(id: string): Promise<UserLevelRule> {
-	const { data } = await apiClient.get<UserLevelRule>(`/admin/users/level-rules/${id}`)
-	return data
-}
-
-export async function createLevelRule(input: { name: string; window_days?: 7 | 14 | 30 }): Promise<UserLevelRule> {
-	const { data } = await apiClient.post<UserLevelRule>('/admin/users/level-rules', input)
-	return data
-}
-
-export async function updateLevelRule(
-	id: string,
-	input: { name: string; window_days: 7 | 14 | 30; enabled?: boolean; tiers?: UserLevelRuleTierInput[] }
-): Promise<UserLevelRule> {
-	const { data } = await apiClient.put<UserLevelRule>(`/admin/users/level-rules/${id}`, input)
-	return data
-}
-
-export async function deleteLevelRule(id: string): Promise<{ deleted: boolean }> {
-	const { data } = await apiClient.delete<{ deleted: boolean }>(`/admin/users/level-rules/${id}`)
-	return data
-}
-
-export async function getUserLevelRules(userId: string): Promise<UserLevelRule[]> {
-	const { data } = await apiClient.get<UserLevelRule[]>(`/admin/users/${userId}/level-rules`)
-	return data
-}
-
-export async function replaceUserLevelRules(userId: string, ruleIds: string[]): Promise<{ user_id: string; rule_ids: string[] }> {
-	const { data } = await apiClient.put<{ user_id: string; rule_ids: string[] }>(
-		`/admin/users/${userId}/level-rules`, { rule_ids: ruleIds }
-	)
-	return data
-}
-
-export async function batchAssignLevelRules(input: {
-	user_ids: string[]
-	rule_ids: string[]
-	operation: 'add' | 'remove' | 'replace'
-}): Promise<{ affected: number }> {
-	const { data } = await apiClient.post<{ affected: number }>(
-		'/admin/users/level-rules/assignments/batch', input
-	)
-	return data
-}
-
-export async function setDefaultLevelRule(id: string): Promise<void> {
-	await apiClient.put(`/admin/users/level-rules/${id}/default`)
-}
-
-export async function getLevelRuleMembers(id: string, page = 1, pageSize = 20, search = ''): Promise<PaginatedResponse<AdminUser>> {
-	const { data } = await apiClient.get<PaginatedResponse<AdminUser>>(`/admin/users/level-rules/${id}/members`, {
-		params: { page, page_size: pageSize, search }
-	})
-	return data
-}
-
-export async function getLevelProfiles(userIds: string[]): Promise<UserLevelProfile[]> {
-	if (userIds.length === 0) return []
-	const { data } = await apiClient.post<UserLevelProfile[]>('/admin/users/level-profiles/batch', { user_ids: userIds })
-	return data
-}
-
 /**
  * List all users with pagination
  * @param page - Page number (default: 1)
@@ -204,7 +78,6 @@ export async function list(
     group_name?: string         // fuzzy filter by allowed group name
     api_key_group_id?: string   // filter users by the group their API keys are bound to
     attributes?: Record<string, string>  // attributeId -> value
-    include_subscriptions?: boolean
     sort_by?: string
     sort_order?: 'asc' | 'desc'
   },
@@ -221,7 +94,6 @@ export async function list(
     search: filters?.search,
     group_name: filters?.group_name,
     api_key_group_id: filters?.api_key_group_id,
-    include_subscriptions: filters?.include_subscriptions,
     sort_by: filters?.sort_by,
     sort_order: filters?.sort_order
   }
@@ -487,7 +359,7 @@ export interface BalanceHistoryResponse extends PaginatedResponse<BalanceHistory
  * @param id - User ID
  * @param page - Page number
  * @param pageSize - Items per page
- * @param type - Optional type filter (balance, affiliate_balance, admin_balance, concurrency, admin_concurrency, subscription)
+ * @param type - Optional type filter (balance, affiliate_balance, admin_balance, concurrency, admin_concurrency)
  * @returns Paginated balance history with total_recharged
  */
 export async function getUserBalanceHistory(
@@ -622,17 +494,6 @@ export async function resetPlatformQuotaWindow(
 export const usersAPI = {
   list,
   listArchived,
-  listLevelRules,
-  getLevelRule,
-  createLevelRule,
-  updateLevelRule,
-  deleteLevelRule,
-  getUserLevelRules,
-  replaceUserLevelRules,
-	setDefaultLevelRule,
-  batchAssignLevelRules,
-  getLevelRuleMembers,
-  getLevelProfiles,
   getById,
   create,
   update,

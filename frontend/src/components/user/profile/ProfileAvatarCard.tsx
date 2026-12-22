@@ -1,4 +1,4 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, buttonVariants } from '@/components/liquid'
 import { computed, ref, watch } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import { userAPI } from '@/api'
@@ -288,7 +288,7 @@ export default ui.view('ProfileAvatarCard', ['user', 'embedded'], [], [], (ctx) 
               {
                 <div className="components-user-profile-profile-avatar-card__panel-3">
                   {
-                    <label className="components-user-profile-profile-avatar-card__label btn btn-secondary btn-sm">
+                    <label className={buttonVariants({ variant: 'outline', size: 'sm', className: 'components-user-profile-profile-avatar-card__label cursor-pointer' })}>
                       {
                         <input
                           {...ui.dom({
@@ -309,7 +309,7 @@ export default ui.view('ProfileAvatarCard', ['user', 'embedded'], [], [], (ctx) 
                         size: 'sm',
                         'data-testid': 'profile-avatar-save',
                         type: 'button',
-                        className: 'btn btn-primary btn-sm',
+                        className: '',
                         disabled: $.avatarSaving || !$.avatarDraft,
                         onClick: $.handleAvatarSave,
                       })}
@@ -324,7 +324,7 @@ export default ui.view('ProfileAvatarCard', ['user', 'embedded'], [], [], (ctx) 
                         size: 'sm',
                         'data-testid': 'profile-avatar-delete',
                         type: 'button',
-                        className: 'btn btn-secondary btn-sm',
+                        className: '',
                         disabled: $.avatarSaving,
                         onClick: $.handleAvatarDelete,
                       })}

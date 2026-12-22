@@ -1,4 +1,4 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidInput, LiquidCheckboxField, LiquidBadge } from '@/components/liquid'
 import { computed, onMounted, ref } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import Toggle from '@/components/common/Toggle'
@@ -215,7 +215,7 @@ export default ui.view('MonitorSettingsPanel', [], [], [], (_ctx) => {
             <LiquidButton
               {...ui.props({
                 type: 'button',
-                className: 'btn btn-primary',
+                className: '',
                 disabled: $.saving || !$.dirty,
                 onClick: $.save,
               })}
@@ -343,7 +343,7 @@ export default ui.view('MonitorSettingsPanel', [], [], [], (_ctx) => {
                         </strong>
                       }
                       {
-                        <input
+                        <LiquidInput
                           {...ui.dom({
                             className: 'input',
                             value: platform.models.join(', '),
@@ -356,12 +356,9 @@ export default ui.view('MonitorSettingsPanel', [], [], [], (_ctx) => {
                         />
                       }
                       {
-                        <span
-                          {...ui.dom({
-                            className: [
-                              'features-channel-monitor-v2-monitor-settings-panel__text-3 badge',
-                              platform.models.length ? 'badge-gray' : 'badge badge-primary',
-                            ],
+                        <LiquidBadge
+                          {...ui.props({
+                            size: 'sm', variant: platform.models.length ? 'secondary' : 'info', className: 'features-channel-monitor-v2-monitor-settings-panel__text-3',
                           })}
                         >
                           {ui.text(
@@ -369,7 +366,7 @@ export default ui.view('MonitorSettingsPanel', [], [], [], (_ctx) => {
                               ? $.t('channelMonitorV2.settings.badgeOther')
                               : $.t('channelMonitorV2.settings.badgeAllModels'),
                           )}
-                        </span>
+                        </LiquidBadge>
                       }
                     </div>
                   ))}
@@ -407,7 +404,7 @@ export default ui.view('MonitorSettingsPanel', [], [], [], (_ctx) => {
                         variant: 'ghost',
                         size: 'sm',
                         type: 'button',
-                        className: 'btn btn-ghost btn-sm',
+                        className: '',
                         onClick: () => {
                           $.draft!.group_ids = []
                         },
@@ -428,8 +425,8 @@ export default ui.view('MonitorSettingsPanel', [], [], [], (_ctx) => {
                           className="features-channel-monitor-v2-monitor-settings-panel__label"
                         >
                           {
-                            <input
-                              {...ui.dom({
+                            <LiquidCheckboxField
+                              {...ui.props({
                                 type: 'checkbox',
                                 className: 'features-channel-monitor-v2-monitor-settings-panel__field',
                                 checked: $.draft!.group_ids.includes(group.id),
@@ -490,8 +487,8 @@ export default ui.view('MonitorSettingsPanel', [], [], [], (_ctx) => {
                           className="features-channel-monitor-v2-monitor-settings-panel__label"
                         >
                           {
-                            <input
-                              {...ui.dom({
+                            <LiquidCheckboxField
+                              {...ui.props({
                                 type: 'checkbox',
                                 className: 'features-channel-monitor-v2-monitor-settings-panel__field',
                                 checked: $.isCategoryIgnored(category),
@@ -555,7 +552,7 @@ export default ui.view('MonitorSettingsPanel', [], [], [], (_ctx) => {
                         </span>
                       }
                       {
-                        <input
+                        <LiquidInput
                           {...ui.dom(
                             { className: 'input', type: 'number', min: '1', max: '10000' },
                             ui.control(
@@ -581,7 +578,7 @@ export default ui.view('MonitorSettingsPanel', [], [], [], (_ctx) => {
                         </span>
                       }
                       {
-                        <input
+                        <LiquidInput
                           {...ui.dom(
                             { className: 'input', type: 'number', min: '0', max: '100', step: '0.1' },
                             ui.control(
@@ -607,7 +604,7 @@ export default ui.view('MonitorSettingsPanel', [], [], [], (_ctx) => {
                         </span>
                       }
                       {
-                        <input
+                        <LiquidInput
                           {...ui.dom(
                             { className: 'input', type: 'number', min: '0', max: '100', step: '0.1' },
                             ui.control(
@@ -633,7 +630,7 @@ export default ui.view('MonitorSettingsPanel', [], [], [], (_ctx) => {
                         </span>
                       }
                       {
-                        <input
+                        <LiquidInput
                           {...ui.dom(
                             { className: 'input', type: 'number', min: '1', step: '100' },
                             ui.control(
@@ -659,7 +656,7 @@ export default ui.view('MonitorSettingsPanel', [], [], [], (_ctx) => {
                         </span>
                       }
                       {
-                        <input
+                        <LiquidInput
                           {...ui.dom(
                             { className: 'input', type: 'number', min: '1', step: '100' },
                             ui.control(
@@ -685,7 +682,7 @@ export default ui.view('MonitorSettingsPanel', [], [], [], (_ctx) => {
                         </span>
                       }
                       {
-                        <input
+                        <LiquidInput
                           {...ui.dom(
                             { className: 'input', type: 'number', min: '1', step: '100' },
                             ui.control(
@@ -711,7 +708,7 @@ export default ui.view('MonitorSettingsPanel', [], [], [], (_ctx) => {
                         </span>
                       }
                       {
-                        <input
+                        <LiquidInput
                           {...ui.dom(
                             { className: 'input', type: 'number', min: '0', max: '100', step: '0.1' },
                             ui.control(
@@ -737,7 +734,7 @@ export default ui.view('MonitorSettingsPanel', [], [], [], (_ctx) => {
                         </span>
                       }
                       {
-                        <input
+                        <LiquidInput
                           {...ui.dom(
                             { className: 'input', type: 'number', min: '0', max: '100', step: '0.1' },
                             ui.control(

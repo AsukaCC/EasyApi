@@ -1,4 +1,4 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidBadge } from '@/components/liquid'
 import { computed } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import Icon from '@/components/icons/Icon'
@@ -14,11 +14,12 @@ import {
 
 import * as ui from '@/ui/view'
 
-export default ui.view('AccountStatusIndicator', ['account'], ['onShowTempUnsched'], [], (ctx) => {
+export default ui.view('AccountStatusIndicator', ['account', 'compact'], ['onShowTempUnsched'], [], (ctx) => {
   const { t } = useI18n()
 
   const props = ctx.inputs<{
     account: Account
+    compact?: boolean
   }>()
 
   const emit = ctx.events<{
@@ -147,24 +148,24 @@ export default ui.view('AccountStatusIndicator', ['account'], ['onShowTempUnsche
     })
   })
 
-  // Computed: status badge class
-  const statusClass = computed(() => {
+  // Computed: status badge variant
+  const statusVariant = computed<'destructive' | 'warning' | 'secondary' | 'success'>(() => {
     if (hasError.value) {
-      return 'badge-danger'
+      return 'destructive'
     }
     if (isTempUnschedulable.value) {
-      return 'badge-warning'
+      return 'warning'
     }
     if (props.account.status !== 'active') {
-      return props.account.status === 'error' ? 'badge-danger' : 'badge-gray'
+      return props.account.status === 'error' ? 'destructive' : 'secondary'
     }
     if (isQuotaExceeded.value) {
-      return 'badge-warning'
+      return 'warning'
     }
     if (!props.account.schedulable) {
-      return 'badge-gray'
+      return 'secondary'
     }
-    return 'badge-success'
+    return 'success'
   })
 
   // Computed: status text
@@ -198,7 +199,7 @@ export default ui.view('AccountStatusIndicator', ['account'], ['onShowTempUnsche
     isRateLimited,
     overloadCountdown,
     isOverloaded,
-    statusClass,
+    statusVariant,
     handleTempUnschedClick,
     statusText,
     tempUnschedRecoveryText,
@@ -211,14 +212,26 @@ export default ui.view('AccountStatusIndicator', ['account'], ['onShowTempUnsche
     formatDateTimeToMinute,
     formatTime,
   })
-  return () => (
+  const compactStatus = () => {
+    const variant = $.isRateLimited ? 'warning' : $.isOverloaded ? 'destructive' : $.statusVariant
+    const label = $.isRateLimited ? t('admin.accounts.status.rateLimited')
+      : $.isOverloaded ? t('admin.accounts.status.overloaded') : $.statusText
+    return (
+      <span className={'account-list__status account-list__status--' + variant}>
+        <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />
+        {label}
+      </span>
+    )
+  }
+
+  return () => props.compact && !$.isTempUnschedulable && !$.activeModelStatuses.length ? compactStatus() : (
     <div className="components-account-account-status-indicator__panel">
       {$.isRateLimited ? (
         <div className="components-account-account-status-indicator__panel-2">
           {
-            <span className="components-account-account-status-indicator__text badge badge-warning">
+            <LiquidBadge size="sm" variant="warning" className="components-account-account-status-indicator__text">
               {ui.text($.t('admin.accounts.status.rateLimited'))}
-            </span>
+            </LiquidBadge>
           }
           {
             <span className="components-account-account-status-indicator__text-2">
@@ -229,9 +242,9 @@ export default ui.view('AccountStatusIndicator', ['account'], ['onShowTempUnsche
       ) : $.isOverloaded ? (
         <div className="components-account-account-status-indicator__panel-2">
           {
-            <span className="components-account-account-status-indicator__text badge badge-danger">
+            <LiquidBadge size="sm" variant="destructive" className="components-account-account-status-indicator__text">
               {ui.text($.t('admin.accounts.status.overloaded'))}
-            </span>
+            </LiquidBadge>
           }
           {
             <span className="components-account-account-status-indicator__text-2">
@@ -242,21 +255,20 @@ export default ui.view('AccountStatusIndicator', ['account'], ['onShowTempUnsche
       ) : $.isTempUnschedulable ? (
         <div className="components-account-account-status-indicator__panel-2">
           {
-            <LiquidButton
-              {...ui.props({
-                variant: 'ghost',
-                type: 'button',
-                className: [
-                  'components-account-account-status-indicator__text badge',
-                  $.statusClass,
-                  'components-account-account-status-indicator__action',
-                ],
-                title: $.t('admin.accounts.status.viewTempUnschedDetails'),
-                onClick: $.handleTempUnschedClick,
-              })}
+            <LiquidBadge
+              size="sm"
+              variant={$.statusVariant}
+              className="components-account-account-status-indicator__text components-account-account-status-indicator__action cursor-pointer"
+              render={
+                <button
+                  type="button"
+                  title={$.t('admin.accounts.status.viewTempUnschedDetails')}
+                  onClick={$.handleTempUnschedClick}
+                />
+              }
             >
               {ui.text($.statusText)}
-            </LiquidButton>
+            </LiquidBadge>
           }
           {
             <span className="components-account-account-status-indicator__text-3">
@@ -265,13 +277,13 @@ export default ui.view('AccountStatusIndicator', ['account'], ['onShowTempUnsche
           }
         </div>
       ) : (
-        <span
-          {...ui.dom({
-            className: ['components-account-account-status-indicator__text badge', $.statusClass],
-          })}
+        <LiquidBadge
+          size="sm"
+          variant={$.statusVariant}
+          className="components-account-account-status-indicator__text"
         >
           {ui.text($.statusText)}
-        </span>
+        </LiquidBadge>
       )}
       {$.hasError && ctx.props.account.error_message ? (
         <div className="components-account-account-status-indicator__panel-3">

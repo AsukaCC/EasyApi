@@ -1,4 +1,5 @@
 import { LiquidButton } from '@/components/liquid'
+import Icon from '@/components/icons/Icon'
 import OpenAIReferralCell from './OpenAIReferralCell'
 import { formatDateWithOptions } from '@/utils/datetime'
 import { ref, computed, watch } from '@/ui/state'
@@ -211,11 +212,14 @@ export default ui.view('OpenAIQuotaResetCell', ['account'], ['onAccountUpdated']
       } else {
         resetWarning.value = t('admin.accounts.openaiQuotaReset.refreshCachePersistFailed')
       }
+      const extra = { ...props.account.extra }
+      if (result.cache_persisted) extra.codex_reset_credit_snapshot = result.rate_limit_reset_credits ?? undefined
       if (result.credits !== undefined) {
-        handleCreditsUpdated({ credits: result.credits, fetched_at: result.fetched_at })
+        extra.codex_credits_snapshot = { credits: result.credits, fetched_at: result.fetched_at }
         if (result.credits_cache_persisted === false)
           resetWarning.value = t('upstreamUpdate.creditsCacheFailed')
       }
+      emit('account-updated', { ...props.account, extra })
     } catch (e) {
       error.value = extractErrorMessage(e)
     } finally {
@@ -327,100 +331,19 @@ export default ui.view('OpenAIQuotaResetCell', ['account'], ['onAccountUpdated']
   })
   return () =>
     $.visible ? (
-      <div className="components-account-open-aiquota-reset-cell__panel">
-        {
-          <OpenAIReferralCell
-            {...ui.props({ account: ctx.props.account, onCreditsUpdated: $.handleCreditsUpdated })}
-          />
-        }
-        {
-          <div className="components-account-open-aiquota-reset-cell__panel-2">
-            {ctx.slot('pre-actions', {})}
-            {
-              <LiquidButton
-                {...ui.props({
-                  variant: 'ghost',
-                  type: 'button',
-                  className: 'components-account-open-aiquota-reset-cell__action',
-                  disabled: $.loading || $.resetting,
-                  title: $.countButtonTitle,
-                  onClick: () => {
-                    $.handleQuery()
-                  },
-                })}
-              >
-                {
-                  <svg
-                    {...ui.dom({
-                      className: [
-                        'components-account-open-aiquota-reset-cell__icon',
-                        {
-                          'components-account-open-aiquota-reset-cell__icon-2': $.loading,
-                        },
-                      ],
-                      fill: 'none',
-                      stroke: 'currentColor',
-                      viewBox: '0 0 24 24',
-                    })}
-                  >
-                    {
-                      <path
-                        {...ui.dom({
-                          strokeLinecap: 'round',
-                          strokeLinejoin: 'round',
-                          strokeWidth: '2',
-                          d: 'M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15',
-                        })}
-                      />
-                    }
-                  </svg>
-                }{' '}
-                {ui.text($.t('admin.accounts.openaiQuotaReset.count'))}
-                {$.data ? <span>{ui.text($.availableResetCount)}</span> : null}
-              </LiquidButton>
-            }
-            {
-              <LiquidButton
-                {...ui.props({
-                  variant: 'ghost',
-                  type: 'button',
-                  className: 'components-account-open-aiquota-reset-cell__action-2',
-                  disabled: $.resetting || $.loading || !$.canReset,
-                  title: $.resetButtonTitle,
-                  onClick: $.openResetConfirm,
-                })}
-              >
-                {
-                  <svg
-                    {...ui.dom({
-                      className: [
-                        'components-account-open-aiquota-reset-cell__icon',
-                        {
-                          'components-account-open-aiquota-reset-cell__icon-2': $.resetting,
-                        },
-                      ],
-                      fill: 'none',
-                      stroke: 'currentColor',
-                      viewBox: '0 0 24 24',
-                    })}
-                  >
-                    {
-                      <path
-                        {...ui.dom({
-                          strokeLinecap: 'round',
-                          strokeLinejoin: 'round',
-                          strokeWidth: '2',
-                          d: 'M20 12a8 8 0 11-2.343-5.657L20 8m0 0V4m0 4h-4',
-                        })}
-                      />
-                    }
-                  </svg>
-                }{' '}
-                {ui.text($.t('admin.accounts.openaiQuotaReset.reset'))}
-              </LiquidButton>
-            }
-          </div>
-        }
+      <div className="grid gap-0.5 border-y border-border py-1 text-xs">
+        {ctx.slot('pre-actions', {})}
+        <LiquidButton type="button" variant="ghost" className="w-full justify-start"
+          disabled={$.loading || $.resetting} title={$.countButtonTitle} onClick={() => $.handleQuery()}>
+          <Icon name="refresh" size="sm" className={$.loading ? 'animate-spin' : ''} />
+          {$.t('admin.accounts.openaiQuotaReset.count')}
+          {$.data && <span className="ml-auto tabular-nums">{$.availableResetCount}</span>}
+        </LiquidButton>
+        <LiquidButton type="button" variant="ghost" className="w-full justify-start text-amber-600"
+          disabled={$.resetting || $.loading || !$.canReset} title={$.resetButtonTitle} onClick={$.openResetConfirm}>
+          <Icon name="refresh" size="sm" className={$.resetting ? 'animate-spin' : ''} />
+          {$.t('admin.accounts.openaiQuotaReset.reset')}
+        </LiquidButton>
         {$.primaryResetCreditExpiry ? (
           <div className="components-account-open-aiquota-reset-cell__panel">
             {
@@ -503,6 +426,7 @@ export default ui.view('OpenAIQuotaResetCell', ['account'], ['onAccountUpdated']
         ) : $.resetMessage ? (
           <div className="components-account-open-aiquota-reset-cell__panel-7">{ui.text($.resetMessage)}</div>
         ) : null}
+        <OpenAIReferralCell account={ctx.props.account} onCreditsUpdated={$.handleCreditsUpdated} />
         {
           <ConfirmDialog
             {...ui.props({

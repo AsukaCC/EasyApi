@@ -234,8 +234,6 @@ pub(crate) enum ScopedPermission {
     PaymentCancel,
     PaymentFulfill,
     PaymentRefund,
-    PaymentPlansRead,
-    PaymentPlansWrite,
     SubscriptionAssign,
     SubscriptionExtend,
     SubscriptionReset,
@@ -307,7 +305,13 @@ impl ScopedPermission {
                 Ok(Self::AccountLoginRead)
             }
             (&Method::GET, "/api/v1/admin/accounts/{id}") => Ok(Self::AccountDetail),
-            (&Method::DELETE, "/api/v1/admin/accounts/{id}") => Ok(Self::AccountDelete),
+            (&Method::DELETE, "/api/v1/admin/accounts/{id}")
+            | (&Method::POST, "/api/v1/admin/accounts/{id}/archive") => Ok(Self::AccountDelete),
+            (&Method::GET | &Method::PUT | &Method::POST, "/api/v1/admin/accounts/monitor")
+            | (&Method::POST, "/api/v1/admin/accounts/batch-logout")
+            | (&Method::GET, "/api/v1/admin/accounts/archive")
+            | (&Method::POST, "/api/v1/admin/accounts/archive/{id}/restore")
+            | (&Method::DELETE, "/api/v1/admin/accounts/archive/{id}") => Ok(Self::FullAccess),
             (&Method::POST, "/api/v1/admin/accounts/{id}/refresh") => Ok(Self::AccountRefresh),
             (&Method::POST, "/api/v1/admin/accounts/{id}/clear-error") => Ok(Self::AccountRecover),
             (&Method::PUT, "/api/v1/admin/accounts/{id}") => Ok(Self::AccountEdit),
@@ -319,25 +323,6 @@ impl ScopedPermission {
             | (&Method::PUT, "/api/v1/admin/accounts/{id}/upstream-billing-probe") => {
                 Ok(Self::FullAccess)
             }
-            (
-                &Method::GET,
-                crate::accounts::protection::STRATEGIES | crate::accounts::protection::SET,
-            ) => Ok(Self::FullAccess),
-            (
-                &Method::PUT,
-                crate::accounts::protection::SET | crate::accounts::protection::INTEGRITY,
-            )
-            | (
-                &Method::POST,
-                crate::accounts::protection::APPLY
-                | crate::accounts::protection::REVERT
-                | crate::accounts::protection::BATCH,
-            ) => Ok(Self::FullAccess),
-            (&Method::GET | &Method::POST, crate::accounts::tls_profiles::COLLECTION)
-            | (
-                &Method::GET | &Method::PUT | &Method::DELETE,
-                crate::accounts::tls_profiles::ITEM,
-            ) => Ok(Self::FullAccess),
             (
                 &Method::GET,
                 "/api/v1/admin/proxies/data"
@@ -366,8 +351,8 @@ impl ScopedPermission {
                 "/api/v1/admin/proxies/data"
                 | "/api/v1/admin/accounts/data"
                 | "/api/v1/admin/accounts/batch"
-                | "/api/v1/admin/accounts/{id}/duplicate"
                 | "/api/v1/admin/accounts/batch-delete"
+                | "/api/v1/admin/accounts/batch-archive"
                 | "/api/v1/admin/accounts/{id}/test"
                 | "/api/v1/admin/accounts/batch-clear-error"
                 | "/api/v1/admin/accounts/data/preflight"
@@ -402,52 +387,27 @@ impl ScopedPermission {
             ) => Ok(Self::DashboardRead),
             (
                 &Method::GET,
-                "/api/v1/admin/prompt-audit/runtime"
-                | "/api/v1/admin/prompt-audit/events"
-                | "/api/v1/admin/prompt-audit/events/{id}"
-                | "/api/v1/admin/risk-control/logs"
+                "/api/v1/admin/risk-control/logs"
                 | "/api/v1/admin/risk-control/status",
             )
             | (
                 &Method::DELETE,
-                "/api/v1/admin/prompt-audit/events/{id}"
-                | "/api/v1/admin/risk-control/hashes"
+                "/api/v1/admin/risk-control/hashes"
                 | "/api/v1/admin/risk-control/hashes/all",
             )
             | (
                 &Method::POST,
                 "/api/v1/admin/risk-control/users/{user_id}/unban"
                 | "/api/v1/admin/risk-control/api-keys/test"
-                | "/api/v1/admin/prompt-audit/events/delete-preview"
-                | "/api/v1/admin/prompt-audit/events/delete-by-filter"
-                | "/api/v1/admin/prompt-audit/events/batch-delete"
-                | "/api/v1/admin/prompt-audit/endpoints/probe"
                 | "/api/v1/admin/settings/web-search-emulation/test"
                 | "/api/v1/admin/settings/web-search-emulation/reset-usage",
             ) => Ok(Self::FullAccess),
             (
-                &Method::GET,
-                "/api/v1/admin/channel-monitor-v2/dimensions"
-                | "/api/v1/admin/channel-monitor-v2/users"
-                | "/api/v1/admin/channel-monitor-v2/snapshot"
-                | "/api/v1/admin/channel-monitor-v2/models"
-                | "/api/v1/admin/channel-monitor-v2/matrix"
-                | "/api/v1/admin/channel-monitor-v2/errors",
-            )
-            | (
                 &Method::GET | &Method::PUT,
                 "/api/v1/admin/risk-control/config"
-                | "/api/v1/admin/prompt-audit/config"
                 | "/api/v1/admin/settings/web-search-emulation",
             )
-            | (&Method::GET | &Method::PUT, "/api/v1/admin/channel-monitor-v2/config")
-            | (
-                &Method::GET,
-                "/api/v1/admin/channels/pricing/sync-models"
-                | "/api/v1/admin/channels/model-pricing",
-            )
-            | (&Method::GET | &Method::POST, "/api/v1/admin/channels")
-            | (&Method::GET | &Method::PUT | &Method::DELETE, "/api/v1/admin/channels/{id}") => {
+            | (&Method::GET, "/api/v1/admin/channels/model-pricing") => {
                 Ok(Self::FullAccess)
             }
             (
@@ -590,47 +550,12 @@ impl ScopedPermission {
                 | "/api/v1/admin/redeem-codes/{id}/expire",
             )
             | (
-                &Method::GET,
-                "/api/v1/admin/accounts/{id}/scheduled-test-plans"
-                | "/api/v1/admin/scheduled-test-plans/{id}/results",
-            )
-            | (
                 &Method::POST,
-                "/api/v1/admin/scheduled-test-plans"
-                | "/api/v1/admin/accounts/{id}/model-fingerprint"
+                "/api/v1/admin/accounts/{id}/model-fingerprint"
                 | "/api/v1/admin/accounts/{id}/model-fingerprint/{job_id}/cancel",
             )
-            | (&Method::PUT | &Method::DELETE, "/api/v1/admin/scheduled-test-plans/{id}")
             | (&Method::GET | &Method::PUT, "/api/v1/admin/payment/config")
             | (&Method::DELETE, "/api/v1/admin/payment/orders/{id}") => Ok(Self::FullAccess),
-            (&Method::GET, "/api/v1/admin/payment/plans") => Ok(Self::PaymentPlansRead),
-            (&Method::POST, "/api/v1/admin/payment/plans")
-            | (&Method::PUT | &Method::DELETE, "/api/v1/admin/payment/plans/{id}") => {
-                Ok(Self::PaymentPlansWrite)
-            }
-            (
-                &Method::POST,
-                "/api/v1/admin/subscriptions/assign" | "/api/v1/admin/subscriptions/bulk-assign",
-            ) => Ok(Self::SubscriptionAssign),
-            (&Method::POST, "/api/v1/admin/subscriptions/{id}/extend") => {
-                Ok(Self::SubscriptionExtend)
-            }
-            (&Method::POST, "/api/v1/admin/subscriptions/{id}/reset-quota") => {
-                Ok(Self::SubscriptionReset)
-            }
-            (&Method::POST, "/api/v1/admin/subscriptions/{id}/restore") => {
-                Ok(Self::SubscriptionRestore)
-            }
-            (&Method::POST, "/api/v1/admin/subscriptions/{id}/revoke")
-            | (&Method::DELETE, "/api/v1/admin/subscriptions/{id}") => Ok(Self::SubscriptionRevoke),
-            (
-                &Method::GET,
-                "/api/v1/admin/subscriptions"
-                | "/api/v1/admin/subscriptions/{id}"
-                | "/api/v1/admin/subscriptions/{id}/progress"
-                | "/api/v1/admin/groups/{id}/subscriptions"
-                | "/api/v1/admin/users/{id}/subscriptions",
-            ) => Ok(Self::SubscriptionRead),
             (
                 &Method::GET,
                 "/api/v1/admin/usage"
@@ -644,19 +569,6 @@ impl ScopedPermission {
                 | "/api/v1/admin/users/{id}/rpm-status"
                 | "/api/v1/admin/users/{id}/attributes",
             ) => Ok(Self::UsersRead),
-            (&Method::GET | &Method::POST, "/api/v1/admin/users/level-rules")
-            | (
-                &Method::GET | &Method::PUT | &Method::DELETE,
-                "/api/v1/admin/users/level-rules/{id}",
-            )
-            | (&Method::GET | &Method::PUT, "/api/v1/admin/users/{id}/level-rules")
-            | (&Method::GET, "/api/v1/admin/users/level-rules/{id}/members")
-            | (&Method::PUT, "/api/v1/admin/users/level-rules/{id}/default")
-            | (
-                &Method::POST,
-                "/api/v1/admin/users/level-profiles/batch"
-                | "/api/v1/admin/users/level-rules/assignments/batch",
-            ) => Ok(Self::FullAccess),
             (&Method::GET, "/api/v1/admin/users/{id}/balance-history") => Ok(Self::BalanceRead),
             (&Method::POST, "/api/v1/admin/users/{id}/balance") => Ok(Self::BalanceWrite),
             (&Method::GET, "/api/v1/admin/users/{id}/platform-quotas") => Ok(Self::UserQuotasRead),
@@ -771,14 +683,6 @@ impl ScopedPermission {
                 Self::PaymentCancel => "payment.cancel",
                 Self::PaymentFulfill => "payment.fulfill",
                 Self::PaymentRefund => "payment.refund",
-                Self::PaymentPlansRead => "payment.plans.read",
-                Self::PaymentPlansWrite => "payment.plans.write",
-                Self::SubscriptionAssign => "subscriptions.assign",
-                Self::SubscriptionExtend => "subscriptions.extend",
-                Self::SubscriptionReset => "subscriptions.reset",
-                Self::SubscriptionRestore => "subscriptions.restore",
-                Self::SubscriptionRevoke => "subscriptions.revoke",
-                Self::SubscriptionRead => "subscriptions.read",
                 Self::SystemRead => "system.read",
                 Self::DashboardRead => "dashboard.read",
                 Self::OpsRead => "ops.read",
@@ -786,6 +690,12 @@ impl ScopedPermission {
                 Self::OpsErrorsResolve => "ops.errors.resolve",
                 Self::OpsAlertsRead => "ops.alerts.read",
                 Self::OpsAlertsWrite => "ops.alerts.write",
+                Self::SubscriptionAssign => "subscriptions.assign",
+                Self::SubscriptionExtend => "subscriptions.extend",
+                Self::SubscriptionReset => "subscriptions.reset",
+                Self::SubscriptionRestore => "subscriptions.restore",
+                Self::SubscriptionRevoke => "subscriptions.revoke",
+                Self::SubscriptionRead => "subscriptions.read",
                 Self::UsageRead => "usage.read",
                 Self::OpenAITokensRefresh => "openai.tokens.refresh",
                 Self::CodexSessionImport => {

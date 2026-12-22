@@ -1,15 +1,12 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidInput } from '@/components/liquid'
 import { computed, ref, watch } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import { adminAPI } from '@/api/admin'
 import { extractApiErrorMessage } from '@/utils/apiError'
 import type { BatchUpdateUserLimitsRequest } from '@/api/admin/users'
-import type { UserLevelRule } from '@/api/admin/users'
 import { useAppStore } from '@/stores/app'
 import BaseDialog from '@/components/common/BaseDialog'
-import Select from '@/components/common/Select'
 import Toggle from '@/components/common/Toggle'
-import './BulkEditUserModal.css'
 
 import * as ui from '@/ui/view'
 
@@ -37,20 +34,6 @@ export default ui.view(
     const rpmLimitValue = ref<string | number>('')
     const submitting = ref(false)
     const MAX_BATCH_USER_IDS = 500
-    const enableLevelRules = ref(false)
-    const levelRuleOperation = ref<'add' | 'remove' | 'replace'>('replace')
-    const selectedLevelRuleIDs = ref<string[]>([])
-    const levelRules = ref<UserLevelRule[]>([])
-    const levelRulesLoading = ref(false)
-    const levelRuleOperationOptions = computed(() => [
-      { value: 'remove', label: t('admin.users.levels.removeOperation') },
-      { value: 'replace', label: t('admin.users.levels.replaceOperation') },
-    ])
-
-    function toggleLevelRule(ruleID: string, checked: boolean) {
-      if (checked) selectedLevelRuleIDs.value = [ruleID]
-    }
-
     const parseLimit = (value: string | number): number | null | undefined => {
       const trimmed = String(value).trim()
       if (!trimmed) return undefined
@@ -69,11 +52,7 @@ export default ui.view(
     const hasUpdate = computed(
       () =>
         (parsedConcurrency.value !== undefined && parsedConcurrency.value !== null) ||
-        (parsedRPMLimit.value !== undefined && parsedRPMLimit.value !== null) ||
-        enableLevelRules.value,
-    )
-    const levelRulesSelectionValid = computed(
-      () => !enableLevelRules.value || (!levelRulesLoading.value && selectedLevelRuleIDs.value.length === 1),
+        (parsedRPMLimit.value !== undefined && parsedRPMLimit.value !== null),
     )
     const selectionTooLarge = computed(() => props.selectedIds.length > MAX_BATCH_USER_IDS)
     const canSubmit = computed(
@@ -81,7 +60,6 @@ export default ui.view(
         props.selectedIds.length > 0 &&
         !selectionTooLarge.value &&
         hasUpdate.value &&
-        levelRulesSelectionValid.value &&
         !hasInvalidValue.value &&
         !submitting.value,
     )
@@ -91,21 +69,7 @@ export default ui.view(
       enableRPMLimit.value = false
       concurrencyValue.value = ''
       rpmLimitValue.value = ''
-      enableLevelRules.value = false
-      levelRuleOperation.value = 'replace'
-      selectedLevelRuleIDs.value = []
       submitting.value = false
-    }
-
-    async function loadLevelRules() {
-      levelRulesLoading.value = true
-      try {
-        levelRules.value = await adminAPI.users.listLevelRules()
-      } catch {
-        levelRules.value = []
-      } finally {
-        levelRulesLoading.value = false
-      }
     }
 
     watch(
@@ -113,7 +77,6 @@ export default ui.view(
       (show) => {
         if (show) {
           reset()
-          void loadLevelRules()
         }
       },
     )
@@ -138,9 +101,6 @@ export default ui.view(
             : t('admin.users.bulkLimits.rpmValue', { value: parsedRPMLimit.value }),
         )
       }
-      if (enableLevelRules.value) {
-        fields.push(t(`admin.users.levels.${levelRuleOperation.value}Operation`))
-      }
 
       const confirmed = window.confirm(
         t('admin.users.bulkLimits.confirm', {
@@ -152,19 +112,7 @@ export default ui.view(
 
       submitting.value = true
       try {
-        let affected = 0
-        if (parsedConcurrency.value !== undefined || parsedRPMLimit.value !== undefined) {
-          const result = await adminAPI.users.batchUpdateLimits(request)
-          affected = result.affected
-        }
-        if (enableLevelRules.value) {
-          const ruleResult = await adminAPI.users.batchAssignLevelRules({
-            user_ids: [...props.selectedIds],
-            rule_ids: [...selectedLevelRuleIDs.value],
-            operation: levelRuleOperation.value,
-          })
-          affected = Math.max(affected, ruleResult.affected)
-        }
+        const { affected } = await adminAPI.users.batchUpdateLimits(request)
         appStore.showSuccess(t('admin.users.bulkLimits.success', { count: affected }))
         emit('success', affected)
         emit('close')
@@ -186,13 +134,6 @@ export default ui.view(
       enableRPMLimit,
       rpmLimitValue,
       parsedRPMLimit,
-      enableLevelRules,
-      levelRuleOperationOptions,
-      levelRuleOperation,
-      levelRulesLoading,
-      levelRules,
-      selectedLevelRuleIDs,
-      toggleLevelRule,
       hasInvalidValue,
       MAX_BATCH_USER_IDS,
       selectionTooLarge,
@@ -216,7 +157,7 @@ export default ui.view(
                       'data-s-52f53f666': '',
                       variant: 'outline',
                       type: 'button',
-                      className: 'btn btn-secondary',
+                      className: '',
                       onClick: () => {
                         $.emit('close')
                       },
@@ -226,12 +167,12 @@ export default ui.view(
                   </LiquidButton>
                 }
                 {
-                  <button
-                    {...ui.dom({
+                  <LiquidButton
+                    {...ui.props({
                       'data-s-52f53f666': '',
                       type: 'submit',
                       form: 'bulk-edit-user-limits-form',
-                      className: 'btn btn-primary',
+                      className: '',
                       disabled: !$.canSubmit,
                       'data-test': 'submit',
                     })}
@@ -241,7 +182,7 @@ export default ui.view(
                         ? $.t('admin.users.bulkLimits.applying')
                         : $.t('admin.users.bulkLimits.apply'),
                     )}
-                  </button>
+                  </LiquidButton>
                 }
               </div>
             ),
@@ -300,7 +241,7 @@ export default ui.view(
                       </div>
                     }
                     {$.enableConcurrency ? (
-                      <input
+                      <LiquidInput
                         {...ui.dom(
                           {
                             'data-s-52f53f666': '',
@@ -360,7 +301,7 @@ export default ui.view(
                     {$.enableRPMLimit ? (
                       <div data-s-52f53f666="">
                         {
-                          <input
+                          <LiquidInput
                             {...ui.dom(
                               {
                                 'data-s-52f53f666': '',
@@ -394,110 +335,6 @@ export default ui.view(
                   </div>
                 }
               </div>
-            }
-            {
-              <section data-s-52f53f666="" className="bulk-edit-user-modal__level-rules">
-                {
-                  <div data-s-52f53f666="" className="components-admin-user-bulk-edit-user-modal__panel-3">
-                    {
-                      <label
-                        data-s-52f53f666=""
-                        id="bulk-level-rules-label"
-                        className="components-admin-user-bulk-edit-user-modal__label input-label"
-                      >
-                        {ui.text($.t('admin.users.levels.assignedRules'))}
-                      </label>
-                    }
-                    {
-                      <Toggle
-                        {...ui.props({
-                          'data-s-52f53f666': '',
-                          'aria-label': $.t('admin.users.levels.enableBulk'),
-                          'data-test': 'enable-level-rules',
-                          modelValue: $.enableLevelRules,
-                          onUpdateModelValue: ($next: any) => {
-                            $.enableLevelRules = $next
-                          },
-                        })}
-                      />
-                    }
-                  </div>
-                }
-                {$.enableLevelRules ? (
-                  <div data-s-52f53f666="" className="bulk-edit-user-modal__level-fields">
-                    {
-                      <Select
-                        {...ui.props({
-                          'data-s-52f53f666': '',
-                          options: $.levelRuleOperationOptions,
-                          'aria-label': $.t('admin.users.levels.enableBulk'),
-                          'data-test': 'level-rule-operation',
-                          modelValue: $.levelRuleOperation,
-                          onUpdateModelValue: ($next: any) => {
-                            $.levelRuleOperation = $next
-                          },
-                        })}
-                      />
-                    }
-                    {
-                      <div
-                        {...ui.dom({
-                          'data-s-52f53f666': '',
-                          className: 'bulk-edit-user-modal__rule-list',
-                          role: 'group',
-                          'aria-labelledby': 'bulk-level-rules-label',
-                          'aria-busy': $.levelRulesLoading,
-                        })}
-                      >
-                        {$.levelRulesLoading ? (
-                          <p data-s-52f53f666="" className="bulk-edit-user-modal__rule-empty">
-                            {ui.text($.t('common.loading'))}
-                          </p>
-                        ) : $.levelRules.length === 0 ? (
-                          <p data-s-52f53f666="" className="bulk-edit-user-modal__rule-empty">
-                            {ui.text($.t('admin.users.levels.empty'))}
-                          </p>
-                        ) : null}
-                        {ui.list($.levelRules, (rule) => (
-                          <label key={rule.id} data-s-52f53f666="" className="bulk-edit-user-modal__rule">
-                            {
-                              <input
-                                {...ui.dom({
-                                  'data-s-52f53f666': '',
-                                  type: 'radio',
-                                  name: 'bulk-user-level-rule',
-                                  value: rule.id,
-                                  checked: $.selectedLevelRuleIDs.includes(rule.id),
-                                  disabled: $.levelRulesLoading || !rule.enabled,
-                                  onNativeChange: ($event: any) => {
-                                    $.toggleLevelRule(rule.id, ($event.target as HTMLInputElement).checked)
-                                  },
-                                })}
-                              />
-                            }
-                            {
-                              <span data-s-52f53f666="" className="bulk-edit-user-modal__rule-name">
-                                {ui.text(rule.name)}
-                              </span>
-                            }
-                            {
-                              <span data-s-52f53f666="" className="bulk-edit-user-modal__rule-window">
-                                {ui.text(rule.window_days)}
-                                {'d'}
-                              </span>
-                            }
-                          </label>
-                        ))}
-                      </div>
-                    }
-                    {
-                      <p data-s-52f53f666="" className="input-hint">
-                        {ui.text($.t('admin.users.levels.assignmentHint'))}
-                      </p>
-                    }
-                  </div>
-                ) : null}
-              </section>
             }
             {$.hasInvalidValue ? (
               <p data-s-52f53f666="" className="components-admin-user-bulk-edit-user-modal__description-2">

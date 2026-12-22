@@ -1,4 +1,4 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidCheckboxField } from '@/components/liquid'
 import { computed, onUnmounted, ref, watch } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import { useAppStore } from '@/stores/app'
@@ -129,7 +129,7 @@ export default ui.view(
                   <LiquidButton
                     {...ui.props({
                       variant: 'outline',
-                      className: 'btn btn-secondary',
+                      className: '',
                       onClick: () => {
                         ctx.emit('close')
                       },
@@ -141,7 +141,7 @@ export default ui.view(
                 {
                   <LiquidButton
                     {...ui.props({
-                      className: 'btn btn-primary',
+                      className: '',
                       disabled: $.submitting || $.selectedIds.length === 0,
                       onClick: $.handleApply,
                     })}
@@ -226,8 +226,8 @@ export default ui.view(
                     })}
                   >
                     {
-                      <input
-                        {...ui.dom({
+                      <LiquidCheckboxField
+                        {...ui.props({
                           type: 'checkbox',
                           checked: $.selectedSet.has(m.id),
                           className: 'components-admin-monitor-monitor-template-apply-picker-dialog__field',

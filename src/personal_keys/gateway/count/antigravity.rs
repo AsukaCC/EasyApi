@@ -261,8 +261,6 @@ impl AccountSelection<'_> {
             let platform = fallback
                 .as_ref()
                 .map_or(billing_platform, |f| f.platform.as_str());
-            let group_config = fallback.as_ref().map_or(billing_config, |f| &f.config);
-            let scheduling_admin = fallback.as_ref().map(|f| f.admin.as_str()).or(admin);
             if paid && self.target.is_some() && platform != "antigravity" {
                 continue;
             }
@@ -282,17 +280,6 @@ impl AccountSelection<'_> {
             let price = candidate
                 .as_ref()
                 .map(|c| UserPrice::ranked(&auth.row.user_id, &c.id, &c.plan));
-            let gate = match (scheduling_id, platform, scheduling_admin) {
-                (Some(group), p @ ("anthropic" | "openai" | "grok"), Some(admin)) => match &price {
-                    Some(price) => price.ranked_gate(&g.store, group, p, admin)?,
-                    None => {
-                        pricing
-                            .account_gate(&g.store, &mut auth.tx, &auth.row, group, p, admin)
-                            .await?
-                    }
-                },
-                _ => None,
-            };
             let groups = match (&fallback, &candidate) {
                 (Some(f), _) => gemini::Groups::ConfiguredFallback(&f.id),
                 (None, Some(c)) => gemini::Groups::Bound(std::slice::from_ref(&c.id)),
@@ -304,13 +291,7 @@ impl AccountSelection<'_> {
                 &mut auth.tx,
                 gemini::Selection {
                     platform: "antigravity",
-                    messages: self.messages.map(|m| gemini::MessagesAccounts {
-                        oauth_only: group_config["require_oauth_only"] == true
-                            || billing_config["require_oauth_only"] == true,
-                        require_privacy: group_config["require_privacy_set"] == true
-                            || billing_config["require_privacy_set"] == true,
-                        ..m
-                    }),
+                    messages: self.messages,
                     user: &auth.row.user_id,
                     groups,
                     model: selection_model,
@@ -318,7 +299,7 @@ impl AccountSelection<'_> {
                     exact_alias: None,
                     generation_level: None,
                     channel: policy,
-                    gate: gate.as_ref(),
+                    gate: None,
                     excluded: &excluded,
                     preferred: retry.as_ref().map(|r| r.previous_account),
                     held: self.held,
@@ -341,7 +322,7 @@ impl AccountSelection<'_> {
                         account,
                         wire_model: wire_model.to_owned(),
                         channel_model,
-                        profit_gate: gate,
+                        profit_gate: None,
                         ranked_price: price,
                     });
                 }

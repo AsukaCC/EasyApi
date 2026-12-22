@@ -97,7 +97,7 @@ async fn finish(
         return failure("missing_browser_session", "missing browser session cookie");
     }
     let intent = cookie(h, "dingtalk_oauth_intent").unwrap_or_default();
-    let profile = match provider::fetch(cfg, &store.19, code).await {
+    let profile = match provider::fetch(cfg, &store.18, code).await {
         Ok(profile) => profile,
         Err(e) => return failure(e.code, &e.message),
     };

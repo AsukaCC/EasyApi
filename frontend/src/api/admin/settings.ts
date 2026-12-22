@@ -8,15 +8,9 @@ import { createSettingsMemoryCache } from "../settingsMemoryCache";
 import type {
   CustomEndpoint,
   CustomMenuItem,
-  LoginAgreementDocument,
   NotifyEmailEntry,
 } from "@/types";
 import type { RechargeBonusTier } from "@/types/payment";
-
-export interface DefaultSubscriptionSetting {
-  group_id: string;
-  validity_days: number;
-}
 
 // ── 平台限额类型 ──────────────────────────────────────────────────
 export type PlatformType = "openai"
@@ -93,7 +87,6 @@ export interface AuthSourceDefaultsValue {
   balance: number;
 	bonus_validity_days: number;
   concurrency: number;
-  subscriptions: DefaultSubscriptionSetting[];
   grant_on_signup: boolean;
   grant_on_first_bind: boolean;
   // ★ 新增：平台限额覆盖（key = PlatformType）
@@ -215,29 +208,12 @@ const WECHAT_CONNECT_MODE_ALIASES: Record<string, WeChatConnectMode> = {
   native_app: "mobile",
 };
 
-export function normalizeDefaultSubscriptionSettings(
-  subscriptions: DefaultSubscriptionSetting[] | null | undefined,
-): DefaultSubscriptionSetting[] {
-  if (!Array.isArray(subscriptions)) return [];
-
-  return subscriptions
-    .filter((item) => Boolean(item.group_id) && item.validity_days > 0)
-    .map((item) => ({
-      group_id: item.group_id,
-      validity_days: Math.min(
-        36500,
-        Math.max(1, Math.floor(item.validity_days)),
-      ),
-    }));
-}
-
 export function buildAuthSourceDefaultsState(
   settings: Partial<SystemSettings>,
 ): AuthSourceDefaultsState {
   const raw = settings as Record<string, unknown>;
 
   return AUTH_SOURCE_TYPES.reduce((acc, source) => {
-    const subscriptions = raw[`auth_source_default_${source}_subscriptions`];
     acc[source] = {
       balance: Number(
         raw[`auth_source_default_${source}_balance`] ??
@@ -250,11 +226,6 @@ export function buildAuthSourceDefaultsState(
           raw[`auth_source_default_${source}_concurrency`] ??
             AUTH_SOURCE_DEFAULT_CONCURRENCY,
         ),
-      ),
-      subscriptions: normalizeDefaultSubscriptionSettings(
-        Array.isArray(subscriptions)
-          ? (subscriptions as DefaultSubscriptionSetting[])
-          : [],
       ),
       grant_on_signup:
         raw[`auth_source_default_${source}_grant_on_signup`] === true,
@@ -283,8 +254,6 @@ export function appendAuthSourceDefaultsToUpdateRequest(
         Number(current.concurrency) || AUTH_SOURCE_DEFAULT_CONCURRENCY,
       ),
     );
-    target[`auth_source_default_${source}_subscriptions`] =
-      normalizeDefaultSubscriptionSettings(current.subscriptions);
     target[`auth_source_default_${source}_grant_on_signup`] =
       current.grant_on_signup;
     target[`auth_source_default_${source}_grant_on_first_bind`] =
@@ -413,10 +382,6 @@ export interface SystemSettings {
   session_binding_enabled: boolean; // 会话 IP/UA 绑定
   step_up_enabled: boolean; // 敏感操作 step-up 2FA
   audit_log_retention_days: number; // 审计日志保留天数
-  login_agreement_enabled: boolean;
-  login_agreement_mode: "modal" | "checkbox" | string;
-  login_agreement_updated_at: string;
-  login_agreement_documents: LoginAgreementDocument[];
   // Default settings
   default_balance: number;
 	bonus_balance_default_validity_days: number;
@@ -433,42 +398,34 @@ export interface SystemSettings {
   affiliate_invitee_binding_reward_validity_days: number;
   default_concurrency: number;
   default_user_rpm_limit: number;
-  default_subscriptions: DefaultSubscriptionSetting[];
-  default_user_level_rule_ids: string[];
   auth_source_default_email_balance?: number;
 	auth_source_default_email_bonus_validity_days?: number;
   auth_source_default_email_concurrency?: number;
-  auth_source_default_email_subscriptions?: DefaultSubscriptionSetting[];
   auth_source_default_email_grant_on_signup?: boolean;
   auth_source_default_email_grant_on_first_bind?: boolean;
   auth_source_default_oidc_balance?: number;
 	auth_source_default_oidc_bonus_validity_days?: number;
   auth_source_default_oidc_concurrency?: number;
-  auth_source_default_oidc_subscriptions?: DefaultSubscriptionSetting[];
   auth_source_default_oidc_grant_on_signup?: boolean;
   auth_source_default_oidc_grant_on_first_bind?: boolean;
   auth_source_default_wechat_balance?: number;
 	auth_source_default_wechat_bonus_validity_days?: number;
   auth_source_default_wechat_concurrency?: number;
-  auth_source_default_wechat_subscriptions?: DefaultSubscriptionSetting[];
   auth_source_default_wechat_grant_on_signup?: boolean;
   auth_source_default_wechat_grant_on_first_bind?: boolean;
   auth_source_default_dingtalk_balance?: number;
 	auth_source_default_dingtalk_bonus_validity_days?: number;
   auth_source_default_dingtalk_concurrency?: number;
-  auth_source_default_dingtalk_subscriptions?: DefaultSubscriptionSetting[];
   auth_source_default_dingtalk_grant_on_signup?: boolean;
   auth_source_default_dingtalk_grant_on_first_bind?: boolean;
   auth_source_default_github_balance?: number;
 	auth_source_default_github_bonus_validity_days?: number;
   auth_source_default_github_concurrency?: number;
-  auth_source_default_github_subscriptions?: DefaultSubscriptionSetting[];
   auth_source_default_github_grant_on_signup?: boolean;
   auth_source_default_github_grant_on_first_bind?: boolean;
   auth_source_default_google_balance?: number;
 	auth_source_default_google_bonus_validity_days?: number;
   auth_source_default_google_concurrency?: number;
-  auth_source_default_google_subscriptions?: DefaultSubscriptionSetting[];
   auth_source_default_google_grant_on_signup?: boolean;
   auth_source_default_google_grant_on_first_bind?: boolean;
   force_email_on_third_party_signup?: boolean;
@@ -645,7 +602,6 @@ export interface SystemSettings {
   payment_enabled: boolean;
   payment_user_visible: boolean;
   risk_control_enabled: boolean;
-  site_billing_mode: 'recharge_and_subscription' | 'recharge_only' | 'subscription_only';
 
   // Cyber session block
   cyber_session_block_enabled: boolean;
@@ -657,13 +613,9 @@ export interface SystemSettings {
   payment_order_timeout_minutes: number;
   payment_max_pending_orders: number;
   payment_enabled_types: string[];
-  payment_balance_disabled: boolean;
-  subscription_enabled: boolean;
   /** Legacy read-only compatibility value. Recharge points are fixed at 1:1. */
   payment_balance_recharge_multiplier: number;
   payment_recharge_bonus_tiers: RechargeBonusTier[];
-  /** Legacy read-only compatibility value. Subscription prices are point-denominated. */
-  payment_subscription_usd_to_cny_rate: number;
   payment_recharge_fee_rate: number;
   payment_refund_fee_rate: number;
   payment_load_balance_strategy: string;
@@ -714,7 +666,6 @@ export interface SystemSettings {
   balance_low_notify_enabled: boolean;
   balance_low_notify_threshold: number;
   balance_low_notify_recharge_url: string;
-  subscription_expiry_notify_enabled: boolean;
   account_quota_notify_enabled: boolean;
   account_quota_notify_emails: NotifyEmailEntry[];
 
@@ -731,15 +682,7 @@ export interface SystemSettings {
   available_channels_enabled: boolean;
   available_channels_user_visible: boolean;
 
-  // Model Plaza feature switches + description
-  model_plaza_enabled: boolean;
-  model_plaza_user_visible: boolean;
-  model_plaza_require_auth: boolean;
-  model_plaza_description: string;
 
-  usage_guide_enabled: boolean;
-  usage_guide_content_md: string;
-  image_workbench_enabled: boolean;
 
   // Affiliate (邀请返利) feature switch
   affiliate_enabled: boolean;
@@ -772,10 +715,6 @@ export interface UpdateSettingsRequest {
   session_binding_enabled?: boolean; // 会话 IP/UA 绑定
   step_up_enabled?: boolean; // 敏感操作 step-up 2FA
   audit_log_retention_days?: number; // 审计日志保留天数
-  login_agreement_enabled?: boolean;
-  login_agreement_mode?: "modal" | "checkbox" | string;
-  login_agreement_updated_at?: string;
-  login_agreement_documents?: LoginAgreementDocument[];
   default_balance?: number;
 	bonus_balance_default_validity_days?: number;
   affiliate_rebate_rate?: number;
@@ -791,42 +730,34 @@ export interface UpdateSettingsRequest {
   affiliate_invitee_binding_reward_validity_days?: number;
   default_concurrency?: number;
   default_user_rpm_limit?: number;
-  default_subscriptions?: DefaultSubscriptionSetting[];
-  default_user_level_rule_ids?: string[];
   auth_source_default_email_balance?: number;
 	auth_source_default_email_bonus_validity_days?: number;
   auth_source_default_email_concurrency?: number;
-  auth_source_default_email_subscriptions?: DefaultSubscriptionSetting[];
   auth_source_default_email_grant_on_signup?: boolean;
   auth_source_default_email_grant_on_first_bind?: boolean;
   auth_source_default_oidc_balance?: number;
 	auth_source_default_oidc_bonus_validity_days?: number;
   auth_source_default_oidc_concurrency?: number;
-  auth_source_default_oidc_subscriptions?: DefaultSubscriptionSetting[];
   auth_source_default_oidc_grant_on_signup?: boolean;
   auth_source_default_oidc_grant_on_first_bind?: boolean;
   auth_source_default_wechat_balance?: number;
 	auth_source_default_wechat_bonus_validity_days?: number;
   auth_source_default_wechat_concurrency?: number;
-  auth_source_default_wechat_subscriptions?: DefaultSubscriptionSetting[];
   auth_source_default_wechat_grant_on_signup?: boolean;
   auth_source_default_wechat_grant_on_first_bind?: boolean;
   auth_source_default_dingtalk_balance?: number;
 	auth_source_default_dingtalk_bonus_validity_days?: number;
   auth_source_default_dingtalk_concurrency?: number;
-  auth_source_default_dingtalk_subscriptions?: DefaultSubscriptionSetting[];
   auth_source_default_dingtalk_grant_on_signup?: boolean;
   auth_source_default_dingtalk_grant_on_first_bind?: boolean;
   auth_source_default_github_balance?: number;
 	auth_source_default_github_bonus_validity_days?: number;
   auth_source_default_github_concurrency?: number;
-  auth_source_default_github_subscriptions?: DefaultSubscriptionSetting[];
   auth_source_default_github_grant_on_signup?: boolean;
   auth_source_default_github_grant_on_first_bind?: boolean;
   auth_source_default_google_balance?: number;
 	auth_source_default_google_bonus_validity_days?: number;
   auth_source_default_google_concurrency?: number;
-  auth_source_default_google_subscriptions?: DefaultSubscriptionSetting[];
   auth_source_default_google_grant_on_signup?: boolean;
   auth_source_default_google_grant_on_first_bind?: boolean;
   force_email_on_third_party_signup?: boolean;
@@ -978,7 +909,6 @@ export interface UpdateSettingsRequest {
   payment_enabled?: boolean;
   payment_user_visible?: boolean;
   risk_control_enabled?: boolean;
-  site_billing_mode?: 'recharge_and_subscription' | 'recharge_only' | 'subscription_only';
 
   // Cyber session block
   cyber_session_block_enabled?: boolean;
@@ -990,8 +920,6 @@ export interface UpdateSettingsRequest {
   payment_order_timeout_minutes?: number;
   payment_max_pending_orders?: number;
   payment_enabled_types?: string[];
-  payment_balance_disabled?: boolean;
-  subscription_enabled?: boolean;
   payment_recharge_bonus_tiers?: RechargeBonusTier[];
   payment_recharge_fee_rate?: number;
   payment_refund_fee_rate?: number;
@@ -1031,7 +959,6 @@ export interface UpdateSettingsRequest {
   balance_low_notify_enabled?: boolean;
   balance_low_notify_threshold?: number;
   balance_low_notify_recharge_url?: string;
-  subscription_expiry_notify_enabled?: boolean;
   account_quota_notify_enabled?: boolean;
   account_quota_notify_emails?: NotifyEmailEntry[];
 
@@ -1048,15 +975,7 @@ export interface UpdateSettingsRequest {
   available_channels_enabled?: boolean;
   available_channels_user_visible?: boolean;
 
-  // Model Plaza feature switches + description
-  model_plaza_enabled?: boolean;
-  model_plaza_user_visible?: boolean;
-  model_plaza_require_auth?: boolean;
-  model_plaza_description?: string;
 
-  usage_guide_enabled?: boolean;
-  usage_guide_content_md?: string;
-  image_workbench_enabled?: boolean;
 
   // Affiliate (邀请返利) feature switch
   affiliate_enabled?: boolean;
@@ -1362,8 +1281,6 @@ export interface CodexOutboundDiagnostics {
   proxy_direct_fallback_allowed: boolean;
   openai_http2_enabled: boolean;
   openai_http2_proxy_fallback_to_http1: boolean;
-  tls_fingerprint_enabled: boolean;
-  tls_fingerprint_profile_count: number;
   protocol_mode: string;
   generated_at: string;
 }

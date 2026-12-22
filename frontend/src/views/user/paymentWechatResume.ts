@@ -1,12 +1,10 @@
 import type { LocationQuery, LocationQueryRaw } from '@/router/navigation'
-import type { SubscriptionPlan } from '@/types/payment'
 import { normalizeVisibleMethod } from '@/components/payment/paymentFlow'
 
 export interface ParsedWechatResumeRoute {
   orderAmount: number
-  orderType: 'balance' | 'subscription'
+  orderType: 'balance'
   paymentType: string
-  planId?: string
   openid?: string
   wechatResumeToken?: string
 }
@@ -29,7 +27,6 @@ export function hasWechatResumeQuery(query: LocationQuery): boolean {
 
 export function parseWechatResumeRoute(
   query: LocationQuery,
-  plans: SubscriptionPlan[],
   fallbackBalanceAmount: number,
 ): ParsedWechatResumeRoute | null {
   if (!hasWechatResumeQuery(query)) {
@@ -38,11 +35,9 @@ export function parseWechatResumeRoute(
 
   const wechatResumeToken = readQueryString(query, 'wechat_resume_token')
   const paymentType = normalizeVisibleMethod(readQueryString(query, 'payment_type')) || 'wxpay'
-  const planId = readQueryString(query, 'plan_id').trim()
-  const hasPlanId = planId.length > 0
-  const orderType = readQueryString(query, 'order_type') === 'subscription' || hasPlanId
-    ? 'subscription'
-    : 'balance'
+  const type = readQueryString(query, 'order_type')
+  if ((type && type !== 'balance') || readQueryString(query, 'plan_id').trim()) return null
+  const orderType = 'balance' 
 
   if (wechatResumeToken) {
     return {
@@ -50,7 +45,6 @@ export function parseWechatResumeRoute(
       paymentType,
       orderType,
       orderAmount: 0,
-      planId: hasPlanId ? planId : undefined,
     }
   }
 
@@ -62,16 +56,13 @@ export function parseWechatResumeRoute(
   const rawAmount = Number.parseFloat(readQueryString(query, 'amount'))
   const orderAmount = Number.isFinite(rawAmount) && rawAmount > 0
     ? rawAmount
-    : (orderType === 'subscription'
-      ? (plans.find(plan => plan.id === planId)?.price ?? 0)
-      : fallbackBalanceAmount)
+    : fallbackBalanceAmount
 
   return {
     openid,
     paymentType,
     orderType,
     orderAmount,
-    planId: hasPlanId ? planId : undefined,
   }
 }
 

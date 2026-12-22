@@ -1,17 +1,17 @@
 
-.archive-settings[data-s-3500d2ef2] { border-top: 1px solid var(--border-color); padding-top: 16px; margin-top: 16px;
+.archive-settings[data-s-3500d2ef2] { border-top: 1px solid var(--border); padding-top: 16px; margin-top: 16px;
 }
 .archive-settings__heading[data-s-3500d2ef2] { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; justify-content: space-between;
 }
-.archive-settings h4[data-s-3500d2ef2] { font-size: 14px; margin: 0;
+.archive-settings h4[data-s-3500d2ef2] { font-size: var(--font-size-sm); margin: 0;
 }
-.archive-settings label[data-s-3500d2ef2] { display: flex; align-items: center; gap: 6px; font-size: 12px;
+.archive-settings label[data-s-3500d2ef2] { display: flex; align-items: center; gap: 6px; font-size: var(--font-size-xs);
 }
 .archive-settings__body[data-s-3500d2ef2] { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; margin-top: 12px;
 }
 .archive-settings fieldset[data-s-3500d2ef2] { border: 0; padding: 0; min-width: 0;
 }
-.archive-settings legend[data-s-3500d2ef2] { font-size: 12px; margin-bottom: 8px;
+.archive-settings legend[data-s-3500d2ef2] { font-size: var(--font-size-xs); margin-bottom: 8px;
 }
 .archive-settings__days[data-s-3500d2ef2] { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; margin-bottom: 12px;
 }

@@ -75,9 +75,9 @@ pub(super) async fn update(
         bulk_groups::replace_on(db, id, groups).await?;
     }
     sqlx::query("UPDATE upstream_account_data SET concurrency=coalesce(?,concurrency),priority=coalesce(?,priority),rate_units=coalesce(?,rate_units),
-        load_factor=CASE WHEN ? IS NULL THEN load_factor WHEN ?>0 THEN ? ELSE NULL END,expires_at=coalesce(?,expires_at),auto_pause=coalesce(?,auto_pause) WHERE account_id=?")
+        load_factor=CASE WHEN ? IS NULL THEN load_factor WHEN ?>0 THEN ? ELSE NULL END,auto_pause=coalesce(?,auto_pause) WHERE account_id=?")
         .bind(request.concurrency).bind(request.priority).bind(input.rate_multiplier.as_ref().and_then(crate::groups::account_rate))
-        .bind(request.load_factor).bind(request.load_factor).bind(request.load_factor).bind(input.expires_at.filter(|_|!preserve)).bind(input.auto_pause_on_expired.filter(|_|!preserve)).bind(id).execute(&mut *db).await?;
+        .bind(request.load_factor).bind(request.load_factor).bind(request.load_factor).bind(input.auto_pause_on_expired.filter(|_|!preserve)).bind(id).execute(&mut *db).await?;
     let stamp = refresh::persist(db, store, id, "openai", "oauth", &mut fields).await?;
     weekly::save(db, id, fields.extra.as_ref(), &stamp).await?;
     Ok((id.into(), Identity::stored(&fields.credentials), preserve))

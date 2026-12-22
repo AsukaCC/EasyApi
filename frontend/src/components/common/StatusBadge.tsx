@@ -1,5 +1,5 @@
 import { computed } from '@/ui/state'
-import './StatusBadge.css'
+import { Badge } from '@asukacc/liquid-sc/badge'
 
 import * as ui from '@/ui/view'
 
@@ -9,36 +9,27 @@ export default ui.view('StatusBadge', ['status', 'label'], [], [], (ctx) => {
     label: string
   }>()
 
-  const variantClass = computed(() => {
+  const badgeVariant = computed<'success' | 'warning' | 'destructive' | 'secondary'>(() => {
     switch (props.status) {
       case 'active':
       case 'success':
-        return 'status-fill--success'
+        return 'success'
       case 'disabled':
       case 'inactive':
       case 'warning':
-        return 'status-fill--warning'
+        return 'warning'
       case 'error':
       case 'danger':
-        return 'status-fill--danger'
+        return 'destructive'
       default:
-        return 'status-fill--neutral'
+        return 'secondary'
     }
   })
 
-  const $ = ui.bindings({ variantClass })
+  const $ = ui.bindings({ badgeVariant })
   return () => (
-    <div data-s-04075cbfb="" className="status-badge">
-      {
-        <span
-          {...ui.dom({ 'data-s-04075cbfb': '', className: ['status-badge__indicator', $.variantClass] })}
-        />
-      }
-      {
-        <span data-s-04075cbfb="" className="status-badge__label">
-          {ui.text(ctx.props.label)}
-        </span>
-      }
-    </div>
+    <Badge size="sm" dot variant={$.badgeVariant}>
+      {ui.text(ctx.props.label)}
+    </Badge>
   )
 })

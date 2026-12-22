@@ -52,6 +52,7 @@ pub(in crate::accounts) async fn handle(
         rate_multiplier: None,
         load_factor: None,
         expires_at: None,
+        subscription_deadline_at: None,
         auto_pause_on_expired: None,
         upstream_billing_probe_enabled: None,
     };

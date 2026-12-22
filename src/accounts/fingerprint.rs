@@ -21,6 +21,7 @@ use axum::{
 use chrono::{DateTime, Utc};
 pub(super) use jobs::queue::run as run_queue;
 pub(super) use repo::prune;
+pub(super) use repo::archived_result;
 pub(super) use schedule::due::scan as submit_due;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -54,6 +55,20 @@ pub(super) fn router() -> Router<Store> {
 }
 fn now() -> DateTime<Utc> {
     DateTime::from(std::time::SystemTime::now())
+}
+
+pub(super) fn list_snapshot(raw: &serde_json::Value) -> Option<serde_json::Value> {
+    let snapshot = snapshot::Snapshot::visible(raw.clone(), now()).ok()??;
+    public_snapshot(snapshot)
+}
+
+fn public_snapshot(snapshot: snapshot::Snapshot) -> Option<serde_json::Value> {
+    let mut value = json!(snapshot);
+    let fields = value.as_object_mut()?;
+    for key in ["api_key_id", "user_id", "group_id"] {
+        fields.remove(key);
+    }
+    Some(value)
 }
 
 async fn access(

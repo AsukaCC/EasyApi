@@ -1,4 +1,4 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidTextarea, LiquidInput } from '@/components/liquid'
 import { computed, onMounted, ref } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import { adminAPI } from '@/api'
@@ -297,7 +297,7 @@ export default ui.view('RegistrationEmailBlacklistEditor', [], [], [], (_ctx) =>
                     variant: 'outline',
                     size: 'sm',
                     type: 'button',
-                    className: 'btn btn-secondary btn-sm',
+                    className: '',
                     disabled: $.loading || $.loadError || $.savedEmails.length === 0 || $.checking,
                     'data-testid': 'email-blacklist-check',
                     onClick: () => {
@@ -314,7 +314,7 @@ export default ui.view('RegistrationEmailBlacklistEditor', [], [], [], (_ctx) =>
                   {...ui.props({
                     size: 'sm',
                     type: 'button',
-                    className: 'btn btn-primary btn-sm',
+                    className: '',
                     disabled: $.loading || $.loadError || $.checking,
                     'data-testid': 'email-blacklist-edit',
                     onClick: $.openEditor,
@@ -343,7 +343,7 @@ export default ui.view('RegistrationEmailBlacklistEditor', [], [], [], (_ctx) =>
                       {...ui.props({
                         variant: 'outline',
                         type: 'button',
-                        className: 'btn btn-secondary',
+                        className: '',
                         disabled: $.saving,
                         onClick: $.closeEditor,
                       })}
@@ -355,7 +355,7 @@ export default ui.view('RegistrationEmailBlacklistEditor', [], [], [], (_ctx) =>
                     <LiquidButton
                       {...ui.props({
                         type: 'button',
-                        className: 'btn btn-primary',
+                        className: '',
                         disabled: $.saving || !$.dirty || $.draft.length > $.maxEntries,
                         'data-testid': 'email-blacklist-save',
                         onClick: $.save,
@@ -386,7 +386,7 @@ export default ui.view('RegistrationEmailBlacklistEditor', [], [], [], (_ctx) =>
                     </label>
                   }
                   {
-                    <textarea
+                    <LiquidTextarea
                       {...ui.dom(
                         {
                           id: 'email-blacklist-bulk',
@@ -416,7 +416,7 @@ export default ui.view('RegistrationEmailBlacklistEditor', [], [], [], (_ctx) =>
                             variant: 'outline',
                             size: 'sm',
                             type: 'button',
-                            className: 'btn btn-secondary btn-sm',
+                            className: '',
                             disabled: !$.bulkInput.trim(),
                             'data-testid': 'email-blacklist-bulk-add',
                             onClick: $.addBulk,
@@ -485,7 +485,7 @@ export default ui.view('RegistrationEmailBlacklistEditor', [], [], [], (_ctx) =>
                       {
                         <div className="flex items-center gap-2">
                           {
-                            <input
+                            <LiquidInput
                               {...ui.dom(
                                 {
                                   type: 'search',
@@ -514,7 +514,7 @@ export default ui.view('RegistrationEmailBlacklistEditor', [], [], [], (_ctx) =>
                                 variant: 'outline',
                                 size: 'sm',
                                 type: 'button',
-                                className: 'btn btn-secondary btn-sm shrink-0',
+                                className: 'shrink-0',
                                 disabled: $.draft.length === 0,
                                 'data-testid': 'email-blacklist-clear',
                                 onClick: $.clearDraft,
@@ -647,7 +647,7 @@ export default ui.view('RegistrationEmailBlacklistEditor', [], [], [], (_ctx) =>
                       {...ui.props({
                         variant: 'outline',
                         type: 'button',
-                        className: 'btn btn-secondary',
+                        className: '',
                         disabled: $.disabling,
                         onClick: $.closeDisableDialog,
                       })}
@@ -660,7 +660,7 @@ export default ui.view('RegistrationEmailBlacklistEditor', [], [], [], (_ctx) =>
                       {...ui.props({
                         variant: 'destructive',
                         type: 'button',
-                        className: 'btn btn-danger',
+                        className: '',
                         disabled: $.disabling,
                         'data-testid': 'email-blacklist-disable-confirm',
                         onClick: $.disableMatchedUsers,

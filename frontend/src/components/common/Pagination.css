@@ -9,21 +9,13 @@
    容器透明化(去白底/上边框),页码从连体按钮组改为分离圆角按钮,
    当前页用主色浅底 + 主色描边(与顶部导航激活态同语言)。
    ============================================================ */
-/* 悬浮磨砂玻璃条:与顶部导航壳同一材质(玻璃描边 + backdrop 模糊 + 内高光) */
 .components-common-pagination__panel[data-s-362b4cd6a],
 .dark .components-common-pagination__panel[data-s-362b4cd6a] {
   flex-wrap: wrap;
   gap: 0.5rem 1rem;
-  padding: 0.5rem 1rem;
-  border: 1px solid var(--glass-border);
-  border-top: 1px solid var(--glass-border);
-  border-radius: var(--radius-xl);
-  background: var(--glass-layer-content-bg);
-  -webkit-backdrop-filter: blur(var(--glass-layer-content-blur)) saturate(var(--glass-saturate, 1.8));
-  backdrop-filter: blur(var(--glass-layer-content-blur)) saturate(var(--glass-saturate, 1.8));
-  box-shadow:
-    var(--glass-shadow),
-    0 1px 0 var(--glass-highlight) inset;
+  padding: 0.25rem;
+  border: 0;
+  background: transparent;
   color: var(--color-text-tertiary);
   font-variant-numeric: tabular-nums;
 }

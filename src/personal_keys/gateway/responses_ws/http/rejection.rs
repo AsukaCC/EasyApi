@@ -137,39 +137,6 @@ pub(super) fn clean(s: &str, account: &Account, key: &str) -> Option<String> {
     (!text.is_empty() && !text.contains(key) && !account.echoes_credential(&text)).then_some(text)
 }
 
-pub(super) fn mapped_error(
-    rule: &crate::settings::error_rules::Config,
-    status: u16,
-    message: &str,
-    account: &Account,
-    key: &str,
-) -> Error {
-    let code = if rule.passthrough_code {
-        status
-    } else {
-        rule.response_code
-            .and_then(|n| u16::try_from(n).ok())
-            .filter(|n| (100..=999).contains(n))
-            .unwrap_or(502)
-    };
-    let msg = if rule.passthrough_body {
-        Some(message)
-    } else {
-        rule.custom_message.as_deref()
-    };
-    let msg = msg.and_then(|s| clean(s, account, key));
-    let mut error = Error::new(
-        code,
-        "upstream_error",
-        msg.as_deref().unwrap_or("Upstream request failed"),
-    )
-    .with_upstream_status(status);
-    if let Some(provider) = error.4.as_mut() {
-        provider.skip_monitoring = rule.skip_monitoring;
-    }
-    error
-}
-
 pub(super) fn content_refusal(
     status: u16,
     message: &str,
@@ -227,12 +194,8 @@ pub(in crate::personal_keys::gateway) async fn image(
         let message = public
             .clone()
             .unwrap_or_else(|| format!("xAI upstream returned status {status}"));
-        let rules = crate::settings::error_rules::active(&g.store).await?;
-        let rule = crate::settings::error_rules::matched(&rules, "grok", status, raw);
         let mut switch = false;
-        let error = if let Some(rule) = rule {
-            mapped_error(rule, status, &message, account, key)
-        } else if !account.handles_error(status) {
+        let error = if !account.handles_error(status) {
             Error::new(500, "upstream_error", "Upstream gateway error")
         } else {
             switch = observed.class.switch(status);
@@ -246,7 +209,6 @@ pub(in crate::personal_keys::gateway) async fn image(
         };
         let mut error = error.with_upstream_status(status);
         if let Some(provider) = error.4.as_mut() {
-            provider.skip_monitoring = rule.is_some_and(|r| r.skip_monitoring);
             provider.sample =
                 public.map(|s| zeroize::Zeroizing::new(s.chars().take(600).collect()));
         }
@@ -355,7 +317,7 @@ pub(super) async fn classify(
         });
     }
     let missing_search_endpoint = search && account.oauth.is_none() && matches!(status, 404 | 405);
-    let advice = crate::personal_keys::gateway::recovery::Advice::read(
+    let advice = crate::personal_keys::gateway::recovery::read(
         status,
         json,
         capacity,
@@ -378,7 +340,7 @@ pub(super) async fn classify(
     // Search returns ordinary provider errors to the caller as a completed forward.
     // Embeddings treats them as a failed forward. Capacity shedding belongs to the request.
     if standalone && account.platform == "openai" && !capacity {
-        g.ws.transient
+        g.openai.ws.transient
             .report(&g.store, &account.id, search && !switch, None)
             .await;
     }
@@ -388,7 +350,7 @@ pub(super) async fn classify(
         && !crate::personal_keys::gateway::images::capacity(json)
         && (!switch || status >= 500)
     {
-        g.ws.transient
+        g.openai.ws.transient
             .report(&g.store, &account.id, status < 500, None)
             .await;
     }
@@ -401,26 +363,20 @@ pub(super) async fn classify(
             error: upstream().with_upstream_status(status),
         });
     }
-    let rules = crate::settings::error_rules::active(&g.store).await?;
-    let rule = crate::settings::error_rules::matched(&rules, account.platform, status, raw)
-        .filter(|_| !switch || !raw.is_empty() && (status == 413 || !capacity));
-    let rule = rule.filter(|_| !standalone || status != 413 && !capacity);
     let skipped = !switch && !account.handles_error(status);
     let disabled = if let Some(rejection) = grok {
         rejection.cooled
     } else if search && matches!(status, 401 | 404 | 405) {
         // A tool endpoint failure does not change the account’s model availability.
         false
-    } else if !driver_rejected && !context && (switch || rule.is_none() && !skipped) {
+    } else if !driver_rejected && !context && !skipped {
         signals.observe(g, account, status, resp.headers()).await?
     } else {
         signals.record_activity(g, account);
         false
     };
     let switch = switch || grok.is_none() && disabled;
-    let mut error = if let Some(rule) = rule {
-        mapped_error(rule, status, message, account, key)
-    } else if skipped {
+    let mut error = if skipped {
         Error::new(500, "upstream_error", "Upstream gateway error")
     } else if switch && status == 413 {
         provider_error(status)
@@ -480,10 +436,8 @@ pub(super) async fn classify(
             .as_ref()
             .filter(|s| !s.is_empty())
             .map(|s| zeroize::Zeroizing::new(s.chars().take(600).collect()));
-        provider.skip_monitoring = rule.is_some_and(|r| r.skip_monitoring);
     }
-    let recovery = (rule.is_none()
-        && !skipped
+    let recovery = (!skipped
         && !switch
         && !capacity
         && complete
@@ -504,7 +458,7 @@ pub(super) async fn classify(
                     .into_boxed_slice(),
             );
         }
-    } else if rule.is_none() && !skipped && !switch && (images || status == 400 && complete) {
+    } else if !skipped && !switch && (images || status == 400 && complete) {
         let mut payload = if images {
             let kind = match status {
                 400 => "invalid_request_error",

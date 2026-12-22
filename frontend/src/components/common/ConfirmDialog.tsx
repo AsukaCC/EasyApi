@@ -8,7 +8,7 @@ import * as ui from '@/ui/view'
 
 export default ui.view(
   'ConfirmDialog',
-  ['show', 'title', 'message', 'danger'],
+  ['show', 'title', 'message', 'confirmText', 'cancelText', 'danger'],
   ['onConfirm', 'onCancel'],
   ['show'],
   (ctx) => {
@@ -49,60 +49,32 @@ export default ui.view(
     return () => (
       <BaseDialog
         {...ui.props({
-          'data-s-bc0b30d1d': '',
           show: ctx.props.show,
           title: ctx.props.title,
           width: 'narrow',
           onClose: $.handleCancel,
           slots: {
             footer: () => (
-              <div data-s-bc0b30d1d="" className="confirm-dialog__actions">
-                {
-                  <LiquidButton
-                    {...ui.props({
-                      'data-s-bc0b30d1d': '',
-                      variant: 'ghost',
-                      onClick: $.handleCancel,
-                      type: 'button',
-                      className: 'confirm-dialog__button confirm-dialog__button--cancel',
-                    })}
-                  >
-                    {ui.text($.cancelText)}
-                  </LiquidButton>
-                }
-                {
-                  <LiquidButton
-                    {...ui.props({
-                      'data-s-bc0b30d1d': '',
-                      variant: 'ghost',
-                      onClick: $.handleConfirm,
-                      type: 'button',
-                      className: [
-                        'confirm-dialog__button',
-                        ctx.props.danger
-                          ? 'confirm-dialog__button--danger'
-                          : 'confirm-dialog__button--confirm',
-                      ],
-                    })}
-                  >
-                    {ui.text($.confirmText)}
-                  </LiquidButton>
-                }
+              <div className="confirm-dialog__actions">
+                <LiquidButton type="button" variant="outline" onClick={$.handleCancel}>
+                  {ui.text($.cancelText)}
+                </LiquidButton>
+                <LiquidButton
+                  type="button"
+                  variant={ctx.props.danger ? 'destructive' : 'default'}
+                  onClick={$.handleConfirm}
+                >
+                  {ui.text($.confirmText)}
+                </LiquidButton>
               </div>
             ),
           },
         })}
       >
-        {
-          <div data-s-bc0b30d1d="" className="confirm-dialog__content">
-            {
-              <p data-s-bc0b30d1d="" className="confirm-dialog__message">
-                {ui.text(ctx.props.message)}
-              </p>
-            }
-            {ctx.slot('default', { 'data-s-bc0b30d1d': '' })}
-          </div>
-        }
+        <div className="confirm-dialog__content">
+          <p className="confirm-dialog__message">{ui.text(ctx.props.message)}</p>
+          {ctx.slot('default', {})}
+        </div>
       </BaseDialog>
     )
   },

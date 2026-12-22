@@ -1,4 +1,4 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, buttonVariants } from '@/components/liquid'
 import { ref, computed, onBeforeUnmount } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import Icon from '@/components/icons/Icon'
@@ -185,7 +185,7 @@ export default ui.view(
             {
               <div className="components-common-image-upload__panel-5">
                 {
-                  <label className="components-common-image-upload__label btn btn-secondary btn-sm">
+                  <label className={buttonVariants({ variant: 'outline', size: 'sm', className: 'components-common-image-upload__label cursor-pointer' })}>
                     {
                       <input
                         {...ui.dom({
@@ -215,7 +215,7 @@ export default ui.view(
                       variant: 'outline',
                       size: 'sm',
                       type: 'button',
-                      className: 'components-common-image-upload__action btn btn-secondary btn-sm',
+                      className: 'components-common-image-upload__action',
                       onClick: $.removeImage,
                     })}
                   >

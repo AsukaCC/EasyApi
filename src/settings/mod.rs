@@ -9,17 +9,17 @@ pub(crate) mod codex_versions;
 pub(crate) mod fast_policy;
 mod forwarded_ip;
 pub(crate) mod grok;
-mod login_agreement;
 mod model_fallback;
-pub(crate) mod model_plaza;
 pub(crate) mod ops;
+pub(crate) mod platform_gateway;
 mod platform;
 pub(crate) mod scheduler_weights;
 pub(crate) mod scheduling_thresholds;
 pub(crate) use forwarded_ip::reported_ip;
 pub(crate) mod dingtalk;
 mod email_oauth;
-pub(crate) mod error_rules;
+#[cfg(feature = "legacy-postgres")]
+mod error_rules;
 pub(crate) mod oidc;
 pub(crate) mod wechat_connect;
 pub(crate) use email_oauth::Effective as EmailOAuthSettings;
@@ -33,7 +33,6 @@ mod creation_policy;
 pub(crate) mod data_management;
 mod global_admin_key;
 pub(crate) mod object_storage;
-pub(crate) mod prompt_audit;
 pub(crate) mod rate;
 pub(crate) mod rectifier;
 mod registration;
@@ -61,7 +60,7 @@ pub(crate) use repo::read_semantic_ttft;
 
 use crate::{
     Store,
-    auth::{Admin, Subject},
+    auth::Admin,
 };
 use axum::{
     Json, Router,
@@ -74,7 +73,7 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-const MAX_GUIDE_BYTES: usize = 1 << 20;
+const MAX_SETTINGS_BYTES: usize = 6 * (1 << 20) + 16 * 1024;
 // An explicitly submitted null decodes to the upstream Go field's zero value.
 fn submitted_value<'de, D, T>(value: D) -> Result<Option<T>, D::Error>
 where
@@ -137,7 +136,6 @@ fn decode_rules<R: serde::de::DeserializeOwned + Default>(value: Value) -> Optio
     }
     Some(rules)
 }
-const DEFAULT_GUIDE: &str = include_str!("default-guide.md");
 
 impl Store {
     pub const ANTHROPIC_CACHE_TTL_SETTING: &'static str = "enable_anthropic_cache_ttl_1h_injection";
@@ -157,13 +155,12 @@ pub(crate) fn router(store: Store) -> Router {
         .merge(object_storage::routes())
         .merge(data_management::routes())
         .merge(risk_control::routes())
-        .merge(prompt_audit::routes())
         .merge(ops::routes())
+        .merge(system_updates::routes())
         .route(
             "/api/v1/admin/settings/rectifier",
             get(rectifier::read).put(rectifier::update),
         )
-        .merge(error_rules::routes())
         .merge(global_admin_key::routes())
         .merge(web_search::routes())
         .route(
@@ -187,6 +184,14 @@ pub(crate) fn router(store: Store) -> Router {
             get(codex_versions::diagnostics),
         )
         .route("/api/v1/admin/settings", get(admin_read).put(update))
+        .route(
+            "/api/v1/admin/platform-gateway/openai",
+            get(platform_gateway::read).put(platform_gateway::update),
+        )
+        .route(
+            "/api/v1/admin/platform-gateway/openai/location/detect",
+            axum::routing::post(platform_gateway::location::detect),
+        )
         .route(
             "/api/v1/admin/settings/stream-timeout",
             get(stream_timeout::read).put(stream_timeout::update),
@@ -230,9 +235,8 @@ pub(crate) fn router(store: Store) -> Router {
             "/api/v1/admin/settings/panel-rate-limit",
             get(rate::read).put(rate::update),
         )
-        .route("/api/v1/usage-guide", get(guide))
         // One control byte can take six bytes when escaped in JSON.
-        .layer(DefaultBodyLimit::max(6 * MAX_GUIDE_BYTES + 16 * 1024))
+        .layer(DefaultBodyLimit::max(MAX_SETTINGS_BYTES))
         .layer(middleware::map_response(|mut r: Response| async move {
             r.headers_mut()
                 .insert(header::CACHE_CONTROL, "no-store".parse().unwrap());
@@ -243,15 +247,11 @@ pub(crate) fn router(store: Store) -> Router {
 
 #[derive(Serialize)]
 struct PublicResponse {
+    mcp_enabled: bool,
     risk_control_enabled: bool,
     #[serde(flatten)]
     monitor: channel_monitor::Runtime,
     available_channels_enabled: bool,
-    model_plaza_enabled: bool,
-    model_plaza_require_auth: bool,
-    #[serde(flatten)]
-    agreement: login_agreement::Settings,
-    login_agreement_revision: String,
     #[serde(flatten)]
     platform: serde_json::Map<String, Value>,
     #[serde(flatten)]
@@ -283,15 +283,12 @@ struct PublicSettings {
     balance_low_notify_threshold: f64,
     balance_low_notify_recharge_url: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    subscription_enabled: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     payment_enabled: Option<bool>,
     allow_user_view_error_requests: bool,
     totp_enabled: bool,
     site_name: String,
     site_subtitle: String,
     backend_mode_enabled: bool,
-    usage_guide_enabled: bool,
 }
 
 #[derive(Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -311,10 +308,6 @@ struct AdminSettings {
     monitor: channel_monitor::Settings,
     #[serde(flatten)]
     channels: available_channels::Settings,
-    #[serde(flatten)]
-    plaza: model_plaza::Settings,
-    #[serde(flatten)]
-    agreement: login_agreement::Settings,
     #[serde(flatten)]
     platform: serde_json::Map<String, Value>,
     #[serde(flatten)]
@@ -347,7 +340,6 @@ struct AdminSettings {
     #[serde(flatten)]
     wechat: serde_json::Map<String, Value>,
     support_tickets_user_visible: bool,
-    subscription_expiry_notify_enabled: bool,
     account_quota_notify_emails: Vec<NotifyEmail>,
     #[serde(flatten)]
     email_oauth: serde_json::Map<String, Value>,
@@ -386,7 +378,6 @@ struct AdminSettings {
     step_up_enabled: bool,
     #[serde(flatten)]
     public: PublicSettings,
-    usage_guide_content_md: String,
 }
 
 #[derive(Deserialize)]
@@ -394,10 +385,6 @@ struct AdminSettings {
 struct Changes {
     #[serde(default, deserialize_with = "submitted_balance")]
     default_balance: Option<serde_json::Number>,
-    #[serde(default, deserialize_with = "submitted_subscriptions")]
-    default_subscriptions: Option<Value>,
-    #[serde(default, deserialize_with = "submitted_value")]
-    default_user_level_rule_ids: Option<Vec<String>>,
     #[serde(skip)]
     payment: crate::user_directory::payment_edit::Patch,
     risk_control_enabled: Option<bool>,
@@ -410,15 +397,6 @@ struct Changes {
     channel_monitor_hide_user_ranking: Option<bool>,
     available_channels_enabled: Option<bool>,
     available_channels_user_visible: Option<bool>,
-    model_plaza_enabled: Option<bool>,
-    model_plaza_user_visible: Option<bool>,
-    model_plaza_require_auth: Option<bool>,
-    model_plaza_description: Option<String>,
-    #[serde(default, deserialize_with = "submitted_value")]
-    login_agreement_enabled: Option<bool>,
-    login_agreement_mode: Option<String>,
-    login_agreement_updated_at: Option<String>,
-    login_agreement_documents: Option<Vec<Option<login_agreement::Document>>>,
     #[serde(skip)]
     platform: platform::Patch,
     #[serde(default, deserialize_with = "submitted_value")]
@@ -487,7 +465,6 @@ struct Changes {
     payment_enabled: Option<bool>,
     payment_user_visible: Option<bool>,
     api_base_url: Option<String>,
-    subscription_expiry_notify_enabled: Option<bool>,
     account_quota_notify_enabled: Option<bool>,
     account_quota_notify_emails: Option<Vec<NotifyEmail>>,
     #[serde(skip)]
@@ -529,8 +506,6 @@ struct Changes {
     site_name: Option<String>,
     site_subtitle: Option<String>,
     backend_mode_enabled: Option<bool>,
-    usage_guide_enabled: Option<bool>,
-    usage_guide_content_md: Option<String>,
 }
 
 fn submitted_balance<'de, D: serde::Deserializer<'de>>(
@@ -539,14 +514,6 @@ fn submitted_balance<'de, D: serde::Deserializer<'de>>(
     Ok(Some(
         Option::<serde_json::Number>::deserialize(d)?.unwrap_or_else(|| 0.into()),
     ))
-}
-
-fn submitted_subscriptions<'de, D: serde::Deserializer<'de>>(
-    d: D,
-) -> Result<Option<Value>, D::Error> {
-    Ok(Some(Value::Array(
-        Option::<Vec<Value>>::deserialize(d)?.unwrap_or_default(),
-    )))
 }
 
 fn retention_days_change<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<i64>, D::Error> {
@@ -565,7 +532,6 @@ fn frontend_url_change<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<
 
 enum Error {
     Directory(crate::user_directory::Error),
-    Agreement(&'static str),
     Platform(String),
     SchedulingThreshold(String),
     FastPolicy(String),
@@ -574,8 +540,6 @@ enum Error {
     InvalidTopK,
     InvalidSchedulerWeight(&'static str),
     InvalidTtftMode,
-    RuleInput(&'static str),
-    RuleMissing,
     DingtalkInput(&'static str),
     OidcInput(&'static str),
     WechatInput(&'static str),
@@ -594,12 +558,8 @@ enum Error {
     BadInput,
     ClientVersion(&'static str),
     BadFrontendUrl,
-    TooLarge,
     Unavailable,
     Revoked,
-    FeatureDisabled,
-    GuideMissing,
-    BackendOnly,
 }
 impl From<sqlx::Error> for Error {
     fn from(_: sqlx::Error) -> Self {
@@ -631,8 +591,6 @@ impl IntoResponse for Error {
                 "message":"openai advanced scheduler TopK must be a positive integer or empty"
             }))).into_response(),
             Self::InvalidTtftMode => (StatusCode::INTERNAL_SERVER_ERROR,"internal error"),
-            Self::RuleInput(message) | Self::Agreement(message) => (StatusCode::BAD_REQUEST,message),
-            Self::RuleMissing => (StatusCode::NOT_FOUND,"Rule not found"),
             Self::DingtalkInput(message) | Self::WechatInput(message) | Self::OidcInput(message) => (StatusCode::BAD_REQUEST,message),
             Self::BindingReward(message) => (StatusCode::BAD_REQUEST,message),
             Self::Visibility => (StatusCode::BAD_REQUEST, "user visibility cannot be enabled while the feature is disabled"),
@@ -655,26 +613,10 @@ impl IntoResponse for Error {
             Self::BadInput => (StatusCode::BAD_REQUEST, "Invalid or unsupported settings"),
             Self::ClientVersion(message) => (StatusCode::BAD_REQUEST, message),
             Self::BadFrontendUrl => (StatusCode::BAD_REQUEST, "Frontend URL must be an absolute http(s) URL"),
-            Self::TooLarge => (
-                StatusCode::BAD_REQUEST,
-                "Usage guide content is too large (max 1 MiB)",
-            ),
             Self::Unavailable => (
                 StatusCode::SERVICE_UNAVAILABLE,
                 "Settings temporarily unavailable",
             ),
-            Self::FeatureDisabled => (StatusCode::NOT_FOUND, "Feature is disabled"),
-            Self::BackendOnly => (
-                StatusCode::FORBIDDEN,
-                "Backend mode is active. User self-service is disabled.",
-            ),
-            Self::GuideMissing => {
-                return (
-                    StatusCode::NOT_FOUND,
-                    Json(json!({"error":"usage guide not found"})),
-                )
-                    .into_response();
-            }
             Self::Revoked => return crate::auth::Error::AccessRevoked.into_response(),
         };
         (
@@ -687,8 +629,11 @@ impl IntoResponse for Error {
 fn ok<T: Serialize>(data: T) -> Json<Value> {
     Json(json!({"code":0,"message":"success","data":data}))
 }
-async fn public_read(State(store): State<Store>) -> Result<Json<Value>, Error> {
-    Ok(ok(store.public_settings().await?))
+async fn public_read(
+    State(store): State<Store>,
+    resource: Option<axum::Extension<crate::McpResource>>,
+) -> Result<Json<Value>, Error> {
+    Ok(ok(store.public_settings(resource.is_some()).await?))
 }
 async fn admin_read(_: Admin, State(store): State<Store>) -> Result<Json<Value>, Error> {
     Ok(ok(store.admin_settings().await?))
@@ -741,13 +686,6 @@ async fn update(
     {
         return Err(Error::BadFrontendUrl);
     }
-    if changes
-        .usage_guide_content_md
-        .as_ref()
-        .is_some_and(|s| s.len() > MAX_GUIDE_BYTES)
-    {
-        return Err(Error::TooLarge);
-    }
     if changes.site_name.as_ref().is_some_and(|s| s.len() > 4096)
         || changes
             .site_subtitle
@@ -757,8 +695,4 @@ async fn update(
         return Err(Error::BadInput);
     }
     Ok(ok(store.update_settings(&who, &changes).await?))
-}
-async fn guide(who: Subject, State(store): State<Store>) -> Result<Json<Value>, Error> {
-    let (content, updated) = store.read_guide(&who.role).await?;
-    Ok(ok(json!({"content_md":content,"updated_at":updated})))
 }

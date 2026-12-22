@@ -1,91 +1,55 @@
-import Toggle from '@/components/common/Toggle'
-import { LiquidInput } from '@/components/liquid'
+import { LiquidInput, LiquidSelect, LiquidSwitch } from '@/components/liquid'
 import { useI18n } from '@/i18n'
-import type { ResetCreditOptions } from './openaiResetCredit'
-
+import { weeklyResetOptions, type ResetCreditOptions } from './openaiResetCredit'
 import * as ui from '@/ui/view'
 
 export default ui.view('OpenAIResetCreditFields', ['modelValue'], ['onUpdateModelValue'], [], (ctx) => {
-  const { t } = useI18n()
+  const { t, locale } = useI18n()
   const options = ctx.model<ResetCreditOptions>('modelValue', { required: true })
-  const windows = [
-    { key: 'use5h', other: 'use7d', threshold: 'threshold5h', label: 'resetCredit5h' },
-    { key: 'use7d', other: 'use5h', threshold: 'threshold7d', label: 'resetCredit7d' },
-  ] as const
+  const label = (key: string) => t('admin.accounts.openai.' + key)
+  const fieldClass = 'grid min-w-0 content-start gap-1.5 text-sm'
 
-  function normalize(key: 'threshold5h' | 'threshold7d') {
-    const value = options.value[key]
-    options.value[key] = Number.isFinite(value) ? Math.min(100, Math.max(0.1, value)) : 100
+  function update(patch: Partial<ResetCreditOptions>) {
+    options.value = { ...options.value, ...patch }
   }
 
-  const $ = ui.bindings({ options, t, windows, normalize })
+  function limit(key: 'leadMinutes' | 'weeklyRemaining', title: string, max: number) {
+    return (
+      <label className={fieldClass}>
+        {title}
+        <LiquidInput type="number" min={0} max={max} step={key === 'leadMinutes' ? 1 : 'any'}
+          value={options.value[key] ?? ''} placeholder={label('resetCreditInherit')}
+          onChange={event => update({ [key]: event.currentTarget.value === '' ? null : event.currentTarget.valueAsNumber })} />
+      </label>
+    )
+  }
+
   return () => (
-    <div className="mb-4 grid gap-2 text-foreground">
-      {
-        <label className="flex items-center gap-2">
-          {
-            <Toggle
-              {...ui.props({
-                modelValue: $.options.enabled,
-                onUpdateModelValue: ($next: any) => {
-                  $.options.enabled = $next
-                },
-              })}
-            />
-          }
-          {ui.text($.t('admin.accounts.openai.autoResetCredit'))}
+    <div className="mb-4 grid gap-3 text-foreground">
+      <label className="flex items-center gap-2">
+        <LiquidSwitch checked={options.value.enabled} onCheckedChange={enabled => update({ enabled })} />
+        {label('autoResetCredit')}
+      </label>
+      {options.value.enabled && <>
+        {limit('leadMinutes', label('resetCreditLead'), 10080)}
+        <label className="flex items-center gap-2 text-sm">
+          <LiquidSwitch checked={options.value.use7d} onCheckedChange={use7d => update({ use7d })} />
+          {label('resetCreditWeekly')}
         </label>
-      }
-      {$.options.enabled ? (
-        <>
-          {
-            <p className="text-sm text-muted-foreground">
-              {ui.text($.t('admin.accounts.openai.autoResetCreditDesc'))}
-            </p>
-          }
-          {ui.list($.windows, (item) => (
-            <div key={item.key} className="flex flex-wrap items-center gap-2">
-              {
-                <label className="flex grow items-center gap-2">
-                  {
-                    <Toggle
-                      {...ui.props({
-                        disabled: !$.options[item.other],
-                        modelValue: $.options[item.key],
-                        onUpdateModelValue: ($next: any) => {
-                          $.options[item.key] = $next
-                        },
-                      })}
-                    />
-                  }{' '}
-                  {ui.text($.t(`admin.accounts.openai.${item.label}`))}
-                </label>
-              }
-              {
-                <LiquidInput
-                  {...ui.props({
-                    className: 'w-24',
-                    type: 'number',
-                    min: '0.1',
-                    max: '100',
-                    step: '0.1',
-                    required: true,
-                    value: $.options[item.threshold],
-                    disabled: !$.options[item.key],
-                    'aria-label': $.t(`admin.accounts.openai.${item.label}`),
-                    onInput: (event: Event) =>
-                      ($.options[item.threshold] = Number((event.target as HTMLInputElement).value)),
-                    onBlur: () => {
-                      $.normalize(item.threshold)
-                    },
-                  })}
-                />
-              }
-              {<span>{'%'}</span>}
-            </div>
-          ))}
-        </>
-      ) : null}
+        {options.value.use7d && <div className="grid min-w-0 gap-3 sm:grid-cols-[2fr_3fr]">
+          {limit('weeklyRemaining', label('resetCreditRemaining'), 100)}
+          <div className={fieldClass}>
+            {label('resetCreditDays')}
+            <LiquidSelect className="w-full min-w-0" label={label('resetCreditDays')}
+              value={String(options.value.minResetDays ?? 'inherit')}
+              options={[
+                { value: 'inherit', label: label('resetCreditInherit') },
+                ...weeklyResetOptions((zh, en) => locale.value === 'zh' ? zh : en),
+              ]}
+              onChange={value => update({ minResetDays: value === 'inherit' ? null : Number(value) })} />
+          </div>
+        </div>}
+      </>}
     </div>
   )
 })

@@ -30,6 +30,7 @@ struct Create {
     rate_multiplier: Option<Number>,
     load_factor: Option<i32>,
     expires_at: Option<i64>,
+    subscription_deadline_at: Option<i64>,
     auto_pause_on_expired: Option<bool>,
     credential_extras: Option<Object>,
     extra: Option<Object>,
@@ -85,6 +86,7 @@ impl Create {
             rate_multiplier: self.rate_multiplier,
             load_factor: self.load_factor,
             expires_at: self.expires_at,
+            subscription_deadline_at: self.subscription_deadline_at,
             auto_pause_on_expired: self.auto_pause_on_expired,
             upstream_billing_probe_enabled: None,
         }

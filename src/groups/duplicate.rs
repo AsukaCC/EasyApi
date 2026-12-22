@@ -1,5 +1,4 @@
 mod legacy;
-use super::reasoning;
 use super::{Error, Result, admin, locale};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -161,18 +160,8 @@ async fn clone_group(
     let mut cfg: Value = serde_json::from_str(&src.config)?;
     let mut admin_cfg: Value =
         serde_json::from_str(src.admin_config.as_deref().ok_or(Error::Data)?)?;
-    if !cfg.is_object() || !admin_cfg.is_object() {
-        return Err(Error::Data);
-    }
-    // Fixed cloneGroupForDuplicate does not assign these two fields, even when configured on source.
-    cfg["long_context_pricing_enabled"] = json!(false);
-    admin_cfg["model_pricing"] = Value::Null;
-    admin_cfg["codex_models_manifest_config"] = json!({"enabled":false});
-    reasoning::sanitize(&src.platform, &mut cfg);
-    let oauth = cfg
-        .get("require_oauth_only")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
+    super::remove_retired_fields(&mut cfg)?;
+    super::remove_retired_fields(&mut admin_cfg)?;
     let id = uuid::Uuid::now_v7().to_string();
     let mut n = 1;
     let name = loop {
@@ -193,7 +182,7 @@ async fn clone_group(
         n += 1;
     };
     sqlx::query("INSERT INTO groups(id,name,description,platform,status,is_exclusive,subscription_type,sort_order,rate_units,i18n,config,admin_config,model_forwarding,default_validity_days,duplicate_operation_id) SELECT ?,?,description,platform,'inactive',is_exclusive,subscription_type,sort_order,rate_units,?,?,?,model_forwarding,default_validity_days,? FROM managed_groups WHERE id=?").bind(&id).bind(name).bind(serde_json::to_string(&texts)?).bind(cfg.to_string()).bind(admin_cfg.to_string()).bind(operation).bind(source).execute(&mut *db).await?;
-    sqlx::query("INSERT INTO upstream_account_groups(account_id,group_id,priority) SELECT b.account_id,?,b.priority FROM upstream_account_groups b JOIN upstream_accounts a ON a.id=b.account_id WHERE b.group_id=? AND a.deleted_at IS NULL AND (NOT ? OR a.account_type<>'apikey')").bind(&id).bind(source).bind(oauth).execute(&mut *db).await.map_err(|_| Error::UpdateService)?;
+    sqlx::query("INSERT INTO upstream_account_groups(account_id,group_id,priority) SELECT b.account_id,?,b.priority FROM upstream_account_groups b JOIN upstream_accounts a ON a.id=b.account_id WHERE b.group_id=? AND a.deleted_at IS NULL").bind(&id).bind(source).execute(&mut *db).await.map_err(|_| Error::UpdateService)?;
     super::repo::record_change(db, &id)
         .await
         .map_err(|_| Error::UpdateService)?;

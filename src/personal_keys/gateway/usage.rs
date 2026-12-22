@@ -1,4 +1,4 @@
-use super::{Error, Gateway, Result, admission, allowed};
+use super::{Error, Gateway, Result, allowed};
 use crate::{
     groups::{point_number, point_units},
     personal_keys::{crypto, dto::Policy, meters::Meters},
@@ -45,7 +45,6 @@ const LOOKUP: &str = key_record_query!("k.group_id", "k.lookup=?");
 
 #[derive(Default, serde::Deserialize)]
 pub(super) struct GroupTiers {
-    pub(super) model_pricing: Option<Vec<super::tariff::group::Rule>>,
     force_openai_fast: bool,
     force_openai_ultrafast: bool,
     pub(super) free_openai_fast: bool,
@@ -107,9 +106,7 @@ impl Record {
     }
     pub(super) fn supports_messages_policy(raw: &str, paid: bool) -> Result<bool> {
         let cfg: Value = serde_json::from_str(raw)?;
-        // The native Messages scheduler handles account routing and profit admission.
-        // Count requests share this policy parser and skip paid admission.
-        Ok(cfg["profit_control_enabled"].is_boolean()
+        Ok(cfg.is_object()
             && (!paid
                 || [
                     "force_openai_fast",
@@ -135,40 +132,22 @@ impl Record {
             .resolve(requested))
     }
 
-    pub(super) fn grok_media_tiers(&self) -> Result<GroupTiers> {
-        // The media handler suppresses the profit gate used for text dispatch.
-        Ok(serde_json::from_str(
-            self.group_admin_config
-                .as_deref()
-                .ok_or_else(Error::storage)?,
-        )?)
-    }
-
     pub(super) fn dispatch_tiers(
         &self,
         supports_model_routing: bool,
-        profit_handled: bool,
     ) -> Result<Option<GroupTiers>> {
-        Self::tiers_from_config(
-            self.group_admin_config.as_deref(),
-            supports_model_routing,
-            profit_handled,
-        )
+        Self::tiers_from_config(self.group_admin_config.as_deref(), supports_model_routing)
     }
 
     pub(super) fn tiers_from_config(
         raw: Option<&str>,
         supports_model_routing: bool,
-        profit_handled: bool,
     ) -> Result<Option<GroupTiers>> {
         let Some(raw) = raw else {
             return Ok(None);
         };
         let cfg: Value = serde_json::from_str(raw)?;
-        if !(cfg["profit_control_enabled"] == false
-            || profit_handled && cfg["profit_control_enabled"] == true)
-            || !Self::supports_model_routing(&cfg, supports_model_routing)
-        {
+        if !Self::supports_model_routing(&cfg, supports_model_routing) {
             return Ok(None);
         }
         Ok(serde_json::from_value(cfg).ok())
@@ -186,22 +165,7 @@ impl Record {
         db: &mut SqliteConnection,
         policy: &Policy,
         now: DateTime<Utc>,
-        zone: chrono_tz::Tz,
-        writable: bool,
-    ) -> Result<bool> {
-        let subscription = if self.group_type.as_deref() == Some("subscription") {
-            Some(
-                admission::Subscription::load(
-                    db,
-                    &self.user_id,
-                    self.group_id.as_deref().ok_or_else(Error::storage)?,
-                    now,
-                )
-                .await?,
-            )
-        } else {
-            None
-        };
+    ) -> Result<()> {
         let exhausted = || Error::new(429, "API_KEY_QUOTA_EXHAUSTED", "API key 额度已用完");
         if self.status == "quota_exhausted" {
             return Err(exhausted());
@@ -221,17 +185,6 @@ impl Record {
         if quota > 0 && units(&self.meters.quota_used, 8)? >= quota {
             return Err(exhausted());
         }
-        if let Some(sub) = subscription {
-            return sub
-                .validate(
-                    db,
-                    self.group_config.as_deref().ok_or_else(Error::storage)?,
-                    now,
-                    zone,
-                    writable,
-                )
-                .await;
-        }
         let wallet = wallet(db, &self.user_id).await?;
         let [recharge, bonus, ..] = wallet.amounts().ok_or_else(Error::storage)?;
         let mut net = recharge;
@@ -243,7 +196,7 @@ impl Record {
                 "Insufficient account balance",
             ));
         }
-        Ok(true)
+        Ok(())
     }
     fn identify_rejection(&self, mut error: Error) -> Error {
         let user = if self.owner_status.is_some() {
@@ -301,14 +254,12 @@ impl Record {
                 return Err(Error::new(403, "GROUP_DELETED", "API Key 所属分组已删除"));
             }
             if self.group_status.as_deref() != Some("active")
+                || self.group_type.as_deref() != Some("standard")
                 || !matches!(self.group_platform.as_deref(), Some("openai"))
             {
                 return Err(Error::new(403, "GROUP_DISABLED", "API Key 所属分组已停用"));
             }
-            if self.group_type.as_deref() != Some("subscription")
-                && self.exclusive == Some(true)
-                && !self.granted
-            {
+            if self.exclusive == Some(true) && !self.granted {
                 return Err(Error::new(
                     403,
                     "GROUP_NOT_ALLOWED",
@@ -350,7 +301,7 @@ pub(super) async fn fingerprint_key(
     // The caller rechecks key status, quota, expiry and membership for this account in this transaction.
     row.authorize_owner_and_group()?;
     let policy: Policy = serde_json::from_str(&row.policy)?;
-    row.admit(&mut tx, &policy, now, zone, true).await?;
+    row.admit(&mut tx, &policy, now).await?;
     Ok(Authorized {
         tx,
         row,
@@ -397,7 +348,7 @@ pub(super) async fn authorize_with_attempt(
     key: &str,
     peer: Option<IpAddr>,
     admission: Admission,
-    mut writable: bool,
+    writable: bool,
     mut lookup_slot: Option<tokio::sync::SemaphorePermit<'_>>,
     mut attempt: Option<(
         &mut Option<super::error_events::Attempt>,
@@ -406,78 +357,56 @@ pub(super) async fn authorize_with_attempt(
 ) -> Result<Authorized> {
     let store = &gateway.store;
     let lookup = crypto::digest(&store.1, b"credential", key.as_bytes());
-    loop {
-        let mut tx = if writable {
-            store.0.begin_with("BEGIN IMMEDIATE").await?
-        } else {
-            store.0.begin().await?
-        };
-        let now: DateTime<Utc> = SystemTime::now().into();
-        let row: Record = sqlx::query_as(LOOKUP)
-            .bind(&lookup)
-            .fetch_optional(&mut *tx)
-            .await?
-            .ok_or_else(Error::invalid)?;
-        drop(lookup_slot.take());
-        if crypto::unwrap(&store.1, &row.user_id, &row.id, &row.envelope)
-            .map_err(|_| Error::storage())?
-            != key
-        {
-            return Err(Error::storage());
-        }
-        let policy: Policy = serde_json::from_str(&row.policy)?;
-        row.authorize(peer, &policy)
-            .map_err(|e| row.identify_rejection(e))?;
-        if let Some((dest, endpoint)) = attempt.take() {
-            let mut event = super::error_events::Attempt::new(&row, peer, endpoint);
-            event.key_prefix = key
-                .get(..8)
-                .filter(|p| {
-                    key.len() > 8
-                        && p.bytes()
-                            .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
-                })
-                .map(str::to_owned);
-            *dest = Some(event);
-        }
-        if admission == Admission::Charge {
-            match row
-                .admit(&mut tx, &policy, now, gateway.zone, writable)
-                .await
-            {
-                Ok(true) => (),
-                Ok(false) => {
-                    tx.rollback().await?;
-                    writable = true;
-                    continue;
-                }
-                Err(e) => {
-                    if writable && e.1 == "USAGE_LIMIT_EXCEEDED" {
-                        tx.commit().await?;
-                    }
-                    return Err(e);
-                }
-            }
-        }
-        if admission != Admission::BillingInfo && row.group_id.is_none() && !row.ungrouped {
-            tx.commit().await?;
-            return Err(row.identify_rejection(Error::new(
-                403,
-                "permission_error",
-                UNASSIGNED_GROUP,
-            )));
-        }
-        return Ok(Authorized {
-            tx,
-            row,
-            policy,
-            now,
-            zone: gateway.zone,
-            lookup,
-            client_ip: peer,
-            subscription_id: None,
-        });
+    let mut tx = if writable {
+        store.0.begin_with("BEGIN IMMEDIATE").await?
+    } else {
+        store.0.begin().await?
+    };
+    let now: DateTime<Utc> = SystemTime::now().into();
+    let row: Record = sqlx::query_as(LOOKUP)
+        .bind(&lookup)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(Error::invalid)?;
+    drop(lookup_slot.take());
+    if crypto::unwrap(&store.1, &row.user_id, &row.id, &row.envelope)
+        .map_err(|_| Error::storage())?
+        != key
+    {
+        return Err(Error::storage());
     }
+    let policy: Policy = serde_json::from_str(&row.policy)?;
+    row.authorize(peer, &policy)
+        .map_err(|e| row.identify_rejection(e))?;
+    if let Some((dest, endpoint)) = attempt.take() {
+        let mut event = super::error_events::Attempt::new(&row, peer, endpoint);
+        event.key_prefix = key
+            .get(..8)
+            .filter(|p| {
+                key.len() > 8
+                    && p.bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b"-_".contains(&b))
+            })
+            .map(str::to_owned);
+        *dest = Some(event);
+    }
+    if admission == Admission::Charge {
+        row.admit(&mut tx, &policy, now).await?;
+    }
+    if admission != Admission::BillingInfo && row.group_id.is_none() && !row.ungrouped {
+        tx.commit().await?;
+        return Err(row.identify_rejection(Error::new(403, "permission_error", UNASSIGNED_GROUP)));
+    }
+    Ok(Authorized {
+        tx,
+        row,
+        policy,
+        now,
+        zone: gateway.zone,
+        lookup,
+        client_ip: peer,
+        subscription_id: None,
+    })
 }
 
 pub(super) async fn lookup(gateway: &Gateway, mut auth: Authorized, query: &str) -> Result<Value> {
@@ -497,7 +426,7 @@ pub(super) async fn lookup(gateway: &Gateway, mut auth: Authorized, query: &str)
                 "Invalid days, allowed range is 1-90",
             )),
             Some(days) => {
-                let mut result = details(tx, row, policy, *now, gateway.store.8.simple_mode).await;
+                let mut result = details(tx, row, policy, *now).await;
                 if let Ok(body) = &mut result {
                     crate::usage_history::attach_key_charts(
                         tx,
@@ -539,8 +468,13 @@ impl Authorized {
         self.subscription_id = subscription;
         if switched_to_wallet {
             // Subscription admission skipped the wallet balance and provider quota checks.
-            super::eligibility::recheck(self, gateway.dispatch.reserve, platform, gateway.zone)
-                .await?;
+            super::eligibility::recheck(
+                self,
+                gateway.openai.dispatch.reserve,
+                platform,
+                gateway.zone,
+            )
+            .await?;
         }
         Ok(())
     }
@@ -594,7 +528,6 @@ async fn details(
     row: &Record,
     policy: &Policy,
     now: DateTime<Utc>,
-    simple_mode: bool,
 ) -> Result<Value> {
     let quota = limit(policy.quota.as_ref())?;
     let windows = [
@@ -635,70 +568,11 @@ async fn details(
         }
         return Ok(result);
     }
-    if row.group_type.as_deref() == Some("subscription") {
-        return subscription(db, row, now, simple_mode).await;
-    }
     let wallet = wallet(db, &row.user_id).await?;
     let balance = &wallet.summary().ok_or_else(Error::storage)?["available_balance"];
     Ok(
         json!({"mode":"unrestricted","isValid":true,"planName":"钱包余额","remaining":balance,"balance":balance,"unit":"points"}),
     )
-}
-
-#[derive(sqlx::FromRow)]
-struct Subscription {
-    daily_usage: String,
-    weekly_usage: String,
-    monthly_usage: String,
-    weekly_window_start_us: Option<i64>,
-    expires_at_us: i64,
-}
-fn timestamp(us: i64) -> Result<String> {
-    Ok(DateTime::from_timestamp_micros(us)
-        .ok_or_else(Error::storage)?
-        .to_rfc3339_opts(SecondsFormat::AutoSi, true))
-}
-async fn subscription(
-    db: &mut SqliteConnection,
-    row: &Record,
-    now: DateTime<Utc>,
-    simple_mode: bool,
-) -> Result<Value> {
-    let mut result =
-        json!({"mode":"unrestricted","isValid":true,"planName":row.group_name,"unit":"points"});
-    if simple_mode {
-        return Ok(result);
-    }
-    let Some(sub):Option<Subscription>=sqlx::query_as("SELECT daily_usage,weekly_usage,monthly_usage,weekly_window_start_us,expires_at_us FROM user_subscriptions WHERE user_id=? AND group_id=? AND status='active' AND deleted_at IS NULL AND expires_at_us>?").bind(&row.user_id).bind(&row.group_id).bind(now.timestamp_micros()).fetch_optional(db).await? else{return Ok(result)};
-    let config: Value =
-        serde_json::from_str(row.group_config.as_deref().ok_or_else(Error::storage)?)?;
-    let mut detail = json!({"weekly_window_start":sub.weekly_window_start_us.map(timestamp).transpose()?,"expires_at":timestamp(sub.expires_at_us)?});
-    let mut remaining = None::<i128>;
-    for (w, raw) in [
-        ("daily", sub.daily_usage),
-        ("weekly", sub.weekly_usage),
-        ("monthly", sub.monthly_usage),
-    ] {
-        let cap = &config[format!("{w}_limit_usd")];
-        let used = units(&raw, 10)?;
-        if used < 0 {
-            return Err(Error::storage());
-        }
-        if !cap.is_null() {
-            let n = units(cap.as_number().ok_or_else(Error::storage)?.as_str(), 8)?;
-            if n > 0 {
-                let left = (n * 100 - used).max(0);
-                remaining = Some(remaining.map_or(left, |v| v.min(left)));
-            }
-        }
-        for alias in ["usd", "points"] {
-            detail[format!("{w}_usage_{alias}")] = json!(point_number(used, 10));
-            detail[format!("{w}_limit_{alias}")] = cap.clone();
-        }
-    }
-    result["remaining"] = remaining.map_or(json!(-1), |v| json!(point_number(v, 10)));
-    result["subscription"] = detail;
-    Ok(result)
 }
 
 #[cfg(test)]
@@ -711,7 +585,6 @@ mod group_tier_tests {
             force_openai_fast: true,
             force_openai_ultrafast: true,
             free_openai_fast: false,
-            model_pricing: None,
         };
         for model in ["vendor/GPT62_ASTRA_high", "gpt-6", "gpt-6.1-sol-2026-01-01"] {
             assert_eq!(group.forced(model, true), Some(ServiceTier::Ultrafast));

@@ -1,4 +1,5 @@
 import { LiquidButton } from '@/components/liquid'
+import { AdminToolbar } from '@/components/layout/AdminPageLayout'
 import DateTimePicker from '@/components/common/DateTimePicker'
 import { formatDateWithOptions, formatDateValue } from '@/utils/datetime'
 import { computed, onMounted, ref, watch } from '@/ui/state'
@@ -1021,169 +1022,151 @@ export default ui.view(
       <div
         {...ui.dom({
           'data-s-708bb6608': '',
-          className: [
-            'views-admin-ops-components-ops-dashboard-header__panel-64',
-            $.props.fullscreen
-              ? 'views-admin-ops-components-ops-dashboard-header__panel-65'
-              : 'views-admin-ops-components-ops-dashboard-header__panel-66 card-body',
-          ],
+          className: $.props.fullscreen
+            ? 'views-admin-ops-components-ops-dashboard-header__panel-64 views-admin-ops-components-ops-dashboard-header__panel-65'
+            : 'page-stack',
         })}
       >
-        {
-          <div data-s-708bb6608="" className="views-admin-ops-components-ops-dashboard-header__panel">
+        <AdminToolbar filters={!$.props.fullscreen && (
+          <>
+            {ctx.slot('tabs', {})}
             {
-              <div data-s-708bb6608="">
-                {$.props.fullscreen ? (
-                  <h1
+              <Select
+                {...ui.props({
+                  'data-s-708bb6608': '',
+                  modelValue: ctx.props.platform,
+                  options: $.platformOptions,
+                  className: 'views-admin-ops-components-ops-dashboard-header__field',
+                  onUpdateModelValue: $.handlePlatformChange,
+                })}
+              />
+            }
+            {
+              <Select
+                {...ui.props({
+                  'data-s-708bb6608': '',
+                  modelValue: ctx.props.groupId,
+                  options: $.groupOptions,
+                  className: 'views-admin-ops-components-ops-dashboard-header__field-2',
+                  onUpdateModelValue: $.handleGroupChange,
+                })}
+              />
+            }
+            {
+              <div
+                data-s-708bb6608=""
+                className="views-admin-ops-components-ops-dashboard-header__panel-4"
+              />
+            }
+            {
+              <Select
+                {...ui.props({
+                  'data-s-708bb6608': '',
+                  modelValue: ctx.props.timeRange,
+                  options: $.timeRangeOptions,
+                  className: 'views-admin-ops-components-ops-dashboard-header__field-3',
+                  onUpdateModelValue: $.handleTimeRangeChange,
+                })}
+              />
+            }
+          </>
+        )} actionsClassName={$.props.fullscreen ? 'views-admin-ops-components-ops-dashboard-header__panel' : undefined} actions={<>
+          <div className="mr-auto">
+            {$.props.fullscreen ? (
+              <h1
+                data-s-708bb6608=""
+                className="views-admin-ops-components-ops-dashboard-header__heading"
+              >
+                {
+                  <svg
                     data-s-708bb6608=""
-                    className="views-admin-ops-components-ops-dashboard-header__heading"
+                    className="views-admin-ops-components-ops-dashboard-header__icon"
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    stroke="currentColor"
                   >
                     {
-                      <svg
-                        data-s-708bb6608=""
-                        className="views-admin-ops-components-ops-dashboard-header__icon"
-                        fill="none"
-                        viewBox="0 0 24 24"
-                        stroke="currentColor"
-                      >
-                        {
-                          <path
-                            {...ui.dom({
-                              'data-s-708bb6608': '',
-                              strokeLinecap: 'round',
-                              strokeLinejoin: 'round',
-                              strokeWidth: '2',
-                              d: 'M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 01-2 2h-2a2 2 0 01-2-2z',
-                            })}
-                          />
-                        }
-                      </svg>
-                    }{' '}
-                    {ui.text($.t('admin.ops.title'))}
-                  </h1>
-                ) : null}
-                {!$.props.fullscreen ? (
-                  <div
-                    data-s-708bb6608=""
-                    className="views-admin-ops-components-ops-dashboard-header__panel-2"
+                      <path
+                        {...ui.dom({
+                          'data-s-708bb6608': '',
+                          strokeLinecap: 'round',
+                          strokeLinejoin: 'round',
+                          strokeWidth: '2',
+                          d: 'M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 01-2 2h-2a2 2 0 01-2-2z',
+                        })}
+                      />
+                    }
+                  </svg>
+                }{' '}
+                {ui.text($.t('admin.ops.title'))}
+              </h1>
+            ) : null}
+            {!$.props.fullscreen ? (
+              <div
+                data-s-708bb6608=""
+                className="views-admin-ops-components-ops-dashboard-header__panel-2"
+              >
+                {
+                  <span
+                    {...ui.dom({
+                      'data-s-708bb6608': '',
+                      className: 'views-admin-ops-components-ops-dashboard-header__text',
+                      title: $.props.loading ? $.t('admin.ops.loadingText') : $.t('admin.ops.ready'),
+                    })}
                   >
                     {
                       <span
-                        {...ui.dom({
-                          'data-s-708bb6608': '',
-                          className: 'views-admin-ops-components-ops-dashboard-header__text',
-                          title: $.props.loading ? $.t('admin.ops.loadingText') : $.t('admin.ops.ready'),
-                        })}
+                        data-s-708bb6608=""
+                        className="views-admin-ops-components-ops-dashboard-header__text-2"
                       >
                         {
                           <span
-                            data-s-708bb6608=""
-                            className="views-admin-ops-components-ops-dashboard-header__text-2"
-                          >
-                            {
-                              <span
-                                {...ui.dom({
-                                  'data-s-708bb6608': '',
-                                  className: [
-                                    'views-admin-ops-components-ops-dashboard-header__text-3',
-                                    $.props.loading
-                                      ? 'views-admin-ops-components-ops-dashboard-header__text-17'
-                                      : 'views-admin-ops-components-ops-dashboard-header__text-18',
-                                  ],
-                                })}
-                              />
-                            }
-                          </span>
-                        }{' '}
-                        {ui.text($.props.loading ? $.t('admin.ops.loadingText') : $.t('admin.ops.ready'))}
+                            {...ui.dom({
+                              'data-s-708bb6608': '',
+                              className: [
+                                'views-admin-ops-components-ops-dashboard-header__text-3',
+                                $.props.loading
+                                  ? 'views-admin-ops-components-ops-dashboard-header__text-17'
+                                  : 'views-admin-ops-components-ops-dashboard-header__text-18',
+                              ],
+                            })}
+                          />
+                        }
                       </span>
-                    }
+                    }{' '}
+                    {ui.text($.props.loading ? $.t('admin.ops.loadingText') : $.t('admin.ops.ready'))}
+                  </span>
+                }
+                {<span data-s-708bb6608="">{'·'}</span>}
+                {
+                  <span data-s-708bb6608="">
+                    {ui.text($.t('common.refresh'))}
+                    {': '}
+                    {ui.text(
+                      $.props.lastUpdated
+                        ? $.formatDateValue($.props.lastUpdated)
+                        : $.t('common.unknown'),
+                    )}
+                  </span>
+                }
+                {$.props.autoRefreshEnabled && $.props.autoRefreshCountdown !== undefined ? (
+                  <>
                     {<span data-s-708bb6608="">{'·'}</span>}
                     {
                       <span data-s-708bb6608="">
-                        {ui.text($.t('common.refresh'))}
-                        {': '}
                         {ui.text(
-                          $.props.lastUpdated
-                            ? $.formatDateValue($.props.lastUpdated)
-                            : $.t('common.unknown'),
+                          $.t('admin.ops.autoRefreshRemaining', {
+                            seconds: $.props.autoRefreshCountdown,
+                          }),
                         )}
                       </span>
                     }
-                    {$.props.autoRefreshEnabled && $.props.autoRefreshCountdown !== undefined ? (
-                      <>
-                        {<span data-s-708bb6608="">{'·'}</span>}
-                        {
-                          <span data-s-708bb6608="">
-                            {ui.text(
-                              $.t('admin.ops.autoRefreshRemaining', {
-                                seconds: $.props.autoRefreshCountdown,
-                              }),
-                            )}
-                          </span>
-                        }
-                      </>
-                    ) : null}
-                  </div>
-                ) : null}
-              </div>
-            }
-            {
-              <div data-s-708bb6608="" className="views-admin-ops-components-ops-dashboard-header__panel-3">
-                {!$.props.fullscreen ? (
-                  <>
-                    {
-                      <Select
-                        {...ui.props({
-                          'data-s-708bb6608': '',
-                          modelValue: ctx.props.platform,
-                          options: $.platformOptions,
-                          className: 'views-admin-ops-components-ops-dashboard-header__field',
-                          onUpdateModelValue: $.handlePlatformChange,
-                        })}
-                      />
-                    }
-                    {
-                      <Select
-                        {...ui.props({
-                          'data-s-708bb6608': '',
-                          modelValue: ctx.props.groupId,
-                          options: $.groupOptions,
-                          className: 'views-admin-ops-components-ops-dashboard-header__field-2',
-                          onUpdateModelValue: $.handleGroupChange,
-                        })}
-                      />
-                    }
-                    {
-                      <div
-                        data-s-708bb6608=""
-                        className="views-admin-ops-components-ops-dashboard-header__panel-4"
-                      />
-                    }
-                    {
-                      <Select
-                        {...ui.props({
-                          'data-s-708bb6608': '',
-                          modelValue: ctx.props.timeRange,
-                          options: $.timeRangeOptions,
-                          className: 'views-admin-ops-components-ops-dashboard-header__field-3',
-                          onUpdateModelValue: $.handleTimeRangeChange,
-                        })}
-                      />
-                    }
                   </>
                 ) : null}
-                {false ? (
-                  <Select
-                    {...ui.props({
-                      'data-s-708bb6608': '',
-                      modelValue: ctx.props.queryMode,
-                      options: $.queryModeOptions,
-                      className: 'views-admin-ops-components-ops-dashboard-header__field-4',
-                      onUpdateModelValue: $.handleQueryModeChange,
-                    })}
-                  />
-                ) : null}
+              </div>
+            ) : null}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
                 {!$.props.fullscreen ? (
                   <LiquidButton
                     {...ui.props({
@@ -1367,12 +1350,10 @@ export default ui.view(
                     }
                   </LiquidButton>
                 ) : null}
-              </div>
-            }
           </div>
-        }
+        </>} />
         {$.overview && !$.props.compact && !$.props.fullscreen ? (
-          <section data-s-708bb6608="" className="ops-summary">
+          <section data-s-708bb6608="" className="ops-summary card">
             {
               <dl data-s-708bb6608="" className="ops-summary__metrics">
                 {

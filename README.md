@@ -82,7 +82,9 @@ python3 scripts/check-openai-acceptance.py easyapi-next27-check:local easyapi-ne
 
 ## 本地运行
 
-从仓库根目录执行 `docker compose up -d --build`，打开 `http://127.0.0.1:18080/setup`。首次安装会创建测试管理员，请勿公开未初始化的实例。数据存放在本项目的 `data` 命名卷；`docker compose down` 会保留卷。可通过 `EASYAPI_HOST_PORT` 更换宿主端口。
+从仓库根目录执行 `docker compose up -d --build`。默认打开 `http://127.0.0.1:18080/setup` 创建管理员。也可在首次启动前，在根目录的 `.env` 中设置 `AUTO_SETUP=true`、`ADMIN_EMAIL` 和 `ADMIN_PASSWORD`（8 至 72 字节），启动后直接访问 `http://127.0.0.1:18080/login`。启用自动安装时需同时提供有效邮箱和密码。仅首次安装空库时创建管理员，已安装实例改密请使用个人资料页。
+
+数据存放在本项目的 `data` 命名卷，`docker compose down` 会保留卷。可通过 `EASYAPI_HOST_PORT` 更换宿主端口。
 
 本机开发可用 `cargo run --locked`，默认监听 `127.0.0.1:8080`，数据库在 `data/`。前端执行 `pnpm --dir frontend install --frozen-lockfile --ignore-scripts` 和 `pnpm --dir frontend build` 后，设置 `EASYAPI_WEB_DIR=frontend/dist` 即可让 Rust 提供页面。`EASYAPI_DATA_DIR` 可指定新的隔离数据目录。
 
@@ -90,7 +92,7 @@ python3 scripts/check-openai-acceptance.py easyapi-next27-check:local easyapi-ne
 
 会话签名密钥默认首次启动生成，位于数据卷的 `easyapi.sqlite.session-key`，与数据库分文件保存。也可在首次启动前设置 `EASYAPI_SIGNING_KEY_FILE` 指向权限为 `0600` 或 `0400`、进程可读的 32 字节随机二进制文件（容器需挂载并传入环境变量）。恢复时使用匹配的密钥，不要把密钥放入仓库或报告。`node scripts/check-setup-ui.cjs --login` 验证登录及页面刷新；仪表板的业务数据尚未接入。
 
-管理员可在原 `/admin/usage-guide/settings` 编辑并发布使用说明，登录用户在 `/usage-guide` 阅读。`node scripts/check-setup-ui.cjs --guide` 验证真实表单、发布、前端渲染和重载。设置接口目前支持站点名称、副标题、仅后台模式、指南开关和正文，以及 `totp_enabled`、`step_up_enabled`；包含未支持字段的保存请求会整体拒绝。
+设置接口支持站点名称、副标题、仅后台模式、`totp_enabled` 和 `step_up_enabled` 等字段。包含未支持字段的保存请求会整体拒绝。
 
 开启站点 TOTP 后，可在原 `/profile` 通过当前密码绑定验证器。绑定或解除绑定会注销旧会话；重新登录时，已绑定的用户还需输入验证器的新验证码。已用过的验证码不能重复使用，请等下一组数字。关闭站点绑定入口不会取消既有用户的二次登录要求。开启敏感操作保护需管理员本人已绑定验证器，关闭保护需在同一会话完成最近 15 分钟内的二次验证。邮件验证模式和旧用户激活尚未完成。
 
@@ -181,9 +183,9 @@ target/debug/easyapi-users stage-identities /path/to/test/easyapi.sqlite "$SOURC
 
 **管理首页（`0028`）：** React 前端 首页显示全站统计卡、用户趋势、消费榜及账号周配额。周配额按各账号的七日观察窗口和账号成本估算；刷新只读 SQLite，不调用上游。实体数反映当前安装；迁移旧站平台用户不会自动导入上游账号。独立 `dashboard/stats` 只统计普通用户消费，快照的消费范围随角色选择；调整图表日期不会改写累计值。预聚合缓存及大库性能仍待验收。
 
-**WebSocket 连接数：** 首页每 10 秒可见时刷新，显示本进程已握手的上游连接数 / 全局上限，默认启动时为 `0 / 512`。查看仪表板不会触发上游连接。实例上限读取 `gateway.openai_ws.max_total_conns`，显式 `EASYAPI_OPENAI_WS_MAX_TOTAL` 可覆盖（1–65536）。账号每轮与 HTTP 共用并发槽，轮间空闲的连接仍计入连接池。`EASYAPI_OPENAI_WS_WARMUP=1` 单独开启 Responses WS v2 的空输入预热，默认关闭。若同时开启 `EASYAPI_OPENAI_WS_PAID_TEXT=1`，带业务输入的预热也可转发，按所在渠道的计价规则结算。HTTP 桥接会移除 generate=false，预热可能产生实际用量。当前原生 WS 支持按部署和账号配置启用池模式的 API Key，可直连或使用账号代理。`EASYAPI_OPENAI_ORIGIN` 选定一个目标源，默认官方 HTTPS，也可指定运维批准的 HTTPS 或字面回环 HTTP源；从导入账号中仅选择与该源匹配者。旧站候选库不因设置这些变量获得调度权。
+**WebSocket 连接池** 按账号分配连接，账号每轮与 HTTP 共用并发槽。实时指标接口保留已建立的上游连接数，`ws_pool_max_connections` 返回 `0` 表示全局不限。`EASYAPI_OPENAI_WS_WARMUP=1` 单独开启 Responses WS v2 的空输入预热，默认关闭。若同时开启 `EASYAPI_OPENAI_WS_PAID_TEXT=1`，带业务输入的预热也可转发，按所在渠道的计价规则结算。HTTP 桥接会移除 generate=false，预热可能产生实际用量。当前原生 WS 支持按部署和账号配置启用池模式的 API Key，可直连或使用账号代理。`EASYAPI_OPENAI_ORIGIN` 选定一个目标源，默认官方 HTTPS，也可指定运维批准的 HTTPS 或字面回环 HTTP源；从导入账号中仅选择与该源匹配者。旧站候选库不因设置这些变量获得调度权。
 
-共享池会在原生请求通过准入后按需补充备用握手。后台握手只占连接名额，面板计入已建立连接。旧配置 `gateway.openai_ws.min_idle_per_account`、`pool_target_utilization`、`prewarm_cooldown_ms` 的默认值为 4、0.7 和 300 毫秒；每个账号与整个实例的上限同时生效。
+共享池会在原生请求通过准入后按需补充备用握手。后台握手占用对应账号的连接名额。`gateway.openai_ws.min_idle_per_account`、`pool_target_utilization`、`prewarm_cooldown_ms` 的默认值为 4、0.7 和 300 毫秒。
 
 **原生 Responses HTTP 的自定义上游地址。** OpenAI API Key 的同步和流式文本调用沿用账号导入时保存的 `base_url`。例如，`https://provider.example/team/v2?tenant=a` 对应的请求路径为 `/team/v2/responses?tenant=a`。部署显式设置 `EASYAPI_OPENAI_ORIGIN` 时，账号地址须与该源的协议、主机和端口相符。未设置时，填写了地址的账号使用旧 YAML 的 `security.url_allowlist` 配置，可用 `SECURITY_URL_ALLOWLIST_ENABLED`、`SECURITY_URL_ALLOWLIST_UPSTREAM_HOSTS`（逗号分隔）、`SECURITY_URL_ALLOWLIST_ALLOW_PRIVATE_HOSTS` 和 `SECURITY_URL_ALLOWLIST_ALLOW_INSECURE_HTTP` 覆盖。当前本地 Docker 验收状态见[测试记录](docs/test-report.md)。
 

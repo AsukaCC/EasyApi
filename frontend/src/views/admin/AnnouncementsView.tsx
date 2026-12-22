@@ -1,4 +1,6 @@
-import { LiquidButton } from '@/components/liquid'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@asukacc/liquid-sc/tooltip'
+import { InputGroup, InputGroupAddon, InputGroupInput } from '@asukacc/liquid-sc/input-group'
+import { LiquidButton, LiquidInput, LiquidTextarea, LiquidBadge, LiquidSelect } from '@/components/liquid'
 import DateTimePicker from '@/components/common/DateTimePicker'
 import { computed, onMounted, onUnmounted, reactive, ref } from '@/ui/state'
 import { useI18n } from '@/i18n'
@@ -6,10 +8,10 @@ import { useAppStore } from '@/stores/app'
 import { getPersistedPageSize } from '@/composables/usePersistedPageSize'
 import { adminAPI } from '@/api/admin'
 import { formatDateTime, formatDateTimeLocalInput, parseDateTimeLocalInput } from '@/utils/format'
-import type { AdminGroup, Announcement, AnnouncementTargeting } from '@/types'
+import type { Announcement, AnnouncementTargeting } from '@/types'
 import type { Column } from '@/components/common/types'
 import AppLayout from '@/components/layout/AppLayout'
-import TablePageLayout from '@/components/layout/TablePageLayout'
+import AdminPageLayout from '@/components/layout/AdminPageLayout'
 import DataTable from '@/components/common/DataTable'
 import Pagination from '@/components/common/Pagination'
 import BaseDialog from '@/components/common/BaseDialog'
@@ -186,18 +188,6 @@ export default ui.view('AnnouncementsView', [], [], [], (_ctx) => {
     ends_at_str: '',
     targeting: { any_of: [] } as AnnouncementTargeting,
   })
-
-  const subscriptionGroups = ref<AdminGroup[]>([])
-
-  async function loadSubscriptionGroups() {
-    try {
-      const all = await adminAPI.groups.getAll()
-      subscriptionGroups.value = (all || []).filter((g) => g.subscription_type === 'subscription')
-    } catch (error: any) {
-      console.error('Error loading groups:', error)
-      // not fatal
-    }
-  }
 
   function resetForm() {
     form.title = ''
@@ -384,7 +374,6 @@ export default ui.view('AnnouncementsView', [], [], [], (_ctx) => {
   }
 
   onMounted(async () => {
-    await loadSubscriptionGroups()
     await loadAnnouncements()
   })
 
@@ -425,7 +414,6 @@ export default ui.view('AnnouncementsView', [], [], [], (_ctx) => {
     statusOptions,
     notifyModeOptions,
     handleNotifyModeChange,
-    subscriptionGroups,
     showDeleteDialog,
     confirmDelete,
     showReadStatusDialog,
@@ -433,103 +421,59 @@ export default ui.view('AnnouncementsView', [], [], [], (_ctx) => {
     previewAnnouncement,
   })
   return () => (
-    <AppLayout
-      {...ui.props({
-        slots: {
-          'header-actions': () => (
-            <>
-              {
-                <LiquidButton
-                  {...ui.props({
-                    variant: 'outline',
-                    onClick: $.loadAnnouncements,
-                    disabled: $.loading,
-                    className: 'btn btn-secondary',
-                    title: $.t('common.refresh'),
-                  })}
-                >
-                  {
-                    <Icon
-                      {...ui.props({
-                        name: 'refresh',
-                        size: 'md',
-                        className: $.loading ? 'views-admin-announcements-view__icon-2' : '',
-                      })}
-                    />
-                  }
-                </LiquidButton>
-              }
-              {
-                <LiquidButton {...ui.props({ onClick: $.openCreateDialog, className: 'btn btn-primary' })}>
-                  {
-                    <Icon
-                      {...ui.props({
-                        name: 'plus',
-                        size: 'md',
-                        className: 'views-admin-announcements-view__icon',
-                      })}
-                    />
-                  }{' '}
-                  {ui.text($.t('admin.announcements.createAnnouncement'))}
-                </LiquidButton>
-              }
-            </>
-          ),
-        },
-      })}
-    >
+    <AppLayout>
       {
-        <TablePageLayout
+        <AdminPageLayout
           {...ui.props({
             slots: {
-              filters: () => (
-                <div className="toolbar-surface toolbar-row">
+              actions: () => (
+                <>
                   {
-                    <div className="toolbar-group toolbar-group--grow">
-                      {
-                        <div className="views-admin-announcements-view__panel-2">
-                          {
-                            <input
-                              {...ui.dom(
-                                {
-                                  type: 'text',
-                                  placeholder: $.t('admin.announcements.searchAnnouncements'),
-                                  className: 'input',
-                                  onInput: $.handleSearch,
-                                },
-                                ui.control(
-                                  'input',
-                                  'text',
-                                  $.searchQuery,
-                                  ($next: any) => {
-                                    $.searchQuery = $next
-                                  },
-                                  [],
-                                  undefined,
-                                ),
-                              )}
-                            />
-                          }
-                        </div>
-                      }
-                      {
-                        <Select
-                          {...ui.props({
-                            options: $.statusFilterOptions,
-                            className: 'views-admin-announcements-view__field',
-                            onChange: $.handleStatusChange,
-                            modelValue: $.filters.status,
-                            onUpdateModelValue: ($next: any) => {
-                              $.filters.status = $next
-                            },
-                          })}
-                        />
-                      }
-                    </div>
+                    <LiquidButton
+                      variant="outline" size="icon" disabled={$.loading} onClick={$.loadAnnouncements}
+                      aria-label={$.t('common.refresh')} title={$.t('common.refresh')}
+                    >
+                      <Icon name="refresh" size="md" className={$.loading ? 'animate-spin' : ''} />
+                    </LiquidButton>
                   }
+                  {
+                    <LiquidButton {...ui.props({ onClick: $.openCreateDialog, className: '' })}>
+                      {
+                        <Icon name="plus" size="md" />
+                      }{' '}
+                      {ui.text($.t('admin.announcements.createAnnouncement'))}
+                    </LiquidButton>
+                  }
+                </>
+              ),
+              filters: () => (
+                <div className="flex w-full min-w-0 flex-wrap items-center gap-2">
+                  <InputGroup className="w-full md:w-auto md:min-w-52 md:flex-1">
+                    <InputGroupAddon align="inline-start">
+                      <Icon name="search" size="sm" />
+                    </InputGroupAddon>
+                    <InputGroupInput
+                      type="text"
+                      aria-label={$.t('admin.announcements.searchAnnouncements')}
+                      placeholder={$.t('admin.announcements.searchAnnouncements')}
+                      value={$.searchQuery}
+                      onInput={$.handleSearch}
+                      onChange={(event) => { $.searchQuery = event.currentTarget.value }}
+                    />
+                  </InputGroup>
+                  <LiquidSelect
+                    className="min-w-0 flex-[1_1_9rem] md:max-w-52"
+                    label={$.t('admin.announcements.columns.status')}
+                    options={$.statusFilterOptions}
+                    value={$.filters.status}
+                    onChange={(value) => {
+                      $.filters.status = value
+                      $.handleStatusChange()
+                    }}
+                  />
                 </div>
               ),
-              table: () => (
+              default: () => (
                 <DataTable
                   {...ui.props({
                     columns: $.columns,
@@ -541,60 +485,33 @@ export default ui.view('AnnouncementsView', [], [], [], (_ctx) => {
                     onSort: $.handleSort,
                     slots: {
                       'cell-title': ({ value, row }: any) => (
-                        <div className="views-admin-announcements-view__panel-4">
-                          {
-                            <div className="views-admin-announcements-view__panel-5">
-                              {<span className="views-admin-announcements-view__text">{ui.text(value)}</span>}
-                            </div>
-                          }
-                          {
-                            <div className="views-admin-announcements-view__panel-6">
-                              {
-                                <span>
-                                  {'#'}
-                                  {ui.text(row.id)}
-                                </span>
-                              }
-                              {<span className="views-admin-announcements-view__text-2">{'·'}</span>}
-                              {<span>{ui.text($.formatDateTime(row.created_at))}</span>}
-                            </div>
-                          }
+                        <div className="max-w-72 space-y-1">
+                          <div className="truncate font-semibold" title={value}>{ui.text(value)}</div>
+                          <div className="truncate text-xs text-muted-foreground tabular-nums">
+                            #{row.id} · {$.formatDateTime(row.created_at)}
+                          </div>
                         </div>
                       ),
                       'cell-status': ({ value }: any) => (
-                        <span
-                          {...ui.dom({
-                            className: [
-                              'badge',
-                              value === 'active'
-                                ? 'badge-success'
-                                : value === 'draft'
-                                  ? 'badge-gray'
-                                  : 'badge-warning',
-                            ],
+                        <LiquidBadge
+                          {...ui.props({
+                            size: 'sm', variant: value === 'active' ? 'success' : value === 'draft' ? 'secondary' : 'warning',
                           })}
                         >
                           {ui.text($.statusLabel(value))}
-                        </span>
+                        </LiquidBadge>
                       ),
                       'cell-notify_mode': ({ row }: any) => (
-                        <span
-                          {...ui.dom({
-                            className: [
-                              'badge',
-                              row.notify_mode === 'popup'
-                                ? 'badge-warning'
-                                : row.notify_mode === 'banner'
-                                  ? 'badge-info'
-                                  : 'badge-gray',
-                            ],
+                        <LiquidBadge
+                          {...ui.props({
+                            size: 'sm', variant: row.notify_mode === 'popup' ? 'warning' : row.notify_mode === 'banner' ? 'info' : 'secondary',
                           })}
                         >
                           {ui.text($.t(`admin.announcements.notifyModeLabels.${row.notify_mode}`))}
-                        </span>
+                        </LiquidBadge>
                       ),
                       'cell-targeting': ({ row }: any) => (
-                        <span className="views-admin-announcements-view__text-3">
+                        <span className="text-sm text-muted-foreground">
                           {ui.text(
                             $.targetingSummary(
                               row.notify_mode === 'silent'
@@ -608,114 +525,43 @@ export default ui.view('AnnouncementsView', [], [], [], (_ctx) => {
                       ),
                       'cell-timeRange': ({ row }: any) =>
                         row.notify_mode === 'silent' ? (
-                          <div className="views-admin-announcements-view__text-3">
-                            {ui.text($.t('admin.announcements.timeNotApplicable'))}
-                          </div>
+                          <span className="text-muted-foreground">{$.t('admin.announcements.timeNotApplicable')}</span>
                         ) : (
-                          <div className="views-admin-announcements-view__text-3">
-                            {
-                              <div>
-                                {
-                                  <span className="views-admin-announcements-view__text-4">
-                                    {ui.text($.t('admin.announcements.form.startsAt'))}
-                                    {':'}
-                                  </span>
-                                }
-                                {
-                                  <span className="views-admin-announcements-view__text-5">
-                                    {ui.text(
-                                      row.starts_at
-                                        ? $.formatDateTime(row.starts_at)
-                                        : $.t('admin.announcements.timeImmediate'),
-                                    )}
-                                  </span>
-                                }
-                              </div>
-                            }
-                            {
-                              <div className="views-admin-announcements-view__panel-7">
-                                {
-                                  <span className="views-admin-announcements-view__text-4">
-                                    {ui.text($.t('admin.announcements.form.endsAt'))}
-                                    {':'}
-                                  </span>
-                                }
-                                {
-                                  <span className="views-admin-announcements-view__text-5">
-                                    {ui.text(
-                                      row.ends_at
-                                        ? $.formatDateTime(row.ends_at)
-                                        : $.t('admin.announcements.timeNever'),
-                                    )}
-                                  </span>
-                                }
-                              </div>
-                            }
+                          <div className="space-y-1 text-xs tabular-nums">
+                            <div>
+                              <span className="text-muted-foreground">{$.t('admin.announcements.form.startsAt')}: </span>
+                              {row.starts_at ? $.formatDateTime(row.starts_at) : $.t('admin.announcements.timeImmediate')}
+                            </div>
+                            <div>
+                              <span className="text-muted-foreground">{$.t('admin.announcements.form.endsAt')}: </span>
+                              {row.ends_at ? $.formatDateTime(row.ends_at) : $.t('admin.announcements.timeNever')}
+                            </div>
                           </div>
                         ),
                       'cell-created_at': ({ value }: any) => (
-                        <span className="views-admin-announcements-view__text-6">
+                        <span className="text-sm tabular-nums">
                           {ui.text($.formatDateTime(value))}
                         </span>
                       ),
                       'cell-actions': ({ row }: any) => (
-                        <div className="views-admin-announcements-view__panel-8">
-                          {
-                            <LiquidButton
-                              {...ui.props({
-                                variant: 'ghost',
-                                onClick: () => {
-                                  $.openPreview(row)
-                                },
-                                className: 'views-admin-announcements-view__action',
-                                title: $.t('admin.announcements.preview'),
-                              })}
-                            >
-                              {<Icon {...ui.props({ name: 'eye', size: 'sm' })} />}
-                            </LiquidButton>
-                          }
-                          {
-                            <LiquidButton
-                              {...ui.props({
-                                variant: 'ghost',
-                                onClick: () => {
-                                  $.openReadStatus(row)
-                                },
-                                className: 'views-admin-announcements-view__action',
-                                title: $.t('admin.announcements.readStatus'),
-                              })}
-                            >
-                              {<Icon {...ui.props({ name: 'chartBar', size: 'sm' })} />}
-                            </LiquidButton>
-                          }
-                          {
-                            <LiquidButton
-                              {...ui.props({
-                                variant: 'ghost',
-                                onClick: () => {
-                                  $.openEditDialog(row)
-                                },
-                                className: 'views-admin-announcements-view__action-2',
-                                title: $.t('common.edit'),
-                              })}
-                            >
-                              {<Icon {...ui.props({ name: 'edit', size: 'sm' })} />}
-                            </LiquidButton>
-                          }
-                          {
-                            <LiquidButton
-                              {...ui.props({
-                                variant: 'ghost',
-                                onClick: () => {
-                                  $.handleDelete(row)
-                                },
-                                className: 'views-admin-announcements-view__action-3',
-                                title: $.t('common.delete'),
-                              })}
-                            >
-                              {<Icon {...ui.props({ name: 'trash', size: 'sm' })} />}
-                            </LiquidButton>
-                          }
+                        <div className="inline-flex items-center gap-1">
+                          {([
+                            { icon: 'eye', label: $.t('admin.announcements.preview'), onClick: () => $.openPreview(row) },
+                            { icon: 'chartBar', label: $.t('admin.announcements.readStatus'), onClick: () => $.openReadStatus(row) },
+                            { icon: 'edit', label: $.t('common.edit'), onClick: () => $.openEditDialog(row) },
+                            { icon: 'trash', label: $.t('common.delete'), onClick: () => $.handleDelete(row) },
+                          ] as const).map((action) => (
+                            <Tooltip key={action.icon}>
+                              <TooltipTrigger render={
+                                <LiquidButton variant="ghost" size="icon-sm"
+                                  className={action.icon === 'trash' ? 'text-destructive' : undefined}
+                                  aria-label={action.label} onClick={action.onClick} />
+                              }>
+                                <Icon name={action.icon} size="sm" />
+                              </TooltipTrigger>
+                              <TooltipContent>{action.label}</TooltipContent>
+                            </Tooltip>
+                          ))}
                         </div>
                       ),
                       empty: () => (
@@ -766,23 +612,23 @@ export default ui.view('AnnouncementsView', [], [], [], (_ctx) => {
                         variant: 'outline',
                         type: 'button',
                         onClick: $.closeEdit,
-                        className: 'btn btn-secondary',
+                        className: '',
                       })}
                     >
                       {ui.text($.t('common.cancel'))}
                     </LiquidButton>
                   }
                   {
-                    <button
-                      {...ui.dom({
+                    <LiquidButton
+                      {...ui.props({
                         type: 'submit',
                         form: 'announcement-form',
                         disabled: $.saving,
-                        className: 'btn btn-primary',
+                        className: '',
                       })}
                     >
                       {ui.text($.saving ? $.t('common.saving') : $.t('common.save'))}
-                    </button>
+                    </LiquidButton>
                   }
                 </div>
               ),
@@ -801,7 +647,7 @@ export default ui.view('AnnouncementsView', [], [], [], (_ctx) => {
                 <div>
                   {<label className="input-label">{ui.text($.t('admin.announcements.form.title'))}</label>}
                   {
-                    <input
+                    <LiquidInput
                       {...ui.dom(
                         { type: 'text', className: 'input', required: true },
                         ui.control(
@@ -823,7 +669,7 @@ export default ui.view('AnnouncementsView', [], [], [], (_ctx) => {
                 <div>
                   {<label className="input-label">{ui.text($.t('admin.announcements.form.content'))}</label>}
                   {
-                    <textarea
+                    <LiquidTextarea
                       {...ui.dom(
                         { rows: '6', className: 'input', required: true },
                         ui.control(
@@ -944,7 +790,6 @@ export default ui.view('AnnouncementsView', [], [], [], (_ctx) => {
               {$.form.notify_mode !== 'silent' ? (
                 <AnnouncementTargetingEditor
                   {...ui.props({
-                    groups: $.subscriptionGroups,
                     modelValue: $.form.targeting,
                     onUpdateModelValue: ($next: any) => {
                       $.form.targeting = $next

@@ -13,9 +13,9 @@ export default {
     channelMonitor: '渠道监控',
     // 新增：面向用户的价值主张
     heroSubtitle: '一个密钥，畅用多个 AI 模型',
-    heroDescription: '无需管理多个订阅账号，一站式接入 Claude、GPT 等主流 AI 服务',
+    heroDescription: '充值积分后，使用 API 密钥按量调用 OpenAI 模型',
     tags: {
-      subscriptionToApi: '订阅转 API',
+      payAsYouGo: '按量计费',
       stickySession: '会话保持',
       realtimeBilling: '按量计费'
     },
@@ -157,9 +157,7 @@ export default {
     daysLeft: '({days} 天)',
     usedQuota: '已用额度',
     resetNow: '即将重置',
-    subscriptionType: '订阅类型',
     billingType: '计费方式',
-    subscriptionExpires: '订阅到期',
     // Usage stat cells
     todayRequests: '今日请求',
     todayInputTokens: '今日输入',

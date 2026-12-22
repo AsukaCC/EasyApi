@@ -83,7 +83,7 @@ export default ui.view('ClaudeResetCreditsCell', ['account'], [], [], (ctx) => {
               'data-s-7302c4321': '',
               variant: 'outline',
               type: 'button',
-              className: 'btn btn-secondary',
+              className: '',
               disabled: $.loading || $.redeeming,
               onClick: $.load,
             })}
@@ -108,7 +108,7 @@ export default ui.view('ClaudeResetCreditsCell', ['account'], [], [], (ctx) => {
               'data-s-7302c4321': '',
               variant: 'outline',
               type: 'button',
-              className: 'btn btn-secondary',
+              className: '',
               disabled: $.redeeming || $.loading,
               onClick: () => {
                 $.confirming = true

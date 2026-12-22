@@ -21,12 +21,11 @@ pub(super) fn first_payload_bytes(
 ) -> Result<usize> {
     let model = fields["model"].as_str().ok_or_else(super::invalid)?;
     let mut reasoning = fields.get("reasoning").and_then(Value::as_object).cloned();
-    let mut legacy = fields
+    let legacy = fields
         .get("reasoning_effort")
         .and_then(Value::as_str)
         .map(str::to_owned);
-    super::paid::apply_effort(model, &mut reasoning, &mut legacy, route)
-        .map_err(|reason| super::Error::new(400, "ws_reasoning_policy", &reason))?;
+    super::paid::apply_effort(model, &mut reasoning, legacy.as_deref(), route);
     let changes = [
         (
             "previous_response_id",
@@ -246,7 +245,7 @@ async fn send(
             .ok_or_else(upstream)?
     } else {
         let transport =
-            g.dispatch
+            g.openai.dispatch
                 .account_client(&account.id, account.proxy.as_ref(), url, addresses, None)?;
         let request = transport
             .client
@@ -305,7 +304,7 @@ impl Events {
                 && crate::accounts::openai_health::error_code(&value).as_deref()
                     == Some("invalid_encrypted_content")
             {
-                g.ws.history.remember(
+                g.openai.ws.history.remember(
                     session.ok_or_else(upstream)?,
                     input_digests,
                     g.store.8.session_ttl(),
@@ -340,7 +339,7 @@ impl Events {
             }
             let signal = super::signals::Signals::new(&bytes, &value);
             let mut error = error;
-            error.6 = super::super::recovery::Advice::read(
+            error.6 = super::super::recovery::read(
                 status.as_u16(),
                 &value,
                 signal.capacity,
@@ -391,7 +390,7 @@ impl Events {
     }
 
     pub(super) fn mark_rejected_input(&mut self, g: &Gateway, session: &encrypted::Session) {
-        g.ws.history.remember(
+        g.openai.ws.history.remember(
             session,
             std::mem::take(&mut self.input_digests),
             g.store.8.session_ttl(),

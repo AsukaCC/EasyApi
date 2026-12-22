@@ -1,4 +1,4 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidNativeSelect, LiquidNativeSelectOption, buttonVariants } from '@/components/liquid'
 import { computed, onBeforeUnmount, ref, watch } from '@/ui/state'
 import { useRoute } from '@/router/navigation'
 import { useI18n } from '@/i18n'
@@ -179,7 +179,7 @@ export default ui.view('MCPOAuthAuthorizeView', [], [], [], (_ctx) => {
     stepUp,
   })
   return () => (
-    <main className="min-h-screen bg-gray-50 px-4 py-8 dark:bg-dark-950 sm:py-12">
+    <main className="min-h-dvh bg-background px-4 py-6 text-foreground sm:py-12">
       {
         <section
           {...ui.dom({
@@ -206,7 +206,7 @@ export default ui.view('MCPOAuthAuthorizeView', [], [], [], (_ctx) => {
                     </h1>
                   }
                   {
-                    <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+                    <p className="mt-1 text-sm text-muted-foreground">
                       {ui.text($.t('mcp.consentDescription'))}
                     </p>
                   }
@@ -215,7 +215,7 @@ export default ui.view('MCPOAuthAuthorizeView', [], [], [], (_ctx) => {
             </div>
           }
           {$.loading ? (
-            <p role="status" className="py-8 text-center text-sm text-gray-500 dark:text-gray-400">
+            <p role="status" className="py-8 text-center text-sm text-muted-foreground">
               {ui.text($.t('mcp.consentLoading'))}
             </p>
           ) : $.previewError ? (
@@ -226,12 +226,12 @@ export default ui.view('MCPOAuthAuthorizeView', [], [], [], (_ctx) => {
                 </p>
               }
               {
-                <p className="text-sm text-gray-500 dark:text-gray-400">
+                <p className="text-sm text-muted-foreground">
                   {ui.text($.t('mcp.consentRetryHint'))}
                 </p>
               }
               {
-                <RouterLink {...ui.props({ to: '/settings/mcp', className: 'btn btn-secondary' })}>
+                <RouterLink {...ui.props({ to: '/settings/mcp', className: buttonVariants({ variant: 'outline' }) })}>
                   {ui.text($.t('mcp.backToConnections'))}
                 </RouterLink>
               }
@@ -252,7 +252,7 @@ export default ui.view('MCPOAuthAuthorizeView', [], [], [], (_ctx) => {
                       {
                         <div>
                           {
-                            <dt className="text-gray-500 dark:text-gray-400">
+                            <dt className="text-muted-foreground">
                               {ui.text($.t('mcp.applicationName'))}
                             </dt>
                           }
@@ -269,7 +269,7 @@ export default ui.view('MCPOAuthAuthorizeView', [], [], [], (_ctx) => {
                       {
                         <div>
                           {
-                            <dt className="text-gray-500 dark:text-gray-400">
+                            <dt className="text-muted-foreground">
                               {ui.text($.t('mcp.clientId'))}
                             </dt>
                           }
@@ -288,7 +288,7 @@ export default ui.view('MCPOAuthAuthorizeView', [], [], [], (_ctx) => {
                       {
                         <div>
                           {
-                            <dt className="text-gray-500 dark:text-gray-400">
+                            <dt className="text-muted-foreground">
                               {ui.text($.t('mcp.returnAddress'))}
                             </dt>
                           }
@@ -313,7 +313,7 @@ export default ui.view('MCPOAuthAuthorizeView', [], [], [], (_ctx) => {
                       {
                         <div>
                           {
-                            <dt className="text-gray-500 dark:text-gray-400">
+                            <dt className="text-muted-foreground">
                               {ui.text($.t('mcp.requestedAccess'))}
                             </dt>
                           }
@@ -355,7 +355,7 @@ export default ui.view('MCPOAuthAuthorizeView', [], [], [], (_ctx) => {
                     </label>
                   }
                   {
-                    <select
+                    <LiquidNativeSelect
                       {...ui.dom(
                         {
                           id: 'mcp-consent-scope',
@@ -375,14 +375,14 @@ export default ui.view('MCPOAuthAuthorizeView', [], [], [], (_ctx) => {
                         ),
                       )}
                     >
-                      {<option {...ui.dom({ value: 'user' })}>{ui.text($.t('mcp.userScope'))}</option>}
+                      {<LiquidNativeSelectOption {...ui.dom({ value: 'user' })}>{ui.text($.t('mcp.userScope'))}</LiquidNativeSelectOption>}
                       {$.authStore.isAdmin ? (
-                        <option {...ui.dom({ value: 'admin' })}>{ui.text($.t('mcp.adminScope'))}</option>
+                        <LiquidNativeSelectOption {...ui.dom({ value: 'admin' })}>{ui.text($.t('mcp.adminScope'))}</LiquidNativeSelectOption>
                       ) : null}
-                    </select>
+                    </LiquidNativeSelect>
                   }
                   {
-                    <p id="mcp-scope-hint" className="mt-2 text-xs text-gray-500 dark:text-gray-400">
+                    <p id="mcp-scope-hint" className="mt-2 text-xs text-muted-foreground">
                       {ui.text($.scope === 'admin' ? $.t('mcp.adminScopeHint') : $.t('mcp.userScopeHint'))}
                     </p>
                   }
@@ -396,7 +396,7 @@ export default ui.view('MCPOAuthAuthorizeView', [], [], [], (_ctx) => {
                     </label>
                   }
                   {
-                    <select
+                    <LiquidNativeSelect
                       {...ui.dom(
                         {
                           id: 'mcp-consent-permissions',
@@ -416,9 +416,9 @@ export default ui.view('MCPOAuthAuthorizeView', [], [], [], (_ctx) => {
                         ),
                       )}
                     >
-                      {<option {...ui.dom({ value: true })}>{ui.text($.t('mcp.readOnly'))}</option>}
-                      {<option {...ui.dom({ value: false })}>{ui.text($.t('mcp.readWrite'))}</option>}
-                    </select>
+                      {<LiquidNativeSelectOption {...ui.dom({ value: true })}>{ui.text($.t('mcp.readOnly'))}</LiquidNativeSelectOption>}
+                      {<LiquidNativeSelectOption {...ui.dom({ value: false })}>{ui.text($.t('mcp.readWrite'))}</LiquidNativeSelectOption>}
+                    </LiquidNativeSelect>
                   }
                   {
                     <p
@@ -427,7 +427,7 @@ export default ui.view('MCPOAuthAuthorizeView', [], [], [], (_ctx) => {
                         className: [
                           'mt-2 text-xs',
                           $.readOnly
-                            ? 'text-gray-500 dark:text-gray-400'
+                            ? 'text-muted-foreground'
                             : 'text-amber-700 dark:text-amber-400',
                         ],
                       })}
@@ -458,7 +458,7 @@ export default ui.view('MCPOAuthAuthorizeView', [], [], [], (_ctx) => {
                         variant: 'outline',
                         'data-testid': 'deny',
                         type: 'button',
-                        className: 'btn btn-secondary',
+                        className: '',
                         disabled: $.submitting,
                         onClick: () => {
                           $.decide(false)
@@ -473,7 +473,7 @@ export default ui.view('MCPOAuthAuthorizeView', [], [], [], (_ctx) => {
                       {...ui.props({
                         'data-testid': 'approve',
                         type: 'submit',
-                        className: 'btn btn-primary',
+                        className: '',
                         disabled: $.submitting,
                       })}
                     >

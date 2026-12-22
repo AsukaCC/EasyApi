@@ -15,7 +15,12 @@ name = "easyapi-users"
 path = "src/bin/easyapi-users/main.rs"
 required-features = ["legacy-postgres"]
 
+[workspace]
+members = ["src/gateway-core"]
+resolver = "3"
+
 [dependencies]
+gateway-core = { path = "src/gateway-core" }
 rand = "0.8"
 redis = { version = "0.27.6", default-features = false, features = ["tokio-rustls-comp","streams"], optional = true }
 anyhow = "1"

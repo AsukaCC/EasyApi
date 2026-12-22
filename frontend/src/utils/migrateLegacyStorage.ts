@@ -22,24 +22,7 @@ function migrateStorage(storage: Storage): void {
   }
 }
 
-function migrateExactKey(storage: Storage, legacyKey: string, canonicalKey: string): void {
-  try {
-    if (storage.getItem(canonicalKey) === null) {
-      const value = storage.getItem(legacyKey)
-      if (value !== null) storage.setItem(canonicalKey, value)
-    }
-    storage.removeItem(legacyKey)
-  } catch {
-    // Best-effort compatibility migration.
-  }
-}
-
 export function migrateLegacyBrowserStorage(): void {
   migrateStorage(globalThis.localStorage)
   migrateStorage(globalThis.sessionStorage)
-  migrateExactKey(
-    globalThis.localStorage,
-    'sub2api_login_agreement_consent',
-    'easysub2api_login_agreement_consent'
-  )
 }

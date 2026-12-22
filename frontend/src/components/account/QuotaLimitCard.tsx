@@ -1,4 +1,4 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidSwitch } from '@/components/liquid'
 import { ref, watch, computed } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import QuotaDimensionRow from './QuotaDimensionRow'
@@ -266,32 +266,10 @@ export default ui.view(
               </div>
             }
             {
-              <LiquidButton
-                {...ui.props({
-                  variant: 'ghost',
-                  type: 'button',
-                  onClick: () => {
-                    $.localEnabled = !$.localEnabled
-                  },
-                  className: [
-                    'components-account-quota-limit-card__action',
-                    $.localEnabled
-                      ? 'components-account-quota-limit-card__action-2'
-                      : 'components-account-quota-limit-card__action-3',
-                  ],
-                })}
-              >
-                {
-                  <span
-                    {...ui.dom({
-                      className: [
-                        'components-account-quota-limit-card__text',
-                        $.localEnabled ? 'toggle-thumb--on' : 'components-account-quota-limit-card__text-2',
-                      ],
-                    })}
-                  />
-                }
-              </LiquidButton>
+              <LiquidSwitch
+                checked={Boolean($.localEnabled)}
+                onCheckedChange={(checked) => { $.localEnabled = checked }}
+              />
             }
           </div>
         }

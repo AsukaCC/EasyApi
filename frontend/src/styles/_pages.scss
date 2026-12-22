@@ -2,25 +2,88 @@
 .table-page-layout {
   display: flex;
   flex-direction: column;
-  gap: 1rem;
-}
-
-// 生成别名会给暗色监控卡涂 rgb(23 23 26) !important 并去掉描边。
-// 这里用更高选择器把背景还给 glass ::before，边框还给 token。
-html.dark .monitor-glass-card,
-html.dark .card.views-user-channel-status-v2-view__section-3,
-html.dark .stat-card.features-channel-monitor-v2-metric-cell__panel,
-html.dark .card.features-channel-monitor-v2-monitor-trend-chart__section,
-html.dark .card.features-channel-monitor-v2-monitor-settings-panel__panel-3,
-html.dark .card.features-channel-monitor-v2-monitor-settings-panel__panel-4,
-html.dark .card.features-channel-monitor-v2-monitor-settings-panel__panel-7,
-html.dark .card.features-channel-monitor-v2-relay-pulse-matrix__section {
-  background-color: transparent !important;
-  border-width: 1px !important;
-  border-style: solid !important;
-  border-color: var(--glass-border) !important;
+  gap: var(--page-gap);
 }
 
 html body .model-chip-popover {
   z-index: var(--z-dropdown);
+}
+
+// Forms and reading surfaces use a narrower measure than reports.
+.page-stack > *,
+.page-shell__content > * {
+  min-width: 0;
+}
+
+.page-stack--medium,
+.ops-feature-settings,
+.system-updates,
+.channel-monitor-feature-settings,
+.feature-management {
+  width: min(100%, 64rem);
+  margin-inline: auto;
+}
+
+.page-shell__content:has(> :is(.ops-feature-settings,
+  .system-updates, .channel-monitor-feature-settings, .feature-management)) {
+  max-width: 64rem;
+}
+
+.usage-page,
+.account-profit-view,
+.wallet-summary,
+.affiliate-bind,
+.ticket-workspace__toolbar {
+  font-variant-numeric: tabular-nums;
+}
+
+.views-key-usage-view__main,
+.custom-page-layout {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.custom-page-layout :is(pre, table) {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.views-home-view__main,
+.views-home-view__main-2,
+.views-key-usage-view__main {
+  padding-inline: var(--page-inset);
+  margin-inline: auto;
+}
+
+.views-home-view__heading,
+.views-home-view__heading-2,
+.views-key-usage-view__heading,
+.views-not-found-view__heading {
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+
+.views-setup-setup-wizard-view__panel,
+.views-auth-oauth-callback-view__panel,
+.views-auth-wechat-payment-callback-view__panel,
+.views-user-payment-result-view__panel,
+.views-user-stripe-popup-view__panel,
+.views-not-found-view__panel {
+  min-height: 100dvh;
+  padding-inline: var(--page-inset);
+  padding-block: max(1rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-bottom));
+  overflow-wrap: anywhere;
+}
+
+.views-user-payment-qrcode-view__panel,
+.views-user-airwallex-payment-view__panel,
+.views-user-stripe-payment-view__component,
+.views-user-payment-result-view__panel-2,
+.views-auth-oauth-callback-view__panel-2,
+.views-auth-wechat-payment-callback-view__panel-2 {
+  width: min(100%, 32rem);
+  margin-inline: auto;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }

@@ -7,14 +7,9 @@ async fn revert_fallback_requires_admin_and_reports_absent_fallback_on_valid_ids
     let jwt = admin["access_token"].as_str();
     let member = login(&app, "b").await;
     let valid = "admin/accounts/00000000000040008000000000000001/revert-proxy-fallback";
-    for (token, status) in [
-        (None, 401),
-        (member["access_token"].as_str(), 403),
-        (jwt, 423),
-    ] {
+    for (token, status) in [(None, 401), (member["access_token"].as_str(), 403)] {
         assert_eq!(api(&app, "POST", valid, None, token).await.0, status);
     }
-    admin_compliance::acknowledge_fixture(&app, jwt).await;
     assert_eq!(
         api(
             &app,

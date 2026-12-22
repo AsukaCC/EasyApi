@@ -49,8 +49,7 @@ async fn context(
     let path = path.as_str();
     let admin = path.starts_with("/api/v1/admin/") || path == "/api/v1/pages";
     let member = crate::settings::rate::uses_member_jwt(path) || path == "/api/v1/pages/{slug}";
-    let plaza = path == "/api/v1/model-plaza";
-    if !(admin || member || plaza || path.starts_with("/api/v1/auth/"))
+    if !(admin || member || path.starts_with("/api/v1/auth/"))
         || super::mcp::transport::private_principal().is_some()
     {
         return Ok(next.run(req).await);

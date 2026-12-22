@@ -7,7 +7,6 @@ fn member(target: &str, metadata: Value) -> Member {
         openai_official: true,
         grok_official: None,
         visible: true,
-        pin_eligible: true,
         api_key: false,
         raw_chat: false,
         oauth: false,

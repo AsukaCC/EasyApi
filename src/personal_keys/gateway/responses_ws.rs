@@ -5,7 +5,6 @@ pub(super) mod http;
 pub(super) mod http_bridge;
 pub(super) mod image_intent;
 pub(super) mod input_tokens;
-mod integrity;
 mod lite;
 mod paid;
 mod passthrough;
@@ -66,16 +65,13 @@ fn missing_created_at(stream_time: &mut Option<i64>, kind: &str, response: &Valu
 pub struct OpenAiWsConfig {
     enabled: bool,
     paid: bool,
-    max: Option<usize>,
     origin: String,
     explicit_origin: bool,
 }
 impl OpenAiWsConfig {
-    pub fn new(enabled: bool, max: usize, origin: Option<&str>) -> anyhow::Result<Self> {
-        anyhow::ensure!((1..=65536).contains(&max), "invalid WS pool capacity");
-        let mut config = Self::from_deployment(enabled, origin)?;
-        config.max = Some(max);
-        Ok(config)
+    /// Preserve the legacy constructor for embedders. Pool sizing is per account.
+    pub fn new(enabled: bool, _legacy_max: usize, origin: Option<&str>) -> anyhow::Result<Self> {
+        Self::from_deployment(enabled, origin)
     }
     pub fn from_deployment(enabled: bool, origin: Option<&str>) -> anyhow::Result<Self> {
         let explicit_origin = origin.is_some();
@@ -94,7 +90,6 @@ impl OpenAiWsConfig {
         Ok(Self {
             enabled,
             paid: false,
-            max: None,
             origin,
             explicit_origin,
         })
@@ -126,9 +121,21 @@ pub(super) async fn dashboard(
             ScopedPermission::DashboardRead,
         )
         .await?;
-    let (open, max) = g.ws.metrics();
     let (active, rpm, ms, errors) = g.realtime.snapshot();
-    Ok(([(header::CACHE_CONTROL,"private, no-store")],Json(json!({"code":0,"message":"success","data":{"active_requests":active,"requests_per_minute":rpm,"average_response_time":ms,"error_rate":errors,"ws_pool_connections":open,"ws_pool_max_connections":max}}))).into_response())
+    let metrics = json!({
+        "active_requests": active,
+        "requests_per_minute": rpm,
+        "average_response_time": ms,
+        "error_rate": errors,
+        "ws_pool_connections": g.openai.ws.open_connections(),
+        // Keep the numeric field for existing clients. Zero denotes no global cap.
+        "ws_pool_max_connections": 0,
+    });
+    Ok((
+        [(header::CACHE_CONTROL, "private, no-store")],
+        Json(json!({"code": 0, "message": "success", "data": metrics})),
+    )
+        .into_response())
 }
 fn unavailable() -> Error {
     Error::new(503, "api_error", "WebSocket route unavailable")
@@ -175,6 +182,9 @@ pub(super) async fn ingress(State(g): State<Gateway>, req: Request) -> Result<Re
         return Err(unavailable());
     }
     let policy = crate::settings::fast_policy::Policy::load(&mut auth.tx).await?;
+    if !crate::settings::platform_gateway::load(&mut auth.tx).await?.client_allowed(&p.headers) {
+        return Err(Error::new(403, "client_version", "Please update the Codex client"));
+    }
     auth.finish(&g).await?;
     if !origin_ok(&p.headers) {
         return Err(Error::new(
@@ -187,8 +197,10 @@ pub(super) async fn ingress(State(g): State<Gateway>, req: Request) -> Result<Re
         .await
         .map_err(|_| Error::new(426, "invalid_request_error", "WebSocket upgrade required"))?;
     let codex_client = g.store.8.force_codex_cli || http::codex_dialect(&p.headers);
-    let lease =
-        g.ws.admit(
+    let lease = g
+        .openai
+        .ws
+        .admit(
             user,
             id,
             group,
@@ -244,7 +256,6 @@ struct Selection {
     group_long_context: bool,
     group_tiers: usage::GroupTiers,
     messages_selection_model: Option<String>,
-    reasoning: crate::groups::ReasoningPolicy,
     account: Account,
     channel_model: Option<String>,
     forwarded_model: Option<String>,
@@ -279,7 +290,7 @@ struct RequestAdmission {
     openai_session: Option<Session>,
     retry_account: Option<String>,
     wait_deadline: Option<tokio::time::Instant>,
-    frozen_groups: Option<(String, Option<String>, Option<String>)>,
+    route_snapshot: Option<gateway_core::engine::RouteSnapshot>,
     audited_model: Option<String>,
     messages_platform: Option<String>,
     principal: super::ingress::ModerationPrincipal,
@@ -293,7 +304,7 @@ impl From<super::ingress::ModerationPrincipal> for RequestAdmission {
             openai_session: None,
             retry_account: None,
             wait_deadline: None,
-            frozen_groups: None,
+            route_snapshot: None,
             messages_platform: None,
             audited_model: None,
             checked: false,
@@ -328,9 +339,14 @@ impl RequestAdmission {
             })?;
             return Ok(None);
         }
-        let result =
-            eligibility::evaluate(auth, g.dispatch.reserve, platform, g.zone, !self.checked)
-                .await?;
+        let result = eligibility::evaluate(
+            auth,
+            g.openai.dispatch.reserve,
+            platform,
+            g.zone,
+            !self.checked,
+        )
+        .await?;
         self.checked = true;
         Ok(result.pending_commit().map(Restart::Rpm))
     }
@@ -440,18 +456,6 @@ async fn select_turn(
     pricing: &super::profit::RequestPricing,
 ) -> Result<ControlFlow<Selection, Restart>> {
     let socket = matches!(turn, Turn::Socket { .. });
-    let scope = (
-        auth.row.id.clone(),
-        auth.row.group_id.clone(),
-        auth.row.ordered_groups.clone(),
-    );
-    if admission.frozen_groups.get_or_insert_with(|| scope.clone()) != &scope {
-        return Err(Error::new(
-            409,
-            "request_conflict",
-            "Key routing scope changed during the request",
-        ));
-    }
     let explicit_image = matches!(
         turn,
         Turn::Http {
@@ -583,22 +587,10 @@ async fn select_turn(
             ..
         }
     );
-    let provider_http = matches!(turn, Turn::Http { compact: false, .. });
-    let transport_platform = |name: &str| match name {
-        "typesafe" if systemone => Some("typesafe"),
-        "openai" => Some("openai"),
-        "kimi" if provider_http => Some("kimi"),
-        "zhipu" if messages_ingress || chat || responses_bridge => Some("zhipu"),
-        "minimax" if provider_http => Some("minimax"),
-        "grok" if matches!(turn, Turn::Http { .. }) || socket && g.ws.config.paid => Some("grok"),
-        "deepseek" if provider_http => Some("deepseek"),
-        "opencode_go" if provider_http => Some("opencode_go"),
-        _ => None,
-    };
     if messages_ingress && auth.row.group_id.is_none() {
         return Err(unavailable());
     }
-    let mut selected_platform = "openai";
+    let selected_platform = super::openai::NAME;
     let forwarded_model = if voices {
         None
     } else {
@@ -651,25 +643,12 @@ async fn select_turn(
     if dispatch::retired(effective) {
         return Err(unavailable());
     }
-    let mut reasoning = crate::groups::ReasoningPolicy::default();
-    let mut group_long_context = true;
     let mut group_tiers = usage::GroupTiers::default();
-    let mut oauth_only = false;
-    let mut require_privacy = false;
-    let profit = pricing.resolve(&g.store, auth, model).await?;
     if auth.row.group_id.is_some() {
         let mut config: serde_json::Map<String, Value> =
             serde_json::from_str(auth.row.group_config.as_deref().ok_or_else(unavailable)?)?;
         if messages_ingress {
             http::provider_messages::permission(&platform, &config)?;
-        }
-        if group_scheduled {
-            oauth_only = config
-                .remove("require_oauth_only")
-                .is_some_and(|v| v == true);
-            require_privacy = config
-                .remove("require_privacy_set")
-                .is_some_and(|v| v == true);
         }
         if messages_ingress
             || (socket || chat || responses_http || platform == "openai")
@@ -679,15 +658,8 @@ async fn select_turn(
         {
             config.remove("allow_messages_dispatch");
         }
-        reasoning = crate::groups::ReasoningPolicy::take(&mut config).ok_or_else(unavailable)?;
         // Only settings understood by this narrow path may select a direct upstream.
-        group_tiers = auth
-            .row
-            .dispatch_tiers(false, ranked || profit.is_some())?
-            .ok_or_else(unavailable)?;
-        if let Some(value) = config.remove("long_context_pricing_enabled") {
-            group_long_context = value.as_bool().ok_or_else(unavailable)?;
-        }
+        group_tiers = auth.row.dispatch_tiers(false)?.ok_or_else(unavailable)?;
         if matches!(platform.as_str(), "grok") {
             // Standalone media prices do not change the tariff of a text or search request.
             for key in [
@@ -707,20 +679,6 @@ async fn select_turn(
                 ..
             } | Turn::Socket { .. }
         ) && matches!(platform.as_str(), "openai");
-        // Chat can carry image input even when generation is disabled. Standalone
-        // generation prices do not change its token tariff or grant permission.
-        if image_config || (chat && platform == "openai" && !explicit_image) {
-            for field in [
-                "image_price_1k",
-                "image_price_2k",
-                "image_price_4k",
-                "image_count_billing",
-                "image_rate_independent",
-                "image_rate_multiplier",
-            ] {
-                config.remove(field);
-            }
-        }
         if (!explicit_image || image_config)
             && config
                 .get("allow_image_generation")
@@ -730,20 +688,15 @@ async fn select_turn(
         }
         if voices {
             for key in [
-                "image_price_1k",
-                "image_price_2k",
-                "image_price_4k",
                 "video_price_480p",
                 "video_price_720p",
                 "video_price_1080p",
                 "video_model_prices",
-                "image_rate_independent",
                 "video_rate_independent",
                 "peak_rate_enabled",
                 "peak_rate_multiplier",
                 "peak_start",
                 "peak_end",
-                "image_rate_multiplier",
                 "video_rate_multiplier",
             ] {
                 config.remove(key);
@@ -752,7 +705,9 @@ async fn select_turn(
         if !crate::groups::basic_text_config(&config) {
             return Err(unavailable());
         }
-        selected_platform = transport_platform(inbound_platform).ok_or_else(unavailable)?;
+        if inbound_platform != selected_platform {
+            return Err(unavailable());
+        }
     }
     if admission
         .messages_platform
@@ -803,11 +758,11 @@ async fn select_turn(
             "model must be jev-latest",
         ));
     }
-    if standalone.is_none()
-        && !auth.row.allows_images
-        && (socket || (!messages_ingress && !chat))
-        && image_intent::image_model(routed)
-    {
+    let requires_images = explicit_image
+        || standalone.is_none()
+            && (socket || (!messages_ingress && !chat))
+            && image_intent::image_model(routed);
+    if requires_images && !auth.row.allows_images {
         return Err(image_intent::denied());
     }
     let connected_group = match &turn {
@@ -858,6 +813,21 @@ async fn select_turn(
             .or(normalized_routing.as_deref())
             .unwrap_or(routed)
     };
+    let route = gateway_core::engine::RouteSnapshot {
+        key: auth.row.id.clone(),
+        primary_group: auth.row.group_id.clone(),
+        ordered_groups: auth.row.ordered_groups.clone(),
+        routed_model: routed.to_owned(),
+        selection_model: selection_model.to_owned(),
+        upstream_model: forward.to_owned(),
+    };
+    if !route.matches_or_freeze(&mut admission.route_snapshot) {
+        return Err(Error::new(
+            409,
+            "request_conflict",
+            "Key or model routing changed during the request",
+        ));
+    }
     if openai_messages && dispatch::retired(selection_model) {
         return Err(Error::new(
             400,
@@ -877,13 +847,6 @@ async fn select_turn(
     // channel restriction on that input; later turns reuse the connected account.
     let restriction_model = if socket { forward } else { selection_model };
     let account_pool = AccountPool::for_mode(auth.row.group_id.as_deref(), simple);
-    // Simple mode skips subscription debits. A subscription group must still qualify for scheduling.
-    let subscription_unavailable = simple
-        && !ranked
-        && auth.row.group_type.as_deref() == Some("subscription")
-        && super::ranked_groups::candidates(auth, selected_platform)
-            .await?
-            .is_empty();
     let reuse_native_account = selected_platform != "grok"
         && matches!(
             turn,
@@ -897,9 +860,7 @@ async fn select_turn(
         && (socket && only_primary
             || !((socket || responses_http || chat || embeddings || search || openai_messages)
                 && ranked));
-    if check_entry_restriction && policy.restricted(selected_platform, restriction_model)
-        || subscription_unavailable
-    {
+    if check_entry_restriction && policy.restricted(selected_platform, restriction_model) {
         return Err(channel_selection_error(
             g,
             auth,
@@ -931,6 +892,7 @@ async fn select_turn(
         && channel_model.is_some_and(|m| m != model);
     let schedule = schedule::Request {
         requested_model: model,
+        requires_images,
         credits: &mut admission.credits,
         connected_group,
         before_dial: match &turn {
@@ -948,8 +910,8 @@ async fn select_turn(
         previous,
         pricing_at: pricing.at,
         target: openai_ws::Target {
-            oauth_only,
-            require_privacy,
+            oauth_only: false,
+            require_privacy: false,
             image: if matches!(
                 turn,
                 Turn::Socket {
@@ -963,7 +925,7 @@ async fn select_turn(
             },
             count_tokens: false,
             standalone,
-            profit_gate: profit.map(|plan| &plan.gate),
+            profit_gate: None,
             platform: selected_platform,
             scheduling: None,
             held_slot: match &turn {
@@ -1001,16 +963,18 @@ async fn select_turn(
                 ..
             } => openai_ws::Transport::WebSocket {
                 require_passthrough: *require_passthrough,
-                allow_http_bridge: g.ws.config.paid,
-                origin: g.ws.config.http_origin(),
+                allow_http_bridge: g.openai.ws.config.paid,
+                origin: g.openai.ws.config.http_origin(),
                 excluded,
                 held_slot: *held_slot,
                 continuation: *continuation,
             },
             Turn::Http { excluded, .. } => openai_ws::Transport::Http(
-                g.ws.config
+                g.openai
+                    .ws
+                    .config
                     .explicit_origin
-                    .then_some(g.ws.config.origin.as_str()),
+                    .then_some(g.openai.ws.config.origin.as_str()),
                 excluded,
             ),
         },
@@ -1118,7 +1082,7 @@ async fn select_turn(
             unavailable()
         }
     })?;
-    let (ranked_price, profit_gate) = if let Some(group) = group {
+    let ranked_price = if let Some(group) = group {
         auth.select_billing_group(
             g,
             if search {
@@ -1132,20 +1096,10 @@ async fn select_turn(
                 .filter(|_| !simple || socket || responses_http || chat || embeddings || search),
         )
         .await?;
-        let mut config: serde_json::Map<String, Value> =
-            serde_json::from_str(auth.row.group_config.as_deref().ok_or_else(unavailable)?)?;
-        reasoning = crate::groups::ReasoningPolicy::take(&mut config).ok_or_else(unavailable)?;
-        group_long_context = config
-            .get("long_context_pricing_enabled")
-            .and_then(Value::as_bool)
-            .unwrap_or(true);
-        group_tiers = auth
-            .row
-            .dispatch_tiers(false, true)?
-            .ok_or_else(unavailable)?;
-        (Some(group.price), group.gate)
+        group_tiers = auth.row.dispatch_tiers(false)?.ok_or_else(unavailable)?;
+        Some(group.price)
     } else {
-        (None, profit.map(|plan| plan.gate.clone()))
+        None
     };
     let price_catalog = messages::Claim::catalog(&g.store, previous);
     let mut quote_model = None;
@@ -1162,10 +1116,8 @@ async fn select_turn(
     {
         let rules = previous
             .filter(|p| p.billing_group == auth.row.group_id)
-            .map_or_else(
-                || group_tiers.model_pricing.as_deref().unwrap_or_default(),
-                messages::Claim::group_rules,
-            );
+            .map(messages::Claim::group_rules)
+            .unwrap_or_default();
         // Ordinary HTTP reports the account-mapped model before compact rewriting.
         // Passthrough and native WS text results omit this billing field.
         let result_price = (account.forward_billing == openai_ws::ForwardBilling::AccountMapped)
@@ -1255,7 +1207,7 @@ async fn select_turn(
     Ok(ControlFlow::Break(Selection {
         billing_group: auth.row.group_id.clone(),
         ranked_price,
-        profit_gate,
+        profit_gate: None,
         account_pool,
         messages_selection_model,
         price_catalog,
@@ -1263,9 +1215,8 @@ async fn select_turn(
         channel,
         quote_model,
         missing_price,
-        group_long_context,
+        group_long_context: true,
         group_tiers,
-        reasoning,
         account,
         channel_model: channel_model.map(str::to_owned),
         forwarded_model,

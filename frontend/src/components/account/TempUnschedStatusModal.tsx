@@ -173,7 +173,7 @@ export default ui.view(
                     {...ui.props({
                       variant: 'outline',
                       type: 'button',
-                      className: 'btn btn-secondary',
+                      className: '',
                       onClick: $.handleClose,
                     })}
                   >
@@ -185,7 +185,7 @@ export default ui.view(
                     {...ui.props({
                       'aria-busy': $.resetting,
                       type: 'button',
-                      className: 'btn btn-primary',
+                      className: '',
                       disabled: !$.isActive || $.resetting,
                       onClick: $.handleReset,
                     })}

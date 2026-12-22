@@ -177,6 +177,11 @@ fn start(extra: &Extra, dim: &str) -> Option<DateTime<Utc>> {
 }
 
 pub(super) fn prepare(extra: &mut Extra, now: DateTime<Utc>) -> Result<()> {
+    for key in ["quota_limit", "quota_daily_limit", "quota_weekly_limit"] {
+        if meter::units(extra, key).is_none() {
+            return Err(Error::Bad("Invalid upstream usage limit"));
+        }
+    }
     let tz = zone_name(extra).parse().map_err(|_| {
         Error::Bad("invalid quota_reset_timezone: must be a valid IANA timezone name")
     })?;
@@ -245,6 +250,10 @@ pub(super) fn edit(saved: &mut Extra, input: &mut Extra, now: DateTime<Utc>) -> 
 }
 
 pub(super) fn project(saved: &Extra, detail: &mut Value, now: DateTime<Utc>) {
+    if eligibility(Some(saved), now).is_none() {
+        detail["quota_exhausted"] = true.into();
+        detail["schedulable"] = false.into();
+    }
     for &key in CONFIG.iter().chain(USAGE).chain(RESET) {
         if let Some(v) = saved
             .get(key)

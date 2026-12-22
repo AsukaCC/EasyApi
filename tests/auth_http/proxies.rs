@@ -184,10 +184,9 @@ async fn active_proxy_choices_are_unpaged_with_optional_direct_account_count() {
     let a = login_only(&app, "a").await;
     let admin = a["access_token"].as_str();
     let b = login(&app, "b").await;
-    for (tok, status) in [(None, 401), (b["access_token"].as_str(), 403), (admin, 423)] {
+    for (tok, status) in [(None, 401), (b["access_token"].as_str(), 403)] {
         assert_eq!(api(&app, "GET", route, None, tok).await.0, status);
     }
-    admin_compliance::acknowledge_fixture(&app, admin).await;
     let req = Request::get("/api/v1/admin/proxies/all")
         .header("authorization", format!("Bearer {}", admin.unwrap()))
         .header("x-api-key", uuid::Uuid::now_v7().to_string())
@@ -467,13 +466,12 @@ async fn linked_account_summaries_honor_proxy_identity_notes_and_permissions() {
     let b = login(&app, "b").await;
     let admin = a["access_token"].as_str();
     let missing_path = format!("{LIST}/{}/accounts", uuid::Uuid::now_v7());
-    for (token, expected) in [(None, 401), (b["access_token"].as_str(), 403), (admin, 423)] {
+    for (token, expected) in [(None, 401), (b["access_token"].as_str(), 403)] {
         assert_eq!(
             api(&app, "GET", &missing_path, None, token).await.0,
             expected
         );
     }
-    admin_compliance::acknowledge_fixture(&app, admin).await;
     assert_eq!(
         api(&app, "GET", &missing_path, None, admin).await.1["data"],
         json!([])
@@ -529,10 +527,9 @@ async fn proxy_stats_count_only_direct_current_accounts_and_preserve_unknown_met
     let admin = a["access_token"].as_str();
     let b = login(&app, "b").await;
     let missing = format!("{LIST}/{}/stats", uuid::Uuid::now_v7());
-    for (token, code) in [(None, 401), (b["access_token"].as_str(), 403), (admin, 423)] {
+    for (token, code) in [(None, 401), (b["access_token"].as_str(), 403)] {
         assert_eq!(api(&app, "GET", &missing, None, token).await.0, code);
     }
-    admin_compliance::acknowledge_fixture(&app, admin).await;
     let (status, body) = api(&app, "GET", &missing, None, admin).await;
     assert_eq!(status, 404);
     assert_eq!(body["reason"], "PROXY_NOT_FOUND");

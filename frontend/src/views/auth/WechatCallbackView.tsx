@@ -1,4 +1,4 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidInput, LiquidCheckboxField } from '@/components/liquid'
 import { computed, onMounted, ref, watch } from '@/ui/state'
 import { useRoute, useRouter } from '@/router/navigation'
 import { useI18n } from '@/i18n'
@@ -897,8 +897,8 @@ export default ui.view('WechatCallbackView', [], [], [], (_ctx) => {
                           {$.suggestedDisplayName ? (
                             <label data-s-d7a0323bd="" className="views-auth-wechat-callback-view__label">
                               {
-                                <input
-                                  {...ui.dom(
+                                <LiquidCheckboxField
+                                  {...ui.props(
                                     {
                                       'data-s-d7a0323bd': '',
                                       type: 'checkbox',
@@ -945,8 +945,8 @@ export default ui.view('WechatCallbackView', [], [], [], (_ctx) => {
                           {$.suggestedAvatarUrl ? (
                             <label data-s-d7a0323bd="" className="views-auth-wechat-callback-view__label">
                               {
-                                <input
-                                  {...ui.dom(
+                                <LiquidCheckboxField
+                                  {...ui.props(
                                     {
                                       'data-s-d7a0323bd': '',
                                       type: 'checkbox',
@@ -1020,7 +1020,7 @@ export default ui.view('WechatCallbackView', [], [], [], (_ctx) => {
                       {
                         <div data-s-d7a0323bd="">
                           {
-                            <input
+                            <LiquidInput
                               {...ui.dom(
                                 {
                                   'data-s-d7a0323bd': '',
@@ -1049,7 +1049,7 @@ export default ui.view('WechatCallbackView', [], [], [], (_ctx) => {
                         <LiquidButton
                           {...ui.props({
                             'data-s-d7a0323bd': '',
-                            className: 'views-auth-wechat-callback-view__field-2 btn btn-primary',
+                            className: 'views-auth-wechat-callback-view__field-2',
                             disabled: $.isSubmitting || !$.invitationCode.trim(),
                             onClick: $.handleSubmitInvitation,
                           })}
@@ -1094,7 +1094,7 @@ export default ui.view('WechatCallbackView', [], [], [], (_ctx) => {
                                 </div>
                               }
                               {!$.hasCurrentAuthToken ? (
-                                <input
+                                <LiquidInput
                                   {...ui.dom(
                                     {
                                       'data-s-d7a0323bd': '',
@@ -1124,7 +1124,7 @@ export default ui.view('WechatCallbackView', [], [], [], (_ctx) => {
                                     variant: 'outline',
                                     'data-testid': 'existing-account-submit',
                                     type: 'button',
-                                    className: 'views-auth-wechat-callback-view__field-2 btn btn-secondary',
+                                    className: 'views-auth-wechat-callback-view__field-2',
                                     disabled: $.isSubmitting,
                                     onClick: $.handleExistingAccountBinding,
                                   })}
@@ -1171,7 +1171,7 @@ export default ui.view('WechatCallbackView', [], [], [], (_ctx) => {
                                 'data-s-d7a0323bd': '',
                                 'data-testid': 'wechat-choice-bind-existing',
                                 type: 'button',
-                                className: 'views-auth-wechat-callback-view__field-2 btn btn-primary',
+                                className: 'views-auth-wechat-callback-view__field-2',
                                 disabled: $.isSubmitting,
                                 onClick: () => {
                                   $.switchToBindLoginMode()
@@ -1188,7 +1188,7 @@ export default ui.view('WechatCallbackView', [], [], [], (_ctx) => {
                                 variant: 'outline',
                                 'data-testid': 'wechat-choice-create-account',
                                 type: 'button',
-                                className: 'views-auth-wechat-callback-view__field-2 btn btn-secondary',
+                                className: 'views-auth-wechat-callback-view__field-2',
                                 disabled: $.isSubmitting,
                                 onClick: () => {
                                   $.switchToCreateAccountMode()
@@ -1216,7 +1216,7 @@ export default ui.view('WechatCallbackView', [], [], [], (_ctx) => {
                         <LiquidButton
                           {...ui.props({
                             'data-s-d7a0323bd': '',
-                            className: 'views-auth-wechat-callback-view__field-2 btn btn-primary',
+                            className: 'views-auth-wechat-callback-view__field-2',
                             disabled: $.isSubmitting,
                             onClick: $.handleContinueLogin,
                           })}
@@ -1250,7 +1250,7 @@ export default ui.view('WechatCallbackView', [], [], [], (_ctx) => {
                           {...ui.props({
                             'data-s-d7a0323bd': '',
                             variant: 'outline',
-                            className: 'views-auth-wechat-callback-view__field-2 btn btn-secondary',
+                            className: 'views-auth-wechat-callback-view__field-2',
                             disabled: $.isSubmitting,
                             onClick: () => {
                               $.switchToCreateAccountMode()
@@ -1306,7 +1306,7 @@ export default ui.view('WechatCallbackView', [], [], [], (_ctx) => {
                                     'data-s-d7a0323bd': '',
                                     'data-testid': 'existing-account-submit',
                                     type: 'button',
-                                    className: 'views-auth-wechat-callback-view__field-2 btn btn-primary',
+                                    className: 'views-auth-wechat-callback-view__field-2',
                                     disabled: $.isSubmitting,
                                     onClick: $.handleBindCurrentAccount,
                                   })}
@@ -1324,7 +1324,7 @@ export default ui.view('WechatCallbackView', [], [], [], (_ctx) => {
                       ) : (
                         <div data-s-d7a0323bd="" className="views-auth-wechat-callback-view__panel-5">
                           {
-                            <input
+                            <LiquidInput
                               {...ui.dom(
                                 {
                                   'data-s-d7a0323bd': '',
@@ -1349,7 +1349,7 @@ export default ui.view('WechatCallbackView', [], [], [], (_ctx) => {
                             />
                           }
                           {
-                            <input
+                            <LiquidInput passwordToggle={false}
                               {...ui.dom(
                                 {
                                   'data-s-d7a0323bd': '',
@@ -1378,7 +1378,7 @@ export default ui.view('WechatCallbackView', [], [], [], (_ctx) => {
                               {...ui.props({
                                 'data-s-d7a0323bd': '',
                                 'data-testid': 'wechat-bind-login-submit',
-                                className: 'views-auth-wechat-callback-view__field-2 btn btn-primary',
+                                className: 'views-auth-wechat-callback-view__field-2',
                                 disabled: $.isSubmitting || !$.bindLoginEmail.trim() || !$.bindLoginPassword,
                                 onClick: $.handleBindLogin,
                               })}
@@ -1397,7 +1397,7 @@ export default ui.view('WechatCallbackView', [], [], [], (_ctx) => {
                           {...ui.props({
                             'data-s-d7a0323bd': '',
                             variant: 'outline',
-                            className: 'views-auth-wechat-callback-view__field-2 btn btn-secondary',
+                            className: 'views-auth-wechat-callback-view__field-2',
                             disabled: $.isSubmitting,
                             onClick: () => {
                               $.switchToCreateAccountMode()
@@ -1423,7 +1423,7 @@ export default ui.view('WechatCallbackView', [], [], [], (_ctx) => {
                       {
                         <div data-s-d7a0323bd="" className="views-auth-wechat-callback-view__panel-5">
                           {
-                            <input
+                            <LiquidInput
                               {...ui.dom(
                                 {
                                   'data-s-d7a0323bd': '',
@@ -1454,7 +1454,7 @@ export default ui.view('WechatCallbackView', [], [], [], (_ctx) => {
                               {...ui.props({
                                 'data-s-d7a0323bd': '',
                                 'data-testid': 'wechat-bind-login-totp-submit',
-                                className: 'views-auth-wechat-callback-view__field-2 btn btn-primary',
+                                className: 'views-auth-wechat-callback-view__field-2',
                                 disabled: $.isSubmitting || $.totpCode.trim().length !== 6,
                                 onClick: $.handleSubmitTotpChallenge,
                               })}

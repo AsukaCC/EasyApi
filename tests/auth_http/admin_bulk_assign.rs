@@ -32,8 +32,6 @@ async fn validate_entire_batch_before_writing_and_enforce_permission_and_source(
         .0,
         403
     );
-    assert_eq!(post(request.clone()).await.0, 423);
-    admin_compliance::acknowledge_fixture(&app, t).await;
     assert_eq!(post(request).await.0, 503);
     admin_assign::setup(&db).await;
     for invalid in [
@@ -160,11 +158,11 @@ async fn rollback_broken_item_and_continue_without_disclosing_storage_details() 
 }
 
 #[tokio::test]
-async fn revoking_compliance_after_first_commit_blocks_later_items() {
+async fn revoking_admin_role_after_first_commit_blocks_later_items() {
     let (_dir, app, db) = fixture().await;
     admin_assign::setup(&db).await;
     let admin = login(&app, "a").await;
-    sqlx::raw_sql("CREATE TRIGGER withdraw_after_grant AFTER INSERT ON user_subscriptions BEGIN DELETE FROM admin_compliance_receipts; END;").execute(&db).await.unwrap();
+    sqlx::raw_sql("CREATE TRIGGER withdraw_after_grant AFTER INSERT ON user_subscriptions BEGIN UPDATE users SET role='user' WHERE id='a'; END;").execute(&db).await.unwrap();
     let (s, r) = api(
         &app,
         "POST",

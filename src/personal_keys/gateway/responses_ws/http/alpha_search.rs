@@ -260,7 +260,7 @@ pub(super) async fn finish(
     {
         Ok(bytes) => bytes,
         Err(error) => {
-            g.ws.transient
+            g.openai.ws.transient
                 .report(&g.store, &account.id, false, None)
                 .await;
             return Err(error);

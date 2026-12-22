@@ -1310,7 +1310,7 @@ async fn local_usage_refresh_obeys_test_marker_and_provider_precedence() {
         ("gemini", "setup-token", json!(true), "passive"),
     ] {
         let row = json!({"name":"refresh","platform":platform,"type":kind,
-            "credentials":{"access_token":uuid::Uuid::now_v7()},"extra":{"synthetic_ui_test":marker,"enable_tls_fingerprint":marker==false,
+            "credentials":{"access_token":uuid::Uuid::now_v7()},"extra":{"synthetic_ui_test":marker,
             "synthetic_window_stats":{"requests":"7","tokens":17,"cost":"0.125"},"passive_usage_7d_utilization":0.2}});
         let target = if platform == "openai" {
             let (code, created) = api(&app, "POST", LIST, Some(row), jwt).await;
@@ -1830,16 +1830,7 @@ async fn reset_quota_clears_all_usage_but_keeps_window_policy() {
     let parent = json!({"name":"parent","platform":"openai","type":"oauth","credentials":{"access_token":uuid::Uuid::now_v7()}});
     let created = api(&app, "POST", LIST, Some(parent), jwt).await.1;
     let parent = created["data"]["id"].as_str().unwrap();
-    let shadow = api(
-        &app,
-        "POST",
-        &format!("{LIST}/{parent}/shadow"),
-        Some(json!({})),
-        jwt,
-    )
-    .await
-    .1;
-    let child = shadow["data"]["id"].as_str().unwrap();
+    let child = legacy_shadow_id(&app, &db, jwt, parent).await;
     let (code, error) = api(
         &app,
         "POST",
@@ -2862,16 +2853,7 @@ async fn reauthorization_rejects_invalid_billing_and_credentials_on_shadows() {
             (400, Some("MODEL_RETIRED"))
         );
         assert_eq!(before, envelope().await.unwrap());
-        let (status, shadow) = api(
-            &app,
-            "POST",
-            &format!("{LIST}/{id}/shadow"),
-            Some(json!({})),
-            jwt,
-        )
-        .await;
-        assert_eq!(status, 200);
-        let child = shadow["data"]["id"].as_str().unwrap();
+        let child = legacy_shadow_id(&app, &db, jwt, id).await;
         let (status, doc) = api(
             &app,
             "POST",
@@ -2885,190 +2867,6 @@ async fn reauthorization_rejects_invalid_billing_and_credentials_on_shadows() {
             (400, Some("SPARK_SHADOW_NO_CREDENTIALS"))
         );
     }
-}
-
-#[tokio::test]
-async fn duplicate_copies_configuration_and_recovers_the_same_paused_account() {
-    let (_dir, app, db) = fixture().await;
-    let admin = login(&app, "a").await;
-    let jwt = admin["access_token"].as_str();
-    let group = "00000000-0000-7000-8000-000000000001";
-    let secret = uuid::Uuid::now_v7().to_string();
-    let (status, created) = api(&app,"POST",LIST,Some(json!({"name":"source","platform":"openai","type":"apikey","credentials":{"api_key":secret},"extra":{"quota_used":19,"quota_limit":50,"anti_degrade":{"enabled":true,"mode":"mode1"},"protection_scope":"legacy"},"group_ids":[group]})),jwt).await;
-    assert_eq!(status, 200);
-    assert_eq!(created["data"]["protection_mode"], "generic");
-    assert_eq!(created["data"]["concurrency"], 16);
-    let source = created["data"]["id"].as_str().unwrap();
-    let disabled = api(
-        &app,
-        "PUT",
-        &format!("{LIST}/{source}/anti-degrade"),
-        Some(json!({"enabled":false,"confirm_disable":true})),
-        jwt,
-    )
-    .await;
-    assert_eq!(disabled.0, 200);
-    assert_eq!(disabled.1["data"]["protection_mode"], "disabled");
-    sqlx::query("UPDATE upstream_account_groups SET priority=37 WHERE account_id=?")
-        .bind(source)
-        .execute(&db)
-        .await
-        .unwrap();
-    let path = format!("/api/v1/{LIST}/{source}/duplicate");
-    let copy = || async {
-        let req = Request::post(&path)
-            .header("authorization", format!("Bearer {}", jwt.unwrap()))
-            .header("idempotency-key", "copy-attempt")
-            .body(Body::empty())
-            .unwrap();
-        let response = app.clone().oneshot(req).await.unwrap();
-        assert_eq!(response.status(), 200);
-        let replay = response.headers().contains_key("x-idempotency-replayed");
-        let body = to_bytes(response.into_body(), 65536).await.unwrap();
-        let value: Value = serde_json::from_slice(&body).unwrap();
-        assert!(!value.to_string().contains(&secret));
-        (value["data"].clone(), replay)
-    };
-    let (first, second) = tokio::join!(copy(), copy());
-    assert_eq!(first.0, second.0);
-    assert_ne!(first.1, second.1);
-    let account = &first.0;
-    let id = account["id"].as_str().unwrap();
-    assert_ne!(id, source);
-    assert_eq!(account["name"], "source (Copy)");
-    assert_eq!(account["status"], "active");
-    assert_eq!(account["protection_mode"], "generic");
-    assert_eq!(account["concurrency"], 16);
-    assert_eq!(account["schedulable"], false);
-    assert_eq!(account["quota_limit"], 50);
-    assert_ne!(account["quota_used"], 19);
-    assert_eq!(
-        sqlx::query_scalar::<_, i64>(
-            "SELECT priority FROM upstream_account_groups WHERE account_id=? AND group_id=?"
-        )
-        .bind(id)
-        .bind(group)
-        .fetch_one(&db)
-        .await
-        .unwrap(),
-        37
-    );
-    sqlx::query("UPDATE proxy_create_receipts SET expires_at=0")
-        .execute(&db)
-        .await
-        .unwrap();
-    assert_eq!(copy().await.0["id"], id);
-    assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM upstream_accounts")
-            .fetch_one(&db)
-            .await
-            .unwrap(),
-        2
-    );
-
-    let full = issue_admin_key(&app, jwt, json!({"full_access":true})).await;
-    let restricted = issue_admin_key(&app, jwt, json!({"rules":[{
-        "permissions":["accounts.create"],"group_ids":[group],"platforms":["openai"],"account_types":["apikey"]
-    }]})).await;
-    let key_copy = async |credential: &str, operation: &str| {
-        let req = Request::post(&path)
-            .header("x-api-key", credential)
-            .header("idempotency-key", operation)
-            .body(Body::empty())
-            .unwrap();
-        let response = app.clone().oneshot(req).await.unwrap();
-        let status = response.status().as_u16();
-        let replay = response.headers().contains_key("x-idempotency-replayed");
-        let recovered = response.headers().contains_key("x-idempotency-recovered");
-        let body: Value =
-            serde_json::from_slice(&to_bytes(response.into_body(), 65536).await.unwrap()).unwrap();
-        (status, replay, recovered, body["data"]["id"].clone())
-    };
-    assert_eq!(key_copy(&restricted, "copy-attempt").await.0, 403);
-    let (status, replay, recovered, own_id) = key_copy(&full, "copy-attempt").await;
-    assert_eq!((status, replay, recovered), (200, false, false));
-    assert_ne!(own_id, account["id"]);
-    assert_eq!(
-        key_copy(&full, "copy-attempt").await,
-        (200, true, false, own_id.clone())
-    );
-    // The pinned handler recovers a committed copy even while the old
-    // coordinator still advertises an in-flight operation.
-    use sha2::{Digest, Sha256};
-    let fingerprint = Sha256::digest(format!(
-        "POST\n/api/v1/admin/accounts/:id/duplicate\nadmin:a\n{}",
-        json!({"account_id":source})
-    ));
-    sqlx::query("INSERT INTO legacy_account_duplicate_receipts(scope,key_hash,fingerprint,status,expires_us)
-        VALUES('admin.accounts.duplicate',?,?,'processing',(unixepoch()+600)*1000000)")
-        .bind(hex::encode(Sha256::digest(b"copy-attempt"))).bind(hex::encode(fingerprint)).execute(&db).await.unwrap();
-    let req = Request::post(&path)
-        .header("authorization", format!("Bearer {}", jwt.unwrap()))
-        .header("idempotency-key", "copy-attempt")
-        .body(Body::empty())
-        .unwrap();
-    let response = app.clone().oneshot(req).await.unwrap();
-    assert_eq!(response.status(), 200);
-    assert_eq!(response.headers()["x-idempotency-recovered"], "true");
-    let recovered: Value =
-        serde_json::from_slice(&to_bytes(response.into_body(), 65536).await.unwrap()).unwrap();
-    assert_eq!(recovered["data"]["id"], id);
-    let key_id = full
-        .strip_prefix("adm_sc_")
-        .unwrap()
-        .split_once('_')
-        .unwrap()
-        .0;
-    let policy: String = sqlx::query_scalar("SELECT policy FROM scoped_admin_api_keys WHERE id=?")
-        .bind(key_id)
-        .fetch_one(&db)
-        .await
-        .unwrap();
-    let hash = |text: &str| hex::encode(Sha256::digest(text));
-    let key_actor = format!("admin-key:{key_id}:{}", hash(&policy));
-    let key_scope = format!(
-        "scoped-admin:{}",
-        hash(&format!("admin.accounts.duplicate\0{key_actor}"))
-    );
-    let key_fp = hash(&format!(
-        "POST\n/api/v1/admin/accounts/:id/duplicate\n{key_actor}\n{}",
-        json!({"account_id":source})
-    ));
-    sqlx::query(
-        "INSERT INTO legacy_scoped_admin_receipts(scope,key_hash,fingerprint,expires_us)
-        VALUES(?,?,?,(unixepoch()+600)*1000000)",
-    )
-    .bind(key_scope)
-    .bind(hash("older-reservation"))
-    .bind(key_fp)
-    .execute(&db)
-    .await
-    .unwrap();
-    assert_eq!(key_copy(&full, "older-reservation").await.0, 503);
-    // Make the coordinator unavailable; only an already committed copy may be returned.
-    sqlx::query("UPDATE proxy_create_receipts SET sealed_response=x'00'")
-        .execute(&db)
-        .await
-        .unwrap();
-    assert_eq!(
-        key_copy(&full, "copy-attempt").await,
-        (200, false, true, own_id)
-    );
-    sqlx::query(
-        "CREATE TRIGGER reject_copy_receipt BEFORE INSERT ON proxy_create_receipts
-        BEGIN SELECT RAISE(ABORT,'fixture receipt unavailable'); END",
-    )
-    .execute(&db)
-    .await
-    .unwrap();
-    assert_eq!(key_copy(&full, "new-attempt").await.0, 503);
-    assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM upstream_accounts")
-            .fetch_one(&db)
-            .await
-            .unwrap(),
-        3
-    );
 }
 
 #[tokio::test]
@@ -3091,16 +2889,8 @@ async fn single_account_proxy_edits_follow_parent_and_distinguish_omission_from_
         .await
         .unwrap();
     let path = format!("{LIST}/{parent}");
-    let (code, doc) = api(
-        &app,
-        "POST",
-        &format!("{path}/shadow"),
-        Some(json!({})),
-        jwt,
-    )
-    .await;
-    assert_eq!(code, 200);
-    let child_path = format!("{LIST}/{}", doc["data"]["id"].as_str().unwrap());
+    let child = legacy_shadow_id(&app, &db, jwt, &parent).await;
+    let child_path = format!("{LIST}/{child}");
     let put = |body| api(&app, "PUT", &path, Some(body), jwt);
     let (code, doc) = put(json!({"proxy_id":format!(" {proxy} ")})).await;
     assert_eq!(code, 200);
@@ -5027,14 +4817,8 @@ async fn v88_account_tiers_backfill_once_for_parent_and_shadow() {
         .fetch_one(&db)
         .await
         .unwrap();
-    let result = api(
-        &app,
-        "POST",
-        &format!("{LIST}/{id}/shadow"),
-        Some(json!({})),
-        jwt,
-    )
-    .await;
+    let child = legacy_shadow_id(&app, &db, jwt, &id).await;
+    let result = api(&app, "GET", &format!("{LIST}/{child}"), None, jwt).await;
     assert_eq!(result.1["data"]["subscription_tier"], "team_plus");
     drop(app);
     sqlx::raw_sql("DROP INDEX upstream_data_by_tier; ALTER TABLE upstream_account_data DROP COLUMN subscription_tier;
@@ -5207,131 +4991,6 @@ async fn account_model_picker_respects_mapping_and_direct_mode() {
     let (code, hidden) = get(&reader, "?direct=true").await;
     assert_eq!(code, 404);
     assert_eq!(hidden["message"], "账户不存在");
-}
-
-#[tokio::test]
-async fn create_spark_shadow_inherits_parent_and_serializes_competing_requests() {
-    let (_dir, app, db) = fixture().await;
-    let admin = login(&app, "a").await;
-    let jwt = admin["access_token"].as_str();
-    let secret = uuid::Uuid::now_v7().to_string();
-    let parent = json!({"name":"parent","platform":"openai","type":"oauth","concurrency":7,"priority":19,
-        "credentials":{"access_token":secret},"extra":{"openai_long_context_billing_enabled":true}});
-    let created = api(
-        &app,
-        "POST",
-        DATA,
-        Some(json!({"data":{"proxies":[],"accounts":[parent]}})),
-        jwt,
-    )
-    .await;
-    assert_eq!(created.1["data"]["account_created"], 1);
-    let list = api(&app, "GET", LIST, None, jwt).await.1;
-    let id = list["data"]["items"][0]["id"].as_str().unwrap();
-    let route = format!("{LIST}/{id}/shadow");
-    let member = login(&app, "b").await;
-    assert_eq!(
-        api(
-            &app,
-            "POST",
-            &route,
-            Some(json!({})),
-            member["access_token"].as_str()
-        )
-        .await
-        .0,
-        403
-    );
-    assert_eq!(
-        api(
-            &app,
-            "POST",
-            &route,
-            Some(json!({"group_ids":[uuid::Uuid::now_v7()]})),
-            jwt
-        )
-        .await
-        .0,
-        404
-    );
-    let create = || api(&app, "POST", &route, Some(json!({})), jwt);
-    let (a, b) = tokio::join!(create(), create());
-    let (ok, conflict) = if a.0 == 200 { (a, b) } else { (b, a) };
-    assert_eq!(ok.0, 200);
-    assert_eq!(conflict.0, 409);
-    assert_eq!(conflict.1["reason"], "SPARK_SHADOW_ALREADY_EXISTS");
-    let row = &ok.1["data"];
-    assert_eq!(row["parent_account_id"], id);
-    assert_eq!(row["name"], "parent (Spark)");
-    assert_eq!(row["concurrency"], 7);
-    assert_eq!(row["priority"], 19);
-    assert_eq!(row["quota_dimension"], "spark");
-    assert_eq!(row["extra"]["openai_long_context_billing_enabled"], true);
-    assert_eq!(
-        row["credentials"],
-        json!({"model_mapping":{"gpt-5.3-codex-spark":"gpt-5.3-codex-spark"}})
-    );
-    assert!(!row.to_string().contains(&secret));
-    let child = row["id"].as_str().unwrap();
-    let shadow_reset = format!("admin/openai/accounts/{child}/reset-quota");
-    let (status, body) = api(&app, "POST", &shadow_reset, None, jwt).await;
-    assert_eq!(status, 409);
-    assert_eq!(body["reason"], "SPARK_SHADOW_RESET_NOT_SUPPORTED");
-    assert_eq!(
-        api(
-            &app,
-            "POST",
-            &shadow_reset,
-            None,
-            member["access_token"].as_str()
-        )
-        .await
-        .0,
-        403
-    );
-    for (method, suffix) in [("GET", "quota"), ("POST", "reset-quota")] {
-        let path = format!("admin/openai/accounts/{id}/{suffix}");
-        let (status, body) = api(&app, method, &path, None, jwt).await;
-        assert_eq!(status, 400);
-        assert_eq!(body["reason"], "OPENAI_QUOTA_MISSING_ACCOUNT_ID");
-    }
-    assert_eq!(
-        sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM openai_quota_redemptions")
-            .fetch_one(&db)
-            .await
-            .unwrap(),
-        0
-    );
-    let path = format!("{LIST}/{child}");
-    let mappings = json!({"model_mapping":{"public":"upstream"},"compact_model_mapping":{"public":"compact"},
-        "model_reasoning_efforts":{"public":"medium"}});
-    let put = |body| api(&app, "PUT", &path, Some(body), jwt);
-    let (code, updated) = put(json!({"type":"oauth","credentials":mappings})).await;
-    assert_eq!(code, 200);
-    assert_eq!(updated["data"]["credentials"], mappings);
-    let (code, rejected) =
-        put(json!({"credentials":{"access_token":"synthetic"},"name":"discard"})).await;
-    assert_eq!(code, 400);
-    assert_eq!(rejected["reason"], "SPARK_SHADOW_NO_CREDENTIALS");
-    let (code, rejected) = put(json!({"type":"apikey"})).await;
-    assert_eq!(code, 400);
-    assert_eq!(rejected["reason"], "SPARK_SHADOW_IMMUTABLE_TYPE");
-    let (_, saved) = api(&app, "GET", &path, None, jwt).await;
-    assert_eq!(saved["data"]["name"], "parent (Spark)");
-    assert_eq!(saved["data"]["credentials"], mappings);
-    let (code, cleared) = put(json!({"credentials":{}})).await;
-    assert_eq!(code, 200);
-    assert_eq!(cleared["data"]["credentials"], json!({}));
-    let nested = api(
-        &app,
-        "POST",
-        &format!("{LIST}/{child}/shadow"),
-        Some(json!({})),
-        jwt,
-    )
-    .await;
-    assert_eq!(nested.0, 400);
-    assert_eq!(nested.1["reason"], "SPARK_SHADOW_PARENT_IS_SHADOW");
 }
 
 #[tokio::test]
@@ -5726,10 +5385,6 @@ async fn strict_account_import_requires_a_key_and_uses_the_configured_expiry() {
     for (path, payload) in [
         ("admin/accounts", form.clone()),
         ("admin/accounts/batch", json!({"accounts":[form]})),
-        (
-            "admin/accounts/00000000-0000-7000-8000-000000000001/duplicate",
-            Value::Null,
-        ),
     ] {
         let (status, error) = api(&app, "POST", path, Some(payload), Some(jwt)).await;
         assert_eq!(status, 400);
@@ -6474,7 +6129,7 @@ async fn billing_probe_binding_checks_identity_and_restores_only_source_observat
 
 #[cfg(feature = "legacy-postgres")]
 #[tokio::test]
-async fn bound_account_restores_source_protection_and_current_job_only_on_first_import() {
+async fn bound_account_restores_current_job_only_on_first_import() {
     use sha2::{Digest, Sha256};
     let (dir, app, db) = fixture().await;
     let store = easyapi::Store::open(&dir.path().join("app.sqlite"))
@@ -6499,7 +6154,7 @@ async fn bound_account_restores_source_protection_and_current_job_only_on_first_
         .execute(&db)
         .await
         .unwrap();
-    sqlx::query("INSERT INTO legacy_account_kinds(account_id,platform,account_type,protection_snapshot,fingerprint_snapshot) VALUES(?,'anthropic','oauth',x'',x'')").bind(old.to_string()).execute(&db).await.unwrap();
+    sqlx::query("INSERT INTO legacy_account_kinds(account_id,platform,account_type,fingerprint_snapshot) VALUES(?,'anthropic','oauth',x'')").bind(old.to_string()).execute(&db).await.unwrap();
     let tag = store.legacy_anthropic_session_tag("synthetic-bound-session");
     let expires_ms: i64 = sqlx::query_scalar("SELECT (unixepoch()+3600)*1000+321")
         .fetch_one(&db)
@@ -6527,37 +6182,12 @@ async fn bound_account_restores_source_protection_and_current_job_only_on_first_
             .await
             .unwrap();
     }
-    let marker = json!({"enabled":true,"mode":"legacy","max_concurrency":4});
     let pack_extra = |extra: Value| {
-        let data = json!({"proxies":[],"accounts":[{"name":"synthetic-protection","platform":"anthropic","type":"oauth",
+        let data = json!({"proxies":[],"accounts":[{"name":"synthetic-fingerprint","platform":"anthropic","type":"oauth",
             "concurrency":4,"credentials":{"access_token":"synthetic-import-only"},"extra":extra}]});
         json!({"data":data,"migration_origin":{"source_id":source,"source_account_id":old,"sha256":hex::encode(Sha256::digest(data.to_string().as_bytes()))}})
     };
-    let pack = |marker: Value| pack_extra(json!({"anti_degrade":marker}));
     let preflight = "admin/accounts/data/preflight";
-    let conflict = async |path: &str, marker: Value| {
-        let (status, error) = api(&app, "POST", path, Some(pack(marker)), jwt).await;
-        assert_eq!(
-            (status, error["reason"].as_str()),
-            (409, Some("MIGRATION_ACCOUNT_PROTECTION_CONFLICT"))
-        );
-    };
-    conflict(preflight, marker.clone()).await;
-    let mut archived = marker.clone();
-    archived["prev"] = json!({"concurrency":2.0});
-    let bytes = serde_json::to_vec(&json!({"account":old,"values":{"anti_degradation":true,"protection_scope":"legacy","anti_degrade":archived}})).unwrap();
-    let mut conn = db.acquire().await.unwrap();
-    assert!(
-        store
-            .archive_account_protection(&mut conn, uuid::Uuid::now_v7(), &bytes)
-            .await
-            .is_err()
-    );
-    store
-        .archive_account_protection(&mut conn, source, &bytes)
-        .await
-        .unwrap();
-    drop(conn);
     let now = chrono::DateTime::<chrono::Utc>::from(std::time::SystemTime::now());
     let run = uuid::Uuid::now_v7();
     let snapshot = json!({"id":run,"status":"queued","model":"fixture","api_key_id":uuid::Uuid::now_v7(),
@@ -6590,21 +6220,8 @@ async fn bound_account_restores_source_protection_and_current_job_only_on_first_
         fingerprint_conflict(preflight, stale.clone()).await;
         fingerprint_conflict(DATA, stale).await;
     }
-    for value in [json!({"concurrency":3}), Value::Null] {
-        let mut changed = marker.clone();
-        changed["prev"] = value;
-        for path in [preflight, DATA] {
-            conflict(path, changed.clone()).await;
-        }
-    }
-    let mut same = marker.clone();
-    same["prev"] = json!({"concurrency":2});
     assert_eq!(
-        api(&app, "POST", preflight, Some(pack(same)), jwt).await.0,
-        200
-    );
-    assert_eq!(
-        api(&app, "POST", preflight, Some(pack(marker.clone())), jwt)
+        api(&app, "POST", preflight, Some(pack_extra(json!({}))), jwt)
             .await
             .0,
         200
@@ -6617,7 +6234,7 @@ async fn bound_account_restores_source_protection_and_current_job_only_on_first_
     .fetch_one(&db)
     .await
     .unwrap();
-    let input = pack(marker);
+    let input = pack_extra(json!({}));
     let local = uuid::Uuid::now_v7().to_string();
     let group = uuid::Uuid::now_v7().to_string();
     sqlx::query("INSERT INTO upstream_accounts(id,name,platform,account_type) VALUES(?,'local','anthropic','oauth')")
@@ -6681,7 +6298,7 @@ async fn bound_account_restores_source_protection_and_current_job_only_on_first_
         .bind(id).fetch_one(&db).await.unwrap()
     };
     let root = format!("{path}/model-fingerprint");
-    // The archived fingerprint and protection policy remain available to backups,
+    // The archived fingerprint remains available to backups,
     // but cannot enter the active job queue or be changed through admin actions.
     let archive = async || {
         let (status, data) = api(&app, "GET", &format!("{DATA}?ids={id}"), None, jwt).await;
@@ -6690,19 +6307,12 @@ async fn bound_account_restores_source_protection_and_current_job_only_on_first_
     };
     let saved = archive().await;
     assert_eq!(saved["concurrency"], 4);
-    assert_eq!(saved["extra"]["anti_degrade"]["mode"], "legacy");
     assert_eq!(saved["extra"]["model_fingerprint"]["id"], run.to_string());
     assert_eq!(saved["extra"]["model_fingerprint"]["status"], "queued");
     let before = state().await;
     for (method, route, body) in [
         ("GET", root.clone(), None),
         ("POST", format!("{root}/{run}/cancel"), None),
-        ("POST", format!("{path}/anti-degrade/apply"), None),
-        (
-            "POST",
-            format!("{path}/anti-degrade/revert"),
-            Some(json!({"confirm_disable":true})),
-        ),
     ] {
         assert_eq!(api(&app, method, &route, body, jwt).await.0, 404);
         assert!(state().await == before);
@@ -7412,279 +7022,6 @@ async fn scoped_codex_groups_preserve_hidden_memberships_and_filter_candidates()
     let separate = import("outside", json!([source])).await;
     assert_eq!(separate["created"], 1);
     assert!(!separate.to_string().contains(&outside));
-}
-
-#[tokio::test]
-async fn protection_settings_revert_without_overwriting_later_capacity_edits() {
-    let (_dir, app, db) = fixture().await;
-    let admin = login(&app, "a").await;
-    let user = login(&app, "b").await;
-    let jwt = admin["access_token"].as_str();
-    let catalog = "admin/accounts/anti-degrade/strategies";
-    assert_eq!(
-        api(&app, "GET", catalog, None, user["access_token"].as_str())
-            .await
-            .0,
-        403
-    );
-    let (_, response) = api(&app, "GET", catalog, None, jwt).await;
-    let strategies = response["data"]["strategies"].as_array().unwrap();
-    assert_eq!(strategies.len(), 8);
-    assert_eq!(strategies[0]["id"], "native_baseline");
-    assert_eq!(strategies[0]["apply_supported"], false);
-    let rows = json!({"data":{"proxies":[],"accounts":[{"name":"synthetic protection","platform":"openai","type":"apikey","concurrency":0,
-        "credentials":{"api_key":"synthetic-protection-only"}}]}});
-    assert_eq!(
-        api(&app, "POST", "admin/accounts/data", Some(rows), jwt)
-            .await
-            .1["data"]["account_created"],
-        1
-    );
-    let id: String =
-        sqlx::query_scalar("SELECT id FROM upstream_accounts WHERE name='synthetic protection'")
-            .fetch_one(&db)
-            .await
-            .unwrap();
-    let account = format!("admin/accounts/{id}");
-    let toggle = format!("{account}/anti-degrade");
-    let revert = format!("{toggle}/revert");
-    let integrity = format!("{toggle}/integrity");
-    assert_eq!(
-        api(
-            &app,
-            "PUT",
-            &toggle,
-            Some(json!({"enabled":true})),
-            user["access_token"].as_str()
-        )
-        .await
-        .0,
-        403
-    );
-    let batch = "admin/accounts/anti-degrade/enable-batch";
-    let missing = uuid::Uuid::now_v7().to_string();
-    let missing_path = format!("admin/accounts/{missing}/anti-degrade");
-    assert_eq!(
-        api(&app, "GET", &toggle, None, user["access_token"].as_str())
-            .await
-            .0,
-        403
-    );
-    assert_eq!(api(&app, "GET", &missing_path, None, jwt).await.0, 404);
-    let (status, unknown) = api(
-        &app,
-        "GET",
-        &format!("{missing_path}?mode=unknown"),
-        None,
-        jwt,
-    )
-    .await;
-    assert_eq!(status, 400);
-    assert_eq!(unknown["reason"], "UNKNOWN_PROTECTION_STRATEGY");
-    let snapshot = async || {
-        sqlx::query_as::<_, (String, Vec<u8>)>(
-            "SELECT updated_at,envelope FROM upstream_account_data WHERE account_id=?",
-        )
-        .bind(&id)
-        .fetch_one(&db)
-        .await
-        .unwrap()
-    };
-    let apply = format!("{toggle}/apply");
-    let before_apply = snapshot().await;
-    assert_eq!(
-        api(&app, "POST", &apply, None, user["access_token"].as_str())
-            .await
-            .0,
-        403
-    );
-    assert_eq!(
-        api(
-            &app,
-            "POST",
-            &format!("{missing_path}/apply?mode=unknown"),
-            None,
-            jwt
-        )
-        .await
-        .0,
-        404
-    );
-    for (suffix, reason) in [
-        ("?mode=unknown", "UNKNOWN_PROTECTION_STRATEGY"),
-        ("", "PROTECTION_NOT_ELIGIBLE"),
-        ("?mode=mode1", "PROTECTION_NOT_ELIGIBLE"),
-    ] {
-        let (status, error) = api(&app, "POST", &format!("{apply}{suffix}"), None, jwt).await;
-        assert_eq!((status, error["reason"].as_str()), (400, Some(reason)));
-    }
-    assert_eq!(
-        api(
-            &app,
-            "POST",
-            &format!("{apply}?mode=native_baseline"),
-            None,
-            jwt
-        )
-        .await
-        .0,
-        500
-    );
-    assert_eq!(snapshot().await, before_apply);
-    let edit = async |patch: Value| api(&app, "PUT", &account, Some(patch), jwt).await;
-    let invalid_create = json!({"name":"invalid-integrity","platform":"openai","type":"apikey",
-        "credentials":{"api_key":"synthetic-invalid-integrity"},"extra":{"request_integrity_mode":"strict"}});
-    let (code, invalid) = api(&app, "POST", LIST, Some(invalid_create), jwt).await;
-    assert_eq!(code, 400);
-    assert_eq!(invalid["reason"], "REQUEST_INTEGRITY_INVALID");
-    let before_invalid = snapshot().await;
-    let (code, invalid) =
-        edit(json!({"name":"rolled-back","extra":{"request_integrity_mode":12}})).await;
-    assert_eq!(code, 400);
-    assert_eq!(invalid["reason"], "REQUEST_INTEGRITY_INVALID");
-    assert_eq!(snapshot().await, before_invalid);
-    let (code, detail) = api(&app, "GET", &account, None, jwt).await;
-    assert_eq!(code, 200);
-    assert_eq!(detail["data"]["name"], "synthetic protection");
-    assert_eq!(
-        edit(json!({"extra":{"request_integrity_mode":"observe"}}))
-            .await
-            .0,
-        200
-    );
-    let (code, updated) = edit(json!({"notes":"fixture"})).await;
-    assert_eq!(code, 200);
-    assert_eq!(
-        updated["data"]["extra"]["request_integrity_mode"],
-        "observe"
-    );
-    for extra in [json!({"request_integrity_mode":null}), json!({})] {
-        assert_eq!(
-            edit(json!({"extra":{"request_integrity_mode":"enforce"}}))
-                .await
-                .0,
-            200
-        );
-        assert_eq!(edit(json!({"extra":extra})).await.0, 200);
-        assert_eq!(
-            api(&app, "GET", &toggle, None, jwt).await.1["data"]["runtime"]["integrity_mode"],
-            "off"
-        );
-    }
-    let before = snapshot().await;
-    for suffix in ["", "?mode=&mode=mode1"] {
-        let (status, preview) = api(&app, "GET", &format!("{toggle}{suffix}"), None, jwt).await;
-        assert_eq!(status, 200);
-        let p = &preview["data"];
-        assert_eq!(p["eligible"], false);
-        assert!(p["reason"].as_str().unwrap().contains("通用并发保护"));
-        assert!(p["issues"].is_null());
-        assert_eq!(p["runtime"]["observed"], false);
-        assert_eq!(p["runtime"]["account_revision"], before.0);
-        assert!(!preview.to_string().contains("synthetic-protection-only"));
-    }
-    assert_eq!(snapshot().await, before);
-    let (status, result) = api(
-        &app,
-        "POST",
-        batch,
-        Some(json!({"account_ids":[id,missing,id]})),
-        jwt,
-    )
-    .await;
-    assert_eq!(status, 200, "{result}");
-    assert_eq!(result["data"]["success_ids"], json!([id]));
-    assert_eq!(result["data"]["failures"][&missing], "account not found");
-    let (s, r) = api(&app, "PUT", &toggle, Some(json!({"enabled":true})), jwt).await;
-    assert_eq!(s, 200, "{r}");
-    assert_eq!(r["data"]["protection_scope"], "generic_v1");
-    assert_eq!(r["data"]["concurrency"], 16);
-    assert_eq!(
-        api(&app, "PUT", &account, Some(json!({"concurrency":23,"extra":{"anti_degradation":false,"anti_degrade":null,"protection_scope":"disabled"}})), jwt)
-            .await
-            .0,
-        200
-    );
-    assert_eq!(
-        api(
-            &app,
-            "POST",
-            &revert,
-            Some(json!({"confirm_disable":false})),
-            jwt
-        )
-        .await
-        .0,
-        400
-    );
-    let (s, r) = api(&app, "PUT", &toggle, Some(json!({"enabled":false})), jwt).await;
-    assert_eq!(s, 400);
-    assert_eq!(r["reason"], "PROTECTION_CONFIRM_REQUIRED");
-    let denied: (String, String) = sqlx::query_as(
-        "SELECT extra,request_body FROM audit_logs WHERE action='account.protection.update'
-         AND status_code=400 AND extra->>'$.params.id'=? ORDER BY created_us DESC LIMIT 1",
-    )
-    .bind(&id)
-    .fetch_one(&db)
-    .await
-    .unwrap();
-    let audit: Value = serde_json::from_str(&denied.0).unwrap();
-    assert_eq!(audit["enabled"], false);
-    assert_eq!(audit["confirm"], false);
-    assert!(denied.1.is_empty());
-    assert_eq!(
-        api(
-            &app,
-            "PUT",
-            &integrity,
-            Some(json!({"mode":"enforce"})),
-            jwt
-        )
-        .await
-        .1["data"]["extra"]["request_integrity_mode"],
-        "enforce"
-    );
-    let (status, preview) = api(
-        &app,
-        "GET",
-        &format!("{toggle}?mode=native_baseline"),
-        None,
-        jwt,
-    )
-    .await;
-    assert_eq!(status, 200);
-    let preview = &preview["data"];
-    assert_eq!(preview["eligible"], true);
-    assert_eq!(preview["changes"][0]["from"], "generic");
-    assert_eq!(preview["runtime"]["integrity_mode"], "enforce");
-    assert_eq!(preview["runtime"]["concurrency"], 23);
-    for _ in 0..2 {
-        let (s, r) = api(
-            &app,
-            "POST",
-            &revert,
-            Some(json!({"confirm_disable":true})),
-            jwt,
-        )
-        .await;
-        assert_eq!(s, 200, "{r}");
-        assert_eq!(r["data"]["anti_degradation"], false);
-        assert_eq!(r["data"]["protection_scope"], "disabled");
-        assert_eq!(r["data"]["extra"]["request_integrity_mode"], "enforce");
-        assert_eq!(r["data"]["concurrency"], 23);
-    }
-    assert_eq!(
-        api(
-            &app,
-            "PUT",
-            &integrity,
-            Some(json!({"mode":"invalid"})),
-            jwt
-        )
-        .await
-        .0,
-        400
-    );
 }
 
 #[tokio::test]

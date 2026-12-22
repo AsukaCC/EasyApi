@@ -1,4 +1,4 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidInput } from '@/components/liquid'
 import DateTimePicker from '@/components/common/DateTimePicker'
 import { formatDateWithOptions } from '@/utils/datetime'
 import { usePageLoading } from '@/composables/usePageLoading'
@@ -252,33 +252,7 @@ export default ui.view('KeyUsageView', [], [], [], (_ctx) => {
         }
       }
     } else {
-      if (data.subscription) {
-        const sub = data.subscription
-        const limits = [
-          {
-            label: t('keyUsage.limitDaily'),
-            usage: sub.daily_usage_points ?? sub.daily_usage_usd,
-            limit: sub.daily_limit_points ?? sub.daily_limit_usd,
-          },
-          {
-            label: t('keyUsage.limitWeekly'),
-            usage: sub.weekly_usage_points ?? sub.weekly_usage_usd,
-            limit: sub.weekly_limit_points ?? sub.weekly_limit_usd,
-          },
-          {
-            label: t('keyUsage.limitMonthly'),
-            usage: sub.monthly_usage_points ?? sub.monthly_usage_usd,
-            limit: sub.monthly_limit_points ?? sub.monthly_limit_usd,
-          },
-        ]
-        for (const l of limits) {
-          if (l.limit != null && l.limit > 0) {
-            const pct = Math.min(Math.round((l.usage / l.limit) * 100), 100)
-            items.push({ title: l.label, pct, amount: pointRange(l.usage, l.limit), iconType: 'calendar' })
-          }
-        }
-      }
-      if (!data.subscription && data.balance != null) {
+      if (data.balance != null) {
         items.push({
           title: t('keyUsage.walletBalance'),
           pct: 0,
@@ -324,7 +298,6 @@ export default ui.view('KeyUsageView', [], [], [], (_ctx) => {
       '<rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>'
     const ICON_POINTS =
       '<path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Z"/><path d="m19 16 .7 2.3L22 19l-2.3.7L19 22l-.7-2.3L16 19l2.3-.7L19 16Z"/>'
-    const ICON_CHECK = '<polyline points="20 6 9 17 4 12"/>'
 
     if (data.mode === 'quota_limited') {
       if (data.quota) {
@@ -387,68 +360,6 @@ export default ui.view('KeyUsageView', [], [], [], (_ctx) => {
         }
       }
     } else {
-      rows.push({
-        iconBg: 'status-fill--success-subtle',
-        iconColor: 'status-text--success',
-        iconSvg: ICON_CHECK,
-        label: t('keyUsage.subscriptionType'),
-        value: data.planName || t('keyUsage.walletBalance'),
-        valueClass: '',
-      })
-
-      if (data.subscription) {
-        const sub = data.subscription
-        const dailyLimit = sub.daily_limit_points ?? sub.daily_limit_usd
-        const dailyUsage = sub.daily_usage_points ?? sub.daily_usage_usd
-        if (dailyLimit > 0) {
-          const pct = (dailyUsage / dailyLimit) * 100
-          rows.push({
-            iconBg: 'status-fill--neutral-subtle',
-            iconColor: 'status-text--neutral',
-            iconSvg: ICON_POINTS,
-            label: `${t('keyUsage.usedQuota')} (${locale.value === 'zh' ? '日' : 'D'})`,
-            value: pointRange(dailyUsage, dailyLimit),
-            valueClass: getUsageColor(pct),
-          })
-        }
-        const weeklyLimit = sub.weekly_limit_points ?? sub.weekly_limit_usd
-        const weeklyUsage = sub.weekly_usage_points ?? sub.weekly_usage_usd
-        if (weeklyLimit > 0) {
-          const pct = (weeklyUsage / weeklyLimit) * 100
-          rows.push({
-            iconBg: 'status-fill--info-subtle',
-            iconColor: 'status-text--info',
-            iconSvg: ICON_POINTS,
-            label: `${t('keyUsage.usedQuota')} (${locale.value === 'zh' ? '周' : 'W'})`,
-            value: pointRange(weeklyUsage, weeklyLimit),
-            valueClass: getUsageColor(pct),
-          })
-        }
-        const monthlyLimit = sub.monthly_limit_points ?? sub.monthly_limit_usd
-        const monthlyUsage = sub.monthly_usage_points ?? sub.monthly_usage_usd
-        if (monthlyLimit > 0) {
-          const pct = (monthlyUsage / monthlyLimit) * 100
-          rows.push({
-            iconBg: 'status-fill--success-subtle',
-            iconColor: 'status-text--success',
-            iconSvg: ICON_POINTS,
-            label: `${t('keyUsage.usedQuota')} (${locale.value === 'zh' ? '月' : 'M'})`,
-            value: pointRange(monthlyUsage, monthlyLimit),
-            valueClass: getUsageColor(pct),
-          })
-        }
-        if (sub.expires_at) {
-          rows.push({
-            iconBg: 'status-fill--warning-subtle',
-            iconColor: 'status-text--warning',
-            iconSvg: ICON_CALENDAR,
-            label: t('keyUsage.subscriptionExpires'),
-            value: formatDate(sub.expires_at),
-            valueClass: '',
-          })
-        }
-      }
-
       const remainColor =
         data.remaining != null
           ? data.remaining <= 0
@@ -772,11 +683,6 @@ export default ui.view('KeyUsageView', [], [], [], (_ctx) => {
                   {ui.text($.t('keyUsage.title'))}
                 </h1>
               }
-              {
-                <p data-s-17c07df90="" className="views-key-usage-view__description">
-                  {ui.text($.t('keyUsage.subtitle'))}
-                </p>
-              }
             </div>
           }
           {
@@ -819,7 +725,7 @@ export default ui.view('KeyUsageView', [], [], [], (_ctx) => {
                         </div>
                       }
                       {
-                        <input
+                        <LiquidInput passwordToggle={false}
                           {...ui.dom(
                             {
                               'data-s-17c07df90': '',
@@ -910,7 +816,7 @@ export default ui.view('KeyUsageView', [], [], [], (_ctx) => {
                         'data-s-17c07df90': '',
                         onClick: $.queryKey,
                         disabled: $.isQuerying,
-                        className: 'views-key-usage-view__action-2 btn btn-primary',
+                        className: 'views-key-usage-view__action-2',
                       })}
                     >
                       {$.isQuerying ? (

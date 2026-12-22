@@ -39,7 +39,7 @@ export default ui.view('MonitorRunResultDialog', ['show', 'results'], ['onClose'
                     onClick: () => {
                       ctx.emit('close')
                     },
-                    className: 'btn btn-primary',
+                    className: '',
                   })}
                 >
                   {ui.text($.t('common.close'))}

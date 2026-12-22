@@ -319,7 +319,7 @@ export default ui.view('StripePaymentView', [], [], [], (_ctx) => {
               {
                 <LiquidButton
                   {...ui.props({
-                    className: 'views-user-stripe-payment-view__action btn btn-primary',
+                    className: 'views-user-stripe-payment-view__action',
                     onClick: () => {
                       $.router.push('/purchase')
                     },
@@ -473,7 +473,7 @@ export default ui.view('StripePaymentView', [], [], [], (_ctx) => {
                         <LiquidButton
                           {...ui.props({
                             variant: 'ghost',
-                            className: 'views-user-stripe-payment-view__action-2 btn btn-stripe',
+                            className: 'views-user-stripe-payment-view__action-2 btn-stripe',
                             disabled: $.stripeSubmitting || !$.stripeReady,
                             onClick: $.handleGenericPay,
                           })}
@@ -496,7 +496,7 @@ export default ui.view('StripePaymentView', [], [], [], (_ctx) => {
                         <LiquidButton
                           {...ui.props({
                             variant: 'outline',
-                            className: 'btn btn-secondary',
+                            className: '',
                             onClick: () => {
                               $.router.push('/purchase')
                             },
@@ -516,7 +516,7 @@ export default ui.view('StripePaymentView', [], [], [], (_ctx) => {
                     <LiquidButton
                       {...ui.props({
                         variant: 'outline',
-                        className: 'views-user-stripe-payment-view__action-3 btn btn-secondary',
+                        className: 'views-user-stripe-payment-view__action-3',
                         onClick: () => {
                           $.router.push('/purchase')
                         },

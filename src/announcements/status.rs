@@ -58,9 +58,9 @@ async fn read_page(
     let mut items = Vec::with_capacity(rows.len());
     for row in rows {
         let user: String = row.try_get("id")?;
-        let audience = Audience::load(&mut tx, user.clone(), now, zone).await?;
+        let audience = Audience::load(&mut tx, user.clone()).await?;
         let eligible = silent || (active && audience.visible(&ann)?);
-        let mut item = json!({"user_id":user,"email":row.try_get::<String,_>("email")?,"username":row.try_get::<String,_>("username")?,"balance":audience.balance,"available_balance":audience.balance,"level":audience.tier.as_ref().map_or(0,|t|t.1),"eligible":eligible});
+        let mut item = json!({"user_id":user,"email":row.try_get::<String,_>("email")?,"username":row.try_get::<String,_>("username")?,"balance":audience.balance,"available_balance":audience.balance,"eligible":eligible});
         if let Some(us) = row.try_get::<Option<i64>, _>("read_at_us")? {
             item["read_at"] = json!(repo::timestamp(us)?);
         }

@@ -2,7 +2,6 @@ pub(crate) mod message_queue;
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex},
-    time::Duration,
 };
 use tokio::time::Instant;
 
@@ -128,14 +127,14 @@ impl Activity {
 
 /// Live requests in this process. Unsettled billing receipts have a separate lifetime.
 #[derive(Clone, Default)]
-pub(crate) struct Loads(Arc<Mutex<HashMap<String, Entry>>>);
+pub(crate) struct Loads {
+    entries: Arc<Mutex<HashMap<String, Entry>>>,
+    waiters: Arc<gateway_core::concurrency::ConcurrencyWaitQueue<String>>,
+}
 #[derive(Default)]
 struct Entry {
     usage: Occupancy,
     owners: HashMap<String, u32>,
-    changed: Arc<tokio::sync::Notify>,
-    next: u64,
-    queue: std::collections::VecDeque<u64>,
 }
 impl Entry {
     fn key_activity(entry: Option<&Self>, key_id: &str) -> (Occupancy, usize, bool) {
@@ -156,7 +155,7 @@ pub(crate) struct Lease {
     loads: Loads,
     id: String,
     waiting: bool,
-    ticket: u64,
+    ticket: Option<gateway_core::concurrency::WaitTicket<String>>,
     key_id: Option<String>,
 }
 pub(crate) enum WaitError {
@@ -167,14 +166,14 @@ pub(crate) enum WaitError {
 
 impl Loads {
     fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<String, Entry>> {
-        self.0.lock().unwrap_or_else(|e| e.into_inner())
+        self.entries.lock().unwrap_or_else(|e| e.into_inner())
     }
     fn lease(&self, id: &str, waiting: bool) -> Lease {
         Lease {
             loads: self.clone(),
             id: id.into(),
             waiting,
-            ticket: 0,
+            ticket: None,
             key_id: None,
         }
     }
@@ -192,7 +191,7 @@ impl Loads {
         }
         let mut all = self.lock();
         let entry = all.entry(id.into()).or_default();
-        if !entry.queue.is_empty() || i64::from(entry.usage.active) >= remaining {
+        if entry.usage.waiting > 0 || i64::from(entry.usage.active) >= remaining {
             return None;
         }
         entry.usage.active += 1;
@@ -283,56 +282,47 @@ impl Loads {
             .map_err(WaitError::Storage)
         };
         let mut remaining = read_capacity().await?;
-        let (notify, mut lease) = {
+        let mut lease = {
             let mut all = self.lock();
             let entry = all.entry(id.into()).or_default();
-            if entry.queue.is_empty() && i64::from(entry.usage.active) < remaining {
+            if entry.usage.waiting == 0 && i64::from(entry.usage.active) < remaining {
                 entry.usage.active += 1;
                 return Ok(self.lease(id, false));
             }
-            if entry.usage.waiting >= max_waiting.min(1024) {
+            let Some(ticket) = self.waiters.enqueue(id.to_owned(), max_waiting, deadline) else {
+                if entry.usage.active == 0 && entry.usage.waiting == 0 {
+                    all.remove(id);
+                }
                 return Err(WaitError::Full);
-            }
+            };
             entry.usage.waiting += 1;
             let mut lease = self.lease(id, true);
-            lease.ticket = entry.next;
-            entry.next = entry.next.wrapping_add(1);
-            entry.queue.push_back(lease.ticket);
-            (entry.changed.clone(), lease)
+            lease.ticket = Some(ticket);
+            lease
         };
         loop {
             if Instant::now() >= deadline {
                 return Err(WaitError::Timeout);
             }
-            let released = notify.notified();
-            tokio::pin!(released);
-            released.as_mut().enable();
-            {
+            let ticket = lease.ticket.as_ref().expect("registered waiter");
+            if ticket.is_head() && i64::from(self.get(id)) < remaining {
                 let mut all = self.lock();
                 let entry = all.get_mut(id).expect("waiter keeps its entry");
-                if entry.queue.front() == Some(&lease.ticket)
-                    && i64::from(entry.usage.active) < remaining
-                {
-                    entry.queue.pop_front();
-                    entry.changed.notify_waiters();
+                if i64::from(entry.usage.active) < remaining {
                     entry.usage.waiting -= 1;
                     entry.usage.active += 1;
                     lease.waiting = false;
+                    lease.ticket.take();
                     return Ok(lease);
                 }
             }
-            // A persistent call can close or miss its heartbeat without a local slot drop.
-            let wake = if remaining < ceiling(capacity) {
-                deadline.min(Instant::now() + Duration::from_millis(100))
-            } else {
-                deadline
-            };
-            if tokio::time::timeout_at(wake, released).await.is_err() && wake == deadline {
-                return Err(WaitError::Timeout);
+            ticket.retry().await;
+            if ticket.is_head() {
+                remaining = read_capacity().await?;
             }
-            remaining = read_capacity().await?;
         }
     }
+
     pub(crate) fn occupancy_for(&self, id: &str) -> Occupancy {
         self.lock()
             .get(id)
@@ -418,11 +408,10 @@ impl Drop for Lease {
         }
         if self.waiting {
             entry.usage.waiting -= 1;
-            entry.queue.retain(|&ticket| ticket != self.ticket);
-            entry.changed.notify_waiters();
+            self.ticket.take();
         } else {
             entry.usage.active -= 1;
-            entry.changed.notify_waiters();
+            self.loads.waiters.wake_head(&self.id);
         }
         if entry.usage.waiting == 0 && entry.usage.active == 0 {
             all.remove(&self.id);

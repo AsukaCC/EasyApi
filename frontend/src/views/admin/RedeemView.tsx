@@ -1,4 +1,6 @@
-import { LiquidButton } from '@/components/liquid'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@asukacc/liquid-sc/tooltip'
+import { InputGroup, InputGroupAddon, InputGroupInput } from '@asukacc/liquid-sc/input-group'
+import { LiquidButton, LiquidInput, LiquidTextarea, LiquidCheckboxField, LiquidBadge, LiquidSelect } from '@/components/liquid'
 import { formatDateValue } from '@/utils/datetime'
 import DateTimePicker from '@/components/common/DateTimePicker'
 import { ref, reactive, computed, onMounted, onUnmounted } from '@/ui/state'
@@ -12,20 +14,15 @@ import { formatDateTime, formatPoints, getBrowserTimeZone, parseDateTimeLocalInp
 import type {
   RedeemCode,
   RedeemCodeType,
-  Group,
-  GroupPlatform,
-  SubscriptionType,
   BatchUpdateRedeemCodeFields,
 } from '@/types'
 import type { Column } from '@/components/common/types'
 import AppLayout from '@/components/layout/AppLayout'
-import TablePageLayout from '@/components/layout/TablePageLayout'
+import AdminPageLayout from '@/components/layout/AdminPageLayout'
 import DataTable from '@/components/common/DataTable'
 import Pagination from '@/components/common/Pagination'
 import ConfirmDialog from '@/components/common/ConfirmDialog'
 import Select from '@/components/common/Select'
-import GroupBadge from '@/components/common/GroupBadge'
-import GroupOptionItem from '@/components/common/GroupOptionItem'
 import Icon from '@/components/icons/Icon'
 
 import * as ui from '@/ui/view'
@@ -36,39 +33,9 @@ export default ui.view('RedeemView', [], [], [], (_ctx) => {
   const { copyToClipboard: clipboardCopy } = useClipboard()
   const browserTimeZone = getBrowserTimeZone()
 
-  interface GroupOption {
-    value: number
-    label: string
-    description: string | null
-    platform: GroupPlatform
-    subscriptionType: SubscriptionType
-    rate: number
-  }
-
   const showGenerateDialog = ref(false)
   const showResultDialog = ref(false)
   const generatedCodes = ref<RedeemCode[]>([])
-  const subscriptionGroups = ref<Group[]>([])
-
-  // 订阅类型分组选项
-  const subscriptionGroupOptions = computed(() => {
-    return subscriptionGroups.value
-      .filter((g) => g.subscription_type === 'subscription')
-      .map((g) => ({
-        value: g.id,
-        label: g.name,
-        description: g.description,
-        platform: g.platform,
-        subscriptionType: g.subscription_type,
-        rate: g.rate_multiplier,
-      }))
-  })
-
-  const batchGroupOptions = computed(() => [
-    { value: null, label: t('admin.redeem.clearGroup') },
-    ...subscriptionGroupOptions.value,
-  ])
-
   const generatedCodesText = computed(() => {
     return generatedCodes.value.map((code) => code.code).join('\n')
   })
@@ -128,14 +95,12 @@ export default ui.view('RedeemView', [], [], [], (_ctx) => {
   const typeOptions = computed(() => [
     { value: 'balance', label: t('admin.redeem.balance') },
     { value: 'concurrency', label: t('admin.redeem.concurrency') },
-    { value: 'subscription', label: t('admin.redeem.subscription') },
   ])
 
   const filterTypeOptions = computed(() => [
     { value: '', label: t('admin.redeem.allTypes') },
     { value: 'balance', label: t('admin.redeem.balance') },
     { value: 'concurrency', label: t('admin.redeem.concurrency') },
-    { value: 'subscription', label: t('admin.redeem.subscription') },
     { value: 'invitation', label: t('admin.redeem.invitation') },
   ])
 
@@ -206,8 +171,6 @@ export default ui.view('RedeemView', [], [], [], (_ctx) => {
     expires_at_local: '',
     update_notes: false,
     notes: '',
-    update_group_id: false,
-    group_id: null as string | null,
   })
 
   type RedeemCodeExpiryOption = 'never' | '1' | '3' | '7' | 'custom'
@@ -221,11 +184,9 @@ export default ui.view('RedeemView', [], [], [], (_ctx) => {
   ])
 
   const generateForm = reactive({
-    type: 'balance' as RedeemCodeType,
+    type: 'balance' as 'balance' | 'concurrency',
     value: 10,
     count: 1,
-    group_id: null as string | null,
-    validity_days: 30,
     bonus_validity_days: 90,
     expiry_option: 'never' as RedeemCodeExpiryOption,
     custom_expiry_days: 7,
@@ -345,8 +306,6 @@ export default ui.view('RedeemView', [], [], [], (_ctx) => {
     batchUpdateForm.expires_at_local = toDatetimeLocalInputValue(new Date(Date.now() + 24 * 60 * 60 * 1000))
     batchUpdateForm.update_notes = false
     batchUpdateForm.notes = ''
-    batchUpdateForm.update_group_id = false
-    batchUpdateForm.group_id = null
   }
 
   const openBatchUpdateDialog = () => {
@@ -383,20 +342,11 @@ export default ui.view('RedeemView', [], [], [], (_ctx) => {
     if (batchUpdateForm.update_notes) {
       fields.notes = batchUpdateForm.notes
     }
-    if (batchUpdateForm.update_group_id) {
-      fields.group_id = batchUpdateForm.group_id
-    }
 
     return Object.keys(fields).length > 0 ? fields : null
   }
 
   const handleGenerateCodes = async () => {
-    // 订阅类型必须选择分组
-    if (generateForm.type === 'subscription' && !generateForm.group_id) {
-      appStore.showError(t('admin.redeem.groupRequired'))
-      return
-    }
-
     const expiresInDays = getRedeemCodeExpiresInDays()
     if (expiresInDays === null) {
       appStore.showError(t('admin.redeem.expiryDaysRequired'))
@@ -409,8 +359,6 @@ export default ui.view('RedeemView', [], [], [], (_ctx) => {
         generateForm.count,
         generateForm.type,
         generateForm.value,
-        generateForm.type === 'subscription' ? generateForm.group_id : undefined,
-        generateForm.type === 'subscription' ? generateForm.validity_days : undefined,
         expiresInDays,
         generateForm.type === 'balance' ? generateForm.bonus_validity_days : undefined,
       )
@@ -418,8 +366,6 @@ export default ui.view('RedeemView', [], [], [], (_ctx) => {
       generatedCodes.value = result
       showResultDialog.value = true
       // 重置表单
-      generateForm.group_id = null
-      generateForm.validity_days = 30
       generateForm.bonus_validity_days = 90
       generateForm.expiry_option = 'never'
       generateForm.custom_expiry_days = 7
@@ -515,8 +461,7 @@ export default ui.view('RedeemView', [], [], [], (_ctx) => {
     const hasSelectedFields =
       batchUpdateForm.update_status ||
       batchUpdateForm.update_expires_at ||
-      batchUpdateForm.update_notes ||
-      batchUpdateForm.update_group_id
+      batchUpdateForm.update_notes
     if (!hasSelectedFields) {
       appStore.showError(t('admin.redeem.noBatchFieldsSelected'))
       return
@@ -542,19 +487,8 @@ export default ui.view('RedeemView', [], [], [], (_ctx) => {
     }
   }
 
-  // 加载订阅类型分组
-  const loadSubscriptionGroups = async () => {
-    try {
-      const groups = await adminAPI.groups.getAll()
-      subscriptionGroups.value = groups
-    } catch (error) {
-      console.error('Error loading subscription groups:', error)
-    }
-  }
-
   onMounted(() => {
     loadCodes()
-    loadSubscriptionGroups()
   })
 
   onUnmounted(() => {
@@ -599,7 +533,6 @@ export default ui.view('RedeemView', [], [], [], (_ctx) => {
     handleGenerateCodes,
     typeOptions,
     generateForm,
-    subscriptionGroupOptions,
     redeemCodeExpiryOptions,
     generating,
     closeBatchUpdateDialog,
@@ -608,7 +541,6 @@ export default ui.view('RedeemView', [], [], [], (_ctx) => {
     batchStatusOptions,
     batchExpiryModeOptions,
     browserTimeZone,
-    batchGroupOptions,
     showBatchUpdateDialog,
     closeResultDialog,
     generatedCodes,
@@ -620,124 +552,44 @@ export default ui.view('RedeemView', [], [], [], (_ctx) => {
     showResultDialog,
   })
   return () => (
-    <AppLayout
-      {...ui.props({
-        slots: {
-          'header-actions': () => (
-            <>
-              {
-                <LiquidButton
-                  {...ui.props({
-                    variant: 'outline',
-                    onClick: $.loadCodes,
-                    disabled: $.loading,
-                    className: 'btn btn-secondary',
-                    title: $.t('common.refresh'),
-                  })}
-                >
-                  {
-                    <Icon
-                      {...ui.props({
-                        name: 'refresh',
-                        size: 'md',
-                        className: $.loading ? 'views-admin-redeem-view__icon-4' : '',
-                      })}
-                    />
-                  }
-                </LiquidButton>
-              }
-              {
-                <LiquidButton
-                  {...ui.props({
-                    variant: 'outline',
-                    onClick: $.handleExportCodes,
-                    className: 'btn btn-secondary',
-                  })}
-                >
-                  {ui.text($.t('admin.redeem.exportCsv'))}
-                </LiquidButton>
-              }
-              {
-                <LiquidButton
-                  {...ui.props({
-                    onClick: () => {
-                      $.showGenerateDialog = true
-                    },
-                    className: 'btn btn-primary',
-                  })}
-                >
-                  {ui.text($.t('admin.redeem.generateCodes'))}
-                </LiquidButton>
-              }
-            </>
-          ),
-        },
-      })}
-    >
+    <AppLayout>
       {
-        <TablePageLayout
+        <AdminPageLayout
           {...ui.props({
             slots: {
-              filters: () => (
-                <div className="toolbar-surface toolbar-row">
+              actions: () => (
+                <>
                   {
-                    <div className="toolbar-group toolbar-group--grow">
-                      {
-                        <div className="views-admin-redeem-view__panel-2">
-                          {
-                            <input
-                              {...ui.dom(
-                                {
-                                  type: 'text',
-                                  placeholder: $.t('admin.redeem.searchCodes'),
-                                  className: 'input',
-                                  onInput: $.handleSearch,
-                                },
-                                ui.control(
-                                  'input',
-                                  'text',
-                                  $.searchQuery,
-                                  ($next: any) => {
-                                    $.searchQuery = $next
-                                  },
-                                  [],
-                                  undefined,
-                                ),
-                              )}
-                            />
-                          }
-                        </div>
-                      }
-                      {
-                        <Select
-                          {...ui.props({
-                            options: $.filterTypeOptions,
-                            className: 'views-admin-redeem-view__field',
-                            onChange: $.loadCodes,
-                            modelValue: $.filters.type,
-                            onUpdateModelValue: ($next: any) => {
-                              $.filters.type = $next
-                            },
-                          })}
-                        />
-                      }
-                      {
-                        <Select
-                          {...ui.props({
-                            options: $.filterStatusOptions,
-                            className: 'views-admin-redeem-view__field',
-                            onChange: $.loadCodes,
-                            modelValue: $.filters.status,
-                            onUpdateModelValue: ($next: any) => {
-                              $.filters.status = $next
-                            },
-                          })}
-                        />
-                      }
-                    </div>
+                    <LiquidButton
+                      variant="outline" size="icon" disabled={$.loading} onClick={$.loadCodes}
+                      aria-label={$.t('common.refresh')} title={$.t('common.refresh')}
+                    >
+                      <Icon name="refresh" size="md" className={$.loading ? 'animate-spin' : ''} />
+                    </LiquidButton>
                   }
                   {
-                    <div className="toolbar-group toolbar-group--end">
+                    <LiquidButton
+                      {...ui.props({
+                        variant: 'outline',
+                        onClick: $.handleExportCodes,
+                      })}
+                    >
+                      {ui.text($.t('admin.redeem.exportCsv'))}
+                    </LiquidButton>
+                  }
+                  {
+                    <LiquidButton
+                      {...ui.props({
+                        onClick: () => {
+                          $.showGenerateDialog = true
+                        },
+                      })}
+                    >
+                      {ui.text($.t('admin.redeem.generateCodes'))}
+                    </LiquidButton>
+                  }
+                  {
+                    <div className="flex flex-wrap items-center gap-2">
                       {
                         <LiquidButton
                           {...ui.props({
@@ -745,26 +597,56 @@ export default ui.view('RedeemView', [], [], [], (_ctx) => {
                             'data-test': 'batch-update-open',
                             onClick: $.openBatchUpdateDialog,
                             disabled: $.selectedCount === 0 || $.batchUpdating,
-                            className: 'btn btn-secondary',
                           })}
                         >
                           {
-                            <Icon
-                              {...ui.props({
-                                name: 'edit',
-                                size: 'md',
-                                className: 'views-admin-redeem-view__icon',
-                              })}
-                            />
+                            <Icon name="edit" size="md" />
                           }{' '}
                           {ui.text($.t('admin.redeem.batchUpdate'))}
                         </LiquidButton>
                       }
                     </div>
                   }
+                </>
+              ),
+              filters: () => (
+                <div className="flex w-full min-w-0 flex-wrap items-center gap-2">
+                  <InputGroup className="w-full md:w-auto md:min-w-52 md:flex-1">
+                    <InputGroupAddon align="inline-start">
+                      <Icon name="search" size="sm" />
+                    </InputGroupAddon>
+                    <InputGroupInput
+                      type="text"
+                      aria-label={$.t('admin.redeem.searchCodes')}
+                      placeholder={$.t('admin.redeem.searchCodes')}
+                      value={$.searchQuery}
+                      onInput={$.handleSearch}
+                      onChange={(event) => { $.searchQuery = event.currentTarget.value }}
+                    />
+                  </InputGroup>
+                  <LiquidSelect
+                    className="min-w-0 flex-[1_1_9rem] md:max-w-52"
+                    label={$.t('admin.redeem.columns.type')}
+                    options={$.filterTypeOptions}
+                    value={$.filters.type}
+                    onChange={(value) => {
+                      $.filters.type = value
+                      $.loadCodes()
+                    }}
+                  />
+                  <LiquidSelect
+                    className="min-w-0 flex-[1_1_9rem] md:max-w-52"
+                    label={$.t('admin.redeem.columns.status')}
+                    options={$.filterStatusOptions}
+                    value={$.filters.status}
+                    onChange={(value) => {
+                      $.filters.status = value
+                      $.loadCodes()
+                    }}
+                  />
                 </div>
               ),
-              table: () => (
+              default: () => (
                 <DataTable
                   {...ui.props({
                     columns: $.columns,
@@ -776,11 +658,11 @@ export default ui.view('RedeemView', [], [], [], (_ctx) => {
                     onSort: $.handleSort,
                     slots: {
                       'header-select': () => (
-                        <input
-                          {...ui.dom({
+                        <LiquidCheckboxField
+                          {...ui.props({
                             'data-test': 'select-all-codes',
                             type: 'checkbox',
-                            className: 'views-admin-redeem-view__field-2',
+                            'aria-label': $.t('common.selectAll'),
                             checked: $.allVisibleSelected,
                             onClick: ui.event(['stop'], () => {}),
                             onNativeChange: ($event: any) => {
@@ -790,11 +672,11 @@ export default ui.view('RedeemView', [], [], [], (_ctx) => {
                         />
                       ),
                       'cell-select': ({ row }: any) => (
-                        <input
-                          {...ui.dom({
+                        <LiquidCheckboxField
+                          {...ui.props({
                             'data-test': 'select-code',
                             type: 'checkbox',
-                            className: 'views-admin-redeem-view__field-2',
+                            'aria-label': `${$.t('common.selectOption')} #${row.id}`,
                             checked: $.selectedCodeIds.has(row.id),
                             onClick: ui.event(['stop'], () => {}),
                             onNativeChange: ($event: any) => {
@@ -803,78 +685,42 @@ export default ui.view('RedeemView', [], [], [], (_ctx) => {
                           })}
                         />
                       ),
-                      'cell-code': ({ value }: any) => (
-                        <div className="views-admin-redeem-view__panel-4">
-                          {<code className="views-admin-redeem-view__code">{ui.text(value)}</code>}
-                          {
-                            <LiquidButton
-                              {...ui.props({
-                                variant: 'ghost',
-                                onClick: () => {
-                                  $.copyToClipboard(value)
-                                },
-                                className: [
-                                  'views-admin-redeem-view__action-5',
-                                  $.copiedCode === value
-                                    ? 'views-admin-redeem-view__action-6'
-                                    : 'views-admin-redeem-view__action-7',
-                                ],
-                                title:
-                                  $.copiedCode === value
-                                    ? $.t('admin.redeem.copied')
-                                    : $.t('keys.copyToClipboard'),
-                              })}
-                            >
-                              {$.copiedCode !== value ? (
-                                <Icon {...ui.props({ name: 'copy', size: 'sm', strokeWidth: 2 })} />
-                              ) : (
-                                <svg
-                                  className="views-admin-redeem-view__icon-2"
-                                  fill="none"
-                                  stroke="currentColor"
-                                  viewBox="0 0 24 24"
-                                >
-                                  {
-                                    <path
-                                      {...ui.dom({
-                                        strokeLinecap: 'round',
-                                        strokeLinejoin: 'round',
-                                        strokeWidth: '2',
-                                        d: 'M5 13l4 4L19 7',
-                                      })}
-                                    />
-                                  }
-                                </svg>
-                              )}
-                            </LiquidButton>
-                          }
-                        </div>
-                      ),
+                      'cell-code': ({ value }: any) => {
+                        const copied = $.copiedCode === value
+                        const label = copied ? $.t('admin.redeem.copied') : $.t('keys.copyToClipboard')
+                        return (
+                          <div className="inline-flex max-w-full items-center gap-1">
+                            <code className="font-semibold tabular-nums">{ui.text(value)}</code>
+                            <Tooltip>
+                              <TooltipTrigger render={
+                                <LiquidButton variant="ghost" size="icon-sm" aria-label={label}
+                                  onClick={() => $.copyToClipboard(value)} />
+                              }>
+                                <Icon name={copied ? 'check' : 'copy'} size="sm" strokeWidth={2} />
+                              </TooltipTrigger>
+                              <TooltipContent>{label}</TooltipContent>
+                            </Tooltip>
+                          </div>
+                        )
+                      },
                       'cell-type': ({ value }: any) => (
-                        <span
-                          {...ui.dom({
-                            className: [
-                              'badge',
-                              value === 'balance'
-                                ? 'badge-success'
-                                : value === 'subscription'
-                                  ? 'badge-warning'
-                                  : 'badge-primary',
-                            ],
+                        <LiquidBadge
+                          {...ui.props({
+                            size: 'sm', variant: value === 'balance' ? 'success' : value === 'subscription' ? 'warning' : 'info',
                           })}
                         >
                           {ui.text($.t('admin.redeem.types.' + value))}
-                        </span>
+                        </LiquidBadge>
                       ),
                       'cell-value': ({ value, row }: any) => (
-                        <span className="views-admin-redeem-view__text">
+                        <span className="font-semibold tabular-nums">
                           {row.type === 'balance' ? (
                             ui.text($.formatPoints(value))
                           ) : row.type === 'subscription' ? (
                             <>
                               {ui.text(row.validity_days || 30)} {ui.text($.t('admin.redeem.days'))}{' '}
                               {row.group ? (
-                                <span className="views-admin-redeem-view__text-2">
+                                <span className="font-normal text-muted-foreground">
                                   {'('}
                                   {ui.text(row.group.name)}
                                   {')'}
@@ -887,23 +733,16 @@ export default ui.view('RedeemView', [], [], [], (_ctx) => {
                         </span>
                       ),
                       'cell-status': ({ value }: any) => (
-                        <span
-                          {...ui.dom({
-                            className: [
-                              'badge',
-                              value === 'unused'
-                                ? 'badge-success'
-                                : value === 'used'
-                                  ? 'badge-gray'
-                                  : 'badge-danger',
-                            ],
+                        <LiquidBadge
+                          {...ui.props({
+                            size: 'sm', variant: value === 'unused' ? 'success' : value === 'used' ? 'secondary' : 'destructive',
                           })}
                         >
                           {ui.text($.t('admin.redeem.status.' + value))}
-                        </span>
+                        </LiquidBadge>
                       ),
                       'cell-used_by': ({ value, row }: any) => (
-                        <span className="views-admin-redeem-view__text-3">
+                        <span className="text-sm text-muted-foreground tabular-nums">
                           {ui.text(
                             row.user?.email ||
                               (value
@@ -915,65 +754,27 @@ export default ui.view('RedeemView', [], [], [], (_ctx) => {
                         </span>
                       ),
                       'cell-used_at': ({ value }: any) => (
-                        <span className="views-admin-redeem-view__text-3">
+                        <span className="text-sm text-muted-foreground tabular-nums">
                           {ui.text(value ? $.formatDateTime(value) : '-')}
                         </span>
                       ),
                       'cell-expires_at': ({ value, row }: any) => (
-                        <span
-                          {...ui.dom({
-                            className: [
-                              'views-admin-redeem-view__text-8',
-                              row.status === 'expired'
-                                ? 'views-admin-redeem-view__text-9'
-                                : 'views-admin-redeem-view__text-10',
-                            ],
-                          })}
-                        >
-                          {ui.text(value ? $.formatDateTime(value) : $.t('admin.redeem.neverExpires'))}
+                        <span className={row.status === 'expired' ? 'tabular-nums text-destructive' : 'tabular-nums text-muted-foreground'}>
+                          {value ? $.formatDateTime(value) : $.t('admin.redeem.neverExpires')}
                         </span>
                       ),
                       'cell-actions': ({ row }: any) => (
-                        <div className="views-admin-redeem-view__panel-4">
-                          {row.status === 'unused' ? (
-                            <LiquidButton
-                              {...ui.props({
-                                variant: 'ghost',
-                                onClick: () => {
-                                  $.handleDelete(row)
-                                },
-                                className: 'views-admin-redeem-view__action',
-                              })}
-                            >
-                              {
-                                <svg
-                                  className="views-admin-redeem-view__icon-2"
-                                  fill="none"
-                                  stroke="currentColor"
-                                  viewBox="0 0 24 24"
-                                >
-                                  {
-                                    <path
-                                      {...ui.dom({
-                                        strokeLinecap: 'round',
-                                        strokeLinejoin: 'round',
-                                        strokeWidth: '2',
-                                        d: 'M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16',
-                                      })}
-                                    />
-                                  }
-                                </svg>
-                              }
-                              {
-                                <span className="views-admin-redeem-view__text-4">
-                                  {ui.text($.t('common.delete'))}
-                                </span>
-                              }
-                            </LiquidButton>
-                          ) : (
-                            <span className="views-admin-redeem-view__text-5">{'-'}</span>
-                          )}
-                        </div>
+                        row.status === 'unused' ? (
+                          <Tooltip>
+                            <TooltipTrigger render={
+                              <LiquidButton variant="ghost" size="icon-sm" className="text-destructive"
+                                aria-label={$.t('common.delete')} onClick={() => $.handleDelete(row)} />
+                            }>
+                              <Icon name="trash" size="sm" />
+                            </TooltipTrigger>
+                            <TooltipContent>{$.t('common.delete')}</TooltipContent>
+                          </Tooltip>
+                        ) : <span className="text-muted-foreground">-</span>
                       ),
                     },
                   })}
@@ -1011,7 +812,7 @@ export default ui.view('RedeemView', [], [], [], (_ctx) => {
                               {...ui.props({
                                 size: 'sm',
                                 type: 'button',
-                                className: 'btn btn-primary btn-sm',
+                                className: '',
                                 onClick: $.openBatchUpdateDialog,
                               })}
                             >
@@ -1042,7 +843,7 @@ export default ui.view('RedeemView', [], [], [], (_ctx) => {
                             onClick: () => {
                               $.showDeleteUnusedDialog = true
                             },
-                            className: 'btn btn-danger',
+                            className: '',
                           })}
                         >
                           {ui.text($.t('admin.redeem.deleteAllUnused'))}
@@ -1132,7 +933,7 @@ export default ui.view('RedeemView', [], [], [], (_ctx) => {
                           }
                         </div>
                       }
-                      {$.generateForm.type !== 'subscription' ? (
+              {
                         <div>
                           {
                             <label className="input-label">
@@ -1144,7 +945,7 @@ export default ui.view('RedeemView', [], [], [], (_ctx) => {
                             </label>
                           }
                           {
-                            <input
+                            <LiquidInput
                               {...ui.dom(
                                 {
                                   type: 'number',
@@ -1167,95 +968,7 @@ export default ui.view('RedeemView', [], [], [], (_ctx) => {
                             />
                           }
                         </div>
-                      ) : null}
-                      {$.generateForm.type === 'subscription' ? (
-                        <>
-                          {
-                            <div>
-                              {
-                                <label className="input-label">
-                                  {ui.text($.t('admin.redeem.selectGroup'))}
-                                </label>
-                              }
-                              {
-                                <Select
-                                  {...ui.props({
-                                    options: $.subscriptionGroupOptions,
-                                    placeholder: $.t('admin.redeem.selectGroupPlaceholder'),
-                                    modelValue: $.generateForm.group_id,
-                                    onUpdateModelValue: ($next: any) => {
-                                      $.generateForm.group_id = $next
-                                    },
-                                    slots: {
-                                      selected: ({ option }: any) =>
-                                        option ? (
-                                          <GroupBadge
-                                            {...ui.props({
-                                              name: (option as unknown as GroupOption).label,
-                                              platform: (option as unknown as GroupOption).platform,
-                                              subscriptionType: (option as unknown as GroupOption)
-                                                .subscriptionType,
-                                              rateMultiplier: (option as unknown as GroupOption).rate,
-                                            })}
-                                          />
-                                        ) : (
-                                          <span className="views-admin-redeem-view__text-7">
-                                            {ui.text($.t('admin.redeem.selectGroupPlaceholder'))}
-                                          </span>
-                                        ),
-                                      option: ({ option, selected }: any) => (
-                                        <GroupOptionItem
-                                          {...ui.props({
-                                            name: (option as unknown as GroupOption).label,
-                                            platform: (option as unknown as GroupOption).platform,
-                                            subscriptionType: (option as unknown as GroupOption)
-                                              .subscriptionType,
-                                            rateMultiplier: (option as unknown as GroupOption).rate,
-                                            description: (option as unknown as GroupOption).description,
-                                            selected: selected,
-                                          })}
-                                        />
-                                      ),
-                                    },
-                                  })}
-                                />
-                              }
-                            </div>
-                          }
-                          {
-                            <div>
-                              {
-                                <label className="input-label">
-                                  {ui.text($.t('admin.redeem.validityDays'))}
-                                </label>
-                              }
-                              {
-                                <input
-                                  {...ui.dom(
-                                    {
-                                      type: 'number',
-                                      min: '1',
-                                      max: '365',
-                                      required: true,
-                                      className: 'input',
-                                    },
-                                    ui.control(
-                                      'input',
-                                      'number',
-                                      $.generateForm.validity_days,
-                                      ($next: any) => {
-                                        $.generateForm.validity_days = $next
-                                      },
-                                      ['number'],
-                                      undefined,
-                                    ),
-                                  )}
-                                />
-                              }
-                            </div>
-                          }
-                        </>
-                      ) : null}
+              }
                       {
                         <div>
                           {<label className="input-label">{ui.text($.t('admin.redeem.codeExpiry'))}</label>}
@@ -1284,7 +997,7 @@ export default ui.view('RedeemView', [], [], [], (_ctx) => {
                             </div>
                           }
                           {$.generateForm.expiry_option === 'custom' ? (
-                            <input
+                            <LiquidInput
                               {...ui.dom(
                                 {
                                   type: 'number',
@@ -1313,7 +1026,7 @@ export default ui.view('RedeemView', [], [], [], (_ctx) => {
                         <div>
                           {<label className="input-label">{ui.text($.t('admin.redeem.count'))}</label>}
                           {
-                            <input
+                            <LiquidInput
                               {...ui.dom(
                                 { type: 'number', min: '1', max: '100', required: true, className: 'input' },
                                 ui.control(
@@ -1341,7 +1054,7 @@ export default ui.view('RedeemView', [], [], [], (_ctx) => {
                                 onClick: () => {
                                   $.showGenerateDialog = false
                                 },
-                                className: 'btn btn-secondary',
+                                className: '',
                               })}
                             >
                               {ui.text($.t('common.cancel'))}
@@ -1352,7 +1065,7 @@ export default ui.view('RedeemView', [], [], [], (_ctx) => {
                               {...ui.props({
                                 type: 'submit',
                                 disabled: $.generating,
-                                className: 'btn btn-primary',
+                                className: '',
                               })}
                             >
                               {ui.text(
@@ -1411,8 +1124,8 @@ export default ui.view('RedeemView', [], [], [], (_ctx) => {
                           {
                             <label className="views-admin-redeem-view__label">
                               {
-                                <input
-                                  {...ui.dom(
+                                <LiquidCheckboxField
+                                  {...ui.props(
                                     {
                                       'data-test': 'batch-field-status',
                                       type: 'checkbox',
@@ -1453,8 +1166,8 @@ export default ui.view('RedeemView', [], [], [], (_ctx) => {
                           {
                             <label className="views-admin-redeem-view__label">
                               {
-                                <input
-                                  {...ui.dom(
+                                <LiquidCheckboxField
+                                  {...ui.props(
                                     { type: 'checkbox', className: 'views-admin-redeem-view__field-4' },
                                     ui.control(
                                       'input',
@@ -1515,8 +1228,8 @@ export default ui.view('RedeemView', [], [], [], (_ctx) => {
                           {
                             <label className="views-admin-redeem-view__label">
                               {
-                                <input
-                                  {...ui.dom(
+                                <LiquidCheckboxField
+                                  {...ui.props(
                                     {
                                       'data-test': 'batch-field-notes',
                                       type: 'checkbox',
@@ -1539,7 +1252,7 @@ export default ui.view('RedeemView', [], [], [], (_ctx) => {
                             </label>
                           }
                           {$.batchUpdateForm.update_notes ? (
-                            <textarea
+                            <LiquidTextarea
                               {...ui.dom(
                                 {
                                   'data-test': 'batch-notes-input',
@@ -1563,44 +1276,6 @@ export default ui.view('RedeemView', [], [], [], (_ctx) => {
                         </div>
                       }
                       {
-                        <div className="views-admin-redeem-view__panel-16">
-                          {
-                            <label className="views-admin-redeem-view__label">
-                              {
-                                <input
-                                  {...ui.dom(
-                                    { type: 'checkbox', className: 'views-admin-redeem-view__field-4' },
-                                    ui.control(
-                                      'input',
-                                      'checkbox',
-                                      $.batchUpdateForm.update_group_id,
-                                      ($next: any) => {
-                                        $.batchUpdateForm.update_group_id = $next
-                                      },
-                                      [],
-                                      undefined,
-                                    ),
-                                  )}
-                                />
-                              }{' '}
-                              {ui.text($.t('admin.redeem.batchFields.group'))}
-                            </label>
-                          }
-                          {$.batchUpdateForm.update_group_id ? (
-                            <Select
-                              {...ui.props({
-                                options: $.batchGroupOptions,
-                                placeholder: $.t('admin.redeem.selectGroupPlaceholder'),
-                                modelValue: $.batchUpdateForm.group_id,
-                                onUpdateModelValue: ($next: any) => {
-                                  $.batchUpdateForm.group_id = $next
-                                },
-                              })}
-                            />
-                          ) : null}
-                        </div>
-                      }
-                      {
                         <div className="views-admin-redeem-view__panel-13">
                           {
                             <LiquidButton
@@ -1608,7 +1283,7 @@ export default ui.view('RedeemView', [], [], [], (_ctx) => {
                                 variant: 'outline',
                                 type: 'button',
                                 onClick: $.closeBatchUpdateDialog,
-                                className: 'btn btn-secondary',
+                                className: '',
                               })}
                             >
                               {ui.text($.t('common.cancel'))}
@@ -1620,7 +1295,7 @@ export default ui.view('RedeemView', [], [], [], (_ctx) => {
                                 'data-test': 'batch-update-submit',
                                 type: 'submit',
                                 disabled: $.batchUpdating,
-                                className: 'btn btn-primary',
+                                className: '',
                               })}
                             >
                               {ui.text(
@@ -1714,7 +1389,7 @@ export default ui.view('RedeemView', [], [], [], (_ctx) => {
                       {
                         <div className="views-admin-redeem-view__panel-22">
                           {
-                            <textarea
+                            <LiquidTextarea
                               {...ui.dom({
                                 readOnly: true,
                                 value: $.generatedCodesText,
@@ -1737,8 +1412,8 @@ export default ui.view('RedeemView', [], [], [], (_ctx) => {
                             variant: 'ghost',
                             onClick: $.copyGeneratedCodes,
                             className: [
-                              'views-admin-redeem-view__action-11 btn',
-                              $.copiedAll ? 'btn-success' : 'btn-secondary',
+                              'views-admin-redeem-view__action-11',
+                              $.copiedAll ? 'text-success' : '',
                             ],
                           })}
                         >
@@ -1770,7 +1445,7 @@ export default ui.view('RedeemView', [], [], [], (_ctx) => {
                         <LiquidButton
                           {...ui.props({
                             onClick: $.downloadGeneratedCodes,
-                            className: 'views-admin-redeem-view__action-4 btn btn-primary',
+                            className: 'views-admin-redeem-view__action-4',
                           })}
                         >
                           {<Icon {...ui.props({ name: 'download', size: 'sm', strokeWidth: 2 })} />}{' '}

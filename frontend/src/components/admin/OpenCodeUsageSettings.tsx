@@ -1,4 +1,4 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidInput, LiquidCheckboxField } from '@/components/liquid'
 import { onMounted, ref } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import Icon from '@/components/icons/Icon'
@@ -56,8 +56,8 @@ export default ui.view('OpenCodeUsageSettings', [], [], [], (_ctx) => {
           {
             <label data-s-e65cceab3="">
               {
-                <input
-                  {...ui.dom(
+                <LiquidCheckboxField
+                  {...ui.props(
                     { 'data-s-e65cceab3': '', type: 'checkbox' },
                     ui.control(
                       'input',
@@ -79,7 +79,7 @@ export default ui.view('OpenCodeUsageSettings', [], [], [], (_ctx) => {
             <label data-s-e65cceab3="">
               {ui.text($.t('upstreamUpdate.interval'))}
               {
-                <input
+                <LiquidInput
                   {...ui.dom(
                     {
                       'data-s-e65cceab3': '',
@@ -108,7 +108,7 @@ export default ui.view('OpenCodeUsageSettings', [], [], [], (_ctx) => {
             <label data-s-e65cceab3="">
               {ui.text($.t('upstreamUpdate.debounce'))}
               {
-                <input
+                <LiquidInput
                   {...ui.dom(
                     {
                       'data-s-e65cceab3': '',
@@ -138,7 +138,7 @@ export default ui.view('OpenCodeUsageSettings', [], [], [], (_ctx) => {
               {...ui.props({
                 'data-s-e65cceab3': '',
                 variant: 'outline',
-                className: 'btn btn-secondary',
+                className: '',
                 type: 'submit',
                 disabled: $.busy,
               })}
@@ -152,7 +152,7 @@ export default ui.view('OpenCodeUsageSettings', [], [], [], (_ctx) => {
           {...ui.props({
             'data-s-e65cceab3': '',
             variant: 'outline',
-            className: 'btn btn-secondary',
+            className: '',
             disabled: $.busy,
             onClick: $.load,
           })}

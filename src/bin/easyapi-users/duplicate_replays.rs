@@ -3,25 +3,14 @@ use anyhow::{Context, Result, ensure};
 use sqlx::Connection;
 use std::path::Path;
 
-pub(super) enum DuplicateEntity {
-    Account,
-    Group,
-}
-
 impl Stage {
-    pub(super) async fn install_duplicate_replays(
+    pub(super) async fn install_group_duplicate_replays(
         &mut self,
-        entity: DuplicateEntity,
         path: &Path,
         store: &easyapi::Store,
     ) -> Result<()> {
-        let (prefix, table) = match entity {
-            DuplicateEntity::Account => (
-                "account-duplicate-receipt",
-                "legacy_account_duplicate_receipts",
-            ),
-            DuplicateEntity::Group => ("group-duplicate", "legacy_group_duplicate_receipts"),
-        };
+        let prefix = "group-duplicate";
+        let table = "legacy_group_duplicate_receipts";
         let count = i64::from_be_bytes(
             self.read_frame(&format!("{prefix}-count"))?
                 .as_slice()
@@ -41,22 +30,14 @@ impl Stage {
                 serde_json::from_slice(&self.read_document(&format!("{prefix}:{n}"))?)
                     .ok()
                     .context("invalid staged duplicate receipt")?;
-            let blob = match (row.response, &entity) {
-                (Some(body), DuplicateEntity::Account) => {
-                    Some(store.seal_account_duplicate_confirmation(
-                        &row.scope,
-                        &row.key_hash,
-                        &row.fingerprint,
-                        &body,
-                    )?)
-                }
-                (Some(body), DuplicateEntity::Group) => store.protect_group_duplicate_receipt(
+            let blob = match row.response {
+                Some(body) => store.protect_group_duplicate_receipt(
                     &row.scope,
                     &row.key_hash,
                     &row.fingerprint,
                     &body,
                 )?,
-                (None, _) => None,
+                None => None,
             };
             let matches: bool = sqlx::query_scalar(&insert)
                 .bind(&row.scope)

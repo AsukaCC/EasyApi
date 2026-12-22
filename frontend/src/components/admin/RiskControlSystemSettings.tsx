@@ -1,4 +1,4 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidInput } from '@/components/liquid'
 import { onMounted, reactive, ref } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import Toggle from '@/components/common/Toggle'
@@ -93,7 +93,7 @@ export default ui.view('RiskControlSystemSettings', [], [], [], (_ctx) => {
             </span>
           }
           {
-            <input
+            <LiquidInput
               {...ui.dom(
                 { 'data-s-eb354caad': '', className: 'input', type: 'number', min: '1', max: '604800' },
                 ui.control(
@@ -118,7 +118,7 @@ export default ui.view('RiskControlSystemSettings', [], [], [], (_ctx) => {
               {...ui.props({
                 'data-s-eb354caad': '',
                 type: 'button',
-                className: 'btn btn-primary',
+                className: '',
                 disabled: $.loading || $.saving,
                 onClick: $.save,
               })}

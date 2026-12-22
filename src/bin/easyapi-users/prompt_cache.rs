@@ -11,9 +11,6 @@ const HASHES: &str = "content_moderation:flagged_hashes";
 pub(super) struct CacheAudit {
     pub redis_supplied: bool,
     pub flagged_hashes: Option<i64>,
-    pub bodies_expired_before_install: u64,
-    pub queued_bodies_in_snapshot: u64,
-    pub queued_bodies_missing_at_source: u64,
 }
 
 pub(super) struct Cache(pub(super) MultiplexedConnection);
@@ -68,41 +65,6 @@ impl Cache {
         Ok(Some(Self(conn)))
     }
 
-    pub async fn payload(&mut self, id: &str) -> Result<Option<(i64, Zeroizing<Vec<u8>>)>> {
-        let current = format!("easysub2api:prompt_audit:payload:{id}");
-        let legacy = format!("sub2api:prompt_audit:payload:{id}");
-        // Resolve both namespaces at one server time. GET/TTL must see the same value.
-        let read: ((i64, i64), Option<Vec<u8>>, i64, Option<Vec<u8>>, i64) = redis::pipe()
-            .atomic()
-            .cmd("TIME")
-            .cmd("GET")
-            .arg(&current)
-            .cmd("PTTL")
-            .arg(&current)
-            .cmd("GET")
-            .arg(&legacy)
-            .cmd("PTTL")
-            .arg(&legacy)
-            .query_async(&mut self.0)
-            .await
-            .ok()
-            .context("cannot read audit payload snapshot")?;
-        let ((seconds, micros), a, a_ttl, b, b_ttl) = read;
-        let Some((bytes, ttl)) = a
-            .map(Zeroizing::new)
-            .map(|s| (s, a_ttl))
-            .or(b.map(Zeroizing::new).map(|s| (s, b_ttl)))
-        else {
-            return Ok(None);
-        };
-        ensure!(ttl >= 0, "source audit payload lacks expiry");
-        let expires = seconds
-            .checked_mul(1000)
-            .and_then(|n| n.checked_add(micros / 1000))
-            .and_then(|n| n.checked_add(ttl))
-            .context("invalid source audit payload expiry")?;
-        Ok(Some((expires, bytes)))
-    }
     pub(super) async fn scan_keys(
         &mut self,
         pattern: &str,

@@ -1,4 +1,4 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidInput, LiquidTextarea } from '@/components/liquid'
 import { extractApiErrorMessage } from '@/utils/apiError'
 import { computed, reactive, ref, watch } from '@/ui/state'
 import { useI18n } from '@/i18n'
@@ -157,30 +157,25 @@ export default ui.view(
                       onClick: () => {
                         ctx.emit('close')
                       },
-                      className: 'btn btn-secondary',
+                      className: '',
                     })}
                   >
                     {ui.text($.t('common.cancel'))}
                   </LiquidButton>
                 }
                 {
-                  <button
-                    {...ui.dom({
+                  <LiquidButton
+                    {...ui.props({
                       'data-s-353545cb3': '',
                       type: 'submit',
                       form: 'balance-form',
+                      variant: ctx.props.operation === 'add' ? 'default' : 'destructive',
                       disabled:
                         $.submitting || !$.form.amount || ($.isRecharge && ($.tiersLoading || $.tiersFailed)),
-                      className: [
-                        'btn',
-                        ctx.props.operation === 'add'
-                          ? 'components-admin-user-user-balance-modal__action-2'
-                          : 'btn-danger',
-                      ],
                     })}
                   >
                     {ui.text($.submitting ? $.t('common.saving') : $.t('common.confirm'))}
-                  </button>
+                  </LiquidButton>
                 }
               </div>
             ),
@@ -258,7 +253,7 @@ export default ui.view(
                           </div>
                         }
                         {
-                          <input
+                          <LiquidInput
                             {...ui.dom(
                               {
                                 'data-s-353545cb3': '',
@@ -291,7 +286,7 @@ export default ui.view(
                           variant: 'outline',
                           type: 'button',
                           onClick: $.fillAllBalance,
-                          className: 'components-admin-user-user-balance-modal__action btn btn-secondary',
+                          className: 'components-admin-user-user-balance-modal__action',
                         })}
                       >
                         {ui.text($.t('admin.users.withdrawAll'))}
@@ -339,7 +334,7 @@ export default ui.view(
                   </label>
                 }
                 {
-                  <textarea
+                  <LiquidTextarea
                     {...ui.dom(
                       { 'data-s-353545cb3': '', rows: '3', className: 'input' },
                       ui.control(
@@ -370,7 +365,7 @@ export default ui.view(
                       'data-s-353545cb3': '',
                       variant: 'outline',
                       type: 'button',
-                      className: 'btn btn-secondary',
+                      className: '',
                       onClick: $.loadBonusTiers,
                     })}
                   >

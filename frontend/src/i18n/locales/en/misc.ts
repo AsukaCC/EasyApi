@@ -6,23 +6,6 @@ export default {
     back: 'Back to home',
   },
 
-  // Subscription Progress (Header component)
-  subscriptionProgress: {
-    title: 'My Subscriptions',
-    viewDetails: 'View subscription details',
-    activeCount: '{count} active subscription(s)',
-    daily: 'Daily',
-    weekly: 'Weekly',
-    monthly: 'Monthly',
-    daysRemaining: '{days} days left',
-    expired: 'Expired',
-    expiresToday: 'Expires today',
-    expiresTomorrow: 'Expires tomorrow',
-    viewAll: 'View all subscriptions',
-    noSubscriptions: 'No active subscriptions',
-    unlimited: 'Unlimited'
-  },
-
   // Version Badge
   version: {
     currentVersion: 'Current Version',
@@ -65,16 +48,16 @@ export default {
     dockerRecreate: 'Recreate the container'
   },
 
-  // Recharge / Subscription Page
+  // Recharge Points Page
   purchase: {
     title: 'Platform Points Top-Up',
     description: 'Top up platform points for your account',
     openInNewTab: 'Open in new tab',
     notEnabledTitle: 'Feature not enabled',
-    notEnabledDesc: 'The administrator has not enabled the recharge/subscription entry. Please contact admin.',
-    notConfiguredTitle: 'Recharge / Subscription URL not configured',
+    notEnabledDesc: 'The administrator has not enabled the recharge entry. Please contact admin.',
+    notConfiguredTitle: 'Recharge Points URL not configured',
     notConfiguredDesc:
-      'The administrator enabled the entry but has not configured a recharge/subscription URL. Please contact admin.'
+      'The administrator enabled the entry but has not configured a recharge URL. Please contact admin.'
   },
 
   // Custom Page (iframe embed)
@@ -113,76 +96,6 @@ export default {
     emptyDescription: 'There are no system announcements at this time',
     readStatus: 'You have read this announcement',
     markReadHint: 'Click "Mark as read" to mark this announcement'
-  },
-
-  // User Subscriptions Page
-  userSubscriptions: {
-    title: 'My Subscriptions',
-    description: 'View your subscription plans and usage',
-    currentSubscriptions: 'Current Subscriptions',
-    pendingSubscriptions: 'Pending Subscriptions',
-    availableSubscriptions: 'Available Subscriptions',
-    noActiveSubscriptions: 'No Active Subscriptions',
-    noActiveSubscriptionsDesc:
-      "You don't have any active subscriptions. Choose a plan below to subscribe.",
-    failedToLoad: 'Failed to load subscriptions',
-    status: {
-      active: 'Active',
-      expired: 'Expired',
-      revoked: 'Revoked',
-      suspended: 'Suspended',
-      pending: 'Pending'
-    },
-    expectedActivation: 'Expected activation',
-    fullValidity: 'Full {days}-day validity starts on activation',
-    source: 'Source',
-    sources: {
-      payment_order: 'Purchase order',
-      redeem_code: 'Redeem code',
-      admin: 'Admin assignment',
-      admin_assignment: 'Admin assignment',
-      admin_bulk_assignment: 'Admin bulk assignment',
-      registration_default: 'Registration default',
-      oauth_default: 'Registration default',
-      auth_default: 'Registration default',
-      default_subscription: 'Default subscription',
-      auth_first_bind: 'First-bind default',
-      manual: 'Manual assignment',
-    },
-    activateNow: 'Activate Now',
-    activateNowTitle: 'Activate Pending Subscription',
-    confirmActivateNow: 'Forfeit Remaining Time and Activate',
-    currentPlatformSubscription: 'current platform subscription',
-    activateNowWarning: 'This immediately ends the current subscription(s) on this platform ({subscriptions}). Remaining time is not transferred, refunded, or restored. The new subscription starts its full {days}-day term after confirmation.',
-    activateNowSuccess: 'The new subscription is now active',
-    activateNowFailed: 'Activation failed; the current subscription was not changed',
-    usage: 'Usage',
-    expires: 'Expires',
-    noExpiration: 'No expiration',
-    unlimited: 'Unlimited',
-    unlimitedDesc: 'No usage limits on this subscription',
-    daily: 'Daily',
-    weekly: 'Weekly',
-    monthly: 'Monthly',
-    daysRemaining: '{days} days remaining',
-    expiresOn: 'Expires on {date}',
-    resetIn: 'Resets in {time}',
-    quotaEndsIn: 'Quota ends in {time}',
-    windowNotActive: 'Awaiting first use',
-    usageOf: '{used} of {limit}',
-    renewSuccess: 'Subscription renewed successfully',
-    resetCards: {
-      title: 'Weekly reset cards',
-      summary: '{available} available, {expired} expired',
-      use: 'Use reset card',
-      nextExpiry: 'Next expiry: {time}',
-      batch: '{count} card(s) expire: {time}',
-      confirmTitle: 'Use a reset card?',
-      confirmMessage: 'This consumes the earliest-expiring card for “{group}” and restarts its 7-day weekly window now. Available cards remaining: {available}.',
-      confirm: 'Use card',
-      success: 'Reset card used; the weekly quota window has restarted',
-      failed: 'Failed to use reset card. Please try again later.',
-    },
   },
 
   // Onboarding Tour
@@ -332,7 +245,7 @@ export default {
 
   // Payment System
   payment: {
-    title: 'Recharge / Subscription',
+    title: 'Recharge Points',
     amountLabel: 'Amount',
     paymentAmount: 'Payment Amount',
     rechargePrincipal: 'Recharge principal',
@@ -363,7 +276,6 @@ export default {
 	  payWithBalance: 'Pay with points',
 	  payWithPoints: 'Pay',
 	  insufficientPoints: 'Not enough points. Top up before purchasing this plan.',
-	  paymentSuccess: 'Subscription purchased successfully',
 	},
     methods: {
       easypay: 'EasyPay',
@@ -485,12 +397,10 @@ export default {
     },
     result: {
       success: 'Payment Successful',
-      subscriptionSuccess: 'Subscription Successful',
       processing: 'Payment Processing',
       processingHint: 'Payment confirmation is still pending. This page will refresh automatically.',
       failed: 'Payment Failed',
       backToRecharge: 'Back to Recharge',
-      backToSubscriptions: 'Back to My Subscriptions',
       viewOrders: 'View Orders',
     },
     currentBalance: 'Current points',
@@ -500,14 +410,9 @@ export default {
     rechargeDialogTitle: 'Top up points',
     groupFallback: 'Group #{id}',
     rechargeAccount: 'Recharge Account',
-    activeSubscription: 'Active Subscription',
-    noActiveSubscription: 'No active subscription',
     tabTopUp: 'Top Up',
-    tabSubscribe: 'Subscribe',
-    noPlans: 'No subscription plans available',
     notAvailable: 'Top-up is currently unavailable',
-    billingUnavailable: 'Recharge and subscription purchases are currently unavailable.',
-    confirmSubscription: 'Confirm Subscription',
+    billingUnavailable: 'Point recharge is currently unavailable.',
     confirmCancel: 'Are you sure you want to cancel this order?',
     deleteOrder: 'Delete Cancelled Order',
     confirmDeleteOrder: 'The order will be removed from the order list. Continue?',
@@ -526,8 +431,6 @@ export default {
     errors: {
       PLAN_SOLD_OUT: 'This plan is sold out. Refresh and choose another plan.',
       PLAN_STOCK_BELOW_FROZEN: 'Stock cannot be lower than the currently reserved quantity.',
-      SUBSCRIPTION_PLATFORM_PENDING_EXISTS: 'A pending subscription already exists for this platform.',
-      CONFIRMATION_REQUIRED: 'Confirm that you forfeit the current subscription’s remaining time.',
       tooManyPending: 'Too many pending orders (max {max}). Please complete or cancel existing orders first.',
       cancelRateLimited: 'Too many cancellations. Please try again later.',
       wechatH5NotAuthorized: 'This merchant has not enabled WeChat H5 payment. Open this page in WeChat to continue.',
@@ -550,8 +453,6 @@ export default {
       INVALID_AMOUNT: 'Invalid amount.',
       INVALID_INPUT: 'Invalid request.',
       PLAN_NOT_AVAILABLE: 'Plan not found or no longer available.',
-      GROUP_NOT_FOUND: 'Subscription group is no longer available.',
-      GROUP_TYPE_MISMATCH: 'Group is not a subscription type.',
       TOO_MANY_PENDING: 'Too many pending orders (max {max}). Please complete or cancel existing orders first.',
       DAILY_LIMIT_EXCEEDED: 'Daily recharge limit reached. Remaining: {remaining}.',
       PAYMENT_GATEWAY_ERROR: 'Payment method is unavailable.',
@@ -591,33 +492,10 @@ export default {
       timeout: 'Timed out waiting for payment credentials, please retry',
       qrFailed: 'Failed to get WeChat Pay QR code',
     },
-    subscribeNow: 'Subscribe Now',
-    renewNow: 'Renew',
-    subscribeTitle: 'Subscribe Plan',
-    renewTitle: 'Renew Subscription',
-    confirmRenew: 'Confirm Renewal',
-    confirmSubscribe: 'Confirm Subscription',
-    noPlansForGroup: 'No available plan for this subscription group',
-    selectPlan: 'Select Plan',
-    planFeatures: 'Features',
     planCard: {
-      rate: 'Rate',
-      peakRate: 'Peak Rate',
-      dailyLimit: 'Daily',
-      weeklyLimit: 'Weekly',
-      monthlyLimit: 'Monthly',
       resetCards: 'Weekly reset cards',
       resetCardsValue: '{count} included, valid for {days} days',
-      quota: 'Quota',
-      unlimited: 'Unlimited',
-      models: 'Models',
-      stock: 'Stock',
-      stockRemaining: '{count} remaining',
-      soldOut: 'Sold Out',
-      pendingExists: 'Pending subscription exists',
     },
-    subscriptionWillQueue: 'You already have an active subscription on this platform. This purchase will remain pending and receive its full term after the current subscription expires.',
-    subscriptionQueued: 'Purchase successful; subscription queued for activation',
     days: 'days',
     weeks: 'weeks',
     months: 'months',

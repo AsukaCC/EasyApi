@@ -50,9 +50,7 @@ export const useAdminSettingsStore = defineStore('adminSettings', () => {
   const opsRealtimeMonitoringEnabled = ref(readCachedBool('ops_realtime_monitoring_enabled_cached', true))
   const opsQueryModeDefault = ref(readCachedString('ops_query_mode_default_cached', 'auto'))
   const paymentEnabled = ref(readCachedBool('payment_enabled_cached', false))
-  const channelMonitorEnabled = ref(readCachedBool('channel_monitor_enabled_admin_cached', true))
   const availableChannelsEnabled = ref(readCachedBool('available_channels_enabled_admin_cached', false))
-  const modelPlazaEnabled = ref(readCachedBool('model_plaza_enabled_admin_cached', false))
   const riskControlEnabled = ref(readCachedBool('risk_control_enabled_admin_cached', false))
   const affiliateEnabled = ref(readCachedBool('affiliate_enabled_admin_cached', false))
   const supportTicketsEnabled = ref(readCachedBool('support_tickets_enabled_admin_cached', false))
@@ -119,15 +117,11 @@ export const useAdminSettingsStore = defineStore('adminSettings', () => {
       paymentEnabled.value = paymentConfigResp.data?.enabled ?? false
       writeCachedBool('payment_enabled_cached', paymentEnabled.value)
 
-      channelMonitorEnabled.value = settings.channel_monitor_enabled ?? true
       availableChannelsEnabled.value = settings.available_channels_enabled ?? false
-      modelPlazaEnabled.value = settings.model_plaza_enabled ?? false
       riskControlEnabled.value = settings.risk_control_enabled ?? false
       affiliateEnabled.value = settings.affiliate_enabled ?? false
       supportTicketsEnabled.value = settings.support_tickets_enabled ?? false
-      writeCachedBool('channel_monitor_enabled_admin_cached', channelMonitorEnabled.value)
       writeCachedBool('available_channels_enabled_admin_cached', availableChannelsEnabled.value)
-      writeCachedBool('model_plaza_enabled_admin_cached', modelPlazaEnabled.value)
       writeCachedBool('risk_control_enabled_admin_cached', riskControlEnabled.value)
       writeCachedBool('affiliate_enabled_admin_cached', affiliateEnabled.value)
       writeCachedBool('support_tickets_enabled_admin_cached', supportTicketsEnabled.value)
@@ -151,18 +145,14 @@ export const useAdminSettingsStore = defineStore('adminSettings', () => {
     loaded.value = true
   }
 
-  function setFeatureEnabledLocal(feature: 'channelMonitor' | 'availableChannels' | 'modelPlaza' | 'riskControl' | 'affiliate', value: boolean) {
+  function setFeatureEnabledLocal(feature: 'availableChannels' | 'riskControl' | 'affiliate', value: boolean) {
     const refs = {
-      channelMonitor: channelMonitorEnabled,
       availableChannels: availableChannelsEnabled,
-      modelPlaza: modelPlazaEnabled,
       riskControl: riskControlEnabled,
       affiliate: affiliateEnabled,
     }
     const cacheKeys = {
-      channelMonitor: 'channel_monitor_enabled_admin_cached',
       availableChannels: 'available_channels_enabled_admin_cached',
-      modelPlaza: 'model_plaza_enabled_admin_cached',
       riskControl: 'risk_control_enabled_admin_cached',
       affiliate: 'affiliate_enabled_admin_cached',
     }
@@ -208,9 +198,7 @@ export const useAdminSettingsStore = defineStore('adminSettings', () => {
     opsRealtimeMonitoringEnabled,
     opsQueryModeDefault,
     paymentEnabled,
-    channelMonitorEnabled,
     availableChannelsEnabled,
-    modelPlazaEnabled,
     riskControlEnabled,
     affiliateEnabled,
     supportTicketsEnabled,

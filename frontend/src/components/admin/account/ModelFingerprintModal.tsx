@@ -1,4 +1,4 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidCheckboxField } from '@/components/liquid'
 import { computed, onUnmounted, ref, watch } from '@/ui/state'
 import { RouterLink } from '@/router/navigation'
 import { useI18n } from '@/i18n'
@@ -35,11 +35,11 @@ import * as ui from '@/ui/view'
 
 export default ui.view(
   'ModelFingerprintModal',
-  ['show', 'account'],
+  ['show', 'account', 'mode'],
   ['onClose', 'onUpdate'],
   ['show'],
   (ctx) => {
-    const props = ctx.inputs<{ show: boolean; account: Account | null }>()
+    const props = ctx.inputs<{ show: boolean; account: Account | null; mode?: 'run' | 'schedule' | 'details' }>()
     const emit = ctx.events<{
       close: []
       update: [accountId: string, snapshot: ModelFingerprintSnapshot | null]
@@ -445,7 +445,7 @@ export default ui.view(
         {...ui.props({
           'data-s-3191ab599': '',
           show: ctx.props.show,
-          title: $.t('admin.accounts.fingerprint.title'),
+          title: $.t(ctx.props.mode === 'schedule' ? 'admin.accounts.monitor.settings' : 'admin.accounts.fingerprint.title'),
           width: 'wide',
           onClose: () => {
             $.emit('close')
@@ -458,7 +458,7 @@ export default ui.view(
                     {...ui.props({
                       'data-s-3191ab599': '',
                       variant: 'outline',
-                      className: 'btn btn-secondary',
+                      className: '',
                       onClick: () => {
                         $.emit('close')
                       },
@@ -473,7 +473,7 @@ export default ui.view(
                       'data-s-3191ab599': '',
                       variant: 'outline',
                       type: 'button',
-                      className: 'btn btn-secondary',
+                      className: '',
                       disabled: $.cancelling,
                       onClick: $.cancelTest,
                     })}
@@ -482,11 +482,11 @@ export default ui.view(
                     {ui.text($.t('admin.accounts.fingerprint.cancelTest'))}
                   </LiquidButton>
                 ) : null}
-                {
+                {ctx.props.mode !== 'schedule' && (
                   <LiquidButton
                     {...ui.props({
                       'data-s-3191ab599': '',
-                      className: 'btn btn-primary',
+                      className: '',
                       disabled:
                         !$.selectedKeyId ||
                         $.keyError ||
@@ -518,7 +518,7 @@ export default ui.view(
                         : $.t('admin.accounts.fingerprint.start'),
                     )}
                   </LiquidButton>
-                }
+                )}
               </>
             ),
           },
@@ -622,7 +622,7 @@ export default ui.view(
                       variant: 'outline',
                       size: 'sm',
                       type: 'button',
-                      className: 'btn btn-secondary btn-sm',
+                      className: '',
                       title: $.t('common.retry'),
                       'aria-label': $.t('common.retry'),
                       disabled: $.loadingModels || $.busy || $.starting,
@@ -658,13 +658,13 @@ export default ui.view(
                 })}
               />
             }
-            {
+            {ctx.props.mode !== 'run' && (
               <div data-s-3191ab599="" className="fingerprint-schedule">
                 {
                   <label data-s-3191ab599="">
                     {
-                      <input
-                        {...ui.dom(
+                      <LiquidCheckboxField
+                        {...ui.props(
                           {
                             'data-s-3191ab599': '',
                             type: 'checkbox',
@@ -693,7 +693,7 @@ export default ui.view(
                       variant: 'outline',
                       size: 'sm',
                       type: 'button',
-                      className: 'btn btn-secondary btn-sm',
+                      className: '',
                       disabled:
                         $.savingSchedule ||
                         $.loadingSchedule ||
@@ -712,8 +712,8 @@ export default ui.view(
                   </LiquidButton>
                 }
               </div>
-            }
-            {$.scheduleEnabled ? (
+            )}
+            {ctx.props.mode !== 'run' && $.scheduleEnabled ? (
               <FingerprintScheduleWindow
                 {...ui.props({
                   'data-s-3191ab599': '',
@@ -734,7 +734,7 @@ export default ui.view(
                 })}
               />
             ) : null}
-            {$.nextRunAt ? (
+            {ctx.props.mode !== 'run' && $.nextRunAt ? (
               <p data-s-3191ab599="" className="fingerprint-note">
                 {ui.text($.t('admin.accounts.fingerprint.nextRun'))}{' '}
                 {ui.text(new Date($.nextRunAt).toLocaleString())}

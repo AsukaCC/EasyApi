@@ -30,6 +30,8 @@ struct Create {
     concurrency: Option<i32>,
     priority: Option<i32>,
     group_ids: Option<Vec<String>>,
+    expires_at: Option<i64>,
+    subscription_deadline_at: Option<i64>,
 }
 
 impl Create {
@@ -53,7 +55,8 @@ impl Create {
             priority: self.priority.unwrap_or_default(),
             rate_multiplier: None,
             load_factor: None,
-            expires_at: None,
+            expires_at: self.expires_at,
+            subscription_deadline_at: self.subscription_deadline_at,
             auto_pause_on_expired: None,
             upstream_billing_probe_enabled: None,
         })

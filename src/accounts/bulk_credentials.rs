@@ -104,6 +104,9 @@ impl Changes {
                 }
             }
             fields.credentials.extend(self.0.clone());
+            if platform == "openai" && kind == "apikey" {
+                super::retired_fields::api_credentials(&mut fields.credentials);
+            }
             if probe_identity_updated && let Some(extra) = fields.extra.as_mut() {
                 extra.remove("upstream_billing_probe");
             }

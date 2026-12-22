@@ -11,15 +11,10 @@ async fn delete_obeys_the_original_id_and_authorization_contracts() {
     let missing = uuid::Uuid::now_v7().to_string();
     let path = format!("admin/accounts/{missing}");
     let body = Some(json!({"account_ids":[missing]}));
-    for (jwt, code) in [
-        (None, 401),
-        (member["access_token"].as_str(), 403),
-        (Some(token), 423),
-    ] {
+    for (jwt, code) in [(None, 401), (member["access_token"].as_str(), 403)] {
         assert_eq!(api(&app, "DELETE", &path, None, jwt).await.0, code);
         assert_eq!(api(&app, "POST", BATCH, body.clone(), jwt).await.0, code);
     }
-    admin_compliance::acknowledge_fixture(&app, Some(token)).await;
     let jwt = Some(token);
     assert_eq!(
         api(&app, "DELETE", &path, None, jwt).await.1["data"],
@@ -244,7 +239,7 @@ async fn deleting_a_shadow_leaves_its_parent_and_batch_revocation_stops_further_
         .0,
         200
     );
-    sqlx::query("CREATE TRIGGER revoke_after_delete AFTER UPDATE OF deleted_at ON upstream_accounts BEGIN DELETE FROM admin_compliance_receipts; END").execute(&db).await.unwrap();
+    sqlx::query("CREATE TRIGGER revoke_after_delete AFTER UPDATE OF deleted_at ON upstream_accounts BEGIN UPDATE users SET role='user' WHERE id='a'; END").execute(&db).await.unwrap();
     let r = api(
         &app,
         "POST",
@@ -253,7 +248,7 @@ async fn deleting_a_shadow_leaves_its_parent_and_batch_revocation_stops_further_
         Some(token),
     )
     .await;
-    assert_eq!(r.0, 423);
+    assert_eq!(r.0, 401);
     let remain: Vec<String> =
         sqlx::query_scalar("SELECT id FROM upstream_accounts WHERE deleted_at IS NULL")
             .fetch_all(&db)

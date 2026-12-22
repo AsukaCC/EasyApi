@@ -1,5 +1,5 @@
-import { LiquidButton } from '@/components/liquid'
-import { computed, ref, watch } from '@/ui/state'
+import { LiquidButton, LiquidInput, LiquidCheckboxField } from '@/components/liquid'
+import { ref, watch } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import Icon from '@/components/icons/Icon'
 import BaseDialog from '@/components/common/BaseDialog'
@@ -19,13 +19,6 @@ export default ui.view('OpenAIReferralCell', ['account'], ['onCreditsUpdated'], 
   type CreditsSnapshot = NonNullable<NonNullable<Account['extra']>['codex_credits_snapshot']>
   const emit = ctx.events<{ 'credits-updated': [snapshot: CreditsSnapshot] }>()
   const { t } = useI18n()
-  const snapshot = ref<CreditsSnapshot>()
-  const credits = computed(() => snapshot.value?.credits)
-  const updatedAt = computed(() =>
-    snapshot.value?.fetched_at
-      ? `${t('upstreamUpdate.updated')}: ${new Date(snapshot.value.fetched_at * 1000).toLocaleString()}`
-      : undefined,
-  )
   const eligibility = ref<OpenAIReferralEligibility>()
   const busy = ref(false),
     open = ref(false),
@@ -39,7 +32,6 @@ export default ui.view('OpenAIReferralCell', ['account'], ['onCreditsUpdated'], 
     () => props.account.id,
     () => {
       epoch++
-      snapshot.value = undefined
       eligibility.value = undefined
       busy.value = false
       open.value = false
@@ -50,14 +42,6 @@ export default ui.view('OpenAIReferralCell', ['account'], ['onCreditsUpdated'], 
       uncertain.value = false
     },
   )
-  watch(
-    () => [props.account.id, props.account.extra?.codex_credits_snapshot] as const,
-    ([, cached]) => {
-      if (cached && (!snapshot.value || cached.fetched_at >= snapshot.value.fetched_at))
-        snapshot.value = cached
-    },
-    { immediate: true, deep: true },
-  )
   async function queryCredits() {
     if (busy.value) return
     const current = ++epoch
@@ -66,8 +50,7 @@ export default ui.view('OpenAIReferralCell', ['account'], ['onCreditsUpdated'], 
     try {
       const value = await refreshCodexCredits(props.account.id)
       if (epoch === current) {
-        snapshot.value = { credits: value.credits ?? null, fetched_at: value.fetched_at }
-        emit('credits-updated', snapshot.value)
+        emit('credits-updated', { credits: value.credits ?? null, fetched_at: value.fetched_at })
         if (value.credits_cache_persisted === false) error.value = t('upstreamUpdate.creditsCacheFailed')
       }
     } catch {
@@ -117,9 +100,7 @@ export default ui.view('OpenAIReferralCell', ['account'], ['onCreditsUpdated'], 
   }
 
   const $ = ui.bindings({
-    updatedAt,
     t,
-    credits,
     busy,
     queryCredits,
     open,
@@ -133,53 +114,19 @@ export default ui.view('OpenAIReferralCell', ['account'], ['onCreditsUpdated'], 
     send,
   })
   return () => (
-    <div data-s-b61e61ed4="" className="codex-capabilities">
-      {
-        <div data-s-b61e61ed4="" className="codex-capabilities__row">
-          {
-            <span {...ui.dom({ 'data-s-b61e61ed4': '', title: $.updatedAt })}>
-              {ui.text($.t('upstreamUpdate.credits'))}
-              {': '}
-              {ui.text(
-                $.credits?.unlimited
-                  ? $.t('upstreamUpdate.unlimited')
-                  : ($.credits?.balance ?? $.t('upstreamUpdate.unknown')),
-              )}
-            </span>
-          }
-          {
-            <LiquidButton
-              {...ui.props({
-                'data-s-b61e61ed4': '',
-                variant: 'outline',
-                type: 'button',
-                className: 'btn btn-secondary btn-xs',
-                disabled: $.busy,
-                title: $.t('upstreamUpdate.refresh'),
-                'aria-label': $.t('upstreamUpdate.refresh'),
-                onClick: $.queryCredits,
-              })}
-            >
-              {<Icon {...ui.props({ 'data-s-b61e61ed4': '', name: 'refresh', size: 'sm' })} />}
-            </LiquidButton>
-          }
-          {!ctx.props.account.parent_account_id ? (
-            <LiquidButton
-              {...ui.props({
-                'data-s-b61e61ed4': '',
-                variant: 'outline',
-                type: 'button',
-                className: 'btn btn-secondary btn-xs',
-                onClick: () => {
-                  $.open = true
-                },
-              })}
-            >
-              {ui.text($.t('upstreamUpdate.invitations'))}
-            </LiquidButton>
-          ) : null}
-        </div>
-      }
+    <div className="grid gap-0.5">
+      <LiquidButton type="button" variant="ghost" className="w-full justify-start" disabled={$.busy}
+        onClick={$.queryCredits}>
+        <Icon name="refresh" size="sm" />
+        {$.t('admin.accounts.usageWindow.refreshCredits')}
+      </LiquidButton>
+      {!ctx.props.account.parent_account_id && (
+        <LiquidButton type="button" variant="ghost" className="w-full justify-start"
+          onClick={() => { $.open = true }}>
+          <Icon name="users" size="sm" />
+          {$.t('upstreamUpdate.invitations')}
+        </LiquidButton>
+      )}
       {$.error && !$.open ? (
         <p data-s-b61e61ed4="" role="alert">
           {ui.text($.error)}
@@ -205,7 +152,7 @@ export default ui.view('OpenAIReferralCell', ['account'], ['onCreditsUpdated'], 
                     'data-s-b61e61ed4': '',
                     variant: 'outline',
                     type: 'button',
-                    className: 'btn btn-secondary',
+                    className: '',
                     disabled: $.busy,
                     onClick: $.queryReferrals,
                   })}
@@ -235,7 +182,7 @@ export default ui.view('OpenAIReferralCell', ['account'], ['onCreditsUpdated'], 
                 <label data-s-b61e61ed4="">
                   {ui.text($.t('upstreamUpdate.recipient'))}
                   {
-                    <input
+                    <LiquidInput
                       {...ui.dom(
                         {
                           'data-s-b61e61ed4': '',
@@ -262,8 +209,8 @@ export default ui.view('OpenAIReferralCell', ['account'], ['onCreditsUpdated'], 
               {
                 <label data-s-b61e61ed4="">
                   {
-                    <input
-                      {...ui.dom(
+                    <LiquidCheckboxField
+                      {...ui.props(
                         { 'data-s-b61e61ed4': '', type: 'checkbox', disabled: $.busy },
                         ui.control(
                           'input',
@@ -296,7 +243,7 @@ export default ui.view('OpenAIReferralCell', ['account'], ['onCreditsUpdated'], 
                   {...ui.props({
                     'data-s-b61e61ed4': '',
                     type: 'button',
-                    className: 'btn btn-primary',
+                    className: '',
                     disabled:
                       $.busy ||
                       $.uncertain ||

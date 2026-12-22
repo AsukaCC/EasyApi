@@ -1,4 +1,4 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidRadioField } from '@/components/liquid'
 import LoadingButtonContent from '@/components/common/LoadingButtonContent'
 import { ref, watch, computed } from '@/ui/state'
 import { useI18n } from '@/i18n'
@@ -92,7 +92,7 @@ export default ui.view(
                       onClick: () => {
                         ctx.emit('close')
                       },
-                      className: 'components-admin-user-group-replace-modal__action btn btn-secondary',
+                      className: 'components-admin-user-group-replace-modal__action',
                     })}
                   >
                     {ui.text($.t('common.cancel'))}
@@ -104,7 +104,7 @@ export default ui.view(
                       'aria-busy': $.submitting,
                       onClick: $.handleReplace,
                       disabled: !$.selectedGroupId || $.submitting,
-                      className: 'components-admin-user-group-replace-modal__action-2 btn btn-primary',
+                      className: 'components-admin-user-group-replace-modal__action-2',
                     })}
                   >
                     {
@@ -185,8 +185,8 @@ export default ui.view(
                     })}
                   >
                     {
-                      <input
-                        {...ui.dom(
+                      <LiquidRadioField
+                        {...ui.props(
                           {
                             type: 'radio',
                             value: group.id,

@@ -5,7 +5,7 @@ pub mod modeltrace;
 pub use accounts::expire_proxies;
 #[cfg(feature = "legacy-postgres")]
 pub use accounts::resolve_legacy_openai_forwarding;
-pub use accounts::{run_billing_probes, run_scheduled_account_tests};
+pub use accounts::run_billing_probes;
 #[cfg(feature = "legacy-postgres")]
 pub use settings::ops::system_logs::project_legacy_logging;
 pub use settings::run_quota_alerts;
@@ -171,8 +171,11 @@ pub fn router_with_transports(
     let management = setup_routes(setup.clone())
         .merge(settings::router(store.clone()))
         .merge(audit::router(store.clone()))
-        .merge(model_channels::router(store.clone(), timezone))
-        .merge(subscriptions::router(store.clone(), timezone))
+        .merge(model_channels::router(store.clone()))
+        .merge(announcements::router(store.clone(), timezone))
+        .merge(affiliates::router(store.clone(), timezone))
+        .merge(pages::router(store.clone()))
+        .merge(auth::mcp::router(store.clone()))
         .merge(user_directory::router(store.clone(), timezone))
         .merge(groups::router(store.clone(), timezone))
         .merge(usage_history::router(store.clone(), timezone))
@@ -194,7 +197,7 @@ pub fn router_with_transports(
             store.clone(),
             admin_compliance::guard,
         ))
-        // Only these two authenticated endpoints can be used before acknowledgement.
+        // Preserve the authenticated receipt endpoints for existing clients.
         .merge(admin_compliance::router(store.clone()))
         .route_layer(axum::middleware::from_fn_with_state(
             store.clone(),
@@ -205,7 +208,10 @@ pub fn router_with_transports(
             auth::bind_global_admin,
         ));
     let management = auth::session_network::routes(management, store.clone());
+    let transport = auth::mcp::transport::router(store.clone(), management.clone());
     Ok(management
+        .merge(transport)
+        .merge(mcp_discovery::router(store.clone()))
         .route(
             "/api/event_logging/batch",
             post(acknowledge_client_events).with_state(setup),

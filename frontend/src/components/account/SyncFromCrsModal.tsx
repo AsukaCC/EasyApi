@@ -1,4 +1,4 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidInput, LiquidCheckboxField } from '@/components/liquid'
 import { computed, reactive, ref, watch } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import BaseDialog from '@/components/common/BaseDialog'
@@ -190,7 +190,7 @@ export default ui.view('SyncFromCrsModal', ['show'], ['onClose', 'onSynced'], ['
                     <LiquidButton
                       {...ui.props({
                         variant: 'outline',
-                        className: 'btn btn-secondary',
+                        className: '',
                         type: 'button',
                         disabled: $.previewing,
                         onClick: $.handleClose,
@@ -200,9 +200,9 @@ export default ui.view('SyncFromCrsModal', ['show'], ['onClose', 'onSynced'], ['
                     </LiquidButton>
                   }
                   {
-                    <button
-                      {...ui.dom({
-                        className: 'btn btn-primary',
+                    <LiquidButton
+                      {...ui.props({
+                        className: '',
                         type: 'submit',
                         form: 'sync-from-crs-form',
                         disabled: $.previewing,
@@ -211,7 +211,7 @@ export default ui.view('SyncFromCrsModal', ['show'], ['onClose', 'onSynced'], ['
                       {ui.text(
                         $.previewing ? $.t('admin.accounts.crsPreviewing') : $.t('admin.accounts.crsPreview'),
                       )}
-                    </button>
+                    </LiquidButton>
                   }
                 </>
               ) : $.currentStep === 'preview' ? (
@@ -220,7 +220,7 @@ export default ui.view('SyncFromCrsModal', ['show'], ['onClose', 'onSynced'], ['
                     <LiquidButton
                       {...ui.props({
                         variant: 'outline',
-                        className: 'btn btn-secondary',
+                        className: '',
                         type: 'button',
                         disabled: $.syncing,
                         onClick: $.handleBack,
@@ -232,7 +232,7 @@ export default ui.view('SyncFromCrsModal', ['show'], ['onClose', 'onSynced'], ['
                   {
                     <LiquidButton
                       {...ui.props({
-                        className: 'btn btn-primary',
+                        className: '',
                         type: 'button',
                         disabled: $.syncing || $.hasNewButNoneSelected,
                         onClick: $.handleSync,
@@ -246,7 +246,7 @@ export default ui.view('SyncFromCrsModal', ['show'], ['onClose', 'onSynced'], ['
                 <LiquidButton
                   {...ui.props({
                     variant: 'outline',
-                    className: 'btn btn-secondary',
+                    className: '',
                     type: 'button',
                     onClick: $.handleClose,
                   })}
@@ -292,7 +292,7 @@ export default ui.view('SyncFromCrsModal', ['show'], ['onClose', 'onSynced'], ['
                     </label>
                   }
                   {
-                    <input
+                    <LiquidInput
                       {...ui.dom(
                         {
                           id: 'crs-base-url',
@@ -326,7 +326,7 @@ export default ui.view('SyncFromCrsModal', ['show'], ['onClose', 'onSynced'], ['
                         </label>
                       }
                       {
-                        <input
+                        <LiquidInput
                           {...ui.dom(
                             {
                               id: 'crs-username',
@@ -358,7 +358,7 @@ export default ui.view('SyncFromCrsModal', ['show'], ['onClose', 'onSynced'], ['
                         </label>
                       }
                       {
-                        <input
+                        <LiquidInput passwordToggle={false}
                           {...ui.dom(
                             {
                               id: 'crs-password',
@@ -387,8 +387,8 @@ export default ui.view('SyncFromCrsModal', ['show'], ['onClose', 'onSynced'], ['
               {
                 <label className="components-account-sync-from-crs-modal__label">
                   {
-                    <input
-                      {...ui.dom(
+                    <LiquidCheckboxField
+                      {...ui.props(
                         { type: 'checkbox', className: 'components-account-sync-from-crs-modal__field' },
                         ui.control(
                           'input',
@@ -501,8 +501,8 @@ export default ui.view('SyncFromCrsModal', ['show'], ['onClose', 'onSynced'], ['
                       className="components-account-sync-from-crs-modal__label-2"
                     >
                       {
-                        <input
-                          {...ui.dom({
+                        <LiquidCheckboxField
+                          {...ui.props({
                             type: 'checkbox',
                             checked: $.selectedIds.has(acc.crs_account_id),
                             className: 'components-account-sync-from-crs-modal__field',

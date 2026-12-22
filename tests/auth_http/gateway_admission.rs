@@ -86,7 +86,7 @@ async fn get(app: &Router, path: &str, key: &str) -> (u16, Value) {
 }
 
 #[tokio::test]
-async fn openai_codex_empty_pool_honors_pin_fallback() {
+async fn openai_codex_empty_pool_ignores_legacy_pins() {
     let (_d, app, db) = native_fixture().await;
     let key = key(&app).await;
     sqlx::query("UPDATE wallet_balances SET bonus_balance='1.00000000' WHERE user_id='b'")
@@ -94,7 +94,7 @@ async fn openai_codex_empty_pool_honors_pin_fallback() {
         .await
         .unwrap();
     for (enabled, fallback, message) in [
-        (true, false, "No available pinned OpenAI accounts"),
+        (true, false, "No available OpenAI accounts"),
         (true, true, "No available OpenAI accounts"),
         (false, false, "No available OpenAI accounts"),
     ] {
@@ -117,18 +117,22 @@ async fn openai_codex_empty_pool_honors_pin_fallback() {
 }
 
 #[tokio::test]
-async fn pinned_manifest_fetches_in_config_order_and_negotiates_client_etag() {
+async fn scheduled_catalog_ignores_pins_and_negotiates_client_etag() {
     // Run the loopback allowlist in an isolated process so other tests keep their URL policy.
-    const CHILD: &str = "EASYAPI_PINNED_MANIFEST_FIXTURE";
+    const CHILD: &str = "EASYAPI_SCHEDULED_MANIFEST_FIXTURE";
     if std::env::var_os(CHILD).is_none() {
         let status = std::process::Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", "gateway_admission::pinned_manifest_fetches_in_config_order_and_negotiates_client_etag"])
+            .args([
+                "--exact",
+                "gateway_admission::scheduled_catalog_ignores_pins_and_negotiates_client_etag",
+            ])
             .env(CHILD, "1")
             .env("SECURITY_URL_ALLOWLIST_ENABLED", "true")
-            .env("SECURITY_URL_ALLOWLIST_UPSTREAM_HOSTS","127.0.0.1")
-            .env("SECURITY_URL_ALLOWLIST_ALLOW_PRIVATE_HOSTS","true")
-            .env("SECURITY_URL_ALLOWLIST_ALLOW_INSECURE_HTTP","true")
-            .status().unwrap();
+            .env("SECURITY_URL_ALLOWLIST_UPSTREAM_HOSTS", "127.0.0.1")
+            .env("SECURITY_URL_ALLOWLIST_ALLOW_PRIVATE_HOSTS", "true")
+            .env("SECURITY_URL_ALLOWLIST_ALLOW_INSECURE_HTTP", "true")
+            .status()
+            .unwrap();
         assert!(status.success());
         return;
     }
@@ -160,11 +164,6 @@ async fn pinned_manifest_fetches_in_config_order_and_negotiates_client_etag() {
                     ]}),
                 )
             }
-            "failed" => (503, json!({})),
-            "last" => (
-                200,
-                json!({"data":[{"id":"shared"},{"id":"second","supports_search_tool":false}]}),
-            ),
             _ => unreachable!(),
         };
         (
@@ -188,17 +187,14 @@ async fn pinned_manifest_fetches_in_config_order_and_negotiates_client_etag() {
         .await
         .unwrap();
     let jwt = login(&app, "a").await;
-    let mut ids = Vec::new();
-    for source in ["first", "failed", "last"] {
-        let (status,account) = api(&app,"POST","admin/accounts",Some(json!({
+    let source = "first";
+    let (status,account) = api(&app,"POST","admin/accounts",Some(json!({
             "platform":"openai","name":source,"type":"apikey","group_ids":[GROUP],
             "credentials":{"api_key":"synthetic-upstream","base_url":format!("http://{addr}/{source}?keep=1&client_version=old")},
             "extra":{"openai_responses_mode":"force_responses"}
         })),jwt["access_token"].as_str()).await;
-        assert_eq!(status, 200);
-        ids.push(account["data"]["id"].clone());
-    }
-    let cfg = json!({"models_list_config":{"enabled":false},"codex_models_manifest_config":{"enabled":true,"account_ids":ids,"fallback_to_scheduler":false}});
+    assert_eq!(status, 200, "{account}");
+    let cfg = json!({"models_list_config":{"enabled":false},"codex_models_manifest_config":{"enabled":true,"account_ids":["removed"],"fallback_to_scheduler":false}});
     sqlx::query("UPDATE groups SET admin_config=? WHERE id=?")
         .bind(cfg.to_string())
         .bind(GROUP)
@@ -221,12 +217,11 @@ async fn pinned_manifest_fetches_in_config_order_and_negotiates_client_etag() {
         rows.iter()
             .map(|r| r["slug"].as_str().unwrap())
             .collect::<Vec<_>>(),
-        ["shared", "second"]
+        ["shared"]
     );
     assert_eq!(rows[0]["vendor_extension"], "first");
     assert_eq!(rows[0]["model_messages"]["extra"], true);
     assert!(rows[0]["model_messages"]["instructions_template"].is_string());
-    assert_eq!(rows[1]["supports_search_tool"], false);
     let cached = app
         .oneshot(
             req()
@@ -236,14 +231,13 @@ async fn pinned_manifest_fetches_in_config_order_and_negotiates_client_etag() {
         )
         .await
         .unwrap();
+    assert_eq!(requests.load(std::sync::atomic::Ordering::SeqCst), 1);
     assert_eq!(cached.status().as_u16(), 304);
-    // Two successful accounts are fresh on the second call. The failed account is retried.
-    assert_eq!(requests.load(std::sync::atomic::Ordering::SeqCst), 4);
     mock.abort();
 }
 
 #[tokio::test]
-async fn pinned_manifest_rejects_official_api_key_endpoint_before_network() {
+async fn scheduled_official_api_key_rejected_before_network() {
     let (_dir, app, db) = native_fixture().await;
     let key = key(&app).await;
     sqlx::query("UPDATE wallet_balances SET bonus_balance='1.00000000' WHERE user_id='b'")
@@ -508,7 +502,7 @@ async fn openai_configured_hidden_mapping_precedes_unavailable_pins() {
         get(&app, "/models?client_version=1", &key).await,
         (
             503,
-            json!({"error":{"type":"upstream_error","message":"No available pinned OpenAI accounts"}})
+            json!({"error":{"type":"upstream_error","message":"No available OpenAI accounts"}})
         )
     );
 }
@@ -726,13 +720,13 @@ async fn gateway_admission_maintains_only_current_subscription_and_rereads_usage
 }
 
 #[tokio::test]
-async fn scheduled_manifest_reselects_live_members_after_pinned_failure() {
+async fn scheduled_manifest_reselects_live_members_after_failure() {
     const CHILD: &str = "EASYAPI_SCHEDULED_MANIFEST_FIXTURE";
     if std::env::var_os(CHILD).is_none() {
         let status = std::process::Command::new(std::env::current_exe().unwrap())
             .args([
                 "--exact",
-                "gateway_admission::scheduled_manifest_reselects_live_members_after_pinned_failure",
+                "gateway_admission::scheduled_manifest_reselects_live_members_after_failure",
             ])
             .env(CHILD, "1")
             .env("SECURITY_URL_ALLOWLIST_ENABLED", "true")
@@ -791,7 +785,7 @@ async fn scheduled_manifest_reselects_live_members_after_pinned_failure() {
             let ordinary_attempt = {
                 let mut trace = visits.lock().unwrap();
                 trace.push(source.clone());
-                trace.len() == 2
+                trace.len() == 1
             };
             let (code, body) = match source.as_str() {
                 "first" => {
@@ -821,17 +815,16 @@ async fn scheduled_manifest_reselects_live_members_after_pinned_failure() {
     let bytes = to_bytes(response.into_body(), 256 * 1024).await.unwrap();
     let body: Value = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(body["models"][1]["tag"], 2);
-    assert_eq!(*visits.lock().unwrap(), ["first", "first", "unused"]);
+    assert_eq!(*visits.lock().unwrap(), ["first", "unused"]);
     sqlx::query("UPDATE upstream_account_data SET priority=0 WHERE account_id=?")
         .bind(&ids[2])
         .execute(&db)
         .await
         .unwrap();
-    sqlx::query("UPDATE groups SET admin_config=json_set(admin_config,'$.codex_models_manifest_config.enabled',json('false')) WHERE id=?").bind(GROUP).execute(&db).await.unwrap();
     let (status, body) = get(&app, path, &key).await;
     assert_eq!(status, 502);
     assert!(body["error"]["message"].as_str().unwrap().contains("401"));
-    assert_eq!(*visits.lock().unwrap(), ["first", "first", "unused", "old"]);
+    assert_eq!(*visits.lock().unwrap(), ["first", "unused", "old"]);
     sqlx::query("UPDATE upstream_account_data SET schedulable=0 WHERE account_id IN (?,?)")
         .bind(&ids[2])
         .bind(&ids[3])
@@ -940,8 +933,6 @@ async fn ordinary_codex_selection_persists_threshold_reason_even_when_pool_is_em
         .await
         .unwrap();
     let path = "/backend-api/codex/models";
-    assert_eq!(get(&app, path, &key).await.0, 502); // pinned lookup reaches the official API key endpoint check
-    sqlx::query("UPDATE groups SET admin_config=json_set(admin_config,'$.codex_models_manifest_config.enabled',json('false')) WHERE id=?").bind(GROUP).execute(&db).await.unwrap();
     let detail = format!("admin/accounts/{id}");
     let (status, edited) = api(
         &app,

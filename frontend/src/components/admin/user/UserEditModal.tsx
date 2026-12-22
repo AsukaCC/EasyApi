@@ -1,18 +1,16 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidInput, LiquidTextarea } from '@/components/liquid'
 import { ref, reactive, watch } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import { useAppStore } from '@/stores/app'
 import { useClipboard } from '@/composables/useClipboard'
 import { adminAPI } from '@/api/admin'
 import type { AdminUser, UserAttributeValuesMap } from '@/types'
-import type { UserLevelRule } from '@/api/admin/users'
 import BaseDialog from '@/components/common/BaseDialog'
 import Select from '@/components/common/Select'
 import UserAttributeForm from '@/components/user/UserAttributeForm'
 import Icon from '@/components/icons/Icon'
 import { useStepUp, isStepUpBlocked, isStepUpCancelled, stepUpBlockReason } from '@/composables/useStepUp'
 import TotpStepUpDialog from '@/components/auth/TotpStepUpDialog'
-import './UserEditModal.css'
 
 import * as ui from '@/ui/view'
 
@@ -35,10 +33,6 @@ export default ui.view('UserEditModal', ['show', 'user'], ['onClose', 'onSuccess
     rpm_limit: 0,
     customAttributes: {} as UserAttributeValuesMap,
   })
-  const levelRules = ref<UserLevelRule[]>([])
-  const selectedLevelRuleIDs = ref<string[]>([])
-  const levelRulesLoading = ref(false)
-  const levelRulesLoaded = ref(false)
 
   watch(
     () => props.user,
@@ -55,41 +49,10 @@ export default ui.view('UserEditModal', ['show', 'user'], ['onClose', 'onSuccess
           customAttributes: {},
         })
         passwordCopied.value = false
-        selectedLevelRuleIDs.value = []
-        levelRulesLoaded.value = false
-        if (props.show) void loadLevelRules(u.id)
       }
     },
     { immediate: true },
   )
-
-  watch(
-    () => props.show,
-    (show) => {
-      if (show && props.user) void loadLevelRules(props.user.id)
-    },
-  )
-
-  async function loadLevelRules(userId: string) {
-    levelRulesLoading.value = true
-    try {
-      const [available, assigned] = await Promise.all([
-        adminAPI.users.listLevelRules(),
-        adminAPI.users.getUserLevelRules(userId),
-      ])
-      levelRules.value = available
-      selectedLevelRuleIDs.value = assigned.map((rule) => rule.id)
-      levelRulesLoaded.value = true
-    } catch {
-      levelRulesLoaded.value = false
-    } finally {
-      levelRulesLoading.value = false
-    }
-  }
-
-  function toggleLevelRule(ruleID: string, checked: boolean) {
-    if (checked) selectedLevelRuleIDs.value = [ruleID]
-  }
 
   const generatePassword = () => {
     const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789!@#$%^&*'
@@ -129,9 +92,6 @@ export default ui.view('UserEditModal', ['show', 'user'], ['onClose', 'onSuccess
       if (form.password.trim()) data.password = form.password.trim()
       // 提升为管理员属敏感操作：后端返回 STEP_UP_REQUIRED 时弹 TOTP 验证并重试
       await stepUp.run(() => adminAPI.users.update(userId, data))
-      if (levelRulesLoaded.value) {
-        await adminAPI.users.replaceUserLevelRules(userId, selectedLevelRuleIDs.value)
-      }
       if (Object.keys(form.customAttributes).length > 0)
         await adminAPI.userAttributes.updateUserAttributeValues(userId, form.customAttributes)
       appStore.showSuccess(t('admin.users.userUpdated'))
@@ -162,10 +122,6 @@ export default ui.view('UserEditModal', ['show', 'user'], ['onClose', 'onSuccess
     copyPassword,
     passwordCopied,
     generatePassword,
-    levelRulesLoading,
-    levelRules,
-    selectedLevelRuleIDs,
-    toggleLevelRule,
     stepUp,
   })
   return () => (
@@ -192,24 +148,24 @@ export default ui.view('UserEditModal', ['show', 'user'], ['onClose', 'onSuccess
                           ctx.emit('close')
                         },
                         type: 'button',
-                        className: 'btn btn-secondary',
+                        className: '',
                       })}
                     >
                       {ui.text($.t('common.cancel'))}
                     </LiquidButton>
                   }
                   {
-                    <button
-                      {...ui.dom({
+                    <LiquidButton
+                      {...ui.props({
                         'data-s-9ef8cb475': '',
                         type: 'submit',
                         form: 'edit-user-form',
                         disabled: $.submitting,
-                        className: 'btn btn-primary',
+                        className: '',
                       })}
                     >
                       {ui.text($.submitting ? $.t('admin.users.updating') : $.t('common.update'))}
-                    </button>
+                    </LiquidButton>
                   }
                 </div>
               ),
@@ -233,7 +189,7 @@ export default ui.view('UserEditModal', ['show', 'user'], ['onClose', 'onSuccess
                     </label>
                   }
                   {
-                    <input
+                    <LiquidInput
                       {...ui.dom(
                         { 'data-s-9ef8cb475': '', type: 'email', className: 'input' },
                         ui.control(
@@ -263,7 +219,7 @@ export default ui.view('UserEditModal', ['show', 'user'], ['onClose', 'onSuccess
                       {
                         <div data-s-9ef8cb475="" className="components-admin-user-user-edit-modal__panel-2">
                           {
-                            <input
+                            <LiquidInput
                               {...ui.dom(
                                 {
                                   'data-s-9ef8cb475': '',
@@ -351,7 +307,7 @@ export default ui.view('UserEditModal', ['show', 'user'], ['onClose', 'onSuccess
                             variant: 'outline',
                             type: 'button',
                             onClick: $.generatePassword,
-                            className: 'components-admin-user-user-edit-modal__action-2 btn btn-secondary',
+                            className: 'components-admin-user-user-edit-modal__action-2',
                           })}
                         >
                           {<Icon {...ui.props({ 'data-s-9ef8cb475': '', name: 'refresh', size: 'md' })} />}
@@ -369,7 +325,7 @@ export default ui.view('UserEditModal', ['show', 'user'], ['onClose', 'onSuccess
                     </label>
                   }
                   {
-                    <input
+                    <LiquidInput
                       {...ui.dom(
                         { 'data-s-9ef8cb475': '', type: 'text', className: 'input' },
                         ui.control(
@@ -425,7 +381,7 @@ export default ui.view('UserEditModal', ['show', 'user'], ['onClose', 'onSuccess
                     </label>
                   }
                   {
-                    <textarea
+                    <LiquidTextarea
                       {...ui.dom(
                         { 'data-s-9ef8cb475': '', rows: '3', className: 'input' },
                         ui.control(
@@ -451,7 +407,7 @@ export default ui.view('UserEditModal', ['show', 'user'], ['onClose', 'onSuccess
                     </label>
                   }
                   {
-                    <input
+                    <LiquidInput
                       {...ui.dom(
                         { 'data-s-9ef8cb475': '', type: 'number', className: 'input' },
                         ui.control(
@@ -477,7 +433,7 @@ export default ui.view('UserEditModal', ['show', 'user'], ['onClose', 'onSuccess
                     </label>
                   }
                   {
-                    <input
+                    <LiquidInput
                       {...ui.dom(
                         {
                           'data-s-9ef8cb475': '',
@@ -503,71 +459,6 @@ export default ui.view('UserEditModal', ['show', 'user'], ['onClose', 'onSuccess
                   {
                     <p data-s-9ef8cb475="" className="input-hint">
                       {ui.text($.t('admin.users.form.rpmLimitHint'))}
-                    </p>
-                  }
-                </div>
-              }
-              {
-                <div data-s-9ef8cb475="" className="user-edit-modal__level-rules">
-                  {
-                    <label data-s-9ef8cb475="" className="input-label" id="user-level-rules-label">
-                      {ui.text($.t('admin.users.levels.assignedRules'))}
-                    </label>
-                  }
-                  {
-                    <div
-                      {...ui.dom({
-                        'data-s-9ef8cb475': '',
-                        className: 'user-edit-modal__rule-list',
-                        role: 'group',
-                        'aria-labelledby': 'user-level-rules-label',
-                        'aria-busy': $.levelRulesLoading,
-                      })}
-                    >
-                      {$.levelRulesLoading ? (
-                        <p data-s-9ef8cb475="" className="user-edit-modal__rule-empty">
-                          {ui.text($.t('common.loading'))}
-                        </p>
-                      ) : $.levelRules.length === 0 ? (
-                        <p data-s-9ef8cb475="" className="user-edit-modal__rule-empty">
-                          {ui.text($.t('admin.users.levels.empty'))}
-                        </p>
-                      ) : null}
-                      {ui.list($.levelRules, (rule) => (
-                        <label key={rule.id} data-s-9ef8cb475="" className="user-edit-modal__rule">
-                          {
-                            <input
-                              {...ui.dom({
-                                'data-s-9ef8cb475': '',
-                                type: 'radio',
-                                name: 'user-level-rule',
-                                value: rule.id,
-                                checked: $.selectedLevelRuleIDs.includes(rule.id),
-                                disabled: $.levelRulesLoading || !rule.enabled,
-                                onNativeChange: ($event: any) => {
-                                  $.toggleLevelRule(rule.id, ($event.target as HTMLInputElement).checked)
-                                },
-                              })}
-                            />
-                          }
-                          {
-                            <span data-s-9ef8cb475="" className="user-edit-modal__rule-name">
-                              {ui.text(rule.name)}
-                            </span>
-                          }
-                          {
-                            <span data-s-9ef8cb475="" className="user-edit-modal__rule-window">
-                              {ui.text(rule.window_days)}
-                              {'d'}
-                            </span>
-                          }
-                        </label>
-                      ))}
-                    </div>
-                  }
-                  {
-                    <p data-s-9ef8cb475="" className="input-hint">
-                      {ui.text($.t('admin.users.levels.assignmentHint'))}
                     </p>
                   }
                 </div>

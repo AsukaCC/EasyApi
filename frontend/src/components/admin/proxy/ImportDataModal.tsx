@@ -150,7 +150,7 @@ export default ui.view('ImportDataModal', ['show'], ['onClose', 'onImported'], [
                 <LiquidButton
                   {...ui.props({
                     variant: 'outline',
-                    className: 'btn btn-secondary',
+                    className: '',
                     type: 'button',
                     disabled: $.importing,
                     onClick: $.handleClose,
@@ -160,9 +160,9 @@ export default ui.view('ImportDataModal', ['show'], ['onClose', 'onImported'], [
                 </LiquidButton>
               }
               {
-                <button
-                  {...ui.dom({
-                    className: 'btn btn-primary',
+                <LiquidButton
+                  {...ui.props({
+                    className: '',
                     type: 'submit',
                     form: 'import-proxy-data-form',
                     disabled: $.importing,
@@ -171,7 +171,7 @@ export default ui.view('ImportDataModal', ['show'], ['onClose', 'onImported'], [
                   {ui.text(
                     $.importing ? $.t('admin.proxies.dataImporting') : $.t('admin.proxies.dataImportButton'),
                   )}
-                </button>
+                </LiquidButton>
               }
             </div>
           ),
@@ -220,7 +220,7 @@ export default ui.view('ImportDataModal', ['show'], ['onClose', 'onImported'], [
                       {...ui.props({
                         variant: 'outline',
                         type: 'button',
-                        className: 'components-admin-proxy-import-data-modal__action btn btn-secondary',
+                        className: 'components-admin-proxy-import-data-modal__action',
                         onClick: $.openFilePicker,
                       })}
                     >

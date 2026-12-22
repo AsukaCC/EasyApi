@@ -16,7 +16,6 @@ struct Counts {
 pub(crate) struct Pool {
     pub(in crate::personal_keys::gateway) config: Arc<OpenAiWsConfig>,
     state: Arc<Mutex<Counts>>,
-    pub(super) capacity: usize,
     pub(super) connections: connections::Connections,
     pub(super) turn_states: Arc<super::turn_state::Cache>,
     pub(super) messages_sessions: Arc<super::http::messages_session::Cache>,
@@ -34,9 +33,8 @@ pub(super) struct Ingress {
     pub(super) turn_headers: super::turn_state::Handshake,
 }
 impl Pool {
-    pub(crate) fn new(config: OpenAiWsConfig, deployment_capacity: usize) -> Self {
+    pub(crate) fn new(config: OpenAiWsConfig) -> Self {
         Self {
-            capacity: config.max.unwrap_or(deployment_capacity),
             config: Arc::new(config),
             state: Default::default(),
             connections: Default::default(),
@@ -46,8 +44,8 @@ impl Pool {
             transient: Default::default(),
         }
     }
-    pub(super) fn metrics(&self) -> (usize, usize) {
-        (self.connections.open(), self.capacity)
+    pub(super) fn open_connections(&self) -> usize {
+        self.connections.open()
     }
     pub(super) fn admit(
         &self,

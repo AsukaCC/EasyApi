@@ -1,4 +1,4 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidInput, LiquidCheckboxField } from '@/components/liquid'
 import { computed, onMounted, ref, watch } from '@/ui/state'
 import { useRoute, useRouter } from '@/router/navigation'
 import { useI18n } from '@/i18n'
@@ -728,8 +728,8 @@ export default ui.view('DingTalkCallbackView', [], [], [], (_ctx) => {
                           {$.suggestedDisplayName ? (
                             <label data-s-85fb65603="" className="views-auth-ding-talk-callback-view__label">
                               {
-                                <input
-                                  {...ui.dom(
+                                <LiquidCheckboxField
+                                  {...ui.props(
                                     {
                                       'data-s-85fb65603': '',
                                       type: 'checkbox',
@@ -776,8 +776,8 @@ export default ui.view('DingTalkCallbackView', [], [], [], (_ctx) => {
                           {$.suggestedAvatarUrl ? (
                             <label data-s-85fb65603="" className="views-auth-ding-talk-callback-view__label">
                               {
-                                <input
-                                  {...ui.dom(
+                                <LiquidCheckboxField
+                                  {...ui.props(
                                     {
                                       'data-s-85fb65603': '',
                                       type: 'checkbox',
@@ -847,7 +847,7 @@ export default ui.view('DingTalkCallbackView', [], [], [], (_ctx) => {
                       {
                         <div data-s-85fb65603="">
                           {
-                            <input
+                            <LiquidInput
                               {...ui.dom(
                                 {
                                   'data-s-85fb65603': '',
@@ -876,7 +876,7 @@ export default ui.view('DingTalkCallbackView', [], [], [], (_ctx) => {
                         <LiquidButton
                           {...ui.props({
                             'data-s-85fb65603': '',
-                            className: 'views-auth-ding-talk-callback-view__field-2 btn btn-primary',
+                            className: 'views-auth-ding-talk-callback-view__field-2',
                             disabled: $.isSubmitting || !$.invitationCode.trim(),
                             onClick: $.handleSubmitInvitation,
                           })}
@@ -904,7 +904,7 @@ export default ui.view('DingTalkCallbackView', [], [], [], (_ctx) => {
                         <LiquidButton
                           {...ui.props({
                             'data-s-85fb65603': '',
-                            className: 'views-auth-ding-talk-callback-view__field-2 btn btn-primary',
+                            className: 'views-auth-ding-talk-callback-view__field-2',
                             disabled: $.isSubmitting,
                             onClick: $.handleContinueLogin,
                           })}
@@ -951,7 +951,7 @@ export default ui.view('DingTalkCallbackView', [], [], [], (_ctx) => {
                                     'data-s-85fb65603': '',
                                     variant: 'outline',
                                     className:
-                                      'views-auth-ding-talk-callback-view__field-2 btn btn-secondary',
+                                      'views-auth-ding-talk-callback-view__field-2',
                                     disabled: $.isSubmitting,
                                     onClick: () => {
                                       $.switchToBindLoginMode()
@@ -965,7 +965,7 @@ export default ui.view('DingTalkCallbackView', [], [], [], (_ctx) => {
                                 <LiquidButton
                                   {...ui.props({
                                     'data-s-85fb65603': '',
-                                    className: 'views-auth-ding-talk-callback-view__field-2 btn btn-primary',
+                                    className: 'views-auth-ding-talk-callback-view__field-2',
                                     disabled: $.isSubmitting,
                                     onClick: $.switchToCreateAccountMode,
                                   })}
@@ -1013,7 +1013,7 @@ export default ui.view('DingTalkCallbackView', [], [], [], (_ctx) => {
                       {
                         <div data-s-85fb65603="" className="views-auth-ding-talk-callback-view__panel-5">
                           {
-                            <input
+                            <LiquidInput
                               {...ui.dom(
                                 {
                                   'data-s-85fb65603': '',
@@ -1038,7 +1038,7 @@ export default ui.view('DingTalkCallbackView', [], [], [], (_ctx) => {
                             />
                           }
                           {
-                            <input
+                            <LiquidInput passwordToggle={false}
                               {...ui.dom(
                                 {
                                   'data-s-85fb65603': '',
@@ -1067,7 +1067,7 @@ export default ui.view('DingTalkCallbackView', [], [], [], (_ctx) => {
                               {...ui.props({
                                 'data-s-85fb65603': '',
                                 'data-testid': 'dingtalk-bind-login-submit',
-                                className: 'views-auth-ding-talk-callback-view__field-2 btn btn-primary',
+                                className: 'views-auth-ding-talk-callback-view__field-2',
                                 disabled: $.isSubmitting || !$.bindLoginEmail.trim() || !$.bindLoginPassword,
                                 onClick: $.handleBindLogin,
                               })}
@@ -1084,7 +1084,7 @@ export default ui.view('DingTalkCallbackView', [], [], [], (_ctx) => {
                               {...ui.props({
                                 'data-s-85fb65603': '',
                                 variant: 'outline',
-                                className: 'views-auth-ding-talk-callback-view__field-2 btn btn-secondary',
+                                className: 'views-auth-ding-talk-callback-view__field-2',
                                 disabled: $.isSubmitting,
                                 onClick: $.switchToCreateAccountMode,
                               })}
@@ -1110,7 +1110,7 @@ export default ui.view('DingTalkCallbackView', [], [], [], (_ctx) => {
                       {
                         <div data-s-85fb65603="" className="views-auth-ding-talk-callback-view__panel-5">
                           {
-                            <input
+                            <LiquidInput
                               {...ui.dom(
                                 {
                                   'data-s-85fb65603': '',
@@ -1141,7 +1141,7 @@ export default ui.view('DingTalkCallbackView', [], [], [], (_ctx) => {
                               {...ui.props({
                                 'data-s-85fb65603': '',
                                 'data-testid': 'dingtalk-bind-login-totp-submit',
-                                className: 'views-auth-ding-talk-callback-view__field-2 btn btn-primary',
+                                className: 'views-auth-ding-talk-callback-view__field-2',
                                 disabled: $.isSubmitting || $.totpCode.trim().length !== 6,
                                 onClick: $.handleSubmitTotpChallenge,
                               })}

@@ -1,0 +1,4 @@
+Portions adapted from Codex Proxy RS, contributors to zyycn/codex-proxy-rs
+https://github.com/zyycn/codex-proxy-rs/tree/63955e6d0a7fa2a8338129ca1200618ff9acf50c/backend/crates/gateway-core
+Apache License 2.0. Modified for EasyApi: Tokio waiting, single OpenAI provider,
+SQLite admission and receipts, EasyApi policy, scheduling and retry contracts.

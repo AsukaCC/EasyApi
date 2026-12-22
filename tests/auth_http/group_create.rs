@@ -251,11 +251,6 @@ async fn group_create_validates_platform_defaults_and_create_only_constraints() 
     let no_match = uuid::Uuid::now_v7().to_string();
     for (mut body, status, reason) in [
         (
-            json!({"platform":"openai","codex_models_manifest_config":{"enabled":true}}),
-            400,
-            "INVALID_CODEX_MODELS_MANIFEST_CONFIG",
-        ),
-        (
             json!({"platform":"gemini","profit_control_enabled":true}),
             400,
             "",

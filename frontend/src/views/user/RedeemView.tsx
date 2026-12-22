@@ -1,11 +1,10 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidInput, LiquidBadge } from '@/components/liquid'
 import LoadingState from '@/components/common/LoadingState'
 import LoadingButtonContent from '@/components/common/LoadingButtonContent'
 import { ref, onMounted } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import { useAuthStore } from '@/stores/auth'
 import { useAppStore } from '@/stores/app'
-import { useSubscriptionStore } from '@/stores/subscriptions'
 import { redeemAPI, type RedeemHistoryItem } from '@/api'
 import AppLayout from '@/components/layout/AppLayout'
 import Icon from '@/components/icons/Icon'
@@ -18,7 +17,6 @@ export default ui.view('RedeemView', [], [], [], (_ctx) => {
   const { t } = useI18n()
   const authStore = useAuthStore()
   const appStore = useAppStore()
-  const subscriptionStore = useSubscriptionStore()
 
   const redeemCode = ref('')
   const submitting = ref(false)
@@ -91,20 +89,10 @@ export default ui.view('RedeemView', [], [], [], (_ctx) => {
     submitting.value = true
 
     try {
-      const result = await redeemAPI.redeem(redeemCode.value.trim())
+      await redeemAPI.redeem(redeemCode.value.trim())
 
       // Refresh user data to get updated balance/concurrency
       await authStore.refreshUser()
-
-      // If subscription type, immediately refresh subscription status
-      if (result.type === 'subscription') {
-        try {
-          await subscriptionStore.fetchActiveSubscriptions(true) // force refresh
-        } catch (error) {
-          console.error('Failed to refresh subscriptions after redeem:', error)
-          appStore.showWarning(t('redeem.subscriptionRefreshFailed'))
-        }
-      }
 
       // Clear the input
       redeemCode.value = ''
@@ -167,11 +155,6 @@ export default ui.view('RedeemView', [], [], [], (_ctx) => {
                               {ui.text($.t('redeem.title'))}
                             </h2>
                           }
-                          {
-                            <p data-s-a468a293d="" className="redeem-card__description">
-                              {ui.text($.t('redeem.description'))}
-                            </p>
-                          }
                         </div>
                       }
                     </div>
@@ -206,7 +189,7 @@ export default ui.view('RedeemView', [], [], [], (_ctx) => {
                             />
                           }
                           {
-                            <input
+                            <LiquidInput
                               {...ui.dom(
                                 {
                                   'data-s-a468a293d': '',
@@ -239,7 +222,7 @@ export default ui.view('RedeemView', [], [], [], (_ctx) => {
                             'aria-busy': $.submitting,
                             type: 'submit',
                             disabled: !$.redeemCode || $.submitting,
-                            className: 'redeem-form__submit btn btn-primary',
+                            className: 'redeem-form__submit',
                           })}
                         >
                           {
@@ -296,9 +279,9 @@ export default ui.view('RedeemView', [], [], [], (_ctx) => {
                     </div>
                   }
                   {$.history.length > 0 ? (
-                    <span data-s-a468a293d="" className="badge badge-gray">
+                    <LiquidBadge data-s-a468a293d="" size="sm" variant="secondary">
                       {ui.text($.history.length)}
-                    </span>
+                    </LiquidBadge>
                   ) : null}
                 </header>
               }

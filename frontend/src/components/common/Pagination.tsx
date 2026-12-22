@@ -1,8 +1,8 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidInput, LiquidSelect } from '@/components/liquid'
+import { Pagination as LiquidPagination } from '@asukacc/liquid-sc/pagination'
 import { computed, ref } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import Icon from '@/components/icons/Icon'
-import Select from './Select'
 import { getConfiguredTablePageSizeOptions, normalizeTablePageSize } from '@/utils/tablePreferences'
 import { setPersistedPageSize } from '@/composables/usePersistedPageSize'
 import './Pagination.css'
@@ -57,7 +57,7 @@ export default ui.view(
       ).sort((a, b) => a - b)
 
       return options.map((size) => ({
-        value: size,
+        value: String(size),
         label: String(size),
       }))
     })
@@ -225,13 +225,11 @@ export default ui.view(
                         className="components-common-pagination__panel-6 page-size-select"
                       >
                         {
-                          <Select
-                            {...ui.props({
-                              'data-s-362b4cd6a': '',
-                              modelValue: ctx.props.pageSize,
-                              options: $.pageSizeSelectOptions,
-                              onUpdateModelValue: $.handlePageSizeChange,
-                            })}
+                          <LiquidSelect
+                            label={$.t('pagination.perPage')}
+                            value={String(ctx.props.pageSize)}
+                            options={$.pageSizeSelectOptions}
+                            onChange={$.handlePageSizeChange}
                           />
                         }
                       </div>
@@ -246,7 +244,7 @@ export default ui.view(
                       </span>
                     }
                     {
-                      <input
+                      <LiquidInput
                         {...ui.dom(
                           {
                             'data-s-362b4cd6a': '',
@@ -277,7 +275,7 @@ export default ui.view(
                           variant: 'ghost',
                           size: 'sm',
                           type: 'button',
-                          className: 'btn btn-ghost btn-sm',
+                          className: '',
                           onClick: $.submitJump,
                         })}
                       >
@@ -289,10 +287,10 @@ export default ui.view(
               </div>
             }
             {
-              <nav
+              <LiquidPagination
                 {...ui.dom({
                   'data-s-362b4cd6a': '',
-                  className: 'components-common-pagination__navigation',
+                  className: 'components-common-pagination__navigation mx-0 w-auto',
                   'aria-label': $.t('common.pagination'),
                 })}
               >
@@ -313,7 +311,8 @@ export default ui.view(
                   </LiquidButton>
                 }
                 {ui.list($.visiblePages, (pageNum, index) => (
-                  <button
+                  <LiquidButton
+                    variant="ghost"
                     key={`${pageNum}-${index}`}
                     {...ui.dom({
                       'data-s-362b4cd6a': '',
@@ -338,7 +337,7 @@ export default ui.view(
                     })}
                   >
                     {ui.text(pageNum)}
-                  </button>
+                  </LiquidButton>
                 ))}
                 {
                   <LiquidButton
@@ -356,7 +355,7 @@ export default ui.view(
                     {<Icon {...ui.props({ 'data-s-362b4cd6a': '', name: 'chevronRight', size: 'md' })} />}
                   </LiquidButton>
                 }
-              </nav>
+              </LiquidPagination>
             }
           </div>
         }

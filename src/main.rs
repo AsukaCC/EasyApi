@@ -105,14 +105,8 @@ async fn run(
         _ => anyhow::bail!("EASYAPI_OPENAI_WS_PAID_TEXT must be 0 or 1"),
     };
     let ws_origin = ws_origin.as_deref().filter(|s| !s.is_empty());
-    let ws = match env::var("EASYAPI_OPENAI_WS_MAX_TOTAL") {
-        Ok(raw) => easyapi::OpenAiWsConfig::new(warmup == "1", raw.parse()?, ws_origin)?,
-        Err(env::VarError::NotPresent) => {
-            easyapi::OpenAiWsConfig::from_deployment(warmup == "1", ws_origin)?
-        }
-        Err(error) => return Err(error.into()),
-    }
-    .with_paid_text(paid_ws);
+    let ws = easyapi::OpenAiWsConfig::from_deployment(warmup == "1", ws_origin)?
+        .with_paid_text(paid_ws);
     let cleanup_zone = store.cleanup_timezone(zone);
     let shutdown_store = store.clone();
     let worker_store = store.clone();
@@ -149,6 +143,10 @@ async fn run(
         Some(url) => app.layer(axum::Extension(url)),
         None => app,
     };
+    let app = match easyapi::McpResource::parse(&env::var("MCP_PUBLIC_URL").unwrap_or_default())? {
+        Some(resource) => app.layer(axum::Extension(resource)),
+        None => app,
+    };
     let app = match web_root {
         Some(dir) => easyapi::web::with_web(app, dir),
         None => app,
@@ -156,39 +154,11 @@ async fn run(
     let (stop_logs, log_worker) = shutdown_store.start_system_logs()?;
     let worker = tokio::spawn(async move {
         use tokio::time::{Duration, MissedTickBehavior, interval, timeout};
-        let mut cursor = String::new();
-        let mut recovery = interval(Duration::from_secs(15));
         let mut expiry = interval(Duration::from_secs(60));
-        recovery.set_missed_tick_behavior(MissedTickBehavior::Skip);
         expiry.set_missed_tick_behavior(MissedTickBehavior::Skip);
-        let recover = async {
-            loop {
-                recovery.tick().await;
-                if easyapi::recover_default_subscriptions(&worker_store, zone, &mut cursor)
-                    .await
-                    .is_err()
-                {
-                    worker_store.log_warning(
-                        "subscription.defaults",
-                        "Default subscription maintenance deferred",
-                    );
-                }
-            }
-        };
         let scan = async {
             loop {
                 expiry.tick().await;
-                if !matches!(
-                    timeout(
-                        Duration::from_secs(10),
-                        easyapi::expire_and_activate(&worker_store, zone)
-                    )
-                    .await,
-                    Ok(Ok(()))
-                ) {
-                    worker_store
-                        .log_warning("subscription.expiry", "Subscription expiry scan deferred");
-                }
                 if !matches!(
                     timeout(Duration::from_secs(10), worker_store.expire_live_records()).await,
                     Ok(Ok(()))
@@ -215,11 +185,11 @@ async fn run(
             }
         };
         tokio::join!(
-            recover,
             scan,
             proxy_scan,
             worker_store.run_scheduler_outbox(),
             worker_store.run_account_oauth_expiry(),
+            worker_store.run_pool_monitor(),
             worker_store.run_backup_recovery(),
             worker_store.run_backup_schedule(zone),
             worker_store.run_log_settings_refresh(),
@@ -234,18 +204,15 @@ async fn run(
             worker_store.run_dingtalk_profile_sync(),
             worker_store.run_model_price_refresh(),
             worker_store.run_codex_version_sync(),
-            easyapi::run_scheduled_account_tests(&worker_store, zone),
             easyapi::run_billing_probes(&worker_store),
             easyapi::run_quota_alerts(&worker_store),
             easyapi::run_balance_alerts(&worker_store),
             easyapi::run_payment_expiry_in_zone(&worker_store, zone),
             easyapi::run_payment_reconciliation(&worker_store, zone),
-            easyapi::run_expiry_reminders(&worker_store, zone),
             easyapi::run_audit_retention(&worker_store)
         );
     });
     let (stop_ingress, ingress_worker) = shutdown_store.start_ingress_rejections()?;
-    let (stop_prompt, prompt_worker) = shutdown_store.start_prompt_audit_worker();
     let (drain, restoring) = tokio::sync::oneshot::channel::<()>();
     let server = axum::serve(
         listener,
@@ -265,12 +232,10 @@ async fn run(
         }
     };
     let flush = async move {
-        let _ = stop_prompt.send(());
         let _ = stop_ingress.send(());
         let flushed = ingress_worker.await;
         worker.abort();
         let _ = worker.await;
-        prompt_worker.await?;
         shutdown_store.drain_moderation_events().await;
         let _ = stop_logs.send(());
         log_worker.await?;

@@ -135,7 +135,7 @@ pub(in super::super) async fn handle(
                 if let Some(response) = handshake_error(&parts) {
                     return Ok(response);
                 }
-                if !g.live_origins.allows(&parts.headers) {
+                if !g.openai.live_origins.allows(&parts.headers) {
                     if let Some(observer) = &attempt {
                         observer
                             .failed(

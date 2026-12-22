@@ -78,7 +78,11 @@
   position: relative;
   display: flex;
   align-items: center;
-  min-height: 1.25rem;
+  min-height: 1.75rem;
+  padding-inline: 1rem;
+  color: var(--color-text-tertiary);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
   overflow: hidden;
   white-space: nowrap;
 }

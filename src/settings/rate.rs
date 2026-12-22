@@ -317,7 +317,7 @@ fn scope(path: &str) -> Option<Scope> {
             Some(Scope::Member)
         }
         "announcements" if rest == "public" => None,
-        "user" | "usage-guide" | "keys" | "groups" | "channels" | "announcements" | "tickets"
+        "user" | "keys" | "groups" | "channels" | "announcements" | "tickets"
         | "redeem" | "subscriptions" => Some(Scope::Member),
         _ => None,
     }

@@ -99,9 +99,9 @@ fn failed(message: &str) -> Response {
 #[derive(Clone)]
 pub(super) enum ProbeActor {
     Admin(super::FullAdmin),
+    PoolInspection,
     ScopedRefresh(crate::auth::scoped::KeyCredential),
     ModelSync(crate::auth::scoped::AdminCredential),
-    Scheduled(super::scheduled_tests::Claim),
 }
 impl ProbeActor {
     pub(super) async fn authorize(
@@ -122,7 +122,7 @@ impl ProbeActor {
                 Ok(())
             }
             Self::ModelSync(actor) => models::authorize_sync(db, actor).await,
-            Self::Scheduled(claim) => claim.authorize(db, account_id).await,
+            Self::PoolInspection => super::pool_monitor::check_target(db, account_id).await,
         }
     }
     async fn success(
@@ -132,60 +132,12 @@ impl ProbeActor {
         id: &str,
     ) -> Result<()> {
         match self {
-            Self::ModelSync(_) | Self::ScopedRefresh(_) => Ok(()),
+            Self::ModelSync(_) | Self::ScopedRefresh(_) | Self::PoolInspection => Ok(()),
             Self::Admin(_) => {
                 super::recovery::change_on(db, store, id, super::recovery::Action::Recover).await
             }
-            Self::Scheduled(claim) => {
-                if let Some(snapshot) = &claim.recovery {
-                    let current = repo::load(db, id)
-                        .await?
-                        .ok_or(super::Error::AccountNotFound)?;
-                    snapshot.0.set(current).map_err(|_| super::Error::Storage)?;
-                }
-                Ok(())
-            }
         }
     }
-}
-
-#[derive(Default, Clone)]
-pub(super) struct RecoverySnapshot(std::sync::Arc<std::sync::OnceLock<repo::Account>>);
-impl RecoverySnapshot {
-    pub(super) async fn apply(
-        &self,
-        db: &mut sqlx::SqliteConnection,
-        store: &Store,
-        id: &str,
-    ) -> Result<()> {
-        if let Some(expected) = self.0.get()
-            && repo::load(db, id).await?.as_ref() == Some(expected)
-        {
-            super::recovery::change_on(db, store, id, super::recovery::Action::Recover).await?;
-        }
-        Ok(())
-    }
-}
-// Kept only on the internal response so the runner can check text joined across SSE frames.
-#[derive(Clone)]
-pub(super) struct HistoryFilter(pub(super) std::sync::Arc<dyn Fn(&str) -> bool + Send + Sync>);
-
-pub(super) async fn scheduled(
-    store: Store,
-    claim: super::scheduled_tests::Claim,
-    id: String,
-    model_id: String,
-) -> Result<Response> {
-    run(
-        store,
-        ProbeActor::Scheduled(claim),
-        id,
-        Input {
-            model_id,
-            ..Input::default()
-        },
-    )
-    .await
 }
 
 pub(super) async fn handle(
@@ -216,28 +168,6 @@ async fn run(store: Store, who: ProbeActor, id: String, request: Input) -> Resul
         return Ok(failed("This account test mode is not yet supported"));
     }
     let fields = crypto::open(&store.1, &id, &account.envelope)?;
-    if let Err(message) = super::protection::validate_integrity(fields.extra.as_ref()) {
-        return Ok(failed(message));
-    }
-    // A protected manual text probe has the same eligibility as native HTTP.
-    // Keep background jobs, fingerprint jobs and inherited credentials separate.
-    let protected = fields
-        .extra
-        .as_ref()
-        .is_some_and(|extra| requires_protection(&account.platform, &account.kind, extra));
-    const UNSUPPORTED: &str =
-        "This account protection mode is not yet supported for connection tests";
-    if protected
-        && !(matches!(&who, ProbeActor::Admin(_))
-            && openai_oauth
-            && account.parent_id.is_none()
-            && fields
-                .extra
-                .as_ref()
-                .is_some_and(|extra| openai::supports_text_probe(extra, &request)))
-    {
-        return Ok(failed(UNSUPPORTED));
-    }
     let proxy = match &account.proxy_id {
         Some(id) => Some(proxies::ForwardProxy::load(&mut tx, &store.1, id).await?),
         None => None,
@@ -274,9 +204,6 @@ async fn run(store: Store, who: ProbeActor, id: String, request: Input) -> Resul
         Ok(probe) => probe,
         Err(message) => return Ok(failed(message)),
     };
-    if protected && mode != Mode::Responses {
-        return Ok(failed(UNSUPPORTED));
-    }
     let image_notice = match mode {
         Mode::OAuthImage(transport) => Some(transport.notice(&payload)),
         _ => None,
@@ -284,23 +211,6 @@ async fn run(store: Store, who: ProbeActor, id: String, request: Input) -> Resul
     let start = json!({"type":"test_start","model":model});
     let (output, receiver) = tokio::sync::mpsc::channel(4);
     let proxy = proxy.map(std::sync::Arc::new);
-    let filter = if matches!(&who, ProbeActor::Scheduled(_)) {
-        let credentials = fields.credentials.clone();
-        let url = url.clone();
-        let headers = headers.clone();
-        let proxy = proxy.clone();
-        Some(HistoryFilter(std::sync::Arc::new(move |text| {
-            super::probe_account::echoes_secret(
-                &credentials,
-                Some(&url),
-                proxy.as_deref(),
-                &headers,
-                text,
-            ) || bedrock::echoes_credentials(&credentials, text)
-        })))
-    } else {
-        None
-    };
     let work = async move {
         let admission = repo::ready_to_send(&store, &who, &id, &account).await;
         let failure = match admission {
@@ -335,11 +245,7 @@ async fn run(store: Store, who: ProbeActor, id: String, request: Input) -> Resul
                     .into_wire(&model)?;
                 upstream.headers(headers.clone()).body(wire.bytes)
             } else {
-                let body = payload.to_string();
-                if protected {
-                    openai::check_text_wire(&fields, &request, body.as_bytes())?;
-                }
-                upstream.headers(headers.clone()).body(body)
+                upstream.headers(headers.clone()).body(payload.to_string())
             };
             let response = client
                 .send(&store, upstream)
@@ -445,11 +351,7 @@ async fn run(store: Store, who: ProbeActor, id: String, request: Input) -> Resul
     // Drive both the producer and bounded receiver through the response body.
     // Dropping the body drops the HTTP request and any pending database work.
     let producer = stream::once(work).filter_map(|()| std::future::ready(None));
-    let mut response = events(stream::iter(initial).chain(stream::select(producer, messages)));
-    if let Some(filter) = filter {
-        response.extensions_mut().insert(filter);
-    }
-    Ok(response)
+    Ok(events(stream::iter(initial).chain(stream::select(producer, messages))))
 }
 
 async fn transport(
@@ -473,49 +375,4 @@ async fn transport(
         .openai_http2
         .client(builder, openai, proxy.and_then(|p| p.http_proxy_key))
         .map_err(|_| "Invalid client configuration")
-}
-
-pub(super) fn requires_protection(
-    platform: &str,
-    kind: &str,
-    extra: &serde_json::Map<String, serde_json::Value>,
-) -> bool {
-    let marker = extra.get("anti_degrade");
-    !super::protection::native_concurrency(extra)
-        && marker.is_some_and(|m| {
-            m["enabled"] == true
-                || m["enabled"] == "true"
-                || m.get("policy_version").is_some() && m["enabled"] != false
-        })
-        || super::protection::validate_integrity(Some(extra)).is_err()
-        // Only Codex subscription probes rewrite identity metadata before sending the body.
-        || platform == "openai" && matches!(kind, "oauth" | "setup-token")
-            && super::protection::Check::effective(platform, kind, extra).is_some()
-}
-
-#[cfg(test)]
-mod probe_protection_tests {
-    use super::*;
-
-    #[test]
-    fn integrity_settings_distinguish_key_probes_from_subscription_requests() {
-        for mode in ["observe", "enforce"] {
-            let extra = json!({"request_integrity_mode": mode});
-            let extra = extra.as_object().unwrap();
-            assert!(!requires_protection("openai", "apikey", extra));
-            for kind in ["oauth", "setup-token"] {
-                assert!(requires_protection("openai", kind, extra));
-            }
-        }
-        for extra in [
-            json!({"request_integrity_mode": 1}),
-            json!({"request_integrity_mode": "enforce", "anti_degrade": {"enabled": true}}),
-        ] {
-            assert!(requires_protection(
-                "openai",
-                "apikey",
-                extra.as_object().unwrap()
-            ));
-        }
-    }
 }

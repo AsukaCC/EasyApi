@@ -26,7 +26,6 @@ impl Receipt {
             }
             Creation::Proxy => ("admin.proxies.create", "proxy-create"),
             Creation::Account { .. } => ("admin.accounts.create", "account-create"),
-            Creation::AccountDuplicate { .. } => ("admin.accounts.duplicate", "account-duplicate"),
             Creation::ScopedCodexImport => (
                 "scoped.accounts.import_codex_session",
                 "scoped-codex-import",
@@ -49,7 +48,6 @@ impl Receipt {
                 crypto::tag(&store.1, key_label.as_bytes(), &[namespace, key])
             }
             Creation::ScopedCodexImport
-            | Creation::AccountDuplicate { scoped: true }
             | Creation::RedeemGeneration { scoped: true }
             | Creation::UsageCleanup { scoped: true }
             | Creation::RedeemTarget { scoped: true } => {

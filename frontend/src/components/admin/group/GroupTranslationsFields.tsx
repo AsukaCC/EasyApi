@@ -1,3 +1,4 @@
+import { LiquidInput, LiquidTextarea } from '@/components/liquid'
 import { computed, ref } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import Select from '@/components/common/Select'
@@ -45,7 +46,7 @@ export default ui.view('GroupTranslationsFields', ['modelValue'], ['onUpdateMode
         <>
           {<label className="input-label">{ui.text($.t('admin.groups.form.name'))}</label>}
           {
-            <input
+            <LiquidInput
               {...ui.dom({
                 className: 'input',
                 value: ctx.props.modelValue[$.language]?.name || '',
@@ -58,7 +59,7 @@ export default ui.view('GroupTranslationsFields', ['modelValue'], ['onUpdateMode
           }
           {<label className="input-label">{ui.text($.t('admin.groups.form.description'))}</label>}
           {
-            <textarea
+            <LiquidTextarea
               {...ui.dom({
                 className: 'input',
                 rows: '3',

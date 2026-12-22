@@ -104,13 +104,6 @@ impl Request<'_> {
                 c.admin_config.as_deref()
             });
         let config = candidate.as_ref().map(|c| &c.config).or(source_config);
-        if config.is_some_and(|cfg| {
-            ["require_oauth_only", "require_privacy_set"]
-                .iter()
-                .any(|key| cfg.get(key).is_some_and(|v| !v.is_boolean()))
-        }) {
-            return Ok(ControlFlow::Break(capacity()));
-        }
         if candidate.is_some()
             && !usage::Record::supports_messages_policy(admin.ok_or_else(Error::storage)?, paid)?
         {
@@ -122,12 +115,10 @@ impl Request<'_> {
             }
             _ => None,
         };
-        if scheduling_override.as_ref().is_some_and(|group| {
-            !matches!(group.platform.as_str(), "anthropic")
-                || ["require_oauth_only", "require_privacy_set"]
-                    .iter()
-                    .any(|key| group.config.get(key).is_some_and(|v| !v.is_boolean()))
-        }) {
+        if scheduling_override
+            .as_ref()
+            .is_some_and(|group| group.platform != "anthropic")
+        {
             return Ok(ControlFlow::Break(capacity()));
         }
         let request_model = effective;
@@ -152,26 +143,6 @@ impl Request<'_> {
                 auth.now.timestamp_micros(),
             )
             .await?
-        };
-        let profit_group = match &scheduling_override {
-            Some(target) if target.platform == "anthropic" => {
-                Some((target.id.as_str(), "anthropic", target.admin.as_str()))
-            }
-            None if matches!(platform, "anthropic" | "openai" | "grok") => {
-                group.zip(admin).map(|(id, cfg)| (id, platform, cfg))
-            }
-            _ => None,
-        };
-        let profit_gate = match (profit_group, &ranked_price) {
-            (Some((id, platform, admin)), Some(price)) => {
-                price.ranked_gate(&g.store, id, platform, admin)?
-            }
-            (Some((id, platform, admin)), None) if paid => {
-                pricing
-                    .account_gate(&g.store, &mut auth.tx, &auth.row, id, platform, admin)
-                    .await?
-            }
-            _ => None,
         };
         let policy = crate::model_channels::routing(&mut auth.tx, group).await?;
         let channel_error = async |auth: &mut usage::Authorized| {
@@ -240,19 +211,16 @@ impl Request<'_> {
                 model: selection_model,
                 request_model: channel_model.unwrap_or(request_model),
                 excluded: &excluded,
-                profit_gate: profit_gate.as_ref(),
+                profit_gate: None,
                 receipt: retry.as_ref().map(|r| r.claim.id.as_str()),
                 exact_owner: false,
                 allow_refresh,
-                oauth_only: config.is_some_and(|cfg| cfg["require_oauth_only"] == true)
-                    || scheduling_override
-                        .as_ref()
-                        .is_some_and(|group| group.config["require_oauth_only"] == true),
+                oauth_only: false,
                 paid,
                 reset_after_us: (paid && g.store.8.prefer_soonest_reset)
                     .then(|| auth.now.timestamp_micros()),
             },
-            g.dispatch.origin.as_deref(),
+            g.openai.dispatch.origin.as_deref(),
             &g.store.8.url_allowlist,
         )
         .await;
@@ -301,7 +269,7 @@ impl Request<'_> {
             .await?;
         }
         Ok(ControlFlow::Continue(Selection::Ready(Box::new(Plan {
-            profit_gate,
+            profit_gate: None,
             account_slot: None,
             route,
             forwarded: forwarded.map(str::to_owned),

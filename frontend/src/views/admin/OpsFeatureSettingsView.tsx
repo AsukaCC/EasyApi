@@ -1,8 +1,9 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidInput, buttonVariants } from '@/components/liquid'
 import LoadingState from '@/components/common/LoadingState'
 import { computed, onMounted, reactive, ref } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import AppLayout from '@/components/layout/AppLayout'
+import AdminPageLayout from '@/components/layout/AdminPageLayout'
 import Icon from '@/components/icons/Icon'
 import Select from '@/components/common/Select'
 import Toggle from '@/components/common/Toggle'
@@ -75,84 +76,93 @@ export default ui.view('OpsFeatureSettingsView', [], [], [], (_ctx) => {
 
   const $ = ui.bindings({ t, loading, section, showAdvanced, form, queryModeOptions, saving, save })
   return () => (
-    <AppLayout
-      {...ui.props({
-        'data-s-c6f527828': '',
-        slots: {
-          'header-actions': () => (
+    <AppLayout>
+      <AdminPageLayout className="ops-feature-settings" table={false} slots={{
+        filters: () => !$.loading && (
+          <nav
+            {...ui.dom({
+              'data-s-c6f527828': '',
+              className: 'ops-feature-settings__nav',
+              'aria-label': $.t('admin.ops.settings.title'),
+            })}
+          >
+            {
+              <LiquidButton
+                {...ui.props({
+                  'data-s-c6f527828': '',
+                  variant: 'ghost',
+                  type: 'button',
+                  'aria-pressed': $.section === 'collection',
+                  onClick: () => {
+                    $.section = 'collection'
+                  },
+                })}
+              >
+                {<Icon {...ui.props({ 'data-s-c6f527828': '', name: 'chart', size: 'sm' })} />}
+                {ui.text($.t('admin.ops.collectionSettings'))}
+              </LiquidButton>
+            }
+            {
+              <LiquidButton
+                {...ui.props({
+                  'data-s-c6f527828': '',
+                  variant: 'ghost',
+                  type: 'button',
+                  'aria-pressed': $.section === 'runtime',
+                  onClick: () => {
+                    $.section = 'runtime'
+                  },
+                })}
+              >
+                {<Icon {...ui.props({ 'data-s-c6f527828': '', name: 'bell', size: 'sm' })} />}
+                {ui.text($.t('admin.ops.runtime.title'))}
+              </LiquidButton>
+            }
+            {
+              <LiquidButton
+                {...ui.props({
+                  'data-s-c6f527828': '',
+                  variant: 'ghost',
+                  type: 'button',
+                  onClick: () => {
+                    $.showAdvanced = true
+                  },
+                })}
+              >
+                {<Icon {...ui.props({ 'data-s-c6f527828': '', name: 'cog', size: 'sm' })} />}
+                {ui.text($.t('admin.ops.policySettings'))}
+              </LiquidButton>
+            }
+          </nav>
+        ),
+        actions: () => !$.loading && (
+          <>
             <RouterLink
-              {...ui.props({ 'data-s-c6f527828': '', className: 'btn btn-secondary', to: '/admin/ops' })}
+              {...ui.props({ 'data-s-c6f527828': '', className: buttonVariants({ variant: 'outline' }), to: '/admin/ops' })}
             >
               {<Icon {...ui.props({ 'data-s-c6f527828': '', name: 'chart', size: 'sm' })} />}{' '}
               {ui.text($.t('admin.settings.featureManagement.opsSettings.openDashboard'))}
             </RouterLink>
-          ),
-        },
-      })}
-    >
-      {
-        <main data-s-c6f527828="" className="ops-feature-settings page-stack">
+            {$.section === 'collection' && (
+              <LiquidButton
+                {...ui.props({
+                  'data-s-c6f527828': '',
+                  type: 'button',
+                  className: '',
+                  disabled: $.saving,
+                  onClick: $.save,
+                })}
+              >
+                {ui.text($.saving ? $.t('common.saving') : $.t('common.save'))}
+              </LiquidButton>
+            )}
+          </>
+        ),
+      }}>
           {$.loading ? (
-            <LoadingState {...ui.props({ 'data-s-c6f527828': '', variant: 'page' })} />
+            <LoadingState variant="page" />
           ) : (
             <>
-              {
-                <nav
-                  {...ui.dom({
-                    'data-s-c6f527828': '',
-                    className: 'ops-feature-settings__nav',
-                    'aria-label': $.t('admin.ops.settings.title'),
-                  })}
-                >
-                  {
-                    <LiquidButton
-                      {...ui.props({
-                        'data-s-c6f527828': '',
-                        variant: 'ghost',
-                        type: 'button',
-                        'aria-pressed': $.section === 'collection',
-                        onClick: () => {
-                          $.section = 'collection'
-                        },
-                      })}
-                    >
-                      {<Icon {...ui.props({ 'data-s-c6f527828': '', name: 'chart', size: 'sm' })} />}
-                      {ui.text($.t('admin.ops.collectionSettings'))}
-                    </LiquidButton>
-                  }
-                  {
-                    <LiquidButton
-                      {...ui.props({
-                        'data-s-c6f527828': '',
-                        variant: 'ghost',
-                        type: 'button',
-                        'aria-pressed': $.section === 'runtime',
-                        onClick: () => {
-                          $.section = 'runtime'
-                        },
-                      })}
-                    >
-                      {<Icon {...ui.props({ 'data-s-c6f527828': '', name: 'bell', size: 'sm' })} />}
-                      {ui.text($.t('admin.ops.runtime.title'))}
-                    </LiquidButton>
-                  }
-                  {
-                    <LiquidButton
-                      {...ui.props({
-                        'data-s-c6f527828': '',
-                        variant: 'ghost',
-                        type: 'button',
-                        onClick: () => {
-                          $.showAdvanced = true
-                        },
-                      })}
-                    >
-                      {<Icon {...ui.props({ 'data-s-c6f527828': '', name: 'cog', size: 'sm' })} />}
-                      {ui.text($.t('admin.ops.policySettings'))}
-                    </LiquidButton>
-                  }
-                </nav>
-              }
               {
                 <section
                   {...ui.dom({
@@ -221,7 +231,7 @@ export default ui.view('OpsFeatureSettingsView', [], [], [], (_ctx) => {
                             </span>
                           }
                           {
-                            <input
+                            <LiquidInput
                               {...ui.dom(
                                 {
                                   'data-s-c6f527828': '',
@@ -248,23 +258,6 @@ export default ui.view('OpsFeatureSettingsView', [], [], [], (_ctx) => {
                       }
                     </div>
                   }
-                  {
-                    <div data-s-c6f527828="" className="ops-feature-settings__actions">
-                      {
-                        <LiquidButton
-                          {...ui.props({
-                            'data-s-c6f527828': '',
-                            type: 'button',
-                            className: 'btn btn-primary',
-                            disabled: $.saving,
-                            onClick: $.save,
-                          })}
-                        >
-                          {ui.text($.saving ? $.t('common.saving') : $.t('common.save'))}
-                        </LiquidButton>
-                      }
-                    </div>
-                  }
                 </section>
               }
               {$.section === 'runtime' ? (
@@ -286,8 +279,7 @@ export default ui.view('OpsFeatureSettingsView', [], [], [], (_ctx) => {
               })}
             />
           }
-        </main>
-      }
+      </AdminPageLayout>
     </AppLayout>
   )
 })

@@ -1,36 +1,37 @@
-/* 全站交互兜底层：组件专用样式仍负责尺寸和语义色，本层只统一材质反馈。 */
-:where(button, [role='button'], a[href], summary, label[for]) {
+/* 全站交互兜底层：仅作用于旧原生元素，绝不覆盖带 data-slot 的 @asukacc/liquid-sc 组件。 */
+:where(button, [role='button'], a[href], summary, label[for]):not([data-slot]):not([role='switch']):not([role='checkbox']):not([role='radio']) {
   transition-property: color, border-color, background-color, box-shadow, backdrop-filter, -webkit-backdrop-filter;
   transition-duration: 180ms;
   transition-timing-function: ease;
 }
 
-html body :where(button, [role='button'], a[href], summary, label[for]):not(:disabled):hover,
-html body :where(button, [role='button'], a[href], summary, label[for]):not(:disabled):focus-visible {
+html body :where(button, [role='button'], a[href], summary, label[for]):not([data-slot]):not([role='switch']):not([role='checkbox']):not([role='radio']):not(:disabled):hover,
+html body :where(button, [role='button'], a[href], summary, label[for]):not([data-slot]):not([role='switch']):not([role='checkbox']):not([role='radio']):not(:disabled):focus-visible {
   -webkit-backdrop-filter: blur(var(--glass-blur-xs-hover)) saturate(var(--glass-saturate));
   backdrop-filter: blur(var(--glass-blur-xs-hover)) saturate(var(--glass-saturate));
 }
 
 /* 无容器的文字链接与图标命令也获得紧贴内容的通透承载面。 */
-html body a[href]:not(.btn):hover,
-html body a[href]:not(.btn):focus-visible,
-html body button:not(.btn):not(.select-trigger):not(.locale-trigger):not(.locale-option):not([role='switch']):hover,
-html body button:not(.btn):not(.select-trigger):not(.locale-trigger):not(.locale-option):not([role='switch']):focus-visible {
+html body a[href]:not(.btn):not([data-slot]):hover,
+html body a[href]:not(.btn):not([data-slot]):focus-visible,
+html body button:not(.btn):not([data-slot]):not(.select-trigger):not(.locale-trigger):not(.locale-option):not([role='switch']):not([role='checkbox']):not([role='radio']):hover,
+html body button:not(.btn):not([data-slot]):not(.select-trigger):not(.locale-trigger):not(.locale-option):not([role='switch']):not([role='checkbox']):not([role='radio']):focus-visible {
   border-color: var(--glass-border);
   background-color: var(--glass-bg-interactive);
   box-shadow: 0 1px 0 var(--glass-highlight) inset;
 }
 
-html body :where(button, [role='button'], a[href], summary, label[for]):focus-visible {
-  outline: none;
+html body :where(button, [role='button'], a[href], summary, label[for]):not([data-slot]):focus-visible {
+  outline: 2px solid var(--color-text-link);
+  outline-offset: 2px;
   box-shadow:
     0 0 0 3px color-mix(in srgb, var(--theme-accent) 22%, transparent),
     0 1px 0 var(--glass-highlight-hover) inset;
 }
 
-input:not([type='checkbox']):not([type='radio']):not([type='file']):not([type='color']),
-textarea,
-select {
+input:not([data-slot]):not([type='checkbox']):not([type='radio']):not([type='file']):not([type='color']),
+textarea:not([data-slot]),
+select:not([data-slot]) {
   border: 1px solid var(--input, var(--color-border));
   background-color: var(--color-surface-elevated);
   -webkit-backdrop-filter: blur(var(--glass-layer-inset-blur)) saturate(var(--glass-saturate));
@@ -39,17 +40,17 @@ select {
   font-size: var(--type-control-size);
 }
 
-input:not([type='checkbox']):not([type='radio']):not([type='file']):not([type='color']):hover,
-textarea:hover,
-select:hover {
+input:not([data-slot]):not([type='checkbox']):not([type='radio']):not([type='file']):not([type='color']):hover,
+textarea:not([data-slot]):hover,
+select:not([data-slot]):hover {
   border-color: var(--color-border-strong);
   background-color: var(--color-surface-elevated);
   -webkit-backdrop-filter: blur(var(--glass-layer-inset-blur-hover)) saturate(var(--glass-saturate-hover));
   backdrop-filter: blur(var(--glass-layer-inset-blur-hover)) saturate(var(--glass-saturate-hover));
 }
 
-input[type='checkbox'],
-input[type='radio'] {
+input[type='checkbox']:not([data-slot]),
+input[type='radio']:not([data-slot]) {
   border: 1px solid var(--glass-border-hover);
   background-color: var(--glass-bg-interactive);
   accent-color: var(--color-primary);
@@ -99,20 +100,17 @@ html body .components-keys-endpoint-popover__panel-4 {
   box-shadow: var(--glass-shadow-hover), 0 1px 0 var(--glass-highlight) inset;
 }
 
-/* 公告详情、登录条款与支付流程属于真正模态层，背景遮罩和本体分别承载。 */
+/* 公告详情与支付流程属于真正模态层，背景遮罩和本体分别承载。 */
 html body .modal-overlay,
-html body .components-common-announcement-bell__panel-26,
-html body .components-auth-login-agreement-prompt__panel-6 {
+html body .components-common-announcement-bell__panel-26 {
   z-index: calc(var(--z-modal-base) + var(--modal-layer-offset, 0));
   background-color: var(--glass-layer-scrim-bg);
   -webkit-backdrop-filter: blur(var(--glass-layer-scrim-blur)) saturate(var(--glass-saturate));
   backdrop-filter: blur(var(--glass-layer-scrim-blur)) saturate(var(--glass-saturate));
 }
 
-html body .components-auth-login-agreement-prompt__panel-7.modal-content,
 html body .components-common-announcement-bell__panel-27.modal-content,
 html body .views-user-stripe-popup-view__panel-2.modal-content,
-html body .components-auth-login-agreement-prompt__panel-7,
 html body .components-common-announcement-bell__panel-27,
 html body .views-user-stripe-popup-view__panel-2 {
   border-color: var(--glass-border-hover);
@@ -125,5 +123,27 @@ html body .views-user-stripe-popup-view__panel-2 {
 @media (prefers-reduced-motion: reduce) {
   :where(button, [role='button'], a[href], summary, label[for], input, textarea, select) {
     transition-duration: 1ms;
+  }
+}
+
+@media (pointer: coarse) {
+  :is(.table-toolbar, .page-actions, .settings-directory__topics, .auth-layout, .toolbar-surface)
+    :is(button, .btn, input:not([type='checkbox'], [type='radio'])):not([data-slot], [role='switch'], [role='checkbox'], [role='radio']) {
+    min-height: 2.75rem;
+  }
+
+  .table-toolbar button:not([data-slot], [role='switch'], [role='checkbox'], [role='radio']):has(svg:only-child) {
+    min-width: 2.75rem;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  html body :is(.app-top-nav-shell, .floating-nav-shell, .sidebar, .dropdown, .modal-content, .dialog-container) {
+    background: var(--card);
+    backdrop-filter: none;
+  }
+
+  html body :is(.app-top-nav-shell, .floating-nav-shell, .sidebar)::before {
+    display: none;
   }
 }

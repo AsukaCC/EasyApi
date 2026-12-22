@@ -38,8 +38,6 @@ async function site(containers, image, args) {
   const login = () => request(base, '/api/v1/auth/login', 'POST', null, admin)
   const auth = await login()
   const call = (route, method, body) => request(base, '/api/v1/' + route, method, auth.access_token, body)
-  const status = await call('admin/compliance', 'GET')
-  await call('admin/compliance/accept', 'POST', { phrase: status.ack_phrase_en })
   return { id, base, admin, auth, login, call }
 }
 

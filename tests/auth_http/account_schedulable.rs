@@ -42,14 +42,9 @@ async fn fixed_json_contract_and_admin_boundary() {
     let jwt = Some(token);
     let absent = uuid::Uuid::now_v7().to_string();
     let path = format!("admin/accounts/{absent}/schedulable");
-    for (who, code) in [
-        (None, 401),
-        (member["access_token"].as_str(), 403),
-        (jwt, 423),
-    ] {
+    for (who, code) in [(None, 401), (member["access_token"].as_str(), 403)] {
         assert_eq!(api(&app, "POST", &path, None, who).await.0, code);
     }
-    admin_compliance::acknowledge_fixture(&app, jwt).await;
     assert_eq!(
         raw(&app, "invalid", token, Body::empty()).await.1["message"],
         "Invalid account ID"
@@ -112,7 +107,7 @@ async fn fixed_json_contract_and_admin_boundary() {
     }
     let db_clone = db.clone();
     let revoke = Body::from_stream(futures_util::stream::once(async move {
-        sqlx::query("DELETE FROM admin_compliance_receipts")
+        sqlx::query("UPDATE users SET role='user' WHERE id='a'")
             .execute(&db_clone)
             .await
             .unwrap();
@@ -120,7 +115,7 @@ async fn fixed_json_contract_and_admin_boundary() {
             br#"{"schedulable":true}"#,
         ))
     }));
-    assert_eq!(raw(&app, id, token, revoke).await.0, 423);
+    assert_eq!(raw(&app, id, token, revoke).await.0, 401);
     assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM account_scheduler_events WHERE account_id=? AND event_type='account_changed' AND payload='null'").bind(id).fetch_one(&db).await.unwrap(),1);
     // Reading a pending upstream event releases its key for subsequent changes.
     sqlx::query("UPDATE account_scheduler_events SET dedup_key=NULL WHERE account_id=?")
@@ -128,7 +123,12 @@ async fn fixed_json_contract_and_admin_boundary() {
         .execute(&db)
         .await
         .unwrap();
-    admin_compliance::acknowledge_fixture(&app, jwt).await;
+    sqlx::query("UPDATE users SET role='admin' WHERE id='a'")
+        .execute(&db)
+        .await
+        .unwrap();
+    let restored = login(&app, "a").await;
+    let token = restored["access_token"].as_str().unwrap();
     assert_eq!(raw(&app, id, token, Body::from("{}")).await.0, 200);
     assert_eq!(
         sqlx::query_scalar::<_, i64>(

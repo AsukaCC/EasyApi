@@ -1,4 +1,4 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidInput } from '@/components/liquid'
 import { computed, ref, watch } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import BaseDialog from '@/components/common/BaseDialog'
@@ -283,7 +283,7 @@ export default ui.view(
                               </div>
                             }
                             {
-                              <input
+                              <LiquidInput
                                 {...ui.dom(
                                   {
                                     type: 'text',

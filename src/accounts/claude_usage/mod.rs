@@ -45,23 +45,6 @@ impl Source {
         {
             return Err(CHANGED);
         }
-        if fields.extra.as_ref().is_some_and(|extra| {
-            let marker = extra.get("anti_degrade").unwrap_or(&Value::Null);
-            extra.get("enable_tls_fingerprint") == Some(&Value::Bool(true))
-                || (marker["enabled"] == true
-                    && matches!(marker["mode"].as_str(), Some("legacy" | "mode1")))
-                || (extra.get("anti_degradation") == Some(&Value::Bool(true))
-                    && extra
-                        .get("tls_fingerprint_builtin")
-                        .and_then(Value::as_str)
-                        .is_some_and(|s| !s.is_empty()))
-        }) {
-            return Err(Error::ProxyFailure(
-                StatusCode::NOT_IMPLEMENTED,
-                "ACCOUNT_USAGE_TRANSPORT_UNAVAILABLE",
-                "Configured account usage transport is unavailable",
-            ));
-        }
         let token = Zeroizing::new(
             fields
                 .credentials

@@ -6,6 +6,7 @@ import { adminPaymentAPI } from '@/api/admin/payment'
 import { extractI18nErrorMessage } from '@/utils/apiError'
 import type { CurrencyAmounts, DashboardStats, TopUserPaymentStats } from '@/types/payment'
 import AppLayout from '@/components/layout/AppLayout'
+import AdminPageLayout from '@/components/layout/AdminPageLayout'
 import LoadingState from '@/components/common/LoadingState'
 import Icon from '@/components/icons/Icon'
 import OrderStatsCards from '@/components/admin/payment/OrderStatsCards'
@@ -88,63 +89,51 @@ export default ui.view('AdminPaymentDashboardView', [], [], [], (_ctx) => {
     rankClass,
   })
   return () => (
-    <AppLayout
-      {...ui.props({
-        slots: {
-          'header-actions': () => (
-            <>
-              {
-                <div className="views-admin-orders-admin-payment-dashboard-view__panel-4">
-                  {ui.list($.DAYS_OPTIONS, (d) => (
-                    <LiquidButton
-                      key={d}
-                      {...ui.props({
-                        variant: 'ghost',
-                        type: 'button',
-                        className: [
-                          'views-admin-orders-admin-payment-dashboard-view__action',
-                          $.days === d
-                            ? 'views-admin-orders-admin-payment-dashboard-view__action-2'
-                            : 'views-admin-orders-admin-payment-dashboard-view__action-3',
-                        ],
-                        onClick: () => {
-                          $.days = d
-                        },
-                      })}
-                    >
-                      {ui.text(d)}
-                      {ui.text($.t('payment.admin.daySuffix'))}
-                    </LiquidButton>
-                  ))}
-                </div>
-              }
-              {
+    <AppLayout>
+      <AdminPageLayout
+        table={false}
+        slots={{
+          filters: () => (
+            <div className="views-admin-orders-admin-payment-dashboard-view__panel-4">
+              {ui.list($.DAYS_OPTIONS, (d) => (
                 <LiquidButton
+                  key={d}
                   {...ui.props({
-                    variant: 'outline',
-                    onClick: $.loadDashboard,
-                    disabled: $.loading,
-                    className: 'btn btn-secondary',
-                    title: $.t('common.refresh'),
+                    variant: 'ghost',
+                    type: 'button',
+                    className: [
+                      'views-admin-orders-admin-payment-dashboard-view__action',
+                      $.days === d
+                        ? 'views-admin-orders-admin-payment-dashboard-view__action-2'
+                        : 'views-admin-orders-admin-payment-dashboard-view__action-3',
+                    ],
+                    onClick: () => {
+                      $.days = d
+                    },
                   })}
                 >
-                  {
-                    <Icon
-                      {...ui.props({
-                        name: 'refresh',
-                        size: 'md',
-                        className: $.loading ? 'views-admin-orders-admin-payment-dashboard-view__icon' : '',
-                      })}
-                    />
-                  }
+                  {ui.text(d)}
+                  {ui.text($.t('payment.admin.daySuffix'))}
                 </LiquidButton>
-              }
-            </>
+              ))}
+            </div>
           ),
-        },
-      })}
-    >
-      {
+          actions: () => (
+            <LiquidButton
+              variant="outline"
+              onClick={$.loadDashboard}
+              disabled={$.loading}
+              title={$.t('common.refresh')}
+            >
+              <Icon
+                name="refresh"
+                size="md"
+                className={$.loading ? 'views-admin-orders-admin-payment-dashboard-view__icon' : ''}
+              />
+            </LiquidButton>
+          ),
+        }}
+      >
         <div className="views-admin-orders-admin-payment-dashboard-view__panel page-stack">
           {$.loading ? (
             <LoadingState {...ui.props({ variant: 'page' })} />
@@ -283,7 +272,7 @@ export default ui.view('AdminPaymentDashboardView', [], [], [], (_ctx) => {
             </>
           ) : null}
         </div>
-      }
+      </AdminPageLayout>
     </AppLayout>
   )
 })

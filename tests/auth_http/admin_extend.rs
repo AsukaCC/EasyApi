@@ -83,11 +83,7 @@ async fn extend_uses_original_or_current_expiry_and_refreshes_pending_blocker() 
     let a = login_only(&app, "a").await;
     let t = a["access_token"].as_str().unwrap();
     let b = login(&app, "b").await;
-    for (token, code) in [
-        (None, 401),
-        (b["access_token"].as_str(), 403),
-        (Some(t), 423),
-    ] {
+    for (token, code) in [(None, 401), (b["access_token"].as_str(), 403)] {
         assert_eq!(
             api(
                 &app,
@@ -101,7 +97,6 @@ async fn extend_uses_original_or_current_expiry_and_refreshes_pending_blocker() 
             code
         );
     }
-    admin_compliance::acknowledge_fixture(&app, Some(t)).await;
     sqlx::query("INSERT INTO pending_subscriptions(id,user_id,group_id,platform,validity_days,source_type,status,expected_activation_us,created_at_us,updated_at_us) VALUES('pending','b','q','openai',7,'fixture','PENDING',12,1,1)").execute(&db).await.unwrap();
     let first = post(&app, t, Some("extend-one"), json!(2)).await;
     assert_eq!(first.0, 200);

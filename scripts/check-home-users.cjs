@@ -2,11 +2,10 @@
 const assert = require('node:assert/strict');
 module.exports = async function checkHomeUsers(page, base, ordinaryId) {
   const wait = path => page.waitForResponse(r => new URL(r.url()).pathname === '/api/v1/admin/dashboard/' + path);
-  const [trend, ranking, snapshot, quotas, realtime] = await Promise.all([
-    wait('users-trend'), wait('users-ranking'), wait('snapshot-v2'), wait('account-quotas'),wait('realtime'),page.goto(base + '/admin/dashboard')
+  const [trend, ranking, snapshot, quotas] = await Promise.all([
+    wait('users-trend'), wait('users-ranking'), wait('snapshot-v2'), wait('account-quotas'),page.goto(base + '/admin/dashboard')
   ]);
-  assert.equal(realtime.status(),200);const pool=(await realtime.json()).data;
-  assert.equal(pool.ws_pool_connections,0);assert.equal(pool.ws_pool_max_connections,512);
+  assert.equal(await page.locator('.ws-pool-stat').count(), 0);
   assert.equal(trend.status(),200); assert.equal(ranking.status(),200);
   assert.equal(new URL(trend.url()).searchParams.get('metric'),'tokens');
   for(const res of [trend, ranking]) assert.equal(new URL(res.url()).searchParams.get('limit'),'12');

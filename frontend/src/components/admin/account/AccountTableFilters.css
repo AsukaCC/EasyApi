@@ -11,7 +11,7 @@
 }
 .account-filters__grid[data-s-1ad5edd21] {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(11.5rem, 100%), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(9rem, 100%), 1fr));
   gap: 0.5rem;
   width: 100%;
 }

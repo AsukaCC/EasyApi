@@ -1,4 +1,4 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidBadge } from '@/components/liquid'
 import { formatDateWithOptions } from '@/utils/datetime'
 import { usePageLoading } from '@/composables/usePageLoading'
 import { useI18n } from '@/i18n'
@@ -482,19 +482,6 @@ export default ui.view('ChannelStatusV2View', [], [], [], (_ctx) => {
                   {
                     <div data-s-70e2c6782="" className="views-user-channel-status-v2-view__panel-2">
                       {
-                        <h1
-                          data-s-70e2c6782=""
-                          className="views-user-channel-status-v2-view__heading page-title"
-                        >
-                          {
-                            <span data-s-70e2c6782="" className="views-user-channel-status-v2-view__text">
-                              {<Icon {...ui.props({ 'data-s-70e2c6782': '', name: 'chart', size: 'sm' })} />}
-                            </span>
-                          }{' '}
-                          {ui.text($.t('channelMonitorV2.title'))}
-                        </h1>
-                      }
-                      {
                         <div
                           data-s-70e2c6782=""
                           className="views-user-channel-status-v2-view__panel-3 page-description"
@@ -535,14 +522,14 @@ export default ui.view('ChannelStatusV2View', [], [], [], (_ctx) => {
                             </span>
                           )}
                           {$.snapshot && !$.snapshot.coverage.coverage_complete && !$.bootstrapActive ? (
-                            <span data-s-70e2c6782="" className="badge badge-warning">
+                            <LiquidBadge data-s-70e2c6782="" size="sm" variant="warning">
                               {ui.text($.t('channelMonitorV2.partialCoverage'))}
-                            </span>
+                            </LiquidBadge>
                           ) : null}
                           {$.bootstrapActive ? (
-                            <span
+                            <LiquidBadge
                               data-s-70e2c6782=""
-                              className="views-user-channel-status-v2-view__text-6 badge badge-primary"
+                              size="sm" variant="info" className="views-user-channel-status-v2-view__text-6"
                             >
                               {<LoadingSpinner {...ui.props({ 'data-s-70e2c6782': '', size: 'sm' })} />}{' '}
                               {ui.text(
@@ -550,7 +537,7 @@ export default ui.view('ChannelStatusV2View', [], [], [], (_ctx) => {
                                   percent: $.bootstrapPercent,
                                 }),
                               )}
-                            </span>
+                            </LiquidBadge>
                           ) : null}
                         </div>
                       }
@@ -561,7 +548,7 @@ export default ui.view('ChannelStatusV2View', [], [], [], (_ctx) => {
                       {...ui.props({
                         'data-s-70e2c6782': '',
                         variant: 'outline',
-                        className: 'views-user-channel-status-v2-view__action btn btn-secondary btn-icon',
+                        size: 'icon', className: 'views-user-channel-status-v2-view__action',
                         type: 'button',
                         title: $.t('common.refresh'),
                         disabled: $.loading,
@@ -744,7 +731,7 @@ export default ui.view('ChannelStatusV2View', [], [], [], (_ctx) => {
                         size: 'sm',
                         type: 'button',
                         className: [
-                          'views-user-channel-status-v2-view__action-3 btn btn-ghost btn-sm',
+                          'views-user-channel-status-v2-view__action-3',
                           !$.hasDimensionFilter ? 'views-user-channel-status-v2-view__action-7' : '',
                         ],
                         disabled: !$.hasDimensionFilter,
@@ -1124,12 +1111,12 @@ export default ui.view('ChannelStatusV2View', [], [], [], (_ctx) => {
                                     </span>
                                   }
                                   {row.ignored ? (
-                                    <span
+                                    <LiquidBadge
                                       data-s-70e2c6782=""
-                                      className="views-user-channel-status-v2-view__text-15 badge badge-gray"
+                                      size="sm" variant="secondary" className="views-user-channel-status-v2-view__text-15"
                                     >
                                       {ui.text($.t('channelMonitorV2.ignored'))}
-                                    </span>
+                                    </LiquidBadge>
                                   ) : null}
                                 </span>
                               }
@@ -1203,12 +1190,12 @@ export default ui.view('ChannelStatusV2View', [], [], [], (_ctx) => {
                                         className="views-user-channel-status-v2-view__panel-22"
                                       >
                                         {
-                                          <span
+                                          <LiquidBadge
                                             data-s-70e2c6782=""
-                                            className="views-user-channel-status-v2-view__text-17 badge badge-gray"
+                                            size="sm" variant="secondary" className="views-user-channel-status-v2-view__text-17"
                                           >
                                             {ui.text(detail.platform || '-')}
-                                          </span>
+                                          </LiquidBadge>
                                         }
                                         {
                                           <span
@@ -1358,12 +1345,12 @@ export default ui.view('ChannelStatusV2View', [], [], [], (_ctx) => {
                                         >
                                           {ui.text(row.display_label)}{' '}
                                           {row.is_self ? (
-                                            <span
+                                            <LiquidBadge
                                               data-s-70e2c6782=""
-                                              className="views-user-channel-status-v2-view__text-20 badge badge-primary"
+                                              size="sm" variant="info" className="views-user-channel-status-v2-view__text-20"
                                             >
                                               {ui.text($.t('channelMonitorV2.currentUser'))}
-                                            </span>
+                                            </LiquidBadge>
                                           ) : null}
                                         </strong>
                                       }

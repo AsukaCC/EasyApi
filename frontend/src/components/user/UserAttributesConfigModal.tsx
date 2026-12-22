@@ -1,4 +1,4 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidInput, LiquidCheckboxField, LiquidBadge } from '@/components/liquid'
 import LoadingState from '@/components/common/LoadingState'
 import LoadingButtonContent from '@/components/common/LoadingButtonContent'
 import { ref, reactive, watch } from '@/ui/state'
@@ -227,7 +227,7 @@ export default ui.view('UserAttributesConfigModal', ['show'], ['onClose'], ['sho
                         onClick: () => {
                           $.emit('close')
                         },
-                        className: 'btn btn-secondary',
+                        className: '',
                       })}
                     >
                       {ui.text($.t('common.close'))}
@@ -252,7 +252,7 @@ export default ui.view('UserAttributesConfigModal', ['show'], ['onClose'], ['sho
                       {...ui.props({
                         size: 'sm',
                         onClick: $.openCreateModal,
-                        className: 'btn btn-primary btn-sm',
+                        className: '',
                       })}
                     >
                       {
@@ -340,23 +340,23 @@ export default ui.view('UserAttributesConfigModal', ['show'], ['onClose'], ['sho
                                 </span>
                               }
                               {attr.required ? (
-                                <span className="components-user-user-attributes-config-modal__text-3 badge badge-danger">
+                                <LiquidBadge size="sm" variant="destructive" className="components-user-user-attributes-config-modal__text-3">
                                   {ui.text($.t('admin.users.attributes.required'))}
-                                </span>
+                                </LiquidBadge>
                               ) : null}
                               {!attr.enabled ? (
-                                <span className="components-user-user-attributes-config-modal__text-3 badge badge-gray">
+                                <LiquidBadge size="sm" variant="secondary" className="components-user-user-attributes-config-modal__text-3">
                                   {ui.text($.t('common.disabled'))}
-                                </span>
+                                </LiquidBadge>
                               ) : null}
                             </div>
                           }
                           {
                             <div className="components-user-user-attributes-config-modal__panel-10">
                               {
-                                <span className="badge badge-gray">
+                                <LiquidBadge size="sm" variant="secondary">
                                   {ui.text($.t(`admin.users.attributes.types.${attr.type}`))}
-                                </span>
+                                </LiquidBadge>
                               }
                               {attr.description ? (
                                 <span className="components-user-user-attributes-config-modal__text-4">
@@ -425,20 +425,20 @@ export default ui.view('UserAttributesConfigModal', ['show'], ['onClose'], ['sho
                         variant: 'outline',
                         onClick: $.closeEditModal,
                         type: 'button',
-                        className: 'btn btn-secondary',
+                        className: '',
                       })}
                     >
                       {ui.text($.t('common.cancel'))}
                     </LiquidButton>
                   }
                   {
-                    <button
-                      {...ui.dom({
+                    <LiquidButton
+                      {...ui.props({
                         'aria-busy': $.saving,
                         type: 'submit',
                         form: 'attribute-form',
                         disabled: $.saving,
-                        className: 'btn btn-primary',
+                        className: '',
                       })}
                     >
                       {
@@ -448,7 +448,7 @@ export default ui.view('UserAttributesConfigModal', ['show'], ['onClose'], ['sho
                           {ui.text($.editingAttribute ? $.t('common.update') : $.t('common.create'))}
                         </LoadingButtonContent>
                       }
-                    </button>
+                    </LiquidButton>
                   }
                 </div>
               ),
@@ -467,7 +467,7 @@ export default ui.view('UserAttributesConfigModal', ['show'], ['onClose'], ['sho
                 <div>
                   {<label className="input-label">{ui.text($.t('admin.users.attributes.key'))}</label>}
                   {
-                    <input
+                    <LiquidInput
                       {...ui.dom(
                         {
                           type: 'text',
@@ -497,7 +497,7 @@ export default ui.view('UserAttributesConfigModal', ['show'], ['onClose'], ['sho
                 <div>
                   {<label className="input-label">{ui.text($.t('admin.users.attributes.name'))}</label>}
                   {
-                    <input
+                    <LiquidInput
                       {...ui.dom(
                         {
                           type: 'text',
@@ -548,7 +548,7 @@ export default ui.view('UserAttributesConfigModal', ['show'], ['onClose'], ['sho
                       className="components-user-user-attributes-config-modal__panel-9"
                     >
                       {
-                        <input
+                        <LiquidInput
                           {...ui.dom(
                             {
                               type: 'text',
@@ -570,7 +570,7 @@ export default ui.view('UserAttributesConfigModal', ['show'], ['onClose'], ['sho
                         />
                       }
                       {
-                        <input
+                        <LiquidInput
                           {...ui.dom(
                             {
                               type: 'text',
@@ -614,7 +614,7 @@ export default ui.view('UserAttributesConfigModal', ['show'], ['onClose'], ['sho
                         size: 'sm',
                         type: 'button',
                         onClick: $.addOption,
-                        className: 'btn btn-secondary btn-sm',
+                        className: '',
                       })}
                     >
                       {
@@ -640,7 +640,7 @@ export default ui.view('UserAttributesConfigModal', ['show'], ['onClose'], ['sho
                     </label>
                   }
                   {
-                    <input
+                    <LiquidInput
                       {...ui.dom(
                         {
                           type: 'text',
@@ -670,7 +670,7 @@ export default ui.view('UserAttributesConfigModal', ['show'], ['onClose'], ['sho
                     </label>
                   }
                   {
-                    <input
+                    <LiquidInput
                       {...ui.dom(
                         {
                           type: 'text',
@@ -697,8 +697,8 @@ export default ui.view('UserAttributesConfigModal', ['show'], ['onClose'], ['sho
                   {
                     <label className="components-user-user-attributes-config-modal__panel-9">
                       {
-                        <input
-                          {...ui.dom(
+                        <LiquidCheckboxField
+                          {...ui.props(
                             {
                               type: 'checkbox',
                               className: 'components-user-user-attributes-config-modal__field-4',
@@ -726,8 +726,8 @@ export default ui.view('UserAttributesConfigModal', ['show'], ['onClose'], ['sho
                   {
                     <label className="components-user-user-attributes-config-modal__panel-9">
                       {
-                        <input
-                          {...ui.dom(
+                        <LiquidCheckboxField
+                          {...ui.props(
                             {
                               type: 'checkbox',
                               className: 'components-user-user-attributes-config-modal__field-4',

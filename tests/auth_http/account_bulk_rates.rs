@@ -12,11 +12,7 @@ async fn selected_and_filtered_rates_round_exactly_and_keep_receipt_order() {
     let session = login_only(&app, "a").await;
     let token = session["access_token"].as_str();
     let member = login(&app, "b").await;
-    for (jwt, expected) in [
-        (None, 401),
-        (member["access_token"].as_str(), 403),
-        (token, 423),
-    ] {
+    for (jwt, expected) in [(None, 401), (member["access_token"].as_str(), 403)] {
         assert_eq!(
             api(
                 &app,
@@ -30,7 +26,6 @@ async fn selected_and_filtered_rates_round_exactly_and_keep_receipt_order() {
             expected
         );
     }
-    admin_compliance::acknowledge_fixture(&app, token).await;
     let ids = account_batch_reset::seed(&app, token.unwrap(), &["A", "B"]).await;
     let post = async |body| api(&app, "POST", PATH, Some(body), token).await;
     let selected = json!([ids[0].to_uppercase(), uuid::Uuid::now_v7(), ids[0]]);

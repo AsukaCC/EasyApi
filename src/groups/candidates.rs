@@ -166,9 +166,6 @@ async fn billing_targets(
         }
     };
     add_list(&config["models_list_config"]["models"]);
-    for price in config["model_pricing"].as_array().into_iter().flatten() {
-        add_list(&price["models"]);
-    }
     if let Some(routes) = config["model_routing"].as_object() {
         for name in routes.keys() {
             add(&mut models, name);

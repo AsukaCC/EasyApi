@@ -88,17 +88,12 @@ async fn edit_requires_current_admin_and_rolls_back_conflicts() {
     let jwt = auth["access_token"].as_str();
     let other = login(&app, "b").await;
     let missing = format!("admin/proxies/{}", uuid::Uuid::now_v7());
-    for (token, status) in [
-        (None, 401),
-        (other["access_token"].as_str(), 403),
-        (jwt, 423),
-    ] {
+    for (token, status) in [(None, 401), (other["access_token"].as_str(), 403)] {
         assert_eq!(
             api(&app, "PUT", &missing, Some(json!({})), token).await.0,
             status
         );
     }
-    admin_compliance::acknowledge_fixture(&app, jwt).await;
     assert_eq!(
         api(&app, "PUT", "admin/proxies/invalid", Some(json!({})), jwt)
             .await

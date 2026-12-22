@@ -1,4 +1,4 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidInput, LiquidTextarea } from '@/components/liquid'
 import { computed, ref, watch } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import type { APIMode, BodyOverrideMode, Provider } from '@/api/admin/channelMonitor'
@@ -250,7 +250,7 @@ export default ui.view(
                 {ui.list($.headerRows, (row, i) => (
                   <div key={i} className="components-admin-monitor-monitor-advanced-request-config__panel-3">
                     {
-                      <input
+                      <LiquidInput
                         {...ui.dom(
                           {
                             type: 'text',
@@ -274,7 +274,7 @@ export default ui.view(
                       />
                     }
                     {
-                      <input
+                      <LiquidInput
                         {...ui.dom(
                           {
                             type: 'text',
@@ -433,7 +433,7 @@ export default ui.view(
               </div>
             }
             {
-              <textarea
+              <LiquidTextarea
                 {...ui.dom(
                   {
                     rows: '10',

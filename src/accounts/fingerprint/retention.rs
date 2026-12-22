@@ -71,7 +71,8 @@ fn check_envelope(store: &Store, id: &str, blob: &[u8], now: DateTime<Utc>) -> R
 async fn inspect(store: &Store, id: &str, now: DateTime<Utc>) -> Result<()> {
     let mut tx = store.0.begin_with("BEGIN IMMEDIATE").await?;
     let blob: Option<Vec<u8>> = sqlx::query_scalar(
-        "SELECT envelope FROM upstream_account_data WHERE account_id=? AND fingerprint_check_us<=?",
+        "SELECT envelope FROM upstream_account_data WHERE account_id=? AND fingerprint_check_us<=?
+         AND EXISTS (SELECT 1 FROM upstream_accounts a WHERE a.id=account_id AND a.deleted_at IS NULL)",
     )
     .bind(id)
     .bind(now.timestamp_micros())
@@ -102,6 +103,7 @@ async fn inspect(store: &Store, id: &str, now: DateTime<Utc>) -> Result<()> {
 pub(super) async fn prune(store: &Store, now: DateTime<Utc>) -> Result<()> {
     let ids: Vec<String> = sqlx::query_scalar(
         "SELECT account_id FROM upstream_account_data WHERE fingerprint_check_us<=?
+         AND EXISTS (SELECT 1 FROM upstream_accounts a WHERE a.id=account_id AND a.deleted_at IS NULL)
          ORDER BY fingerprint_check_us,account_id LIMIT 256",
     )
     .bind(now.timestamp_micros())

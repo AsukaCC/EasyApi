@@ -244,8 +244,6 @@ async fn mixed_resets_compose_and_late_projection_failure_rolls_back() {
     let session = login_only(&app, "a").await;
     let token = session["access_token"].as_str();
     let post = |body| reset(&app, token, SUBSCRIPTION, body);
-    assert_eq!(post(json!({"daily":true})).await.0, 423);
-    admin_compliance::acknowledge_fixture(&app, token).await;
     assert_eq!(post(json!({"daily":true})).await.0, 503);
     sqlx::query("INSERT INTO installation(singleton,native_dispatch) VALUES(1,1)")
         .execute(&db)

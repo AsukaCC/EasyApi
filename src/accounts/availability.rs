@@ -236,6 +236,9 @@ pub(crate) async fn unsupported_image_tier(
         if !supports(&private, "openai", &kind, model, owner) {
             continue;
         }
+        if kind == "apikey" {
+            return None;
+        }
         found = true;
         let value = private
             .extra

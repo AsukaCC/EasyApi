@@ -947,7 +947,7 @@ async fn operator_group_catalog_separates_owner_fields_filters_and_counts() {
         .fetch_one(&db)
         .await
         .unwrap();
-    sqlx::query("UPDATE groups SET admin_config=json_set(admin_config,'$.profit_min_margin',0.1234,'$.model_routing',json('{\"fixture-model\":[\"a1\"]}')),i18n='{\"en\":{\"name\":\"translated\"}}'").execute(&db).await.unwrap();
+    sqlx::query("UPDATE groups SET config=json_set(config,'$.color','#2563EB'),admin_config=json_set(admin_config,'$.profit_min_margin',0.1234,'$.model_routing',json('{\"fixture-model\":[\"a1\"]}')),i18n='{\"en\":{\"name\":\"translated\"}}'").execute(&db).await.unwrap();
     sqlx::query("INSERT INTO groups(id,name,status,platform,is_exclusive,description,sort_order,admin_config,model_forwarding,deleted_at) SELECT 'g2','paused','disabled','openai',1,'Alpha',-1,admin_config,'{}',NULL FROM groups WHERE id=?").bind(&gid).execute(&db).await.unwrap();
     sqlx::query("INSERT INTO groups(id,name,deleted_at) VALUES('gone','removed',1)")
         .execute(&db)
@@ -967,25 +967,24 @@ async fn operator_group_catalog_separates_owner_fields_filters_and_counts() {
     assert_eq!(g["id"], gid);
     assert_eq!(g["name"], "default");
     assert_eq!(g["i18n"]["en"]["name"], "translated");
-    assert_eq!(g["profit_min_margin"], json!(0.1234));
+    assert_eq!(g["color"], "#2563EB");
+    assert!(g.get("profit_min_margin").is_none());
     assert_eq!(g["model_routing"], json!({"fixture-model":["a1"]}));
     assert_eq!(g["models_list_config"], json!({"enabled":false}));
     // Fixed Group + AdminGroup wire keys for a translated group without accounts or
     // video model overrides. Nullable prices are present; omitempty counts are absent.
-    let expected = "id name description i18n platform rate_multiplier level_rate_multipliers
+    let expected = "id name color description i18n platform rate_multiplier
         dynamic_rate_rules is_exclusive status subscription_type daily_limit_usd daily_limit_points
         weekly_limit_usd weekly_limit_points monthly_limit_usd monthly_limit_points
-        long_context_pricing_enabled allow_image_generation image_count_billing image_rate_independent
-        image_rate_multiplier video_rate_independent video_rate_multiplier peak_rate_enabled peak_start
-        peak_end peak_rate_multiplier image_price_1k image_price_2k image_price_4k video_price_480p
-        video_price_720p video_price_1080p web_search_price_per_call search_price_per_1k
+        allow_image_generation video_rate_independent video_rate_multiplier peak_rate_enabled peak_start
+        peak_end peak_rate_multiplier video_price_480p video_price_720p video_price_1080p search_price_per_1k
         audio_realtime_price_per_min audio_tts_price_per_million_chars audio_stt_price_per_hour
         claude_code_only fallback_group_id fallback_group_id_on_invalid_request allow_messages_dispatch
-        allow_live ccs_codex_ws_enabled require_oauth_only require_privacy_set rpm_limit max_reasoning_effort
-        max_reasoning_effort_over_limit reasoning_effort_mappings created_at updated_at force_openai_fast
-        force_openai_ultrafast free_openai_fast profit_control_enabled profit_min_margin profit_safety_buffer
-        model_pricing model_routing model_routing_enabled default_mapped_model messages_dispatch_model_config
-        model_forwarding models_list_config codex_models_manifest_config sort_order";
+        allow_live ccs_codex_ws_enabled rpm_limit
+        created_at updated_at force_openai_fast
+        force_openai_ultrafast free_openai_fast model_routing model_routing_enabled
+        default_mapped_model messages_dispatch_model_config
+        model_forwarding models_list_config sort_order";
     use std::collections::BTreeSet;
     assert_eq!(
         g.as_object()

@@ -146,8 +146,7 @@ async fn confirmation_rolls_back_invalid_rows_and_reuses_only_unambiguous_accoun
             .unwrap()
     };
     let before = read_fields(&mut tx).await;
-    assert_eq!(before["protection_scope"], "generic_v1");
-    assert_eq!(before["anti_degrade"]["prev"]["concurrency"], 3);
+    assert!(before.get("anti_degrade").is_none());
     let (third, _) = sync::apply(
         &store,
         &mut tx,
@@ -160,8 +159,8 @@ async fn confirmation_rolls_back_invalid_rows_and_reuses_only_unambiguous_accoun
     .unwrap();
     assert_eq!(third["updated"], 1);
     let after = read_fields(&mut tx).await;
-    assert_eq!(after["anti_degradation"], true);
-    assert_eq!(after["anti_degrade"], before["anti_degrade"]);
+    assert!(after.get("anti_degradation").is_none());
+    assert!(after.get("anti_degrade").is_none());
     let accounts: i64 = sqlx::query_scalar("SELECT count(*) FROM upstream_accounts")
         .fetch_one(&mut *tx)
         .await

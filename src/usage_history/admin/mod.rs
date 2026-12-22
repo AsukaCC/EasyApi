@@ -13,6 +13,7 @@ mod group_summary;
 mod keys;
 mod overview;
 mod profit;
+pub(crate) use profit::archived_profit;
 mod query_cache;
 mod quotas;
 mod repo;

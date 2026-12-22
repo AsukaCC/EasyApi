@@ -1,4 +1,4 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidInput } from '@/components/liquid'
 import { computed } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import Icon from '@/components/icons/Icon'
@@ -139,7 +139,7 @@ export default ui.view(
                       'data-s-c7cda4e12': '',
                       variant: 'outline',
                       type: 'button',
-                      className: 'btn btn-secondary',
+                      className: '',
                       onClick: $.resetRules,
                     })}
                   >
@@ -151,7 +151,7 @@ export default ui.view(
             {ui.list($.rules, (rule, index) => (
               <div key={index} data-s-c7cda4e12="" className="opencode-rule">
                 {
-                  <input
+                  <LiquidInput
                     {...ui.dom({
                       'data-s-c7cda4e12': '',
                       className: 'input',
@@ -183,7 +183,7 @@ export default ui.view(
                       'data-s-c7cda4e12': '',
                       variant: 'outline',
                       type: 'button',
-                      className: 'btn btn-secondary',
+                      className: '',
                       title: $.t('common.delete'),
                       'aria-label': $.t('common.delete'),
                       onClick: () => {
@@ -202,7 +202,7 @@ export default ui.view(
                   'data-s-c7cda4e12': '',
                   variant: 'outline',
                   type: 'button',
-                  className: 'btn btn-secondary',
+                  className: '',
                   disabled: $.rules.length >= 64,
                   onClick: $.addRule,
                 })}

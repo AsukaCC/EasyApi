@@ -52,13 +52,9 @@
   font-size: var(--font-size-2xs);
   text-align: right;
 }
-.account-profit-modal__unit .account-profit-modal__subscription-cost[data-s-cfa157364] {
-  margin-top: 0.25rem;
-  color: var(--color-text-warning);
-}
 .account-profit-modal__periods[data-s-cfa157364] {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.75rem;
 }
 .account-profit-modal__period[data-s-cfa157364] {
@@ -78,7 +74,7 @@
   height: 0.1875rem;
   background: var(--period-accent, var(--theme-accent));
 }
-.account-profit-modal__period.is-period_7d[data-s-cfa157364] { --period-accent: var(--color-success);
+.account-profit-modal__period.is-week[data-s-cfa157364] { --period-accent: var(--color-success);
 }
 .account-profit-modal__period.is-period_30d[data-s-cfa157364] { --period-accent: var(--color-warning);
 }
@@ -92,7 +88,7 @@
 }
 .account-profit-modal__metrics[data-s-cfa157364] {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0.625rem;
 }
 .account-profit-modal__metrics div[data-s-cfa157364] {
@@ -114,12 +110,6 @@
   font-weight: 700;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-.account-profit-modal__formula[data-s-cfa157364] {
-  margin: 0.625rem 0 0;
-  color: var(--color-text-tertiary);
-  font-size: var(--font-size-2xs);
-  line-height: 1.45;
 }
 .account-profit-modal__range-tabs[data-s-cfa157364] {
   display: inline-flex;
@@ -320,10 +310,6 @@
 }
 .is-cost[data-s-cfa157364] { color: var(--color-text-warning) !important;
 }
-.is-subscription-cost[data-s-cfa157364] { color: #c2410c !important;
-}
-.is-profit[data-s-cfa157364] { color: var(--color-text-brand) !important;
-}
 .is-tokens[data-s-cfa157364] { color: #7c3aed !important;
 }
 @media (max-width: 960px) {
@@ -347,10 +333,5 @@
 }
 .account-profit-modal__range-tab[data-s-cfa157364] {
     flex: 1 1 auto;
-}
-}
-@media (max-width: 480px) {
-.account-profit-modal__metrics[data-s-cfa157364] {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 }

@@ -19,6 +19,8 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::net::SocketAddr;
 
+// Receipt history remains available to older clients. Access is independent of consent.
+const REQUIRE_ACKNOWLEDGEMENT: bool = false;
 const VERSION: &str = "v2026.06.10";
 const DOC_ZH: &str = "docs/legal/admin-compliance.zh.md";
 const DOC_EN: &str = "docs/legal/admin-compliance.en.md";
@@ -32,7 +34,7 @@ fn metadata() -> Value {
 
 fn status(receipt: Option<repo::Receipt>) -> Json<Value> {
     let mut data = metadata();
-    data["required"] = json!(receipt.is_none());
+    data["required"] = json!(REQUIRE_ACKNOWLEDGEMENT && receipt.is_none());
     data["ack_phrase_en"] = json!(EN);
     data["ack_phrase_zh"] = json!(ZH);
     if let Some(r) = receipt {
@@ -45,7 +47,7 @@ pub(crate) async fn accepted_on(
     db: &mut sqlx::SqliteConnection,
     admin_id: &str,
 ) -> Result<bool, sqlx::Error> {
-    Ok(repo::receipt(db, admin_id).await?.is_some())
+    Ok(!REQUIRE_ACKNOWLEDGEMENT || repo::receipt(db, admin_id).await?.is_some())
 }
 
 pub(crate) async fn guard(

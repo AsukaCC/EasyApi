@@ -22,6 +22,7 @@ def main():
     root = Path(__file__).resolve().parents[1]
     project = 'easyapi-smoke-' + secrets.token_hex(6)
     env = {**os.environ, 'EASYAPI_HOST_PORT': '0', 'SKIP_SETUP': 'false',
+           'AUTO_SETUP': 'false', 'ADMIN_EMAIL': '', 'ADMIN_PASSWORD': '',
            'TOTP_ENCRYPTION_KEY': secrets.token_hex(32)}
     local_http = build_opener(ProxyHandler({}))
 
@@ -116,13 +117,12 @@ def main():
         owner = tokens['access_token']
         stats_path = '/api/v1/admin/groups/' + group['id'] + '/stats'
         assert request(stats_path)[0] == 401
-        assert request(stats_path, bearer=owner)[0] == 423
         directory = '/api/v1/admin/users'
         assert request(directory)[0]==401
-        assert request(directory,bearer=owner)[0]==423
+        assert request(directory,bearer=owner)[0]==200
         compliance='/api/v1/admin/compliance'
         status=request(compliance,bearer=owner)[1]['data']
-        assert status['required'] and not request(compliance+'/accept',{'phrase':status['ack_phrase_en']},owner)[1]['data']['required']
+        assert not status['required'] and 'acknowledgement' not in status
         status, stats = request(stats_path, bearer=owner)
         assert status == 200 and stats['data'] == {
             'total_api_keys': 0, 'active_api_keys': 0, 'total_requests': 0, 'total_cost': 0,
@@ -760,7 +760,6 @@ with sqlite3.connect('/data/easyapi.sqlite') as db:
         assert request('/api/v1/keys/' + key_id, {'status': 'inactive', 'quota': 3.25}, owner, 'PUT')[0] == 200
         setting = '/api/v1/admin/settings'
         assert request(setting)[0] == 401
-        assert request(setting, {'usage_guide_enabled': True, 'usage_guide_content_md': '# Local guide'}, tokens['access_token'], 'PUT')[0] == 200
         compose('restart', 'easyapi')
         base = endpoint()
         ready()
@@ -779,9 +778,6 @@ with sqlite3.connect('/data/easyapi.sqlite') as db:
         assert request('/v1/usage',bearer=personal)[1]['code']=='API_KEY_DISABLED'
         assert request('/api/v1/keys/' + key_id, bearer=owner, method='DELETE')[0] == 200
         assert request('/api/v1/keys', bearer=owner)[1]['data']['total'] == 0
-        public = request('/api/v1/settings/public')[1]['data']
-        assert public['usage_guide_enabled'] and 'usage_guide_content_md' not in public
-        assert request('/api/v1/usage-guide', bearer=tokens['access_token'])[1]['data']['content_md'] == '# Local guide'
         compose('exec', '-T', 'easyapi', 'easyapi', 'backup', '/data/smoke-copy.sqlite')
         # Compare the image's embedded migrations against the checkout, not against itself.
         with tempfile.TemporaryDirectory() as tmp:
@@ -812,7 +808,6 @@ with sqlite3.connect('/data/easyapi.sqlite') as db:
                 assert request(edit_path,bearer=recovered_tokens['access_token'])[1]['data']==saved_edit
             verify_account(recovered_tokens['access_token'])
             assert request(proxies, bearer=recovered_tokens['access_token'])[1]['data']['items'][0]['password'] == proxy_secret
-            assert request('/api/v1/usage-guide', bearer=recovered_tokens['access_token'])[1]['data']['content_md'] == '# Local guide'
             if saved_ranks is not None:
                 manifest={'name':'Manifest fixture','platform':'openai','type':'apikey','credentials':{'api_key':secrets.token_urlsafe(32)}}
                 assert request(accounts+'/data',{'data':{'accounts':[manifest],'proxies':[]}},recovered_tokens['access_token'])[1]['data']['account_created']==1
@@ -897,12 +892,9 @@ with sqlite3.connect('/data/easyapi.sqlite') as db:
             installed()
             dest = request(auth+'login',payload['admin'])[1]['data']['access_token']
             assert request(protected,bearer=verified)[0] == 401
-            status, denied = request(protected, {'data':bundle['data']}, dest)
-            assert status == 423 and denied['code'] == 'ADMIN_COMPLIANCE_ACK_REQUIRED'
             status, policy = request(compliance, bearer=dest)
-            assert status == 200 and policy['data']['required']
-            status, accepted = request(compliance+'/accept', {'phrase':policy['data']['ack_phrase_en']}, dest)
-            assert status == 200 and not accepted['data']['required']
+            assert status == 200 and not policy['data']['required']
+            assert 'acknowledgement' not in policy['data']
             original_settings = request(setting, bearer=dest)[1]['data']
             assert original_settings['totp_encryption_key_configured'] is False
             assert original_settings['totp_enabled'] is False

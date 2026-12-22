@@ -1,4 +1,5 @@
 import { LiquidButton } from '@/components/liquid'
+import OpenAIQuotaResetCell from '@/components/account/OpenAIQuotaResetCell'
 import { computed, ref, watch, onUnmounted } from '@/ui/state'
 import { useResizeObserver, useWindowSize } from '@/ui/browser'
 import { useI18n } from '@/i18n'
@@ -8,22 +9,48 @@ import './AccountActionMenu.css'
 
 import * as ui from '@/ui/view'
 
+function isOAuthAccount(account: Account) {
+  return account.platform === 'openai' && account.type === 'oauth'
+}
+
+function canRecover(account: Account) {
+  if (account.status === 'error') return true
+
+  const now = Date.now()
+  const isActive = (until?: string | null) => Boolean(until && Date.parse(until) > now)
+  if (isActive(account.rate_limit_reset_at) || isActive(account.overload_until) || isActive(account.temp_unschedulable_until)) {
+    return true
+  }
+
+  const modelLimits = account.extra?.model_rate_limits as Record<string, { rate_limit_reset_at?: string }> | undefined
+  return Object.values(modelLimits ?? {}).some(limit => isActive(limit?.rate_limit_reset_at))
+}
+
+function canResetQuota(account: Account) {
+  return (
+    (account.type === 'apikey' || account.type === 'bedrock') &&
+    ((account.quota_limit ?? 0) > 0 ||
+      (account.quota_daily_limit ?? 0) > 0 ||
+      (account.quota_weekly_limit ?? 0) > 0)
+  )
+}
+
+export function hasAccountActions(account: Account) {
+  return isOAuthAccount(account) || canRecover(account) || canResetQuota(account)
+}
+
 export default ui.view(
   'AccountActionMenu',
-  ['show', 'account', 'anchorRect'],
+  ['show', 'account', 'anchorRect', 'queryingUsage'],
   [
     'onClose',
-    'onTest',
-    'onFingerprint',
-    'onStats',
-    'onSchedule',
-    'onDuplicate',
+    'onQueryUsage',
+    'onAccountUpdated',
     'onReauth',
     'onRefreshToken',
     'onRecoverState',
     'onResetQuota',
     'onSetPrivacy',
-    'onCreateSparkShadow',
   ],
   ['show'],
   (ctx) => {
@@ -63,57 +90,17 @@ export default ui.view(
     watch([menuRef, () => props.anchorRect, viewportWidth, viewportHeight], updatePosition, { flush: 'post' })
     useResizeObserver(menuRef, updatePosition)
 
-    const canDuplicate = computed(() => {
-      if (!props.account || props.account.parent_account_id != null) return false
-      return ['apikey', 'upstream', 'bedrock', 'service_account'].includes(props.account.type)
-    })
-    const isRateLimited = computed(() => {
-      if (props.account?.rate_limit_reset_at && new Date(props.account.rate_limit_reset_at) > new Date()) {
-        return true
-      }
-      const modelLimits = (props.account?.extra as Record<string, unknown> | undefined)?.model_rate_limits as
-        Record<string, { rate_limit_reset_at: string }> | undefined
-      if (modelLimits) {
-        const now = new Date()
-        return Object.values(modelLimits).some((info) => new Date(info.rate_limit_reset_at) > now)
-      }
-      return false
-    })
-    const isOverloaded = computed(
-      () => props.account?.overload_until && new Date(props.account.overload_until) > new Date(),
-    )
-    const isTempUnschedulable = computed(
-      () =>
-        props.account?.temp_unschedulable_until &&
-        new Date(props.account.temp_unschedulable_until) > new Date(),
-    )
-    const hasRecoverableState = computed(() => {
-      return (
-        props.account?.status === 'error' ||
-        Boolean(isRateLimited.value) ||
-        Boolean(isOverloaded.value) ||
-        Boolean(isTempUnschedulable.value)
-      )
-    })
-    const isOpenAIOAuth = computed(
-      () => props.account?.platform === 'openai' && props.account?.type === 'oauth',
-    )
+    const hasRecoverableState = computed(() => props.account && canRecover(props.account))
+    const hasQuotaLimit = computed(() => props.account && canResetQuota(props.account))
+    const isOpenAIOAuth = computed(() => props.account && isOAuthAccount(props.account))
     // 影子账号(链接型,持 parent_account_id)不持凭据、type 不可变,凭据/隐私类操作对其无效。
     const isShadow = computed(() => props.account?.parent_account_id != null)
     // A "parent" OpenAI OAuth account is one that is NOT itself a shadow (parent_account_id == null)
     const isOpenAIOAuthParent = computed(() => isOpenAIOAuth.value && !isShadow.value)
     const supportsPrivacy = computed(() => isOpenAIOAuthParent.value)
-    const hasQuotaLimit = computed(() => {
-      return (
-        (props.account?.type === 'apikey' || props.account?.type === 'bedrock') &&
-        ((props.account?.quota_limit ?? 0) > 0 ||
-          (props.account?.quota_daily_limit ?? 0) > 0 ||
-          (props.account?.quota_weekly_limit ?? 0) > 0)
-      )
-    })
 
     const handleKeydown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') emit('close')
+      if (event.key === 'Escape' && !document.querySelector('[role="dialog"], [role="alertdialog"]')) emit('close')
     }
 
     watch(
@@ -136,7 +123,6 @@ export default ui.view(
       emit,
       menuStyle,
       t,
-      canDuplicate,
       isOpenAIOAuthParent,
       supportsPrivacy,
       hasRecoverableState,
@@ -144,7 +130,7 @@ export default ui.view(
     })
     return () => (
       <ui.Portal {...ui.props({ 'data-s-c72eb7ed8': '', to: 'body' })}>
-        {ctx.props.show && ctx.props.anchorRect ? (
+        {ctx.props.show && ctx.props.anchorRect && ctx.props.account && hasAccountActions(ctx.props.account) ? (
           <div data-s-c72eb7ed8="">
             {
               <div
@@ -172,132 +158,22 @@ export default ui.view(
                   <div data-s-c72eb7ed8="" className="components-admin-account-account-action-menu__panel-3">
                     {ctx.props.account ? (
                       <>
-                        {
-                          <LiquidButton
-                            {...ui.props({
-                              'data-s-c72eb7ed8': '',
-                              variant: 'ghost',
-                              onClick: () => {
-                                ctx.emit('test', ctx.props.account)
-                                ctx.emit('close')
-                              },
-                              className: 'components-admin-account-account-action-menu__action',
-                            })}
-                          >
-                            {
-                              <Icon
-                                {...ui.props({
-                                  'data-s-c72eb7ed8': '',
-                                  name: 'play',
-                                  size: 'sm',
-                                  className: 'components-admin-account-account-action-menu__icon',
-                                  strokeWidth: 2,
-                                })}
-                              />
-                            }{' '}
-                            {ui.text($.t('admin.accounts.testConnection'))}
-                          </LiquidButton>
-                        }
-                        {
-                          <LiquidButton
-                            {...ui.props({
-                              'data-s-c72eb7ed8': '',
-                              variant: 'ghost',
-                              onClick: () => {
-                                ctx.emit('stats', ctx.props.account)
-                                ctx.emit('close')
-                              },
-                              className: 'components-admin-account-account-action-menu__action',
-                            })}
-                          >
-                            {
-                              <Icon
-                                {...ui.props({
-                                  'data-s-c72eb7ed8': '',
-                                  name: 'chart',
-                                  size: 'sm',
-                                  className: 'components-admin-account-account-action-menu__icon-2',
-                                })}
-                              />
-                            }{' '}
-                            {ui.text($.t('admin.accounts.viewStats'))}
-                          </LiquidButton>
-                        }
-                        {
-                          <LiquidButton
-                            {...ui.props({
-                              'data-s-c72eb7ed8': '',
-                              variant: 'ghost',
-                              onClick: () => {
-                                ctx.emit('fingerprint', ctx.props.account)
-                                ctx.emit('close')
-                              },
-                              className: 'components-admin-account-account-action-menu__action',
-                            })}
-                          >
-                            {
-                              <Icon
-                                {...ui.props({
-                                  'data-s-c72eb7ed8': '',
-                                  name: 'chart',
-                                  size: 'sm',
-                                  className: 'components-admin-account-account-action-menu__icon-2',
-                                })}
-                              />
-                            }{' '}
-                            {ui.text($.t('admin.accounts.fingerprint.title'))}
-                          </LiquidButton>
-                        }
-                        {
-                          <LiquidButton
-                            {...ui.props({
-                              'data-s-c72eb7ed8': '',
-                              variant: 'ghost',
-                              onClick: () => {
-                                ctx.emit('schedule', ctx.props.account)
-                                ctx.emit('close')
-                              },
-                              className: 'components-admin-account-account-action-menu__action',
-                            })}
-                          >
-                            {
-                              <Icon
-                                {...ui.props({
-                                  'data-s-c72eb7ed8': '',
-                                  name: 'clock',
-                                  size: 'sm',
-                                  className: 'components-admin-account-account-action-menu__icon-3',
-                                })}
-                              />
-                            }{' '}
-                            {ui.text($.t('admin.scheduledTests.schedule'))}
-                          </LiquidButton>
-                        }
-                        {$.canDuplicate ? (
-                          <LiquidButton
-                            {...ui.props({
-                              'data-s-c72eb7ed8': '',
-                              variant: 'ghost',
-                              onClick: () => {
-                                ctx.emit('duplicate', ctx.props.account)
-                                ctx.emit('close')
-                              },
-                              className: 'components-admin-account-account-action-menu__action',
-                            })}
-                          >
-                            {
-                              <Icon
-                                {...ui.props({
-                                  'data-s-c72eb7ed8': '',
-                                  name: 'copy',
-                                  size: 'sm',
-                                  className: 'components-admin-account-account-action-menu__icon-4',
-                                })}
-                              />
-                            }{' '}
-                            {ui.text($.t('admin.accounts.duplicateAccount'))}
-                          </LiquidButton>
-                        ) : null}
+                        {isOpenAIOAuth.value && (
+                          <OpenAIQuotaResetCell
+                            key={ctx.props.account.id}
+                            account={ctx.props.account}
+                            onAccountUpdated={(account: Account) => emit('account-updated', account)}
+                            slots={{
+                              'pre-actions': () => (
+                                <LiquidButton type="button" variant="ghost" disabled={ctx.props.queryingUsage}
+                                  className="w-full justify-start" onClick={() => emit('query-usage', ctx.props.account)}>
+                                  <Icon name="refresh" size="sm" className={ctx.props.queryingUsage ? 'animate-spin' : ''} />
+                                  {t('admin.accounts.usageWindow.activeQuery')}
+                                </LiquidButton>
+                              ),
+                            }}
+                          />
+                        )}
                         {$.isOpenAIOAuthParent ? (
                           <>
                             {
@@ -338,22 +214,6 @@ export default ui.view(
                             }
                           </>
                         ) : null}
-                        {$.isOpenAIOAuthParent ? (
-                          <LiquidButton
-                            {...ui.props({
-                              'data-s-c72eb7ed8': '',
-                              variant: 'ghost',
-                              onClick: () => {
-                                ctx.emit('create-spark-shadow', ctx.props.account)
-                                ctx.emit('close')
-                              },
-                              className: 'components-admin-account-account-action-menu__action-4',
-                            })}
-                          >
-                            {<Icon {...ui.props({ 'data-s-c72eb7ed8': '', name: 'sparkles', size: 'sm' })} />}{' '}
-                            {ui.text($.t('admin.accounts.createSparkShadow'))}
-                          </LiquidButton>
-                        ) : null}
                         {$.supportsPrivacy ? (
                           <LiquidButton
                             {...ui.props({
@@ -370,7 +230,7 @@ export default ui.view(
                             {ui.text($.t('admin.accounts.setPrivacy'))}
                           </LiquidButton>
                         ) : null}
-                        {$.hasRecoverableState ? (
+                        {isOpenAIOAuth.value && $.hasRecoverableState ? (
                           <div
                             data-s-c72eb7ed8=""
                             className="components-admin-account-account-action-menu__panel-4"

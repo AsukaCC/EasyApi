@@ -1,8 +1,10 @@
+import { LiquidButton } from '@/components/liquid'
 import { computed, onMounted, onUnmounted, ref, watch } from '@/ui/state'
 import { useDebounceFn, useIntervalFn } from '@/ui/browser'
 import { useI18n } from '@/i18n'
 import { useRoute, useRouter } from '@/router/navigation'
 import AppLayout from '@/components/layout/AppLayout'
+import AdminPageLayout from '@/components/layout/AdminPageLayout'
 import Icon from '@/components/icons/Icon'
 import {
   opsAPI,
@@ -760,54 +762,11 @@ export default ui.view('OpsDashboard', [], [], [], (_ctx) => {
       })}
     >
       {
-        <div
-          {...ui.dom({
-            'data-s-adc74a366': '',
-            className: [$.isFullscreen ? 'views-admin-ops-ops-dashboard__panel-9' : '', 'space-y-6 pb-12'],
-          })}
-        >
+        <AdminPageLayout table={false} className={$.isFullscreen ? 'views-admin-ops-ops-dashboard__panel-9 pb-4' : 'pb-4'}>
           {$.errorMessage ? (
             <div data-s-adc74a366="" className="views-admin-ops-ops-dashboard__panel">
               {ui.text($.errorMessage)}
             </div>
-          ) : null}
-          {!$.isFullscreen ? (
-            <nav
-              {...ui.dom({
-                'data-s-adc74a366': '',
-                className: 'views-admin-ops-ops-dashboard__navigation',
-                role: 'tablist',
-                'aria-label': $.t('admin.ops.moduleTabs.ariaLabel'),
-              })}
-            >
-              {
-                <div data-s-adc74a366="" className="views-admin-ops-ops-dashboard__panel-2">
-                  {ui.list($.moduleTabs, (tab) => (
-                    <button
-                      key={tab.value}
-                      {...ui.dom({
-                        'data-s-adc74a366': '',
-                        type: 'button',
-                        role: 'tab',
-                        'aria-selected': $.activeTab === tab.value,
-                        className: [
-                          'views-admin-ops-ops-dashboard__action',
-                          $.activeTab === tab.value
-                            ? 'views-admin-ops-ops-dashboard__action-2'
-                            : 'views-admin-ops-ops-dashboard__action-3',
-                        ],
-                        onClick: () => {
-                          $.selectTab(tab.value)
-                        },
-                      })}
-                    >
-                      {<Icon {...ui.props({ 'data-s-adc74a366': '', name: tab.icon, size: 'sm' })} />}{' '}
-                      {ui.text(tab.label)}
-                    </button>
-                  ))}
-                </div>
-              }
-            </nav>
           ) : null}
           {$.loading && !$.hasLoadedOnce ? (
             <OpsDashboardSkeleton {...ui.props({ 'data-s-adc74a366': '', fullscreen: $.isFullscreen })} />
@@ -815,6 +774,46 @@ export default ui.view('OpsDashboard', [], [], [], (_ctx) => {
             <OpsDashboardHeader
               {...ui.props({
                 'data-s-adc74a366': '',
+                slots: {
+                  tabs: () => (
+                    <nav
+                      {...ui.dom({
+                        'data-s-adc74a366': '',
+                        className: 'admin-row',
+                        role: 'tablist',
+                        'aria-label': $.t('admin.ops.moduleTabs.ariaLabel'),
+                      })}
+                    >
+                      {
+                        <div className="flex flex-wrap gap-2">
+                          {ui.list($.moduleTabs, (tab) => (
+                            <LiquidButton variant="ghost"
+                              key={tab.value}
+                              {...ui.dom({
+                                'data-s-adc74a366': '',
+                                type: 'button',
+                                role: 'tab',
+                                'aria-selected': $.activeTab === tab.value,
+                                className: [
+                                  'views-admin-ops-ops-dashboard__action',
+                                  $.activeTab === tab.value
+                                    ? 'views-admin-ops-ops-dashboard__action-2'
+                                    : 'views-admin-ops-ops-dashboard__action-3',
+                                ],
+                                onClick: () => {
+                                  $.selectTab(tab.value)
+                                },
+                              })}
+                            >
+                              {<Icon {...ui.props({ 'data-s-adc74a366': '', name: tab.icon, size: 'sm' })} />}{' '}
+                              {ui.text(tab.label)}
+                            </LiquidButton>
+                          ))}
+                        </div>
+                      }
+                    </nav>
+                  ),
+                },
                 overview: $.overview,
                 platform: $.platform,
                 groupId: $.groupId,
@@ -1040,7 +1039,7 @@ export default ui.view('OpsDashboard', [], [], [], (_ctx) => {
               }
             </>
           ) : null}
-        </div>
+        </AdminPageLayout>
       }
     </ui.Dynamic>
   )

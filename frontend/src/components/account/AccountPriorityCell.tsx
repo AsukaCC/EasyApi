@@ -1,4 +1,4 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidInput } from '@/components/liquid'
 import Icon from '@/components/icons/Icon'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from '@/ui/state'
 import { useI18n } from '@/i18n'
@@ -158,7 +158,7 @@ export default ui.view('AccountPriorityCell', ['account'], ['onUpdated', 'onErro
         </LiquidButton>
       }
       {$.editing ? (
-        <input
+        <LiquidInput
           {...ui.dom(
             {
               'data-s-868c48869': '',

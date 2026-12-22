@@ -132,7 +132,7 @@ impl Resource {
                 .map_err(|_| failure())?
                 .push("content");
         }
-        let client = g.dispatch.account_client(
+        let client = g.openai.dispatch.account_client(
             &account.id,
             account.proxy.as_ref(),
             &url,

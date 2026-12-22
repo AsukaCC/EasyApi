@@ -315,6 +315,13 @@ impl Attempt {
             })?;
         account.validate(endpoint)?;
         let original = crypto::open(&store.1, id, &account.envelope)?;
+        if matches!(who, ProbeActor::PoolInspection)
+            && (!openai::has_refresh_token(&original.credentials)
+                || openai::personal(&original.credentials)
+                || !super::pool_monitor::recoverable(&original.error_message))
+        {
+            return Err(Error::Bad("Interactive authorization required"));
+        }
         let attempt = Self::start(store, &mut tx, id, account, original).await?;
         tx.commit().await?;
         Ok(attempt)
@@ -515,7 +522,10 @@ impl Attempt {
             return Err(CHANGED);
         }
         self.apply_patch(&mut tx, store, id, &patch).await?;
-        let result = if matches!(who, ProbeActor::ScopedRefresh(_)) {
+        let result = if matches!(who, ProbeActor::PoolInspection) {
+            super::recovery::change_on(&mut tx, store, id, super::recovery::Action::ClearError).await?;
+            Value::Null
+        } else if matches!(who, ProbeActor::ScopedRefresh(_)) {
             let status: String =
                 sqlx::query_scalar("SELECT status FROM upstream_account_data WHERE account_id=?")
                     .bind(id)
@@ -629,6 +639,11 @@ pub(super) async fn handle(
         }
     };
     Ok(proxies::success(result))
+}
+
+pub(super) async fn inspect_account(store: &Store, id: &str) -> Result<()> {
+    run_on(store, ProbeActor::PoolInspection, id, Endpoint::OpenAI).await?;
+    Ok(())
 }
 
 pub(super) async fn run(store: &Store, admin: &super::FullAdmin, id: &str) -> Result<Value> {

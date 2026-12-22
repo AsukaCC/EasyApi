@@ -36,9 +36,6 @@ export default ui.view(
     const updateStatus = (value: string | number | boolean | null) => {
       emit('update:filters', { ...props.filters, status: value })
     }
-    const updatePrivacyMode = (value: string | number | boolean | null) => {
-      emit('update:filters', { ...props.filters, privacy_mode: value })
-    }
     const updateGroup = (value: string | number | boolean | null) => {
       emit('update:filters', { ...props.filters, group: value })
     }
@@ -71,13 +68,6 @@ export default ui.view(
       { value: 'rate_limited', label: t('admin.accounts.status.rateLimited') },
       { value: 'temp_unschedulable', label: t('admin.accounts.status.tempUnschedulable') },
       { value: 'unschedulable', label: t('admin.accounts.status.unschedulable') },
-    ])
-    const privacyOpts = computed(() => [
-      { value: '', label: t('admin.accounts.allPrivacyModes') },
-      { value: '__unset__', label: t('admin.accounts.privacyUnset') },
-      { value: 'training_off', label: 'Privacy' },
-      { value: 'training_set_cf_blocked', label: 'CF' },
-      { value: 'training_set_failed', label: 'Fail' },
     ])
     const gOpts = computed(() => [
       { value: '', label: t('admin.accounts.allGroups') },
@@ -116,8 +106,6 @@ export default ui.view(
       updateExpiryStatus,
       sOpts,
       updateStatus,
-      privacyOpts,
-      updatePrivacyMode,
       gOpts,
       updateGroup,
     })
@@ -210,20 +198,6 @@ export default ui.view(
                   className: 'account-filters__field',
                   options: $.sOpts,
                   onUpdateModelValue: $.updateStatus,
-                  onChange: () => {
-                    ctx.emit('change')
-                  },
-                })}
-              />
-            }
-            {
-              <Select
-                {...ui.props({
-                  'data-s-1ad5edd21': '',
-                  modelValue: ctx.props.filters.privacy_mode,
-                  className: 'account-filters__field',
-                  options: $.privacyOpts,
-                  onUpdateModelValue: $.updatePrivacyMode,
                   onChange: () => {
                     ctx.emit('change')
                   },

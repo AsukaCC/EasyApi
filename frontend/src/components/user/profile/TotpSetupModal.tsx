@@ -1,4 +1,5 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidInput } from '@/components/liquid'
+import { Dialog, DialogContent } from '@asukacc/liquid-sc/dialog'
 import { ref, onMounted, onUnmounted, nextTick, watch, computed } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import { useAppStore } from '@/stores/app'
@@ -268,28 +269,18 @@ export default ui.view('TotpSetupModal', [], ['onClose', 'onSuccess'], [], (ctx)
     code,
   })
   return () => (
-    <div
-      {...ui.dom({
-        className: 'components-user-profile-totp-setup-modal__panel modal-overlay',
-        onClick: ui.event(['self'], () => {
-          ctx.emit('close')
-        }),
-      })}
+    <Dialog
+      open={true}
+      onOpenChange={(open) => {
+        if (!open) ctx.emit('close')
+      }}
     >
-      {
-        <div className="components-user-profile-totp-setup-modal__panel-2 modal-content">
-          {
-            <div
-              {...ui.dom({
-                className: 'components-user-profile-totp-setup-modal__panel-3',
-                onClick: () => {
-                  ctx.emit('close')
-                },
-              })}
-            />
-          }
-          {
-            <div className="components-user-profile-totp-setup-modal__panel-4 card-body">
+      <DialogContent
+        showCloseButton={false}
+        className="components-user-profile-totp-setup-modal__panel-2 max-w-md p-0 overflow-hidden"
+      >
+        {
+          <div className="components-user-profile-totp-setup-modal__panel-4 card-body">
               {
                 <div className="components-user-profile-totp-setup-modal__panel-5">
                   {
@@ -324,7 +315,7 @@ export default ui.view('TotpSetupModal', [], ['onClose', 'onSuccess'], [], (ctx)
                               {
                                 <div className="components-user-profile-totp-setup-modal__panel-10">
                                   {
-                                    <input
+                                    <LiquidInput
                                       {...ui.dom(
                                         {
                                           type: 'text',
@@ -352,7 +343,7 @@ export default ui.view('TotpSetupModal', [], ['onClose', 'onSuccess'], [], (ctx)
                                         variant: 'outline',
                                         type: 'button',
                                         className:
-                                          'components-user-profile-totp-setup-modal__action btn btn-secondary',
+                                          'components-user-profile-totp-setup-modal__action',
                                         disabled: $.sendingCode || $.codeCooldown > 0,
                                         onClick: $.handleSendCode,
                                       })}
@@ -381,7 +372,7 @@ export default ui.view('TotpSetupModal', [], ['onClose', 'onSuccess'], [], (ctx)
                                 </label>
                               }
                               {
-                                <input
+                                <LiquidInput passwordToggle={false}
                                   {...ui.dom(
                                     {
                                       type: 'password',
@@ -413,7 +404,7 @@ export default ui.view('TotpSetupModal', [], ['onClose', 'onSuccess'], [], (ctx)
                               {...ui.props({
                                 variant: 'outline',
                                 type: 'button',
-                                className: 'btn btn-secondary',
+                                className: '',
                                 onClick: () => {
                                   ctx.emit('close')
                                 },
@@ -426,7 +417,7 @@ export default ui.view('TotpSetupModal', [], ['onClose', 'onSuccess'], [], (ctx)
                             <LiquidButton
                               {...ui.props({
                                 type: 'button',
-                                className: 'btn btn-primary',
+                                className: '',
                                 disabled: !$.canProceedFromVerify || $.setupLoading,
                                 onClick: $.handleVerifyAndSetup,
                               })}
@@ -518,7 +509,7 @@ export default ui.view('TotpSetupModal', [], ['onClose', 'onSuccess'], [], (ctx)
                           {...ui.props({
                             variant: 'outline',
                             type: 'button',
-                            className: 'btn btn-secondary',
+                            className: '',
                             onClick: () => {
                               ctx.emit('close')
                             },
@@ -531,7 +522,7 @@ export default ui.view('TotpSetupModal', [], ['onClose', 'onSuccess'], [], (ctx)
                         <LiquidButton
                           {...ui.props({
                             type: 'button',
-                            className: 'btn btn-primary',
+                            className: '',
                             disabled: !$.setupData,
                             onClick: () => {
                               $.step = 2
@@ -559,7 +550,7 @@ export default ui.view('TotpSetupModal', [], ['onClose', 'onSuccess'], [], (ctx)
                           {
                             <div className="components-user-profile-totp-setup-modal__panel-17">
                               {ui.list(6, (_, index) => (
-                                <input
+                                <LiquidInput
                                   key={index}
                                   {...ui.dom({
                                     ref: (el: HTMLInputElement | null) => $.setInputRef(el, index),
@@ -589,7 +580,7 @@ export default ui.view('TotpSetupModal', [], ['onClose', 'onSuccess'], [], (ctx)
                               {...ui.props({
                                 variant: 'outline',
                                 type: 'button',
-                                className: 'btn btn-secondary',
+                                className: '',
                                 onClick: () => {
                                   $.step = 1
                                 },
@@ -602,7 +593,7 @@ export default ui.view('TotpSetupModal', [], ['onClose', 'onSuccess'], [], (ctx)
                             <LiquidButton
                               {...ui.props({
                                 type: 'submit',
-                                className: 'btn btn-primary',
+                                className: '',
                                 disabled: $.verifying || $.code.join('').length !== 6,
                               })}
                             >
@@ -616,9 +607,8 @@ export default ui.view('TotpSetupModal', [], ['onClose', 'onSuccess'], [], (ctx)
                 </div>
               ) : null}
             </div>
-          }
-        </div>
-      }
-    </div>
+        }
+      </DialogContent>
+    </Dialog>
   )
 })

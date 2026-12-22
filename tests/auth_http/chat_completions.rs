@@ -563,7 +563,7 @@ async fn openai_group_messages_dispatch_uses_group_for_selection_and_account_for
     assert_eq!(app.clone().oneshot(malformed).await.unwrap().status(), 403);
     let count_key = key["data"]["key"].as_str().unwrap();
     assert_eq!(count_tokens::count(&app, count_key, "{").await.0, 403);
-    let cfg = json!({"allow_messages_dispatch":true,"max_reasoning_effort":"low","max_reasoning_effort_over_limit":"deny","messages_dispatch_model_config":{"opus_mapped_model":"gpt-4.1-mini","exact_model_mappings":{"claude-opus-custom":"gpt-4.1"}}});
+    let cfg = json!({"allow_messages_dispatch":true,"messages_dispatch_model_config":{"opus_mapped_model":"gpt-4.1-mini","exact_model_mappings":{"claude-opus-custom":"gpt-4.1"}}});
     let (status, result) = api(
         &app,
         "PUT",
@@ -612,15 +612,6 @@ async fn openai_group_messages_dispatch_uses_group_for_selection_and_account_for
     let reason: Value =
         serde_json::from_slice(&to_bytes(retired.into_body(), 4096).await.unwrap()).unwrap();
     assert_eq!(reason["error"]["type"], "invalid_request_error");
-    let denied = app
-        .clone()
-        .oneshot(send("claude-opus-custom", Some("high"), false))
-        .await
-        .unwrap();
-    assert_eq!(denied.status(), 403);
-    let reason: Value =
-        serde_json::from_slice(&to_bytes(denied.into_body(), 4096).await.unwrap()).unwrap();
-    assert_eq!(reason["error"]["type"], "forbidden_error");
     assert_eq!(
         app.clone()
             .oneshot(send("unsupported-name", None, false))
@@ -1321,4 +1312,79 @@ async fn archived_zhipu_tools() {
 #[tokio::test]
 async fn archived_opencode_messages() {
     crate::archived_gateway::denied("opencode_go","/v1/messages",json!({"model": "alias", "messages": [{"role": "user", "content": "test"}], "max_tokens": 8})).await;
+}
+
+#[tokio::test]
+async fn retired_group_effort_rules_neither_reject_nor_rewrite_requests() {
+    let (dir, _, db) = native_fixture().await;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    async fn upstream(Json(body): Json<Value>) -> Json<Value> {
+        assert_eq!(body["reasoning"]["effort"], "high");
+        Json(
+            json!({"id":"resp_effort","object":"response","status":"completed",
+            "model":body["model"],"usage":{"input_tokens":10,"output_tokens":2},"output":[]}),
+        )
+    }
+    let upstream = Router::new().route("/v1/responses", axum::routing::post(upstream));
+    let server = tokio::spawn(async move { axum::serve(listener, upstream).await.unwrap() });
+    let store = easyapi::Store::open(&dir.path().join("app.sqlite"))
+        .await
+        .unwrap();
+    let app = easyapi::router_with_transports(
+        store,
+        chrono_tz::UTC,
+        None,
+        "0.000001",
+        false,
+        easyapi::OpenAiWsConfig::new(false, 2, Some(&origin)).unwrap(),
+    )
+    .unwrap();
+    let admin = login(&app, "a").await;
+    let user = login(&app, "b").await;
+    let group = "00000000-0000-7000-8000-000000000001";
+    sqlx::raw_sql("UPDATE groups SET platform='openai'; UPDATE wallet_balances SET recharge_balance='1.00000000' WHERE user_id='b'").execute(&db).await.unwrap();
+
+    let account = json!({"name":"effort","platform":"openai","type":"apikey","group_ids":[group],
+        "extra":{"openai_responses_mode":"force_responses"},
+        "credentials":{"base_url":origin,"api_key":"synthetic-effort"}});
+    let (status, _) = api(
+        &app,
+        "POST",
+        "admin/accounts",
+        Some(account),
+        admin["access_token"].as_str(),
+    )
+    .await;
+    assert_eq!(status, 200);
+    let (_, k) = api(
+        &app,
+        "POST",
+        "keys",
+        Some(json!({"name":"chat","group_id":group})),
+        user["access_token"].as_str(),
+    )
+    .await;
+    let key = k["data"]["key"].as_str().unwrap();
+
+    for mode in ["deny", "downgrade"] {
+        let legacy = json!({"max_reasoning_effort":"low","max_reasoning_effort_over_limit":mode,
+            "reasoning_effort_mappings":[{"from":"high","to":"medium"}]});
+        sqlx::query("UPDATE groups SET config=json_patch(config,?) WHERE id=?")
+            .bind(legacy.to_string())
+            .bind(group)
+            .execute(&db)
+            .await
+            .unwrap();
+        let body = json!({"model":"gpt-4.1-mini","input":"hello","max_output_tokens":32,
+            "reasoning":{"effort":"high"}});
+        let request = Request::post("/v1/responses")
+            .header("x-api-key", key)
+            .header("idempotency-key", mode)
+            .body(Body::from(body.to_string()))
+            .unwrap();
+        let response = app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), 200);
+    }
+    server.abort();
 }

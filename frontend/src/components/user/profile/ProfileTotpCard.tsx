@@ -178,9 +178,9 @@ export default ui.view('ProfileTotpCard', [], [], [], (_ctx) => {
               {
                 <LiquidButton
                   {...ui.props({
-                    variant: 'ghost',
+                    variant: 'destructive',
                     type: 'button',
-                    className: 'btn btn-outline-danger',
+                    className: '',
                     onClick: () => {
                       $.showDisableDialog = true
                     },
@@ -237,7 +237,7 @@ export default ui.view('ProfileTotpCard', [], [], [], (_ctx) => {
                 <LiquidButton
                   {...ui.props({
                     type: 'button',
-                    className: 'btn btn-primary',
+                    className: '',
                     onClick: () => {
                       $.showSetupModal = true
                     },

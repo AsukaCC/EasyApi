@@ -1,4 +1,3 @@
-import { LiquidButton } from '@/components/liquid'
 import { ref, computed, onMounted, onBeforeUnmount, onUnmounted, watch } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import { adminAPI } from '@/api/admin'
@@ -7,7 +6,6 @@ import { buildOpenAIUsageRefreshKey } from '@/utils/accountUsageRefresh'
 import { enqueueUsageRequest } from '@/utils/usageLoadQueue'
 import { formatCompactNumber, formatPoints } from '@/utils/format'
 import UsageProgressBar from './UsageProgressBar'
-import OpenAIQuotaResetCell from './OpenAIQuotaResetCell'
 
 import * as ui from '@/ui/view'
 
@@ -15,6 +13,7 @@ export default ui.view(
   'AccountUsageCell',
   [
     'account',
+    'compact',
     'todayStats',
     'todayStatsLoading',
     'manualRefreshToken',
@@ -23,17 +22,16 @@ export default ui.view(
     'batchedUsageLoading',
     'requestBatchedUsage',
   ],
-  ['onAccountUpdated', 'onUsageLoaded'],
+  ['onUsageLoaded'],
   [],
   (ctx) => {
     // Module-level cache shared across all AccountUsageCell instances
     const _usageCache = new Map<string, { data: AccountUsageInfo; ts: number }>()
     const USAGE_CACHE_TTL = 5 * 60 * 1000 // 5 minutes
-    // How long a quota-reset response may suppress the row-patch usage refetch.
-    const SUPPRESS_USAGE_REFRESH_WINDOW_MS = 5 * 1000
 
     const props = ctx.defaults<{
       account: Account
+      compact?: boolean
       todayStats?: WindowStats | null
       todayStatsLoading?: boolean
       manualRefreshToken?: number
@@ -42,6 +40,7 @@ export default ui.view(
       batchedUsageLoading?: boolean
       requestBatchedUsage?: ((account: Account, options?: { force?: boolean }) => void) | null
     }>({
+      compact: false,
       todayStats: null,
       todayStatsLoading: false,
       manualRefreshToken: 0,
@@ -52,7 +51,6 @@ export default ui.view(
     })
 
     const emit = ctx.events<{
-      'account-updated': [account: Account]
       'usage-loaded': [usage: AccountUsageInfo]
     }>()
 
@@ -65,13 +63,11 @@ export default ui.view(
     })
 
     const loading = ref(false)
-    const activeQueryLoading = ref(false)
     const error = ref<string | null>(null)
     const usageInfo = ref<AccountUsageInfo | null>(null)
     watch(usageInfo, (usage) => {
       if (usage) emit('usage-loaded', usage)
     })
-    const suppressOpenAIUsageRefreshUntil = ref(0)
     const rootRef = ref<HTMLElement | null>(null)
     const isDesktopViewport = ref(
       typeof window === 'undefined' ? true : window.matchMedia(desktopViewportQuery).matches,
@@ -107,6 +103,7 @@ export default ui.view(
         typeof currentCost !== 'number' ||
         !Number.isFinite(utilization) ||
         !Number.isFinite(currentCost) ||
+        sevenDay?.utilization_unknown ||
         utilization <= 0 ||
         currentCost <= 0
       ) {
@@ -133,7 +130,15 @@ export default ui.view(
     }
 
     const syncManagedUsageState = () => {
-      if (!isBatchManaged.value) return
+      if (!isBatchManaged.value) {
+        // The action menu can refresh a single row while mobile uses lazy loading.
+        if (props.batchedUsage && props.batchedUsage !== usageInfo.value) {
+          usageInfo.value = props.batchedUsage
+          _usageCache.set(props.account.id, { data: props.batchedUsage, ts: Date.now() })
+          error.value = null
+        }
+        return
+      }
       usageInfo.value = props.batchedUsage ?? null
       error.value = props.batchedUsageError ?? null
       loading.value = props.batchedUsageLoading === true
@@ -158,6 +163,7 @@ export default ui.view(
 
       loading.value = true
       error.value = null
+      const previousUsage = usageInfo.value
 
       try {
         const fetchFn = () =>
@@ -165,12 +171,12 @@ export default ui.view(
             ? adminAPI.accounts.getUsage(props.account.id, options.source, options.bypassCache === true)
             : adminAPI.accounts.getUsage(props.account.id)
         const result = await enqueueUsageRequest(props.account, fetchFn)
-        if (!unmounted.value) {
+        if (!unmounted.value && usageInfo.value === previousUsage) {
           usageInfo.value = result
           _usageCache.set(props.account.id, { data: result, ts: Date.now() })
         }
       } catch (e: any) {
-        if (!unmounted.value) {
+        if (!unmounted.value && usageInfo.value === previousUsage) {
           error.value = t('common.error')
           console.error('Failed to load usage:', e)
         }
@@ -230,26 +236,6 @@ export default ui.view(
         },
       )
       visibilityObserver.observe(rootRef.value)
-    }
-
-    const loadActiveUsage = async () => {
-      const accountID = props.account.id
-      activeQueryLoading.value = true
-      error.value = null
-      try {
-        const result = await adminAPI.accounts.getUsage(accountID, 'active', true)
-        if (!unmounted.value && props.account.id === accountID) {
-          usageInfo.value = result
-          _usageCache.set(accountID, { data: result, ts: Date.now() })
-        }
-      } catch (e: any) {
-        if (!unmounted.value && props.account.id === accountID) {
-          error.value = t('common.error')
-          console.error('Failed to load active usage:', e)
-        }
-      } finally {
-        if (!unmounted.value && props.account.id === accountID) activeQueryLoading.value = false
-      }
     }
 
     // ===== API Key quota progress bars =====
@@ -312,15 +298,6 @@ export default ui.view(
       if (limit <= 0) return null
       return makeQuotaBar(props.account.quota_used ?? 0, limit)
     })
-
-    const handleQuotaResetAccountUpdated = (account: Account) => {
-      // The reset response already carries authoritative quota and account data.
-      // Avoid turning the parent patch into a second automatic /usage request.
-      // The suppression is time-boxed so an unhandled emit (parent that ignores
-      // account-updated) cannot latch it and swallow a later, unrelated refresh.
-      suppressOpenAIUsageRefreshUntil.value = Date.now() + SUPPRESS_USAGE_REFRESH_WINDOW_MS
-      emit('account-updated', account)
-    }
 
     // ===== Key account today stats formatters =====
 
@@ -411,10 +388,6 @@ export default ui.view(
     watch(openAIUsageRefreshKey, (nextKey, prevKey) => {
       if (!prevKey || nextKey === prevKey) return
       if (props.account.platform !== 'openai' || props.account.type !== 'oauth') return
-      if (Date.now() < suppressOpenAIUsageRefreshUntil.value) {
-        suppressOpenAIUsageRefreshUntil.value = 0
-        return
-      }
 
       if (isBatchManaged.value) {
         requestParentBatchUsage({ force: true })
@@ -484,9 +457,6 @@ export default ui.view(
       error,
       usageInfo,
       openAISevenDayEstimatedTotalCost,
-      handleQuotaResetAccountUpdated,
-      activeQueryLoading,
-      loadActiveUsage,
       hasOpenAIUsageFallback,
       loading,
       shouldFetchUsage,
@@ -499,8 +469,63 @@ export default ui.view(
       quotaTotalBar,
       hasApiKeyQuota,
     })
-    return () =>
-      $.shouldFetchUsage ? (
+    const compactWindows = computed(() => {
+      const windows: { label: string; usage: QuotaBarInfo; unknown?: boolean }[] = []
+      if (shouldFetchUsage.value) {
+        const snapshot = usageInfo.value
+        for (const [label, window] of [['5h', snapshot?.five_hour], ['7d', snapshot?.seven_day]] as const) {
+          if (window) windows.push({
+            label,
+            usage: { utilization: window.utilization, resetsAt: window.resets_at },
+            unknown: window.utilization_unknown,
+          })
+        }
+      } else {
+        if (quotaDailyBar.value) windows.push({ label: '1d', usage: quotaDailyBar.value })
+        if (quotaWeeklyBar.value) windows.push({ label: '7d', usage: quotaWeeklyBar.value })
+        if (quotaTotalBar.value) windows.push({ label: t('common.total'), usage: quotaTotalBar.value })
+      }
+      return windows
+    })
+
+    function compactUsage() {
+      const failed = $.error || $.usageInfo?.error_code === 'quota_refresh_failed'
+      const credits = props.account.extra?.codex_credits_snapshot?.credits
+      const balance = credits?.unlimited
+        ? t('upstreamUpdate.unlimited')
+        : String(credits?.balance ?? '').trim() || t('upstreamUpdate.unknown')
+      return (
+        <div {...ui.dom({ ref: ctx.attach('rootRef', rootRef) })}
+          className="account-list__usage grid gap-0.5 text-xs tabular-nums">
+            {compactWindows.value.map(({ label, usage, unknown }) => (
+              <UsageProgressBar key={label} compact label={label} utilization={usage.utilization}
+                utilizationUnknown={unknown || !Number.isFinite(usage.utilization)}
+                resetsAt={usage.resetsAt} showNowWhenIdle={$.shouldFetchUsage} />
+            ))}
+            {failed && <span className="text-destructive" title={t('admin.accounts.usageWindow.quotaRefreshFailedCached')}>
+              {t('admin.accounts.usageError')}
+            </span>}
+            {!compactWindows.value.length && !failed && (
+              <span className="text-muted-foreground">
+                {$.loading || props.todayStatsLoading ? '…' : !$.shouldFetchUsage && props.todayStats
+                  ? $.formatKeyTokens + ' Token' : '—'}
+              </span>
+            )}
+          {$.shouldFetchUsage && (
+            <div className="flex items-baseline gap-2 whitespace-nowrap text-muted-foreground">
+              <span title={t('admin.accounts.usageWindow.estimatedTotalCostTooltip')}>
+                {t('admin.accounts.usageWindow.estimate', {
+                  cost: $.openAISevenDayEstimatedTotalCost == null ? '—' : '$' + $.openAISevenDayEstimatedTotalCost.toFixed(2),
+                })}
+              </span>
+              <span className="font-medium text-foreground">{t('admin.accounts.usageWindow.creditsBalance', { balance })}</span>
+            </div>
+          )}
+        </div>
+      )
+    }
+
+    return () => props.compact ? compactUsage() : $.shouldFetchUsage ? (
         <div {...ui.dom({ ref: ctx.attach('rootRef', rootRef) })}>
           {$.error || $.usageInfo?.error_code === 'quota_refresh_failed' ? (
             <div role="alert" className="text-xs text-amber-700 dark:text-amber-300">
@@ -536,55 +561,6 @@ export default ui.view(
                   })}
                 />
               ) : null}
-              {
-                <OpenAIQuotaResetCell
-                  {...ui.props({
-                    account: ctx.props.account,
-                    onAccountUpdated: $.handleQuotaResetAccountUpdated,
-                    slots: {
-                      'pre-actions': () => (
-                        <LiquidButton
-                          {...ui.props({
-                            variant: 'ghost',
-                            type: 'button',
-                            className: 'components-account-account-usage-cell__action-2',
-                            disabled: $.activeQueryLoading,
-                            onClick: $.loadActiveUsage,
-                          })}
-                        >
-                          {
-                            <svg
-                              {...ui.dom({
-                                className: [
-                                  'components-account-account-usage-cell__icon',
-                                  {
-                                    'components-account-account-usage-cell__icon-4': $.activeQueryLoading,
-                                  },
-                                ],
-                                fill: 'none',
-                                stroke: 'currentColor',
-                                viewBox: '0 0 24 24',
-                              })}
-                            >
-                              {
-                                <path
-                                  {...ui.dom({
-                                    strokeLinecap: 'round',
-                                    strokeLinejoin: 'round',
-                                    strokeWidth: '2',
-                                    d: 'M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15',
-                                  })}
-                                />
-                              }
-                            </svg>
-                          }{' '}
-                          {ui.text($.t('admin.accounts.usageWindow.activeQuery'))}
-                        </LiquidButton>
-                      ),
-                    },
-                  })}
-                />
-              }
             </div>
           ) : $.loading && !$.usageInfo ? (
             <div className="components-account-account-usage-cell__panel">
@@ -604,18 +580,7 @@ export default ui.view(
               }
             </div>
           ) : (
-            <div>
-              {<div className="components-account-account-usage-cell__panel-9">{'-'}</div>}
-              {
-                <OpenAIQuotaResetCell
-                  {...ui.props({
-                    account: ctx.props.account,
-                    className: 'components-account-account-usage-cell__open-aiquota-reset-cell',
-                    onAccountUpdated: $.handleQuotaResetAccountUpdated,
-                  })}
-                />
-              }
-            </div>
+            <div className="components-account-account-usage-cell__panel-9">—</div>
           )}
         </div>
       ) : (

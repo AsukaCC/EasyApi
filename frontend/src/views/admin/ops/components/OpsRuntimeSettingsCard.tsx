@@ -1,4 +1,4 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidInput, LiquidCheckboxField } from '@/components/liquid'
 import { computed, onMounted, ref } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import { useAppStore } from '@/stores/app'
@@ -358,7 +358,7 @@ export default ui.view('OpsRuntimeSettingsCard', [], [], [], (_ctx) => {
                           {...ui.props({
                             variant: 'outline',
                             size: 'sm',
-                            className: 'btn btn-sm btn-secondary',
+                            className: '',
                             onClick: $.openAlertEditor,
                           })}
                         >
@@ -464,7 +464,7 @@ export default ui.view('OpsRuntimeSettingsCard', [], [], [], (_ctx) => {
                     <LiquidButton
                       {...ui.props({
                         variant: 'outline',
-                        className: 'btn btn-secondary',
+                        className: '',
                         onClick: () => {
                           $.showAlertEditor = false
                         },
@@ -476,7 +476,7 @@ export default ui.view('OpsRuntimeSettingsCard', [], [], [], (_ctx) => {
                   {
                     <LiquidButton
                       {...ui.props({
-                        className: 'btn btn-primary',
+                        className: '',
                         disabled: $.saving || !$.alertValidation.valid,
                         onClick: $.saveAlertSettings,
                       })}
@@ -515,7 +515,7 @@ export default ui.view('OpsRuntimeSettingsCard', [], [], [], (_ctx) => {
                     </div>
                   }
                   {
-                    <input
+                    <LiquidInput
                       {...ui.dom(
                         {
                           type: 'number',
@@ -566,7 +566,7 @@ export default ui.view('OpsRuntimeSettingsCard', [], [], [], (_ctx) => {
                             </div>
                           }
                           {
-                            <input
+                            <LiquidInput
                               {...ui.dom(
                                 {
                                   type: 'number',
@@ -604,7 +604,7 @@ export default ui.view('OpsRuntimeSettingsCard', [], [], [], (_ctx) => {
                             </div>
                           }
                           {
-                            <input
+                            <LiquidInput
                               {...ui.dom(
                                 {
                                   type: 'number',
@@ -641,7 +641,7 @@ export default ui.view('OpsRuntimeSettingsCard', [], [], [], (_ctx) => {
                             </div>
                           }
                           {
-                            <input
+                            <LiquidInput
                               {...ui.dom(
                                 {
                                   type: 'number',
@@ -679,7 +679,7 @@ export default ui.view('OpsRuntimeSettingsCard', [], [], [], (_ctx) => {
                             </div>
                           }
                           {
-                            <input
+                            <LiquidInput
                               {...ui.dom(
                                 {
                                   type: 'number',
@@ -723,8 +723,8 @@ export default ui.view('OpsRuntimeSettingsCard', [], [], [], (_ctx) => {
                   {
                     <label className="views-admin-ops-components-ops-runtime-settings-card__label">
                       {
-                        <input
-                          {...ui.dom(
+                        <LiquidCheckboxField
+                          {...ui.props(
                             {
                               type: 'checkbox',
                               className: 'views-admin-ops-components-ops-runtime-settings-card__field',
@@ -755,7 +755,7 @@ export default ui.view('OpsRuntimeSettingsCard', [], [], [], (_ctx) => {
                             </div>
                           }
                           {
-                            <input
+                            <LiquidInput
                               {...ui.dom(
                                 {
                                   type: 'text',
@@ -791,7 +791,7 @@ export default ui.view('OpsRuntimeSettingsCard', [], [], [], (_ctx) => {
                             </div>
                           }
                           {
-                            <input
+                            <LiquidInput
                               {...ui.dom(
                                 {
                                   type: 'text',
@@ -836,7 +836,7 @@ export default ui.view('OpsRuntimeSettingsCard', [], [], [], (_ctx) => {
                                   {...ui.props({
                                     variant: 'outline',
                                     size: 'sm',
-                                    className: 'btn btn-sm btn-secondary',
+                                    className: '',
                                     type: 'button',
                                     onClick: $.addSilenceEntry,
                                   })}
@@ -873,7 +873,7 @@ export default ui.view('OpsRuntimeSettingsCard', [], [], [], (_ctx) => {
                                           {...ui.props({
                                             variant: 'destructive',
                                             size: 'sm',
-                                            className: 'btn btn-sm btn-danger',
+                                            className: '',
                                             type: 'button',
                                             onClick: () => {
                                               $.removeSilenceEntry(idx)
@@ -895,7 +895,7 @@ export default ui.view('OpsRuntimeSettingsCard', [], [], [], (_ctx) => {
                                             </div>
                                           }
                                           {
-                                            <input
+                                            <LiquidInput
                                               {...ui.dom({
                                                 value:
                                                   typeof (entry as any).rule_id === 'string'
@@ -926,7 +926,7 @@ export default ui.view('OpsRuntimeSettingsCard', [], [], [], (_ctx) => {
                                             </div>
                                           }
                                           {
-                                            <input
+                                            <LiquidInput
                                               {...ui.dom({
                                                 value: Array.isArray((entry as any).severities)
                                                   ? (entry as any).severities.join(', ')
@@ -956,7 +956,7 @@ export default ui.view('OpsRuntimeSettingsCard', [], [], [], (_ctx) => {
                                             </div>
                                           }
                                           {
-                                            <input
+                                            <LiquidInput
                                               {...ui.dom(
                                                 {
                                                   type: 'text',
@@ -987,7 +987,7 @@ export default ui.view('OpsRuntimeSettingsCard', [], [], [], (_ctx) => {
                                             </div>
                                           }
                                           {
-                                            <input
+                                            <LiquidInput
                                               {...ui.dom(
                                                 {
                                                   type: 'text',
@@ -1037,8 +1037,8 @@ export default ui.view('OpsRuntimeSettingsCard', [], [], [], (_ctx) => {
                           {
                             <label className="views-admin-ops-components-ops-runtime-settings-card__label-2">
                               {
-                                <input
-                                  {...ui.dom(
+                                <LiquidCheckboxField
+                                  {...ui.props(
                                     {
                                       type: 'checkbox',
                                       className:
@@ -1070,7 +1070,7 @@ export default ui.view('OpsRuntimeSettingsCard', [], [], [], (_ctx) => {
                             </div>
                           }
                           {
-                            <input
+                            <LiquidInput
                               {...ui.dom(
                                 {
                                   type: 'text',
@@ -1109,7 +1109,7 @@ export default ui.view('OpsRuntimeSettingsCard', [], [], [], (_ctx) => {
                             </div>
                           }
                           {
-                            <input
+                            <LiquidInput
                               {...ui.dom(
                                 {
                                   type: 'number',

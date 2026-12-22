@@ -17,15 +17,10 @@ async fn account_recovery_permissions_and_uuid_errors() {
     let absent = uuid::Uuid::now_v7().simple().to_string();
     for (method, route) in ROUTES {
         let path = format!("admin/accounts/{absent}/{route}");
-        for (token, code) in [
-            (None, 401),
-            (member["access_token"].as_str(), 403),
-            (jwt, 423),
-        ] {
+        for (token, code) in [(None, 401), (member["access_token"].as_str(), 403)] {
             assert_eq!(api(&app, method, &path, None, token).await.0, code);
         }
     }
-    admin_compliance::acknowledge_fixture(&app, jwt).await;
     for (method, route) in ROUTES {
         let invalid = api(
             &app,

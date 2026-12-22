@@ -1,4 +1,4 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidBadge, LiquidButton, LiquidInput } from '@/components/liquid'
 import { ref, reactive, computed } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import type { PaymentOrder } from '@/types/payment'
@@ -8,7 +8,7 @@ import Pagination from '@/components/common/Pagination'
 import Select from '@/components/common/Select'
 import Icon from '@/components/icons/Icon'
 import {
-  statusBadgeClass,
+  statusBadgeVariant,
   canDirectRefund,
   formatOrderDateTime,
   rechargeCreditedPoints,
@@ -114,7 +114,6 @@ export default ui.view(
     const orderTypeFilterOptions = computed(() => [
       { value: '', label: t('payment.admin.allOrderTypes') },
       { value: 'balance', label: t('payment.admin.balanceOrder') },
-      { value: 'subscription', label: t('payment.admin.subscriptionOrder') },
     ])
 
     function canRefundRow(order: PaymentOrder): boolean {
@@ -141,7 +140,7 @@ export default ui.view(
       formatPoints,
       subscriptionPoints,
       rechargeCreditedPoints,
-      statusBadgeClass,
+      statusBadgeVariant,
       formatDateTime,
       canRefundRow,
     })
@@ -154,7 +153,7 @@ export default ui.view(
                 {
                   <div className="components-admin-payment-admin-order-table__panel-4">
                     {
-                      <input
+                      <LiquidInput
                         {...ui.dom(
                           {
                             type: 'text',
@@ -226,7 +225,7 @@ export default ui.view(
                             $.emit('refresh')
                           },
                           disabled: ctx.props.loading,
-                          className: 'btn btn-secondary',
+                          className: '',
                           title: $.t('common.refresh'),
                         })}
                       >
@@ -317,9 +316,9 @@ export default ui.view(
                   </span>
                 ),
                 'cell-status': ({ value }: any) => (
-                  <span {...ui.dom({ className: ['badge', $.statusBadgeClass(value)] })}>
+                  <LiquidBadge size="sm" variant={$.statusBadgeVariant(value)}>
                     {ui.text($.t('payment.status.' + value.toLowerCase(), value))}
-                  </span>
+                  </LiquidBadge>
                 ),
                 'cell-order_type': ({ value }: any) => (
                   <span className="components-admin-payment-admin-order-table__text-5">

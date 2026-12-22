@@ -63,7 +63,6 @@ pub(super) struct Pricing {
     job: Job,
     client_ip: Option<std::net::IpAddr>,
     config: Value,
-    tiers: usage::GroupTiers,
     channel: Option<model_channels::BillingChannel>,
     catalog: Arc<model_channels::Catalog>,
     account_cost: Option<BigDecimal>,
@@ -116,7 +115,6 @@ impl Pricing {
             job,
             client_ip: auth.client_ip,
             config: serde_json::from_str(auth.row.group_config.as_deref().unwrap_or("{}"))?,
-            tiers: auth.row.grok_media_tiers()?,
             channel,
             catalog: messages::Claim::catalog(&g.store, None),
             account_cost,
@@ -184,15 +182,11 @@ impl Pricing {
                 return Ok(());
             };
             let seconds = crate::image_request::video::duration(seconds);
-            let rule = groups::matched_price(
-                self.tiers.model_pricing.as_deref().unwrap_or_default(),
-                model,
-            );
             let price = unit_price(
                 model,
                 &job.resolution,
                 &self.config,
-                rule,
+                None,
                 self.channel.as_ref().and_then(|c| c.price("grok", model)),
                 &self.catalog,
             )?;

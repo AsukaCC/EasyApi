@@ -47,6 +47,9 @@ impl Metadata {
                 if target.id.is_none() {
                     return Err(Error::AccountNotFound);
                 }
+                if target.platform.as_deref() == Some("openai") {
+                    return Err(Error::Bad("Automatic billing probes are unavailable for API keys"));
+                }
                 if !billing_probe::eligible(
                     target.platform.as_deref().unwrap_or_default(),
                     target.account_type.as_deref().unwrap_or_default(),
@@ -84,8 +87,8 @@ impl Metadata {
         if self.proxy.is_none() && self.probe.is_none() && self.extra.is_empty() {
             return Ok(());
         }
-        let envelope: Vec<u8> = sqlx::query_scalar(
-            "SELECT d.envelope FROM managed_upstream_accounts a
+        let (envelope, platform, kind): (Vec<u8>, String, String) = sqlx::query_as(
+            "SELECT d.envelope,a.platform,a.account_type FROM managed_upstream_accounts a
                 JOIN upstream_account_data d ON d.account_id=a.id WHERE a.id=?",
         )
         .bind(id)
@@ -111,6 +114,9 @@ impl Metadata {
         }
         let extra = fields.extra.get_or_insert_with(Map::new);
         extra.extend(self.extra.clone());
+        if platform == "openai" && kind == "apikey" {
+            super::retired_fields::api_extra(extra);
+        }
         if self.proxy.is_some() || self.probe == Some(false) {
             extra.remove("upstream_billing_probe");
         }

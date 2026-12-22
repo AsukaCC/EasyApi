@@ -100,15 +100,6 @@ impl Account {
             .cloned()
             .unwrap_or(Value::Null)
     }
-    pub(super) fn protected(&self) -> bool {
-        self.extra().is_some_and(|extra| {
-            accounts::connection_test::requires_protection(
-                &self.row.platform,
-                &self.row.kind,
-                extra,
-            )
-        })
-    }
     pub(super) fn reason(
         &self,
         store: &Store,
@@ -222,27 +213,29 @@ impl Account {
         raw: &Value,
         update: bool,
     ) -> Result<()> {
-        let id = raw["id"].as_str().ok_or(Error::Storage)?;
-        let started = raw["started_at"]
-            .as_str()
-            .and_then(|v| v.parse::<DateTime<Utc>>().ok())
-            .ok_or(Error::Storage)?;
-        let bytes = zeroize::Zeroizing::new(serde_json::to_vec(raw).map_err(|_| Error::Storage)?);
-        let blob = crypto::seal_bytes(&store.1, &repo::context(id), &bytes)?;
-        let changed = sqlx::query(
-            "INSERT INTO model_fingerprint_runs(id,account_id,started_us,snapshot)
-            VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET snapshot=excluded.snapshot
-            WHERE ? AND model_fingerprint_runs.account_id=excluded.account_id",
-        )
-        .bind(id)
-        .bind(account)
-        .bind(started.timestamp_micros())
-        .bind(blob)
-        .bind(update)
-        .execute(&mut *db)
-        .await?;
-        if changed.rows_affected() != 1 {
-            return Err(super::changed());
+        if repo::is_test_result(raw) {
+            let id = raw["id"].as_str().ok_or(Error::Storage)?;
+            let started = raw["started_at"]
+                .as_str()
+                .and_then(|v| v.parse::<DateTime<Utc>>().ok())
+                .ok_or(Error::Storage)?;
+            let bytes = zeroize::Zeroizing::new(serde_json::to_vec(raw).map_err(|_| Error::Storage)?);
+            let blob = crypto::seal_bytes(&store.1, &repo::context(id), &bytes)?;
+            let changed = sqlx::query(
+                "INSERT INTO model_fingerprint_runs(id,account_id,started_us,snapshot)
+                VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET snapshot=excluded.snapshot
+                WHERE ? AND model_fingerprint_runs.account_id=excluded.account_id",
+            )
+            .bind(id)
+            .bind(account)
+            .bind(started.timestamp_micros())
+            .bind(blob)
+            .bind(update)
+            .execute(&mut *db)
+            .await?;
+            if changed.rows_affected() != 1 {
+                return Err(super::changed());
+            }
         }
         let extra = self
             .fields

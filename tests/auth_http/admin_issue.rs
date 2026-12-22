@@ -80,13 +80,12 @@ async fn admin_issue_preserves_quota_and_pays_each_non_revoked_target() {
     let t = a["access_token"].as_str();
     let b = login(&app, "b").await;
     let req = json!({"subscription_ids":[" s ","missing","a-sub","gone","s"],"quantity":2});
-    for (token, code) in [(None, 401), (b["access_token"].as_str(), 403), (t, 423)] {
+    for (token, code) in [(None, 401), (b["access_token"].as_str(), 403)] {
         assert_eq!(
             api(&app, "POST", PATH, Some(req.clone()), token).await.0,
             code
         );
     }
-    admin_compliance::acknowledge_fixture(&app, t).await;
     for body in [
         json!({"quantity":1}),
         json!({"subscription_ids":[],"quantity":2}),

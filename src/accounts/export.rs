@@ -102,9 +102,8 @@ pub(super) async fn read(
         if let Some(e) = private.extra.filter(|o| !o.is_empty()) {
             item["extra"] = e.into();
         }
-        if let Some(n) = r.expires_at {
-            item["expires_at"] = n.into();
-        }
+        // Explicit zero preserves a manually cleared expiry on re-import.
+        item["expires_at"] = r.expires_at.unwrap_or_default().into();
         size += serde_json::to_vec(&item).map_err(|_| Error::Storage)?.len();
         if include && let Some(p) = r.proxy_id {
             refs.insert(p.clone());

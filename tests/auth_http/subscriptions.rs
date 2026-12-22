@@ -8,8 +8,6 @@ async fn subscription_gates_preserve_disabled_unknown_and_admin_scope() {
     let b = login(&app, "b").await;
     let b = b["access_token"].as_str();
     let admin = "admin/subscriptions/pending";
-    assert_eq!(api(&app, "GET", admin, None, a).await.0, 423);
-    admin_compliance::acknowledge_fixture(&app, a).await;
     sqlx::raw_sql(r#"INSERT INTO installation(singleton,native_dispatch) VALUES(1,0);
         INSERT INTO legacy_usage_manifest VALUES(1,'s',0,NULL,NULL,'0','0','0');
         INSERT INTO legacy_grant_manifest VALUES(1,'s',0,0,0,0);

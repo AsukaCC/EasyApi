@@ -48,7 +48,7 @@ pub(in crate::accounts) fn personal(fields: &Object) -> bool {
 pub(in crate::accounts) fn needs_pat_metadata(fields: &Object) -> bool {
     personal(fields) && text(fields, "chatgpt_account_id").trim().is_empty()
 }
-pub(super) fn clear_oauth(fields: &mut Object) {
+pub(in crate::accounts) fn clear_oauth(fields: &mut Object) {
     for key in OAUTH_FIELDS {
         fields.remove(key);
     }

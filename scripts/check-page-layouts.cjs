@@ -16,7 +16,7 @@ async function main() {
   try {
     const { base, auth, call } = await site(containers, image, ['--volume', '/data', '-e', 'OPS_ENABLED=true'])
     const settings = {
-      ops_monitoring_enabled: true, model_plaza_require_auth: false, usage_guide_enabled: true,
+      ops_monitoring_enabled: true, model_plaza_require_auth: false,
       risk_control_enabled: true
     }
     for (const name of ['model_plaza', 'channel_monitor', 'available_channels', 'affiliate', 'payment', 'support_tickets']) {

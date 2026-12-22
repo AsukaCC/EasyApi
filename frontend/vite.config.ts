@@ -104,7 +104,8 @@ export default defineConfig(({ mode }) => {
            */
           manualChunks(id: string) {
             if (id.includes('node_modules')) {
-              if (/\/(react|react-dom|scheduler|react-router|react-router-dom)\//.test(id))
+              // 仅匹配运行时包，避免把依赖 React 的 @base-ui/react 等组件库打进同一包。
+              if (/\/node_modules\/(react|react-dom|scheduler|react-router|react-router-dom)\//.test(id))
                 return 'vendor-react'
 
               // UI 工具库（较大，单独分离）
@@ -149,13 +150,9 @@ export default defineConfig(({ mode }) => {
               if (id.includes('/dayjs/')) {
                 return 'vendor-dayjs'
               }
-
-              // 其他小型第三方库合并
-              return 'vendor-misc'
             }
 
-            // 应用代码：按入口点自动分包，不手动干预
-            // 这样可以避免循环依赖，同时保持合理的 chunk 数量
+            // 其余依赖由 Rollup 按引用关系分包，避免 React 与公共依赖互相导入。
           },
         },
       },

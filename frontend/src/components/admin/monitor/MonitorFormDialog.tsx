@@ -1,4 +1,4 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidInput } from '@/components/liquid'
 import { ref, reactive, computed, watch } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import { useAppStore } from '@/stores/app'
@@ -629,19 +629,19 @@ export default ui.view('MonitorFormDialog', ['show', 'monitor'], ['onClose', 'on
                           ctx.emit('close')
                         },
                         type: 'button',
-                        className: 'btn btn-secondary',
+                        className: '',
                       })}
                     >
                       {ui.text($.t('common.cancel'))}
                     </LiquidButton>
                   }
                   {
-                    <button
-                      {...ui.dom({
+                    <LiquidButton
+                      {...ui.props({
                         type: 'submit',
                         form: 'channel-monitor-form',
                         disabled: $.submitting,
-                        className: 'btn btn-primary',
+                        className: '',
                       })}
                     >
                       {ui.text(
@@ -651,7 +651,7 @@ export default ui.view('MonitorFormDialog', ['show', 'monitor'], ['onClose', 'on
                             ? $.t('common.update')
                             : $.t('common.create'),
                       )}
-                    </button>
+                    </LiquidButton>
                   }
                 </div>
               ),
@@ -675,7 +675,7 @@ export default ui.view('MonitorFormDialog', ['show', 'monitor'], ['onClose', 'on
                     </label>
                   }
                   {
-                    <input
+                    <LiquidInput
                       {...ui.dom(
                         {
                           type: 'text',
@@ -873,7 +873,7 @@ export default ui.view('MonitorFormDialog', ['show', 'monitor'], ['onClose', 'on
                   {
                     <div className="components-admin-monitor-monitor-form-dialog__panel-5">
                       {
-                        <input
+                        <LiquidInput
                           {...ui.dom(
                             {
                               'data-testid': 'monitor-endpoint',
@@ -902,7 +902,7 @@ export default ui.view('MonitorFormDialog', ['show', 'monitor'], ['onClose', 'on
                             type: 'button',
                             onClick: $.useCurrentDomain,
                             className:
-                              'components-admin-monitor-monitor-form-dialog__action-4 btn btn-secondary',
+                              'components-admin-monitor-monitor-form-dialog__action-4',
                           })}
                         >
                           {ui.text($.t('admin.channelMonitor.form.useCurrentDomain'))}
@@ -925,7 +925,7 @@ export default ui.view('MonitorFormDialog', ['show', 'monitor'], ['onClose', 'on
                   {
                     <div className="components-admin-monitor-monitor-form-dialog__panel-5">
                       {
-                        <input
+                        <LiquidInput passwordToggle={false}
                           {...ui.dom(
                             {
                               type: 'password',
@@ -955,7 +955,7 @@ export default ui.view('MonitorFormDialog', ['show', 'monitor'], ['onClose', 'on
                             type: 'button',
                             onClick: $.openMyKeyPicker,
                             className:
-                              'components-admin-monitor-monitor-form-dialog__action-4 btn btn-secondary',
+                              'components-admin-monitor-monitor-form-dialog__action-4',
                           })}
                         >
                           {ui.text($.t('admin.channelMonitor.form.useMyKey'))}
@@ -979,7 +979,7 @@ export default ui.view('MonitorFormDialog', ['show', 'monitor'], ['onClose', 'on
                     </label>
                   }
                   {
-                    <input
+                    <LiquidInput
                       {...ui.dom(
                         {
                           'data-testid': 'monitor-primary-model',
@@ -1035,7 +1035,7 @@ export default ui.view('MonitorFormDialog', ['show', 'monitor'], ['onClose', 'on
                     </label>
                   }
                   {
-                    <input
+                    <LiquidInput
                       {...ui.dom(
                         {
                           type: 'text',
@@ -1066,7 +1066,7 @@ export default ui.view('MonitorFormDialog', ['show', 'monitor'], ['onClose', 'on
                     </label>
                   }
                   {
-                    <input
+                    <LiquidInput
                       {...ui.dom(
                         { type: 'number', min: '15', max: '3600', required: true, className: 'input' },
                         ui.control(
@@ -1097,7 +1097,7 @@ export default ui.view('MonitorFormDialog', ['show', 'monitor'], ['onClose', 'on
                     </label>
                   }
                   {
-                    <input
+                    <LiquidInput
                       {...ui.dom(
                         { type: 'number', min: '0', max: $.maxJitterSeconds, className: 'input' },
                         ui.control(

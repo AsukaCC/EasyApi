@@ -1,9 +1,10 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, buttonVariants } from '@/components/liquid'
 import { formatDateWithOptions } from '@/utils/datetime'
 import LoadingState from '@/components/common/LoadingState'
 import { onMounted, ref } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import AppLayout from '@/components/layout/AppLayout'
+import AdminPageLayout from '@/components/layout/AdminPageLayout'
 import Icon from '@/components/icons/Icon'
 import { adminAPI } from '@/api'
 import type { RollbackVersionInfo, VersionInfo } from '@/api/admin/system'
@@ -141,35 +142,18 @@ export default ui.view('SystemUpdatesView', [], [], [], (_ctx) => {
     pageError,
   })
   return () => (
-    <AppLayout
-      {...ui.props({
-        'data-s-fcb8ec3fc': '',
-        slots: {
-          'header-actions': () => (
+    <AppLayout>
+      <AdminPageLayout
+        table={false}
+        slots={{
+          actions: () => (
             <LiquidButton
-              {...ui.props({
-                'data-s-fcb8ec3fc': '',
-                variant: 'outline',
-                className: 'btn btn-secondary',
-                type: 'button',
-                disabled: $.loading,
-                onClick: () => {
-                  $.checkForUpdates(true)
-                },
-              })}
+              variant="outline"
+              type="button"
+              disabled={$.loading}
+              onClick={() => { $.checkForUpdates(true) }}
             >
-              {
-                <Icon
-                  {...ui.props({
-                    'data-s-fcb8ec3fc': '',
-                    name: 'refresh',
-                    size: 'sm',
-                    className: {
-                      'system-updates__spin': $.loading,
-                    },
-                  })}
-                />
-              }{' '}
+              <Icon name="refresh" size="sm" className={$.loading ? 'motion-safe:animate-spin' : ''} />{' '}
               {ui.text(
                 $.loading
                   ? $.t('admin.settings.systemUpdates.checking')
@@ -177,11 +161,9 @@ export default ui.view('SystemUpdatesView', [], [], [], (_ctx) => {
               )}
             </LiquidButton>
           ),
-        },
-      })}
-    >
-      {
-        <main data-s-fcb8ec3fc="" className="system-updates page-stack">
+        }}
+      >
+        <div data-s-fcb8ec3fc="" className="system-updates page-stack">
           {$.loading && !$.versionInfo ? (
             <LoadingState {...ui.props({ 'data-s-fcb8ec3fc': '', variant: 'page' })} />
           ) : $.versionInfo ? (
@@ -279,7 +261,7 @@ export default ui.view('SystemUpdatesView', [], [], [], (_ctx) => {
                     <LiquidButton
                       {...ui.props({
                         'data-s-fcb8ec3fc': '',
-                        className: 'btn btn-primary system-updates__update-button',
+                        className: 'system-updates__update-button',
                         type: 'button',
                         disabled: $.updating,
                         onClick: $.performUpdateNow,
@@ -320,7 +302,7 @@ export default ui.view('SystemUpdatesView', [], [], [], (_ctx) => {
                         <a
                           {...ui.dom({
                             'data-s-fcb8ec3fc': '',
-                            className: 'btn btn-secondary btn-sm',
+                            className: buttonVariants({ variant: 'outline', size: 'sm' }),
                             href: $.versionInfo.release_info.html_url,
                             target: '_blank',
                             rel: 'noopener noreferrer',
@@ -372,7 +354,7 @@ export default ui.view('SystemUpdatesView', [], [], [], (_ctx) => {
                             'data-s-fcb8ec3fc': '',
                             variant: 'outline',
                             size: 'sm',
-                            className: 'btn btn-secondary btn-sm',
+                            className: '',
                             type: 'button',
                             disabled: $.rollbackLoading,
                             onClick: $.loadRollbackVersions,
@@ -440,7 +422,7 @@ export default ui.view('SystemUpdatesView', [], [], [], (_ctx) => {
                           {...ui.props({
                             'data-s-fcb8ec3fc': '',
                             variant: 'destructive',
-                            className: 'btn btn-danger system-updates__rollback-button',
+                            className: 'system-updates__rollback-button',
                             type: 'button',
                             disabled: $.rollingBack,
                             onClick: $.rollbackNow,
@@ -487,7 +469,7 @@ export default ui.view('SystemUpdatesView', [], [], [], (_ctx) => {
                     <LiquidButton
                       {...ui.props({
                         'data-s-fcb8ec3fc': '',
-                        className: 'btn btn-primary',
+                        className: '',
                         type: 'button',
                         disabled: $.restarting,
                         onClick: $.restartNow,
@@ -517,8 +499,8 @@ export default ui.view('SystemUpdatesView', [], [], [], (_ctx) => {
               ) : null}
             </>
           ) : null}
-        </main>
-      }
+        </div>
+      </AdminPageLayout>
     </AppLayout>
   )
 })

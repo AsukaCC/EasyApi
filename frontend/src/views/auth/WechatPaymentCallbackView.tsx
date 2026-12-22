@@ -145,7 +145,7 @@ export default ui.view('WechatPaymentCallbackView', [], [], [], (_ctx) => {
                   {
                     <LiquidButton
                       {...ui.props({
-                        className: 'views-auth-wechat-payment-callback-view__action btn btn-primary',
+                        className: 'views-auth-wechat-payment-callback-view__action',
                         type: 'button',
                         onClick: $.goBackToPayment,
                       })}

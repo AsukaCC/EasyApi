@@ -1,5 +1,5 @@
 import { shallowRef as handleRef } from '@/ui/state'
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidInput } from '@/components/liquid'
 import LoadingButtonContent from '@/components/common/LoadingButtonContent'
 import LoadingSpinner from '@/components/common/LoadingSpinner'
 import { computed, ref, reactive, onMounted, onUnmounted, watch } from '@/ui/state'
@@ -9,7 +9,6 @@ import { AuthLayout } from '@/components/layout'
 import OidcOAuthSection from '@/components/auth/OidcOAuthSection'
 import WechatOAuthSection from '@/components/auth/WechatOAuthSection'
 import EmailOAuthButtons from '@/components/auth/EmailOAuthButtons'
-import LoginAgreementPrompt from '@/components/auth/LoginAgreementPrompt'
 import Icon from '@/components/icons/Icon'
 import TurnstileWidget from '@/components/CaptchaChallenge'
 import { useAuthStore, useAppStore } from '@/stores'
@@ -33,7 +32,6 @@ import {
   loadAffiliateReferralCode,
   resolveAffiliateReferralCode,
 } from '@/utils/oauthAffiliate'
-import type { LoginAgreementDocument } from '@/types'
 import { RouterLink } from '@/router/navigation'
 import './RegisterView.css'
 
@@ -41,7 +39,6 @@ import * as ui from '@/ui/view'
 
 export default ui.view('RegisterView', [], [], [], (ctx) => {
   const { t, locale } = useI18n()
-  const LOGIN_AGREEMENT_STORAGE_KEY = 'easysub2api_login_agreement_consent'
 
   // ==================== Router & Stores ====================
 
@@ -81,13 +78,6 @@ export default ui.view('RegisterView', [], [], [], (ctx) => {
   const registrationEmailSuffixWhitelist = ref<string[]>([])
   // 域名限量注册开关：开启时非白名单域名可注册 1 个账户（由后端判定），前端不做白名单预检。
   const emailDomainQuotaEnabled = ref<boolean>(false)
-  const loginAgreementEnabled = ref<boolean>(false)
-  const loginAgreementMode = ref<'modal' | 'checkbox' | string>('modal')
-  const loginAgreementUpdatedAt = ref<string>('')
-  const loginAgreementRevision = ref<string>('')
-  const loginAgreementDocuments = ref<LoginAgreementDocument[]>([])
-  const agreementAccepted = ref<boolean>(false)
-  const showAgreementModal = ref<boolean>(false)
 
   // Turnstile
   const turnstileRef = handleRef<React.ComponentRef<typeof TurnstileWidget> | null>(null)
@@ -147,10 +137,9 @@ export default ui.view('RegisterView', [], [], [], (ctx) => {
       googleOAuthEnabled.value,
   )
 
-  const agreementGateActive = computed(() => loginAgreementEnabled.value && !agreementAccepted.value)
 
   const registrationActionDisabled = computed(
-    () => isLoading.value || !settingsLoaded.value || agreementGateActive.value,
+    () => isLoading.value || !settingsLoaded.value,
   )
 
   watch(validationToastMessage, (value, previousValue) => {
@@ -201,7 +190,6 @@ export default ui.view('RegisterView', [], [], [], (ctx) => {
         settings.registration_email_suffix_whitelist || [],
       )
       emailDomainQuotaEnabled.value = settings.registration_email_domain_quota_enabled === true
-      applyLoginAgreementSettings(settings)
 
       // Read promo code from URL parameter only if promo code is enabled
       if (promoCodeEnabled.value) {
@@ -215,8 +203,6 @@ export default ui.view('RegisterView', [], [], [], (ctx) => {
       syncAffiliateReferralCode()
     } catch (error) {
       console.error('Failed to load public settings:', error)
-      loginAgreementEnabled.value = false
-      agreementAccepted.value = true
     } finally {
       settingsLoaded.value = true
     }
@@ -234,69 +220,6 @@ export default ui.view('RegisterView', [], [], [], (ctx) => {
       clearTimeout(promoValidateTimeout)
     }
   })
-
-  // ==================== Login Agreement ====================
-
-  function applyLoginAgreementSettings(settings: {
-    login_agreement_enabled?: boolean
-    login_agreement_mode?: string
-    login_agreement_updated_at?: string
-    login_agreement_revision?: string
-    login_agreement_documents?: LoginAgreementDocument[]
-  }): void {
-    const documents = Array.isArray(settings.login_agreement_documents)
-      ? settings.login_agreement_documents.filter((doc) => doc.title?.trim())
-      : []
-    loginAgreementDocuments.value = documents
-    loginAgreementEnabled.value = settings.login_agreement_enabled === true && documents.length > 0
-    loginAgreementMode.value = settings.login_agreement_mode === 'checkbox' ? 'checkbox' : 'modal'
-    loginAgreementUpdatedAt.value = settings.login_agreement_updated_at || ''
-    loginAgreementRevision.value =
-      settings.login_agreement_revision ||
-      `${loginAgreementUpdatedAt.value}:${documents.map((doc) => `${doc.id}:${doc.title}`).join('|')}`
-
-    agreementAccepted.value =
-      !loginAgreementEnabled.value || hasAcceptedLoginAgreement(loginAgreementRevision.value)
-    showAgreementModal.value =
-      loginAgreementEnabled.value && !agreementAccepted.value && loginAgreementMode.value !== 'checkbox'
-  }
-
-  function hasAcceptedLoginAgreement(revision: string): boolean {
-    if (!revision) {
-      return false
-    }
-    try {
-      const raw = localStorage.getItem(LOGIN_AGREEMENT_STORAGE_KEY)
-      if (!raw) {
-        return false
-      }
-      const parsed = JSON.parse(raw) as { revision?: string }
-      return parsed.revision === revision
-    } catch {
-      return false
-    }
-  }
-
-  function acceptLoginAgreement(): void {
-    if (loginAgreementRevision.value) {
-      localStorage.setItem(
-        LOGIN_AGREEMENT_STORAGE_KEY,
-        JSON.stringify({
-          revision: loginAgreementRevision.value,
-          accepted_at: new Date().toISOString(),
-        }),
-      )
-    }
-    agreementAccepted.value = true
-    showAgreementModal.value = false
-  }
-
-  function rejectLoginAgreement(): void {
-    localStorage.removeItem(LOGIN_AGREEMENT_STORAGE_KEY)
-    agreementAccepted.value = false
-    showAgreementModal.value = false
-    appStore.showWarning(t('legal.loginAgreementPrompt.registerRejectedWarning'))
-  }
 
   // ==================== Promo Code Validation ====================
 
@@ -483,14 +406,6 @@ export default ui.view('RegisterView', [], [], [], (ctx) => {
 
     let isValid = true
 
-    if (agreementGateActive.value) {
-      appStore.showWarning(t('legal.loginAgreementPrompt.registerRequiredWarning'))
-      if (loginAgreementMode.value !== 'checkbox') {
-        showAgreementModal.value = true
-      }
-      return false
-    }
-
     // Email validation
     if (!formData.email.trim()) {
       errors.email = t('auth.emailRequired')
@@ -675,14 +590,6 @@ export default ui.view('RegisterView', [], [], [], (ctx) => {
     onTurnstileExpire,
     onTurnstileError,
     captchaEnabled,
-    agreementAccepted,
-    loginAgreementDocuments,
-    loginAgreementMode,
-    loginAgreementUpdatedAt,
-    showAgreementModal,
-    acceptLoginAgreement,
-    rejectLoginAgreement,
-    loginAgreementEnabled,
     isLoading,
     turnstileToken,
     emailVerifyEnabled,
@@ -726,15 +633,6 @@ export default ui.view('RegisterView', [], [], [], (ctx) => {
                 <h2 data-s-0d297e62f="" className="views-auth-register-view__heading">
                   {ui.text($.t('auth.createAccount'))}
                 </h2>
-              }
-              {
-                <p data-s-0d297e62f="" className="views-auth-register-view__description">
-                  {ui.text(
-                    $.t('auth.signUpToStart', {
-                      siteName: $.siteName,
-                    }),
-                  )}
-                </p>
               }
             </div>
           }
@@ -796,7 +694,7 @@ export default ui.view('RegisterView', [], [], [], (ctx) => {
                         </div>
                       }
                       {
-                        <input
+                        <LiquidInput
                           {...ui.dom(
                             {
                               'data-s-0d297e62f': '',
@@ -855,7 +753,7 @@ export default ui.view('RegisterView', [], [], [], (ctx) => {
                         </div>
                       }
                       {
-                        <input
+                        <LiquidInput passwordToggle={false}
                           {...ui.dom(
                             {
                               'data-s-0d297e62f': '',
@@ -958,7 +856,7 @@ export default ui.view('RegisterView', [], [], [], (ctx) => {
                         </div>
                       }
                       {
-                        <input
+                        <LiquidInput
                           {...ui.dom(
                             {
                               'data-s-0d297e62f': '',
@@ -1030,7 +928,7 @@ export default ui.view('RegisterView', [], [], [], (ctx) => {
                         </div>
                       }
                       {
-                        <input
+                        <LiquidInput
                           {...ui.dom(
                             {
                               'data-s-0d297e62f': '',
@@ -1155,23 +1053,6 @@ export default ui.view('RegisterView', [], [], [], (ctx) => {
                   }
                 </div>
               ) : null}
-              {$.loginAgreementEnabled ? (
-                <LoginAgreementPrompt
-                  {...ui.props({
-                    'data-s-0d297e62f': '',
-                    accepted: $.agreementAccepted,
-                    documents: $.loginAgreementDocuments,
-                    mode: $.loginAgreementMode,
-                    updatedAt: $.loginAgreementUpdatedAt,
-                    visible: $.showAgreementModal,
-                    onAccept: $.acceptLoginAgreement,
-                    onReject: $.rejectLoginAgreement,
-                    onOpen: () => {
-                      $.showAgreementModal = true
-                    },
-                  })}
-                />
-              ) : null}
               {
                 <LiquidButton
                   {...ui.props({
@@ -1179,7 +1060,7 @@ export default ui.view('RegisterView', [], [], [], (ctx) => {
                     'aria-busy': $.isLoading,
                     type: 'submit',
                     disabled: $.registrationActionDisabled || ($.turnstileEnabled && !$.turnstileToken),
-                    className: 'views-auth-register-view__action-2 btn btn-primary',
+                    className: 'views-auth-register-view__action-2',
                   })}
                 >
                   {

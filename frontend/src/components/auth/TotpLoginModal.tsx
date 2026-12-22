@@ -1,4 +1,5 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidInput } from '@/components/liquid'
+import { Dialog, DialogContent } from '@asukacc/liquid-sc/dialog'
 import { ref, watch, nextTick, onMounted } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import { useAppStore } from '@/stores'
@@ -161,10 +162,17 @@ export default ui.view(
     })
     return Object.assign(
       () => (
-        <div className="components-auth-totp-login-modal__panel modal-overlay">
-          {
-            <div className="components-auth-totp-login-modal__panel-2 modal-content">
-              {<div className="components-auth-totp-login-modal__panel-3" />}
+        <Dialog
+          open={true}
+          onOpenChange={(open) => {
+            if (!open && !$.verifying) ctx.emit('cancel')
+          }}
+        >
+          <DialogContent
+            showCloseButton={false}
+            className="components-auth-totp-login-modal__panel-2 max-w-md p-0 overflow-hidden"
+          >
+            {<div className="components-auth-totp-login-modal__panel-3" />}
               {
                 <div className="components-auth-totp-login-modal__panel-4 card-body">
                   {
@@ -212,7 +220,7 @@ export default ui.view(
                   {
                     <div className="components-auth-totp-login-modal__panel-7">
                       {
-                        <input
+                        <LiquidInput
                           {...ui.dom({
                             ref: ctx.attach('hiddenOtpInputRef', hiddenOtpInputRef),
                             type: 'text',
@@ -229,7 +237,7 @@ export default ui.view(
                       {
                         <div className="components-auth-totp-login-modal__panel-8">
                           {ui.list(6, (_, index) => (
-                            <input
+                            <LiquidInput
                               key={index}
                               {...ui.dom({
                                 ref: (el: HTMLInputElement | null) => $.setInputRef(el, index),
@@ -265,7 +273,7 @@ export default ui.view(
                       {...ui.props({
                         variant: 'outline',
                         type: 'button',
-                        className: 'components-auth-totp-login-modal__action btn btn-secondary',
+                        className: 'components-auth-totp-login-modal__action',
                         disabled: $.verifying,
                         onClick: () => {
                           ctx.emit('cancel')
@@ -277,9 +285,8 @@ export default ui.view(
                   }
                 </div>
               }
-            </div>
-          }
-        </div>
+            </DialogContent>
+        </Dialog>
       ),
       { handle: exposedHandle },
     )

@@ -99,10 +99,10 @@ describe('AppSidebar mobile group navigation', () => {
 })
 
 describe('AppSidebar site billing navigation', () => {
-  it('uses the unified mode for the purchase label and subscription visibility', () => {
-    expect(componentSource).toContain('resolveSiteBillingMode(appStore.cachedPublicSettings)')
-    expect(componentSource).toContain('const purchaseNavLabel = computed')
-    expect(componentSource).toContain('featureFlag: flagSubscription')
+  it('keeps recharge accessible after removing subscription navigation', () => {
+    expect(componentSource).toContain("path: '/purchase'")
+    expect(componentSource).not.toContain("path: '/subscriptions'")
+    expect(componentSource).not.toContain("path: '/admin/subscriptions'")
   })
 })
 

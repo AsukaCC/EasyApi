@@ -1,4 +1,4 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidInput } from '@/components/liquid'
 import { computed, ref, watch } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import type { ApiKey } from '@/types'
@@ -74,7 +74,7 @@ export default ui.view(
                       onClick: () => {
                         ctx.emit('close')
                       },
-                      className: 'btn btn-secondary',
+                      className: '',
                     })}
                   >
                     {ui.text($.t('common.cancel'))}
@@ -95,7 +95,7 @@ export default ui.view(
             {
               <div className="components-admin-monitor-monitor-key-picker-dialog__panel-2">
                 {
-                  <input
+                  <LiquidInput
                     {...ui.dom(
                       {
                         type: 'text',

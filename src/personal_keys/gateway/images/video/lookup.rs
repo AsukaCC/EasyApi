@@ -77,7 +77,7 @@ async fn process(
     let initial_group = auth.row.group_id.clone();
     let cap = auth.row.owner_concurrency;
     auth.finish(g).await?;
-    let permit = g
+    let permit = g.openai
         .dispatch
         .slots
         .clone()
@@ -155,8 +155,8 @@ async fn process(
                 &g.store,
                 &pool,
                 target,
-                Transport::Http(g.ws.config.http_origin(), &[]),
-                &g.ws.transient,
+                Transport::Http(g.openai.ws.config.http_origin(), &[]),
+                &g.openai.ws.transient,
             )
             .await?;
             if let Some(account) = account {

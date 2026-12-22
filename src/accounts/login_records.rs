@@ -164,6 +164,19 @@ impl LoginSource {
     }
 }
 
+pub(super) fn login_fields(credentials: &super::dto::Object) -> Value {
+    let mut data = Map::new();
+    for key in FIELDS {
+        let text = match credentials.get(key) {
+            Some(Value::String(s)) => s.clone(),
+            Some(Value::Number(n)) => n.to_string(),
+            _ => String::new(),
+        };
+        data.insert(key.into(), text.into());
+    }
+    data.into()
+}
+
 pub(super) async fn read(
     State(store): State<Store>,
     actor: AdminCredential,
@@ -189,17 +202,8 @@ pub(super) async fn read(
             }
         }
         let private = crypto::open(&store.1, &id, &source.envelope)?;
-        let mut data = Map::new();
-        for key in FIELDS {
-            let text = match private.credentials.get(key) {
-                Some(Value::String(s)) => s.clone(),
-                Some(Value::Number(n)) => n.to_string(),
-                _ => String::new(),
-            };
-            data.insert(key.into(), text.into());
-        }
         tx.commit().await?;
-        Ok(data.into())
+        Ok(login_fields(&private.credentials))
     }
     .await;
     let mut response = result.map(proxies::success).into_response();

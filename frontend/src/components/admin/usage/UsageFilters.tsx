@@ -1,4 +1,7 @@
+import { AdminToolbar } from '@/components/layout/AdminPageLayout'
 import { LiquidButton } from '@/components/liquid'
+import Icon from '@/components/icons/Icon'
+import { InputGroup, InputGroupAddon, InputGroupInput } from '@asukacc/liquid-sc/input-group'
 import { ref, onMounted, onUnmounted, toRef, watch, computed } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import { adminAPI } from '@/api/admin'
@@ -10,7 +13,7 @@ import * as ui from '@/ui/view'
 
 export default ui.view(
   'UsageFilters',
-  ['modelValue', 'exporting', 'startDate', 'endDate', 'showActions', 'mode', 'flat', 'apiBasePath'],
+  ['modelValue', 'exporting', 'startDate', 'endDate', 'showActions', 'mode', 'apiBasePath'],
   ['onUpdateModelValue', 'onChange', 'onRefresh', 'onReset', 'onExport', 'onCleanup'],
   ['exporting'],
   (ctx) => {
@@ -28,8 +31,6 @@ export default ui.view(
        * ranking 模式:同 usage 但隐藏清理/导出按钮(用户排行 tab 用)
        */
       mode?: 'usage' | 'errors' | 'ranking'
-      /** 嵌入统一卡片内使用：去掉自身卡片外观 */
-      flat?: boolean
       /** Base path for role-scoped user and API key lookup endpoints. */
       apiBasePath?: string
     }
@@ -37,7 +38,6 @@ export default ui.view(
     const props = ctx.defaults<Props>({
       showActions: true,
       mode: 'usage',
-      flat: false,
       apiBasePath: '/admin/usage',
     })
     const emit = ctx.emit
@@ -93,7 +93,6 @@ export default ui.view(
     const billingTypeOptions = ref<SelectOption[]>([
       { value: null, label: t('admin.usage.allBillingTypes') },
       { value: 0, label: t('admin.usage.billingTypeBalance') },
-      { value: 1, label: t('admin.usage.billingTypeSubscription') },
     ])
 
     // 错误类型对应后端 phase 参数(与错误表"类型"徽章同语义)
@@ -406,17 +405,10 @@ export default ui.view(
     })
     return Object.assign(
       () => (
-        <div
-          {...ui.dom({
-            className: ctx.props.flat
-              ? 'components-admin-usage-usage-filters__panel-10 filter-toolbar'
-              : 'components-admin-usage-usage-filters__panel-11 card-body card filter-toolbar',
-          })}
-        >
-          {
-            <div className="components-admin-usage-usage-filters__panel">
-              {
-                <div className="components-admin-usage-usage-filters__panel-2">
+      <div className="page-stack filter-toolbar">
+        <AdminToolbar filters={<>
+          {ctx.slot('before-filters', {})}
+          <div className="admin-row items-end">
                   {
                     <div
                       {...ui.dom({
@@ -426,45 +418,22 @@ export default ui.view(
                     >
                       {<label className="input-label">{ui.text($.t('admin.usage.userFilter'))}</label>}
                       {
-                        <input
-                          {...ui.dom(
-                            {
-                              type: 'text',
-                              className: 'components-admin-usage-usage-filters__field input',
-                              placeholder: $.t('admin.usage.allUsers'),
-                              onInput: $.debounceUserSearch,
-                              onFocus: () => {
-                                $.showUserDropdown = true
-                              },
-                            },
-                            ui.control(
-                              'input',
-                              'text',
-                              $.userKeyword,
-                              ($next: any) => {
-                                $.userKeyword = $next
-                              },
-                              [],
-                              undefined,
-                            ),
+                        <InputGroup>
+                          <InputGroupAddon align="inline-start"><Icon name="search" size="sm" /></InputGroupAddon>
+                          <InputGroupInput type="text" aria-label={$.t('admin.usage.userFilter')}
+                            placeholder={$.t('admin.usage.allUsers')} value={$.userKeyword}
+                            onChange={event => { $.userKeyword = event.currentTarget.value; $.debounceUserSearch() }}
+                            onFocus={() => { $.showUserDropdown = true }} />
+                          {$.filters.user_id && (
+                            <InputGroupAddon align="inline-end">
+                              <LiquidButton type="button" size="icon-xs" variant="ghost" onClick={$.clearUser}
+                                aria-label={$.t('common.clearFilter', { name: $.t('admin.usage.userFilter') })}>
+                                <Icon name="x" size="sm" />
+                              </LiquidButton>
+                            </InputGroupAddon>
                           )}
-                        />
+                        </InputGroup>
                       }
-                      {$.filters.user_id ? (
-                        <LiquidButton
-                          {...ui.props({
-                            variant: 'ghost',
-                            type: 'button',
-                            onClick: $.clearUser,
-                            className: 'components-admin-usage-usage-filters__action',
-                            'aria-label': $.t('common.clearFilter', {
-                              name: $.t('admin.usage.userFilter'),
-                            }),
-                          })}
-                        >
-                          {' ✕ '}
-                        </LiquidButton>
-                      ) : null}
                       {$.showUserDropdown ? (
                         <div className="components-admin-usage-usage-filters__panel-4 dropdown dropdown--menu">
                           {
@@ -528,43 +497,22 @@ export default ui.view(
                     >
                       {<label className="input-label">{ui.text($.t('usage.apiKeyFilter'))}</label>}
                       {
-                        <input
-                          {...ui.dom(
-                            {
-                              type: 'text',
-                              className: 'components-admin-usage-usage-filters__field input',
-                              placeholder: $.t('admin.usage.allApiKeys'),
-                              onInput: $.debounceApiKeySearch,
-                              onFocus: $.onApiKeyFocus,
-                            },
-                            ui.control(
-                              'input',
-                              'text',
-                              $.apiKeyKeyword,
-                              ($next: any) => {
-                                $.apiKeyKeyword = $next
-                              },
-                              [],
-                              undefined,
-                            ),
+                        <InputGroup>
+                          <InputGroupAddon align="inline-start"><Icon name="search" size="sm" /></InputGroupAddon>
+                          <InputGroupInput type="text" aria-label={$.t('usage.apiKeyFilter')}
+                            placeholder={$.t('admin.usage.allApiKeys')} value={$.apiKeyKeyword}
+                            onChange={event => { $.apiKeyKeyword = event.currentTarget.value; $.debounceApiKeySearch() }}
+                            onFocus={$.onApiKeyFocus} />
+                          {$.filters.api_key_id && (
+                            <InputGroupAddon align="inline-end">
+                              <LiquidButton type="button" size="icon-xs" variant="ghost" onClick={$.onClearApiKey}
+                                aria-label={$.t('common.clearFilter', { name: $.t('usage.apiKeyFilter') })}>
+                                <Icon name="x" size="sm" />
+                              </LiquidButton>
+                            </InputGroupAddon>
                           )}
-                        />
+                        </InputGroup>
                       }
-                      {$.filters.api_key_id ? (
-                        <LiquidButton
-                          {...ui.props({
-                            variant: 'ghost',
-                            type: 'button',
-                            onClick: $.onClearApiKey,
-                            className: 'components-admin-usage-usage-filters__action',
-                            'aria-label': $.t('common.clearFilter', {
-                              name: $.t('usage.apiKeyFilter'),
-                            }),
-                          })}
-                        >
-                          {' ✕ '}
-                        </LiquidButton>
-                      ) : null}
                       {$.showApiKeyDropdown ? (
                         <div className="components-admin-usage-usage-filters__panel-4 dropdown dropdown--menu">
                           {
@@ -640,45 +588,22 @@ export default ui.view(
                     >
                       {<label className="input-label">{ui.text($.t('admin.usage.account'))}</label>}
                       {
-                        <input
-                          {...ui.dom(
-                            {
-                              type: 'text',
-                              className: 'components-admin-usage-usage-filters__field input',
-                              placeholder: $.t('admin.usage.allAccounts'),
-                              onInput: $.debounceAccountSearch,
-                              onFocus: () => {
-                                $.showAccountDropdown = true
-                              },
-                            },
-                            ui.control(
-                              'input',
-                              'text',
-                              $.accountKeyword,
-                              ($next: any) => {
-                                $.accountKeyword = $next
-                              },
-                              [],
-                              undefined,
-                            ),
+                        <InputGroup>
+                          <InputGroupAddon align="inline-start"><Icon name="search" size="sm" /></InputGroupAddon>
+                          <InputGroupInput type="text" aria-label={$.t('admin.usage.account')}
+                            placeholder={$.t('admin.usage.allAccounts')} value={$.accountKeyword}
+                            onChange={event => { $.accountKeyword = event.currentTarget.value; $.debounceAccountSearch() }}
+                            onFocus={() => { $.showAccountDropdown = true }} />
+                          {$.filters.account_id && (
+                            <InputGroupAddon align="inline-end">
+                              <LiquidButton type="button" size="icon-xs" variant="ghost" onClick={$.clearAccount}
+                                aria-label={$.t('common.clearFilter', { name: $.t('admin.usage.account') })}>
+                                <Icon name="x" size="sm" />
+                              </LiquidButton>
+                            </InputGroupAddon>
                           )}
-                        />
+                        </InputGroup>
                       }
-                      {$.filters.account_id ? (
-                        <LiquidButton
-                          {...ui.props({
-                            variant: 'ghost',
-                            type: 'button',
-                            onClick: $.clearAccount,
-                            className: 'components-admin-usage-usage-filters__action',
-                            'aria-label': $.t('common.clearFilter', {
-                              name: $.t('admin.usage.account'),
-                            }),
-                          })}
-                        >
-                          {' ✕ '}
-                        </LiquidButton>
-                      ) : null}
                       {$.showAccountDropdown ? (
                         <div className="components-admin-usage-usage-filters__panel-4 dropdown dropdown--menu">
                           {
@@ -892,10 +817,10 @@ export default ui.view(
                       }
                     </div>
                   }
-                </div>
-              }
-              {ctx.props.showActions ? (
-                <div className="components-admin-usage-usage-filters__panel-9">
+          </div>
+        </>} actions={ctx.props.showActions && (
+          <>
+            {ctx.slot('before-actions', {})}
                   {
                     <LiquidButton
                       {...ui.props({
@@ -904,7 +829,7 @@ export default ui.view(
                         onClick: () => {
                           ctx.emit('refresh')
                         },
-                        className: 'btn btn-secondary',
+                        className: '',
                       })}
                     >
                       {ui.text($.t('common.refresh'))}
@@ -918,7 +843,7 @@ export default ui.view(
                         onClick: () => {
                           ctx.emit('reset')
                         },
-                        className: 'btn btn-secondary',
+                        className: '',
                       })}
                     >
                       {ui.text($.t('common.reset'))}
@@ -935,7 +860,7 @@ export default ui.view(
                             onClick: () => {
                               ctx.emit('cleanup')
                             },
-                            className: 'btn btn-danger',
+                            className: '',
                           })}
                         >
                           {ui.text($.t('admin.usage.cleanup.button'))}
@@ -949,7 +874,7 @@ export default ui.view(
                               ctx.emit('export')
                             },
                             disabled: ctx.props.exporting,
-                            className: 'btn btn-primary',
+                            className: '',
                           })}
                         >
                           {ui.text($.t('usage.exportExcel'))}
@@ -957,11 +882,9 @@ export default ui.view(
                       }
                     </>
                   ) : null}
-                </div>
-              ) : null}
-            </div>
-          }
-        </div>
+          </>
+        )} />
+      </div>
       ),
       { handle: exposedHandle },
     )

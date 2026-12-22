@@ -1,4 +1,4 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidInput, LiquidBadge } from '@/components/liquid'
 import { computed, onUnmounted, reactive, ref, watch } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import { useAppStore } from '@/stores/app'
@@ -53,7 +53,6 @@ export default ui.view(
       { key: 'email', label: t('common.email'), sortable: true },
       { key: 'username', label: t('admin.users.columns.username'), sortable: true },
       { key: 'balance', label: t('common.balance'), sortable: true },
-      { key: 'level', label: t('admin.announcements.level'), sortable: false },
       { key: 'eligible', label: t('admin.announcements.eligible') },
       { key: 'read_at', label: t('admin.announcements.readAt') },
     ])
@@ -219,7 +218,7 @@ export default ui.view(
                     {...ui.props({
                       variant: 'outline',
                       type: 'button',
-                      className: 'btn btn-secondary',
+                      className: '',
                       onClick: $.handleClose,
                     })}
                   >
@@ -238,7 +237,7 @@ export default ui.view(
                 {
                   <div className="components-admin-announcements-announcement-read-status-dialog__panel-3">
                     {
-                      <input
+                      <LiquidInput
                         {...ui.dom(
                           {
                             type: 'text',
@@ -267,7 +266,7 @@ export default ui.view(
                       variant: 'outline',
                       onClick: $.load,
                       disabled: $.loading,
-                      className: 'btn btn-secondary',
+                      className: '',
                       title: $.t('common.refresh'),
                     })}
                   >
@@ -307,16 +306,10 @@ export default ui.view(
                         {ui.text($.formatPoints(Number(row.available_balance ?? row.balance ?? 0)))}
                       </span>
                     ),
-                    'cell-level': ({ value }: any) => (
-                      <span className="badge badge-gray">
-                        {'L'}
-                        {ui.text(value || 1)}
-                      </span>
-                    ),
                     'cell-eligible': ({ value }: any) => (
-                      <span {...ui.dom({ className: ['badge', value ? 'badge-success' : 'badge-gray'] })}>
+                      <LiquidBadge {...ui.props({ size: 'sm', variant: value ? 'success' : 'secondary' })}>
                         {ui.text(value ? $.t('admin.announcements.eligible') : $.t('common.no'))}
-                      </span>
+                      </LiquidBadge>
                     ),
                     'cell-read_at': ({ value }: any) => (
                       <span className="components-admin-announcements-announcement-read-status-dialog__text-2">

@@ -36,7 +36,6 @@ export interface PaymentConfig {
   /** Deprecated response field. The effective recharge conversion is always 1:1. */
   balance_recharge_multiplier: number
   /** Deprecated response field retained while older servers are supported. */
-  subscription_usd_to_cny_rate: number
   enabled_payment_types: PaymentType[]
   help_image_url: string
   help_text: string
@@ -128,15 +127,11 @@ export interface CheckoutInfoResponse {
   methods: Record<string, MethodLimit>
   global_min: number
   global_max: number
-  plans: SubscriptionPlan[]
   balance_disabled: boolean
-  subscription_enabled?: boolean
   /** Deprecated compatibility field. Recharge conversion is fixed at 1:1. */
   balance_recharge_multiplier: number
   /** Fixed point bonuses; the highest qualifying CNY threshold wins. */
   recharge_bonus_tiers?: RechargeBonusTier[]
-  /** Deprecated compatibility field. Subscription plans are point-denominated. */
-  subscription_usd_to_cny_rate: number
   recharge_fee_rate: number
   help_text: string
   help_image_url: string
@@ -218,47 +213,7 @@ export interface PaymentOrder {
   subscription_reset_card_validity_days?: number
 }
 
-// ==================== Plans & Channels ====================
-
-export interface SubscriptionPlan {
-  id: string
-  group_id: string
-  group_platform?: string
-  group_name?: string
-  rate_multiplier?: number
-  peak_rate_enabled?: boolean
-  peak_start?: string
-  peak_end?: string
-  peak_rate_multiplier?: number
-  daily_limit_usd?: number | null
-  weekly_limit_usd?: number | null
-  monthly_limit_usd?: number | null
-  /** Point-denominated aliases used by the platform-points API contract. */
-  daily_limit_points?: number | null
-  weekly_limit_points?: number | null
-  monthly_limit_points?: number | null
-  supported_model_scopes?: string[]
-  name: string
-  description: string
-  price: number
-  original_price?: number
-  price_points?: number
-  original_price_points?: number
-  /** Display-only ISO 4217 currency label (e.g. "NZD"); empty means no label */
-  currency?: string
-  validity_days: number
-  validity_unit: string
-  reset_card_count?: number
-  reset_card_validity_days?: number
-  /** Stored as JSON string in backend; API layer should parse before use */
-  features: string[]
-  for_sale: boolean
-  sort_order: number
-  stock_enabled?: boolean
-  stock_quantity?: number | null
-  stock_frozen?: number
-  stock_available?: number | null
-}
+// ==================== Channels ====================
 
 export interface PaymentChannel {
   id: string
@@ -293,14 +248,12 @@ export interface ProviderInstance {
 export interface CreateOrderRequest {
   amount: number
   payment_type: string
-  order_type: string
-  plan_id?: string
+  order_type: 'balance'
   return_url?: string
   payment_source?: string
   openid?: string
   wechat_resume_token?: string
   is_mobile?: boolean
-  use_balance?: boolean
 }
 
 export type CreateOrderResultType = 'order_created' | 'oauth_required' | 'jsapi_ready'
@@ -356,8 +309,6 @@ export interface CreateOrderResult {
   oauth?: WechatOAuthInfo
   jsapi?: WechatJSAPIPayload
   jsapi_payload?: WechatJSAPIPayload
-  activation_status?: 'active' | 'pending'
-  pending_subscription?: import('./index').PendingSubscription
 }
 
 export type CurrencyAmounts = Record<string, number>

@@ -181,8 +181,7 @@ impl Target {
         } else {
             account.credentials()?
         };
-        if account.protected()
-            || account
+        if account
                 .extra()
                 .is_some_and(|m| m.get("synthetic_ui_test") == Some(&Value::Bool(true)))
         {

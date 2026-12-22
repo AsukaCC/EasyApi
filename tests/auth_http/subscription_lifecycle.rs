@@ -241,11 +241,10 @@ async fn endpoints_require_admin_and_restore_same_entitlement_without_reissuing_
         ("DELETE", path.clone()),
         ("POST", format!("{path}/restore")),
     ] {
-        for (t, code) in [(None, 401), (member, 403), (admin, 423)] {
+        for (t, code) in [(None, 401), (member, 403)] {
             assert_eq!(api(&app, method, &url, None, t).await.0, code);
         }
     }
-    admin_compliance::acknowledge_fixture(&app, admin).await;
     assert_eq!(
         api(&app, "POST", &format!("{ROOT}/bad/restore"), None, admin)
             .await

@@ -1,4 +1,4 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidInput } from '@/components/liquid'
 import { reactive, ref, watch } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import { adminAPI } from '@/api/admin'
@@ -109,7 +109,7 @@ export default ui.view('ArchivedUsersModal', ['show'], ['onClose', 'onRestored']
               {...ui.props({
                 'data-s-b2e93b409': '',
                 variant: 'outline',
-                className: 'btn btn-secondary',
+                className: '',
                 type: 'button',
                 onClick: () => {
                   $.emit('close')
@@ -132,7 +132,7 @@ export default ui.view('ArchivedUsersModal', ['show'], ['onClose', 'onRestored']
           {
             <div data-s-b2e93b409="" className="archived-users__toolbar">
               {
-                <input
+                <LiquidInput
                   {...ui.dom(
                     {
                       'data-s-b2e93b409': '',
@@ -159,7 +159,7 @@ export default ui.view('ArchivedUsersModal', ['show'], ['onClose', 'onRestored']
                   {...ui.props({
                     'data-s-b2e93b409': '',
                     variant: 'outline',
-                    className: 'btn btn-secondary',
+                    className: '',
                     type: 'button',
                     disabled: $.loading,
                     onClick: $.applySearch,
@@ -173,7 +173,7 @@ export default ui.view('ArchivedUsersModal', ['show'], ['onClose', 'onRestored']
                   {...ui.props({
                     'data-s-b2e93b409': '',
                     variant: 'outline',
-                    className: 'btn btn-secondary',
+                    className: '',
                     type: 'button',
                     disabled: $.loading,
                     onClick: $.loadUsers,
@@ -243,7 +243,7 @@ export default ui.view('ArchivedUsersModal', ['show'], ['onClose', 'onRestored']
                                   {...ui.props({
                                     'data-s-b2e93b409': '',
                                     size: 'sm',
-                                    className: 'btn btn-primary btn-sm',
+                                    className: '',
                                     type: 'button',
                                     disabled: $.restoringId === user.id,
                                     onClick: () => {

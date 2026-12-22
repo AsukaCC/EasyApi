@@ -267,8 +267,6 @@ pub(super) async fn restore(
     weekly::save(db, &target, fields.extra.as_ref(), &updated).await?;
     record_change(db, &target).await?;
     super::groups::restore(db, child, &target).await?;
-    crate::accounts::profit_settings::import_archived(db, &child_id, &target).await?;
-    crate::accounts::scheduled_tests::legacy::bind(db, source, child, &target).await?;
     let binding = json!({"source_id":source,"source_account_id":child,"account_id":target,"batch_id":target,"row_index":0});
     sqlx::query("INSERT INTO account_import_origins(source_id,source_account_id,account_id,payload_tag,outcome) VALUES(?,?,?,?,?)")
         .bind(source.to_string()).bind(&child_id).bind(&target).bind(payload).bind(json!({"migration_binding":binding}).to_string()).execute(&mut *db).await?;

@@ -15,7 +15,6 @@ import { sanitizeSvg } from '@/utils/sanitize'
 import { sanitizeUrl } from '@/utils/url'
 import { getNavigationIndicatorGeometry, setNavigationIndicatorGeometry } from '@/utils/navigationMotion'
 import { FeatureFlags, makeSidebarFlag } from '@/utils/featureFlags'
-import { resolveSiteBillingMode } from '@/utils/siteBillingMode'
 import { RouterLink } from '@/router/navigation'
 import './AppSidebar.css'
 
@@ -226,7 +225,7 @@ export default ui.view('AppSidebar', ['adminMenuOnly'], [], [], (ctx) => {
       ]),
   }
 
-  const RechargeSubscriptionIcon = {
+  const RechargeIcon = {
     render: () =>
       h('svg', { fill: 'currentColor', viewBox: '0 0 1024 1024' }, [
         h('path', {
@@ -410,22 +409,6 @@ export default ui.view('AppSidebar', ['adminMenuOnly'], [], [], (ctx) => {
       ]),
   }
 
-  const PriceTagIcon = {
-    render: () =>
-      h('svg', { fill: 'none', viewBox: '0 0 24 24', stroke: 'currentColor', 'stroke-width': '1.5' }, [
-        h('path', {
-          'stroke-linecap': 'round',
-          'stroke-linejoin': 'round',
-          d: 'M9.568 3H5.25A2.25 2.25 0 003 5.25v4.318c0 .597.237 1.17.659 1.591l9.581 9.581c.699.699 1.78.872 2.607.33a18.095 18.095 0 005.223-5.223c.542-.827.369-1.908-.33-2.607L11.16 3.66A2.25 2.25 0 009.568 3z',
-        }),
-        h('path', {
-          'stroke-linecap': 'round',
-          'stroke-linejoin': 'round',
-          d: 'M6 6h.008v.008H6V6z',
-        }),
-      ]),
-  }
-
   const ChevronDownIcon = {
     render: () =>
       h('svg', { fill: 'none', viewBox: '0 0 24 24', stroke: 'currentColor', 'stroke-width': '1.5' }, [
@@ -440,30 +423,12 @@ export default ui.view('AppSidebar', ['adminMenuOnly'], [], [], (ctx) => {
   // Public-settings flags go through the registry in utils/featureFlags.ts,
   // which handles the opt-in vs opt-out fallback when settings haven't loaded
   // yet. Admin-only flags (not in public settings) stay inline below.
-  const flagChannelMonitor = makeSidebarFlag(FeatureFlags.channelMonitor)
   const flagPayment = makeSidebarFlag(FeatureFlags.payment)
-  const flagSubscription = makeSidebarFlag(FeatureFlags.subscription)
   const flagAvailableChannels = makeSidebarFlag(FeatureFlags.availableChannels)
-  const flagUsageGuide = makeSidebarFlag(FeatureFlags.usageGuide)
   const flagMCP = makeSidebarFlag(FeatureFlags.mcp)
-  const flagImageWorkbench = makeSidebarFlag(FeatureFlags.imageWorkbench)
-  const flagAffiliate = makeSidebarFlag(FeatureFlags.affiliate)
   const flagOpsMonitoring = () => adminSettingsStore.opsMonitoringEnabled
   const flagAdminPayment = () => adminSettingsStore.paymentEnabled
-  const flagAdminChannelMonitor = () => adminSettingsStore.channelMonitorEnabled
-  const flagAdminModelPlaza = () => adminSettingsStore.modelPlazaEnabled
-  const flagAdminRiskControl = () => adminSettingsStore.riskControlEnabled
   const flagAdminAffiliate = () => adminSettingsStore.affiliateEnabled
-  const purchaseNavLabel = computed(() => {
-    switch (resolveSiteBillingMode(appStore.cachedPublicSettings)) {
-      case 'recharge_only':
-        return t('nav.recharge')
-      case 'subscription_only':
-        return t('nav.subscribe')
-      default:
-        return t('nav.buySubscription')
-    }
-  })
   // Ticket navigation is fail-closed while its summary is loading. Public settings are
   // injected before the shell renders, so an enabled feature still appears immediately;
   // disabled users only see the entry after the summary confirms historical tickets.
@@ -475,56 +440,21 @@ export default ui.view('AppSidebar', ['adminMenuOnly'], [], [], (ctx) => {
   // buildSelfNavItems 构造用户自己的导航项（用户端主菜单和管理员的"我的账户"子菜单共享这组声明）。
   // withDashboard=true 时包含仪表盘（用户端），false 时不含（管理员的个人区已经有独立仪表盘入口）。
   //
-  // 条目顺序与顶部导航(AppTopNav)保持一致：高频核心（仪表盘/生图/密钥/用量）→
-  // 账务闭环（购买/订阅/订单/兑换）→ 渠道信息（可用渠道/渠道状态）→ 其他（推广/资料）。
+  // 条目顺序与顶部导航(AppTopNav)保持一致：高频核心（仪表盘/密钥/用量）→
+  // 账务闭环（充值/订单/兑换）→ 可用渠道→ 其他（推广/资料）。
   function buildSelfNavItems(withDashboard: boolean): NavItem[] {
     const items: NavItem[] = []
     if (withDashboard) {
-      items.push(
-        { path: '/dashboard', label: t('nav.dashboard'), icon: DashboardIcon },
-        {
-          path: '/image-workbench',
-          label: t('nav.imageWorkbench'),
-          icon: PriceTagIcon,
-          hideInSimpleMode: true,
-          featureFlag: flagImageWorkbench,
-        },
-      )
-    } else {
-      items.push(
-        { path: '/keys', label: t('nav.apiKeys'), icon: KeyIcon },
-        {
-          path: '/image-workbench',
-          label: t('nav.imageWorkbench'),
-          icon: PriceTagIcon,
-          hideInSimpleMode: true,
-          featureFlag: flagImageWorkbench,
-        },
-      )
+      items.push({ path: '/dashboard', label: t('nav.dashboard'), icon: DashboardIcon })
     }
     items.push(
-      ...(withDashboard ? [{ path: '/keys', label: t('nav.apiKeys'), icon: KeyIcon }] : []),
+      { path: '/keys', label: t('nav.apiKeys'), icon: KeyIcon },
       { path: '/usage', label: t('nav.usage'), icon: ChartIcon, hideInSimpleMode: true },
       {
-        path: '/usage-guide',
-        label: t('nav.usageGuide'),
-        icon: OrderIcon,
-        hideInSimpleMode: true,
-        featureFlag: flagUsageGuide,
-      },
-      {
         path: '/purchase',
-        label: purchaseNavLabel.value,
-        icon: RechargeSubscriptionIcon,
+        label: t('nav.recharge'),
+        icon: RechargeIcon,
         hideInSimpleMode: true,
-        featureFlag: flagPayment,
-      },
-      {
-        path: '/subscriptions',
-        label: t('nav.mySubscriptions'),
-        icon: CreditCardIcon,
-        hideInSimpleMode: true,
-        featureFlag: flagSubscription,
       },
       {
         path: '/orders',
@@ -549,13 +479,11 @@ export default ui.view('AppSidebar', ['adminMenuOnly'], [], [], (ctx) => {
         hideInSimpleMode: true,
         featureFlag: flagAvailableChannels,
       },
-      { path: '/monitor', label: t('nav.channelStatus'), icon: SignalIcon, featureFlag: flagChannelMonitor },
       {
         path: '/affiliate',
         label: t('nav.affiliate'),
         icon: UsersIcon,
         hideInSimpleMode: true,
-        featureFlag: flagAffiliate,
       },
       { path: '/profile', label: t('nav.profile'), icon: UserIcon },
       { path: '/settings/mcp', label: t('mcp.title'), icon: MCPIcon, featureFlag: flagMCP },
@@ -606,50 +534,16 @@ export default ui.view('AppSidebar', ['adminMenuOnly'], [], [], (ctx) => {
             label: t('nav.accounts'),
             icon: GlobeIcon,
             children: [
+              { path: '/admin/accounts/monitor', label: t('nav.accountMonitor'), icon: SignalIcon },
               { path: '/admin/accounts', label: t('nav.accountList'), icon: GlobeIcon },
+              { path: '/admin/accounts/archive', label: t('nav.accountArchive'), icon: FolderIcon },
               { path: '/admin/accounts/profit', label: t('nav.accountProfit'), icon: ChartIcon },
             ],
           },
           { path: '/admin/groups', label: t('nav.groups'), icon: FolderIcon, hideInSimpleMode: true },
-          {
-            path: '/admin/channels',
-            label: t('nav.channelManagement'),
-            icon: ChannelIcon,
-            hideInSimpleMode: true,
-            expandOnly: true,
-            children: [
-              { path: '/admin/channels/pricing', label: t('nav.channelPricing'), icon: PriceTagIcon },
-              {
-                path: '/admin/channels/monitor',
-                label: t('nav.channelMonitor'),
-                icon: SignalIcon,
-                featureFlag: flagAdminChannelMonitor,
-              },
-              {
-                path: '/admin/channels/monitor/settings',
-                label: t('nav.settingsChannelMonitor'),
-                icon: CogIcon,
-              },
-            ],
-          },
+          { path: '/admin/platform-gateway', label: t('nav.platformGateway'), icon: ServerIcon },
+          { path: '/admin/gateway-traffic', label: t('nav.gatewayTraffic'), icon: SignalIcon },
           { path: '/admin/proxies', label: t('nav.proxies'), icon: ServerIcon },
-          {
-            path: '/model-plaza',
-            label: t('nav.modelPlaza'),
-            icon: PriceTagIcon,
-            hideInSimpleMode: true,
-            expandOnly: true,
-            children: [
-              {
-                path: '/model-plaza',
-                query: { embedded: '1' },
-                label: t('nav.modelPlaza'),
-                icon: PriceTagIcon,
-                featureFlag: flagAdminModelPlaza,
-              },
-              { path: '/admin/model-plaza/settings', label: t('nav.settingsModelPlaza'), icon: CogIcon },
-            ],
-          },
         ],
       },
       {
@@ -664,20 +558,12 @@ export default ui.view('AppSidebar', ['adminMenuOnly'], [], [], (ctx) => {
             expandOnly: true,
             children: [
               { path: '/admin/users', label: t('nav.userList'), icon: UsersIcon },
-              { path: '/admin/users/levels', label: t('nav.userLevels'), icon: ChartIcon },
               {
                 path: '/admin/users/point-changes',
                 label: t('admin.users.pointChanges.title'),
                 icon: ChartIcon,
               },
             ],
-          },
-          {
-            path: '/admin/subscriptions',
-            label: t('nav.subscriptions'),
-            icon: CreditCardIcon,
-            hideInSimpleMode: true,
-            featureFlag: flagSubscription,
           },
           {
             path: '/admin/tickets',
@@ -702,12 +588,6 @@ export default ui.view('AppSidebar', ['adminMenuOnly'], [], [], (ctx) => {
                 path: '/admin/orders',
                 label: t('nav.orderManagement'),
                 icon: OrderIcon,
-                featureFlag: flagAdminPayment,
-              },
-              {
-                path: '/admin/orders/plans',
-                label: t('nav.paymentPlans'),
-                icon: CreditCardIcon,
                 featureFlag: flagAdminPayment,
               },
               { path: '/admin/orders/settings', label: t('nav.settingsPayment'), icon: CogIcon },
@@ -778,12 +658,6 @@ export default ui.view('AppSidebar', ['adminMenuOnly'], [], [], (ctx) => {
             expandOnly: true,
             children: [
               { path: '/admin/risk-control', label: t('nav.contentModeration'), icon: ShieldIcon },
-              {
-                path: '/admin/prompt-audit',
-                label: t('nav.promptAudit'),
-                icon: ShieldIcon,
-                featureFlag: flagAdminRiskControl,
-              },
             ],
           },
           { path: '/admin/audit-logs', label: t('nav.auditLogs'), icon: ShieldIcon, hideInSimpleMode: true },
@@ -804,7 +678,6 @@ export default ui.view('AppSidebar', ['adminMenuOnly'], [], [], (ctx) => {
               { path: '/admin/settings/features', label: t('nav.settingsFeatures'), icon: CogIcon },
               { path: '/admin/settings/access', label: t('nav.settingsAccess'), icon: UsersIcon },
               { path: '/admin/settings/gateway', label: t('nav.settingsGateway'), icon: ServerIcon },
-              { path: '/admin/settings/compliance', label: t('nav.settingsCompliance'), icon: ShieldIcon },
               { path: '/admin/settings/operations', label: t('nav.settingsOperations'), icon: CogIcon },
               { path: '/admin/settings/updates', label: t('nav.settingsUpdates'), icon: DownloadIcon },
             ],

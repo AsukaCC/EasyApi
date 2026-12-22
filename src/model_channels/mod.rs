@@ -3,7 +3,6 @@ pub(crate) use catalog::runtime::{Config as PricingConfig, Runtime as PricingRun
 pub(crate) use catalog::{Catalog, LongContext, Prices};
 mod available;
 mod config;
-mod plaza;
 mod repo;
 mod supported;
 pub(crate) use repo::{BillingChannel, BillingSource, Routing, billing_channel, routing};
@@ -15,24 +14,16 @@ use crate::{
 };
 use axum::{
     Json, Router,
-    extract::{Path, RawQuery, State, rejection::JsonRejection},
+    extract::{RawQuery, State},
     http::StatusCode,
     response::{IntoResponse, Response},
     routing::get,
 };
 use serde_json::{Value, json};
 
-pub(crate) fn router(store: Store, _zone: chrono_tz::Tz) -> Router {
+pub(crate) fn router(store: Store) -> Router {
     Router::new()
-        .route("/api/v1/admin/channels", get(list).post(create))
-        .route(
-            "/api/v1/admin/channels/{id}",
-            get(detail).put(update).delete(remove),
-        )
-        .route(
-            "/api/v1/admin/channels/pricing/sync-models",
-            get(sync_models),
-        )
+        .route("/api/v1/channels/available", get(available::get))
         .route("/api/v1/admin/channels/model-pricing", get(model_pricing))
         .with_state(store)
 }
@@ -81,100 +72,6 @@ impl IntoResponse for Error {
 fn success(data: Value) -> Json<Value> {
     Json(json!({"code":0,"message":"success","data":data}))
 }
-fn channel_id(raw: &str) -> Result<String> {
-    uuid::Uuid::parse_str(raw.trim())
-        .map(|v| v.to_string())
-        .map_err(|_| {
-            Error::Http(
-                StatusCode::BAD_REQUEST,
-                "INVALID_CHANNEL_ID",
-                "Invalid channel ID",
-            )
-        })
-}
-
-async fn list(
-    State(store): State<Store>,
-    actor: AdminCredential,
-    RawQuery(query): RawQuery,
-) -> Result<Json<Value>> {
-    let params = ListParams::parse(query.as_deref().unwrap_or(""));
-    repo::list(&store, &actor, &params).await.map(success)
-}
-async fn detail(
-    State(store): State<Store>,
-    actor: AdminCredential,
-    Path(id): Path<String>,
-) -> Result<Json<Value>> {
-    repo::detail(&store, &actor, &channel_id(&id)?)
-        .await
-        .map(success)
-}
-type Body = std::result::Result<Json<config::Patch>, JsonRejection>;
-async fn create(
-    State(store): State<Store>,
-    actor: AdminCredential,
-    body: Body,
-) -> Result<Json<Value>> {
-    repo::save(&store, &actor, None, body.map_err(|_| INVALID)?.0)
-        .await
-        .map(success)
-}
-async fn update(
-    State(store): State<Store>,
-    actor: AdminCredential,
-    Path(id): Path<String>,
-    body: Body,
-) -> Result<Json<Value>> {
-    repo::save(
-        &store,
-        &actor,
-        Some(channel_id(&id)?),
-        body.map_err(|_| INVALID)?.0,
-    )
-    .await
-    .map(success)
-}
-async fn remove(
-    State(store): State<Store>,
-    actor: AdminCredential,
-    Path(id): Path<String>,
-) -> Result<Json<Value>> {
-    repo::remove(&store, &actor, &channel_id(&id)?).await?;
-    Ok(success(json!({"message":"Channel deleted successfully"})))
-}
-
-async fn sync_models(
-    State(store): State<Store>,
-    actor: AdminCredential,
-    RawQuery(query): RawQuery,
-) -> Result<Response> {
-    repo::authorize_read(&store, &actor).await?;
-    let params = ListParams::parse(query.as_deref().unwrap_or(""));
-    let platform = params.raw("platform").trim().to_lowercase();
-    let provider = match platform.as_str() {
-        "openai" => "openai",
-        _ => {
-            let (reason, message) = if platform.is_empty() {
-                (
-                    "MISSING_PARAMETER",
-                    "platform parameter is required".to_owned(),
-                )
-            } else {
-                (
-                    "UNSUPPORTED_PLATFORM",
-                    format!("unsupported platform: {platform}"),
-                )
-            };
-            return Ok((StatusCode::BAD_REQUEST,Json(json!({"code":400,"message":message,"reason":reason,"metadata":{"param":"platform"}}))).into_response());
-        }
-    };
-    Ok(
-        success(json!({"models":store.8.price_catalog.snapshot().models(provider)}))
-            .into_response(),
-    )
-}
-
 async fn model_pricing(
     State(store): State<Store>,
     actor: AdminCredential,

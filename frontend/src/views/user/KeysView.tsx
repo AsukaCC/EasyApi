@@ -1,4 +1,10 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidSwitch, LiquidInput, LiquidTextarea, LiquidRadioField, LiquidBadge } from '@/components/liquid'
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuTrigger,
+} from '@asukacc/liquid-sc/dropdown-menu'
 import { formatDateValue } from '@/utils/datetime'
 import DateTimePicker from '@/components/common/DateTimePicker'
 import LoadingButtonContent from '@/components/common/LoadingButtonContent'
@@ -47,7 +53,7 @@ import './KeysView.css'
 
 import * as ui from '@/ui/view'
 
-export default ui.view('KeysView', [], [], [], (ctx) => {
+export default ui.view('KeysView', [], [], [], (_ctx) => {
   const { t } = useI18n()
 
   const formatPointRange = (used: number | null | undefined, limit: number | null | undefined): string =>
@@ -919,145 +925,89 @@ export default ui.view('KeysView', [], [], [], (ctx) => {
     confirmCcSwitchImport,
   })
   return () => (
-    <AppLayout
-      {...ui.props({
-        'data-s-9da60254b': '',
-        slots: {
-          'header-actions': () => (
-            <>
-              {
-                <LiquidButton
-                  {...ui.props({
-                    'data-s-9da60254b': '',
-                    variant: 'outline',
-                    onClick: $.loadApiKeys,
-                    disabled: $.loading,
-                    className: 'btn btn-secondary',
-                    title: $.t('common.refresh'),
-                  })}
-                >
-                  {
-                    <Icon
-                      {...ui.props({
-                        'data-s-9da60254b': '',
-                        name: 'refresh',
-                        size: 'md',
-                        className: $.loading ? 'views-user-keys-view__icon-7' : '',
-                      })}
-                    />
-                  }
-                </LiquidButton>
-              }
-              {
-                <div
-                  {...ui.dom({
-                    'data-s-9da60254b': '',
-                    className: 'keys-toolbar__columns',
-                    ref: ctx.attach('columnDropdownRef', columnDropdownRef),
-                  })}
-                >
-                  {
-                    <LiquidButton
-                      {...ui.props({
-                        'data-s-9da60254b': '',
-                        variant: 'outline',
-                        onClick: () => {
-                          $.showColumnDropdown = !$.showColumnDropdown
-                        },
-                        className: 'btn btn-secondary',
-                        title: $.t('keys.columnSettings'),
-                      })}
-                    >
-                      {
-                        <svg
-                          {...ui.dom({
-                            'data-s-9da60254b': '',
-                            className: 'keys-toolbar__icon',
-                            fill: 'none',
-                            stroke: 'currentColor',
-                            viewBox: '0 0 24 24',
-                            strokeWidth: '1.5',
-                          })}
-                        >
-                          {
-                            <path
-                              data-s-9da60254b=""
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                              d="M9 4.5v15m6-15v15m-10.875 0h15.75c.621 0 1.125-.504 1.125-1.125V5.625c0-.621-.504-1.125-1.125-1.125H4.125C3.504 4.5 3 5.004 3 5.625v12.75c0 .621.504 1.125 1.125 1.125z"
-                            />
-                          }
-                        </svg>
-                      }
-                      {<span data-s-9da60254b="">{ui.text($.t('keys.columnSettings'))}</span>}
-                    </LiquidButton>
-                  }
-                  {$.showColumnDropdown ? (
-                    <div data-s-9da60254b="" className="keys-toolbar__menu dropdown dropdown--menu">
-                      {ui.list($.toggleableColumns, (col) => (
-                        <LiquidButton
-                          key={col.key}
-                          {...ui.props({
-                            'data-s-9da60254b': '',
-                            variant: 'ghost',
-                            onClick: () => {
-                              $.toggleColumn(col.key)
-                            },
-                            className: 'dropdown-item',
-                          })}
-                        >
-                          {<span data-s-9da60254b="">{ui.text(col.label)}</span>}
-                          {$.isColumnVisible(col.key) ? (
-                            <Icon
-                              {...ui.props({
-                                'data-s-9da60254b': '',
-                                name: 'check',
-                                size: 'sm',
-                                className: 'views-user-keys-view__icon-2',
-                                strokeWidth: 2,
-                              })}
-                            />
-                          ) : null}
-                        </LiquidButton>
-                      ))}
-                    </div>
-                  ) : null}
-                </div>
-              }
-              {
-                <LiquidButton
-                  {...ui.props({
-                    'data-s-9da60254b': '',
-                    onClick: () => {
-                      $.showCreateModal = true
-                    },
-                    className: 'btn btn-primary',
-                    'data-tour': 'keys-create-btn',
-                  })}
-                >
-                  {
-                    <Icon
-                      {...ui.props({
-                        'data-s-9da60254b': '',
-                        name: 'plus',
-                        size: 'md',
-                        className: 'views-user-keys-view__icon-3',
-                      })}
-                    />
-                  }{' '}
-                  {ui.text($.t('keys.createKey'))}
-                </LiquidButton>
-              }
-            </>
-          ),
-        },
-      })}
-    >
+    <AppLayout data-s-9da60254b="">
       {
         <TablePageLayout
           {...ui.props({
             'data-s-9da60254b': '',
             slots: {
+              actions: () => (
+                <>
+                  {
+                    <LiquidButton
+                      {...ui.props({
+                        'data-s-9da60254b': '',
+                        variant: 'outline',
+                        onClick: $.loadApiKeys,
+                        disabled: $.loading,
+                        className: '',
+                        title: $.t('common.refresh'),
+                      })}
+                    >
+                      {
+                        <Icon
+                          {...ui.props({
+                            'data-s-9da60254b': '',
+                            name: 'refresh',
+                            size: 'md',
+                            className: $.loading ? 'views-user-keys-view__icon-7' : '',
+                          })}
+                        />
+                      }
+                    </LiquidButton>
+                  }
+                  <DropdownMenu>
+                    <DropdownMenuTrigger
+                      render={
+                        <LiquidButton
+                          type="button"
+                          variant="outline"
+                          title={$.t('keys.columnSettings')}
+                        />
+                      }
+                    >
+                      <Icon name="grid" size="sm" />
+                      <span>{ui.text($.t('keys.columnSettings'))}</span>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                      {$.toggleableColumns.map((col) => (
+                        <DropdownMenuCheckboxItem
+                          key={col.key}
+                          closeOnClick={false}
+                          checked={$.isColumnVisible(col.key)}
+                          onCheckedChange={() => $.toggleColumn(col.key)}
+                        >
+                          {col.label}
+                        </DropdownMenuCheckboxItem>
+                      ))}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                  {
+                    <LiquidButton
+                      {...ui.props({
+                        'data-s-9da60254b': '',
+                        onClick: () => {
+                          $.showCreateModal = true
+                        },
+                        className: '',
+                        'data-tour': 'keys-create-btn',
+                      })}
+                    >
+                      {
+                        <Icon
+                          {...ui.props({
+                            'data-s-9da60254b': '',
+                            name: 'plus',
+                            size: 'md',
+                            className: 'views-user-keys-view__icon-3',
+                          })}
+                        />
+                      }{' '}
+                      {ui.text($.t('keys.createKey'))}
+                    </LiquidButton>
+                  }
+                </>
+              ),
               filters: () => (
                 <div data-s-9da60254b="" className="keys-toolbar toolbar-surface">
                   {
@@ -1126,7 +1076,7 @@ export default ui.view('KeysView', [], [], [], (ctx) => {
                           {...ui.props({
                             'data-s-9da60254b': '',
                             size: 'sm',
-                            className: 'btn btn-primary btn-sm',
+                            className: '',
                             disabled: $.loading,
                             'data-test': 'bulk-edit-keys',
                             onClick: () => {
@@ -1143,7 +1093,7 @@ export default ui.view('KeysView', [], [], [], (ctx) => {
                             'data-s-9da60254b': '',
                             variant: 'outline',
                             size: 'sm',
-                            className: 'btn btn-secondary btn-sm',
+                            className: '',
                             onClick: $.clearSelection,
                           })}
                         >
@@ -1600,23 +1550,14 @@ export default ui.view('KeysView', [], [], [], (ctx) => {
                           </span>
                         ),
                       'cell-status': ({ value }: any) => (
-                        <span
-                          {...ui.dom({
+                        <LiquidBadge
+                          {...ui.props({
                             'data-s-9da60254b': '',
-                            className: [
-                              'badge',
-                              value === 'active'
-                                ? 'badge-success'
-                                : value === 'quota_exhausted'
-                                  ? 'badge-warning'
-                                  : value === 'expired'
-                                    ? 'badge-danger'
-                                    : 'badge-gray',
-                            ],
+                            size: 'sm', variant: value === 'active' ? 'success' : value === 'quota_exhausted' ? 'warning' : value === 'expired' ? 'destructive' : 'secondary',
                           })}
                         >
                           {ui.text($.t('keys.status.' + value))}
-                        </span>
+                        </LiquidBadge>
                       ),
                       'cell-last_used_at': ({ value }: any) =>
                         value ? (
@@ -1811,21 +1752,21 @@ export default ui.view('KeysView', [], [], [], (ctx) => {
                         variant: 'outline',
                         onClick: $.closeModals,
                         type: 'button',
-                        className: 'btn btn-secondary',
+                        className: '',
                       })}
                     >
                       {ui.text($.t('common.cancel'))}
                     </LiquidButton>
                   }
                   {
-                    <button
-                      {...ui.dom({
+                    <LiquidButton
+                      {...ui.props({
                         'data-s-9da60254b': '',
                         'aria-busy': $.submitting,
                         form: 'key-form',
                         type: 'submit',
                         disabled: $.submitting,
-                        className: 'btn btn-primary',
+                        className: '',
                         'data-tour': 'key-form-submit',
                       })}
                     >
@@ -1840,7 +1781,7 @@ export default ui.view('KeysView', [], [], [], (ctx) => {
                           {ui.text($.showEditModal ? $.t('common.update') : $.t('common.create'))}
                         </LoadingButtonContent>
                       }
-                    </button>
+                    </LiquidButton>
                   }
                 </div>
               ),
@@ -1864,7 +1805,7 @@ export default ui.view('KeysView', [], [], [], (ctx) => {
                     </label>
                   }
                   {
-                    <input
+                    <LiquidInput
                       {...ui.dom(
                         {
                           'data-s-9da60254b': '',
@@ -1916,8 +1857,8 @@ export default ui.view('KeysView', [], [], [], (ctx) => {
                               className="views-user-keys-view__label"
                             >
                               {
-                                <input
-                                  {...ui.dom({
+                                <LiquidRadioField
+                                  {...ui.props({
                                     'data-s-9da60254b': '',
                                     type: 'radio',
                                     name: 'api-key-group',
@@ -1966,43 +1907,17 @@ export default ui.view('KeysView', [], [], [], (ctx) => {
                         </label>
                       }
                       {
-                        <LiquidButton
-                          {...ui.props({
-                            'data-s-9da60254b': '',
-                            variant: 'ghost',
-                            type: 'button',
-                            onClick: () => {
-                              $.formData.use_custom_key = !$.formData.use_custom_key
-                            },
-                            className: [
-                              'views-user-keys-view__action-17',
-                              $.formData.use_custom_key
-                                ? 'views-user-keys-view__action-18'
-                                : 'views-user-keys-view__action-19',
-                            ],
-                          })}
-                        >
-                          {
-                            <span
-                              {...ui.dom({
-                                'data-s-9da60254b': '',
-                                className: [
-                                  'views-user-keys-view__text-23',
-                                  $.formData.use_custom_key
-                                    ? 'toggle-thumb--on'
-                                    : 'views-user-keys-view__text-24',
-                                ],
-                              })}
-                            />
-                          }
-                        </LiquidButton>
+                        <LiquidSwitch
+                          checked={Boolean($.formData.use_custom_key)}
+                          onCheckedChange={(checked) => { $.formData.use_custom_key = checked }}
+                        />
                       }
                     </div>
                   }
                   {$.formData.use_custom_key ? (
                     <div data-s-9da60254b="">
                       {
-                        <input
+                        <LiquidInput
                           {...ui.dom(
                             {
                               'data-s-9da60254b': '',
@@ -2073,36 +1988,10 @@ export default ui.view('KeysView', [], [], [], (ctx) => {
                         </label>
                       }
                       {
-                        <LiquidButton
-                          {...ui.props({
-                            'data-s-9da60254b': '',
-                            variant: 'ghost',
-                            type: 'button',
-                            onClick: () => {
-                              $.formData.enable_ip_restriction = !$.formData.enable_ip_restriction
-                            },
-                            className: [
-                              'views-user-keys-view__action-17',
-                              $.formData.enable_ip_restriction
-                                ? 'views-user-keys-view__action-18'
-                                : 'views-user-keys-view__action-19',
-                            ],
-                          })}
-                        >
-                          {
-                            <span
-                              {...ui.dom({
-                                'data-s-9da60254b': '',
-                                className: [
-                                  'views-user-keys-view__text-23',
-                                  $.formData.enable_ip_restriction
-                                    ? 'toggle-thumb--on'
-                                    : 'views-user-keys-view__text-24',
-                                ],
-                              })}
-                            />
-                          }
-                        </LiquidButton>
+                        <LiquidSwitch
+                          checked={Boolean($.formData.enable_ip_restriction)}
+                          onCheckedChange={(checked) => { $.formData.enable_ip_restriction = checked }}
+                        />
                       }
                     </div>
                   }
@@ -2116,7 +2005,7 @@ export default ui.view('KeysView', [], [], [], (ctx) => {
                             </label>
                           }
                           {
-                            <textarea
+                            <LiquidTextarea
                               {...ui.dom(
                                 {
                                   'data-s-9da60254b': '',
@@ -2152,7 +2041,7 @@ export default ui.view('KeysView', [], [], [], (ctx) => {
                             </label>
                           }
                           {
-                            <textarea
+                            <LiquidTextarea
                               {...ui.dom(
                                 {
                                   'data-s-9da60254b': '',
@@ -2208,7 +2097,7 @@ export default ui.view('KeysView', [], [], [], (ctx) => {
                                 />
                               }
                               {
-                                <input
+                                <LiquidInput
                                   {...ui.dom(
                                     {
                                       'data-s-9da60254b': '',
@@ -2275,7 +2164,7 @@ export default ui.view('KeysView', [], [], [], (ctx) => {
                                     variant: 'outline',
                                     type: 'button',
                                     onClick: $.confirmResetQuota,
-                                    className: 'views-user-keys-view__panel-8 btn btn-secondary',
+                                    className: 'views-user-keys-view__panel-8',
                                     title: $.t('keys.resetQuotaUsed'),
                                   })}
                                 >
@@ -2300,36 +2189,10 @@ export default ui.view('KeysView', [], [], [], (ctx) => {
                         </label>
                       }
                       {
-                        <LiquidButton
-                          {...ui.props({
-                            'data-s-9da60254b': '',
-                            variant: 'ghost',
-                            type: 'button',
-                            onClick: () => {
-                              $.formData.enable_rate_limit = !$.formData.enable_rate_limit
-                            },
-                            className: [
-                              'views-user-keys-view__action-17',
-                              $.formData.enable_rate_limit
-                                ? 'views-user-keys-view__action-18'
-                                : 'views-user-keys-view__action-19',
-                            ],
-                          })}
-                        >
-                          {
-                            <span
-                              {...ui.dom({
-                                'data-s-9da60254b': '',
-                                className: [
-                                  'views-user-keys-view__text-23',
-                                  $.formData.enable_rate_limit
-                                    ? 'toggle-thumb--on'
-                                    : 'views-user-keys-view__text-24',
-                                ],
-                              })}
-                            />
-                          }
-                        </LiquidButton>
+                        <LiquidSwitch
+                          checked={Boolean($.formData.enable_rate_limit)}
+                          onCheckedChange={(checked) => { $.formData.enable_rate_limit = checked }}
+                        />
                       }
                     </div>
                   }
@@ -2360,7 +2223,7 @@ export default ui.view('KeysView', [], [], [], (ctx) => {
                                 />
                               }
                               {
-                                <input
+                                <LiquidInput
                                   {...ui.dom(
                                     {
                                       'data-s-9da60254b': '',
@@ -2472,7 +2335,7 @@ export default ui.view('KeysView', [], [], [], (ctx) => {
                                 />
                               }
                               {
-                                <input
+                                <LiquidInput
                                   {...ui.dom(
                                     {
                                       'data-s-9da60254b': '',
@@ -2584,7 +2447,7 @@ export default ui.view('KeysView', [], [], [], (ctx) => {
                                 />
                               }
                               {
-                                <input
+                                <LiquidInput
                                   {...ui.dom(
                                     {
                                       'data-s-9da60254b': '',
@@ -2689,7 +2552,7 @@ export default ui.view('KeysView', [], [], [], (ctx) => {
                                 variant: 'outline',
                                 type: 'button',
                                 onClick: $.confirmResetRateLimit,
-                                className: 'views-user-keys-view__panel-8 btn btn-secondary',
+                                className: 'views-user-keys-view__panel-8',
                               })}
                             >
                               {ui.text($.t('keys.resetRateLimitUsage'))}
@@ -2711,36 +2574,10 @@ export default ui.view('KeysView', [], [], [], (ctx) => {
                         </label>
                       }
                       {
-                        <LiquidButton
-                          {...ui.props({
-                            'data-s-9da60254b': '',
-                            variant: 'ghost',
-                            type: 'button',
-                            onClick: () => {
-                              $.formData.enable_expiration = !$.formData.enable_expiration
-                            },
-                            className: [
-                              'views-user-keys-view__action-17',
-                              $.formData.enable_expiration
-                                ? 'views-user-keys-view__action-18'
-                                : 'views-user-keys-view__action-19',
-                            ],
-                          })}
-                        >
-                          {
-                            <span
-                              {...ui.dom({
-                                'data-s-9da60254b': '',
-                                className: [
-                                  'views-user-keys-view__text-23',
-                                  $.formData.enable_expiration
-                                    ? 'toggle-thumb--on'
-                                    : 'views-user-keys-view__text-24',
-                                ],
-                              })}
-                            />
-                          }
-                        </LiquidButton>
+                        <LiquidSwitch
+                          checked={Boolean($.formData.enable_expiration)}
+                          onCheckedChange={(checked) => { $.formData.enable_expiration = checked }}
+                        />
                       }
                     </div>
                   }
@@ -2953,7 +2790,7 @@ export default ui.view('KeysView', [], [], [], (ctx) => {
                         'data-s-9da60254b': '',
                         variant: 'outline',
                         type: 'button',
-                        className: 'btn btn-secondary',
+                        className: '',
                         onClick: () => {
                           $.ccSwitchKey = null
                         },
@@ -2967,7 +2804,7 @@ export default ui.view('KeysView', [], [], [], (ctx) => {
                       {...ui.props({
                         'data-s-9da60254b': '',
                         type: 'button',
-                        className: 'btn btn-primary',
+                        className: '',
                         disabled: !$.ccSwitchOptions.model.trim(),
                         onClick: $.confirmCcSwitchImport,
                       })}

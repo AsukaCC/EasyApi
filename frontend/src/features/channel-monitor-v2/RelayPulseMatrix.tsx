@@ -1,4 +1,4 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidBadge } from '@/components/liquid'
 import { formatDateWithOptions } from '@/utils/datetime'
 import { useI18n } from '@/i18n'
 import { computed, reactive, ref, watch } from '@/ui/state'
@@ -384,12 +384,12 @@ export default ui.view(
             {
               <div data-s-46aeb96ca="" className="features-channel-monitor-v2-relay-pulse-matrix__panel-3">
                 {
-                  <span
+                  <LiquidBadge
                     data-s-46aeb96ca=""
-                    className="features-channel-monitor-v2-relay-pulse-matrix__text-2 badge badge-gray"
+                    size="sm" variant="secondary" className="features-channel-monitor-v2-relay-pulse-matrix__text-2"
                   >
                     {ui.text($.bucketLabel)}
-                  </span>
+                  </LiquidBadge>
                 }
                 {
                   <span

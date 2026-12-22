@@ -1,5 +1,5 @@
-import { LiquidButton } from '@/components/liquid'
-import { computed, reactive, ref, watch } from '@/ui/state'
+import { LiquidButton, LiquidInput } from '@/components/liquid'
+import { reactive, ref, watch } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import { adminAPI } from '@/api/admin'
 import { useAppStore } from '@/stores/app'
@@ -8,7 +8,6 @@ import Select from '@/components/common/Select'
 import Icon from '@/components/icons/Icon'
 import { useStepUp, isStepUpBlocked, isStepUpCancelled, stepUpBlockReason } from '@/composables/useStepUp'
 import TotpStepUpDialog from '@/components/auth/TotpStepUpDialog'
-import type { UserLevelRule } from '@/api/admin/users'
 
 import * as ui from '@/ui/view'
 
@@ -33,33 +32,6 @@ export default ui.view('UserCreateModal', ['show'], ['onClose', 'onSuccess'], ['
 
   const stepUp = useStepUp()
   const loading = ref(false)
-  const rulesLoading = ref(false)
-  const levelRules = ref<UserLevelRule[]>([])
-  const selectedRuleID = ref('')
-  const createdUserID = ref('')
-  const ruleOptions = computed(() => [
-    { value: '', label: t('admin.users.levels.defaultRule') },
-    ...levelRules.value.filter((rule) => rule.enabled).map((rule) => ({ value: rule.id, label: rule.name })),
-  ])
-  watch(
-    () => props.show,
-    async (show) => {
-      if (!show) return
-      createdUserID.value = ''
-      selectedRuleID.value = ''
-      rulesLoading.value = true
-      try {
-        levelRules.value = await adminAPI.users.listLevelRules()
-      } catch {
-        levelRules.value = []
-        appStore.showError(t('admin.users.levels.loadFailed'))
-      } finally {
-        rulesLoading.value = false
-      }
-    },
-    { immediate: true },
-  )
-
   const submit = async () => {
     if (loading.value) return
     loading.value = true
@@ -71,13 +43,7 @@ export default ui.view('UserCreateModal', ['show'], ['onClose', 'onSuccess'], ['
         payload.balance = Number(balance)
       }
       // 创建管理员属敏感操作：后端返回 STEP_UP_REQUIRED 时弹 TOTP 验证并重试
-      if (!createdUserID.value) {
-        const user = await stepUp.run(() => adminAPI.users.create(payload))
-        createdUserID.value = user.id
-      }
-      if (selectedRuleID.value) {
-        await adminAPI.users.replaceUserLevelRules(createdUserID.value, [selectedRuleID.value])
-      }
+      await stepUp.run(() => adminAPI.users.create(payload))
       appStore.showSuccess(t('admin.users.userCreated'))
       emit('success')
       emit('close')
@@ -130,10 +96,6 @@ export default ui.view('UserCreateModal', ['show'], ['onClose', 'onSuccess'], ['
     submit,
     form,
     generateRandomPassword,
-    ruleOptions,
-    rulesLoading,
-    selectedRuleID,
-    createdUserID,
     stepUp,
   })
   return () => (
@@ -158,23 +120,23 @@ export default ui.view('UserCreateModal', ['show'], ['onClose', 'onSuccess'], ['
                           ctx.emit('close')
                         },
                         type: 'button',
-                        className: 'btn btn-secondary',
+                        className: '',
                       })}
                     >
                       {ui.text($.t('common.cancel'))}
                     </LiquidButton>
                   }
                   {
-                    <button
-                      {...ui.dom({
+                    <LiquidButton
+                      {...ui.props({
                         type: 'submit',
                         form: 'create-user-form',
                         disabled: $.loading,
-                        className: 'btn btn-primary',
+                        className: '',
                       })}
                     >
                       {ui.text($.loading ? $.t('admin.users.creating') : $.t('common.create'))}
-                    </button>
+                    </LiquidButton>
                   }
                 </div>
               ),
@@ -193,7 +155,7 @@ export default ui.view('UserCreateModal', ['show'], ['onClose', 'onSuccess'], ['
                 <div>
                   {<label className="input-label">{ui.text($.t('admin.users.email'))}</label>}
                   {
-                    <input
+                    <LiquidInput
                       {...ui.dom(
                         {
                           type: 'email',
@@ -224,7 +186,7 @@ export default ui.view('UserCreateModal', ['show'], ['onClose', 'onSuccess'], ['
                       {
                         <div className="components-admin-user-user-create-modal__panel-2">
                           {
-                            <input
+                            <LiquidInput
                               {...ui.dom(
                                 {
                                   type: 'text',
@@ -253,7 +215,7 @@ export default ui.view('UserCreateModal', ['show'], ['onClose', 'onSuccess'], ['
                             variant: 'outline',
                             type: 'button',
                             onClick: $.generateRandomPassword,
-                            className: 'components-admin-user-user-create-modal__action btn btn-secondary',
+                            className: 'components-admin-user-user-create-modal__action',
                           })}
                         >
                           {<Icon {...ui.props({ name: 'refresh', size: 'md' })} />}
@@ -267,7 +229,7 @@ export default ui.view('UserCreateModal', ['show'], ['onClose', 'onSuccess'], ['
                 <div>
                   {<label className="input-label">{ui.text($.t('admin.users.username'))}</label>}
                   {
-                    <input
+                    <LiquidInput
                       {...ui.dom(
                         { type: 'text', className: 'input', placeholder: $.t('admin.users.enterUsername') },
                         ui.control(
@@ -316,7 +278,7 @@ export default ui.view('UserCreateModal', ['show'], ['onClose', 'onSuccess'], ['
                     <div>
                       {<label className="input-label">{ui.text($.t('admin.users.columns.balance'))}</label>}
                       {
-                        <input
+                        <LiquidInput
                           {...ui.dom(
                             { type: 'number', step: 'any', className: 'input' },
                             ui.control(
@@ -342,7 +304,7 @@ export default ui.view('UserCreateModal', ['show'], ['onClose', 'onSuccess'], ['
                         </label>
                       }
                       {
-                        <input
+                        <LiquidInput
                           {...ui.dom(
                             { type: 'number', className: 'input' },
                             ui.control(
@@ -391,7 +353,7 @@ export default ui.view('UserCreateModal', ['show'], ['onClose', 'onSuccess'], ['
                 <div>
                   {<label className="input-label">{ui.text($.t('admin.users.form.rpmLimit'))}</label>}
                   {
-                    <input
+                    <LiquidInput
                       {...ui.dom(
                         {
                           type: 'number',
@@ -414,27 +376,6 @@ export default ui.view('UserCreateModal', ['show'], ['onClose', 'onSuccess'], ['
                     />
                   }
                   {<p className="input-hint">{ui.text($.t('admin.users.form.rpmLimitHint'))}</p>}
-                </div>
-              }
-              {
-                <div>
-                  {<label className="input-label">{ui.text($.t('admin.users.levels.assignedRules'))}</label>}
-                  {
-                    <Select
-                      {...ui.props({
-                        options: $.ruleOptions,
-                        disabled: $.loading || $.rulesLoading,
-                        searchable: false,
-                        modelValue: $.selectedRuleID,
-                        onUpdateModelValue: ($next: any) => {
-                          $.selectedRuleID = $next
-                        },
-                      })}
-                    />
-                  }
-                  {$.createdUserID ? (
-                    <p role="status">{ui.text($.t('admin.users.levels.createdPendingBinding'))}</p>
-                  ) : null}
                 </div>
               }
             </form>

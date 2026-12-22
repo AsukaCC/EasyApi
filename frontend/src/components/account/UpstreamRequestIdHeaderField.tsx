@@ -1,3 +1,4 @@
+import { LiquidInput } from '@/components/liquid'
 import { computed } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import HelpTooltip from '@/components/common/HelpTooltip'
@@ -94,7 +95,7 @@ export default ui.view(
           </div>
         }
         {
-          <input
+          <LiquidInput
             {...ui.dom(
               {
                 'data-testid': 'upstream-request-id-header',

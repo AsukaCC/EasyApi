@@ -39,8 +39,12 @@ pub(super) struct Row {
 impl Row {
     pub(super) fn operator_base(self) -> Result<Value> {
         let i18n: BTreeMap<String, Text> = serde_json::from_str(&self.i18n)?;
-        let config = serde_json::from_str(&self.config)?;
+        let mut config: Config = serde_json::from_str(&self.config)?;
+        let color = config.color.take();
         let mut v = self.display(config, "", None)?;
+        if let Some(color) = color {
+            v["color"] = color.into();
+        }
         if !i18n.is_empty() {
             v["i18n"] = json!(i18n);
         }
@@ -89,31 +93,19 @@ impl Row {
         Ok(data)
     }
 }
-const GROUPS: &str = r#"SELECT * FROM (SELECT g.*, s.daily_usage,s.weekly_usage,s.monthly_usage,
-        ((g.subscription_type='subscription' AND s.id IS NOT NULL) OR
-        (g.subscription_type='standard' AND (g.is_exclusive=0 OR EXISTS
-         (SELECT 1 FROM user_allowed_groups a WHERE a.user_id=?1 AND a.group_id=g.id)))) AS available
+const GROUPS: &str = r#"SELECT * FROM (SELECT g.*,
+    NULL AS daily_usage, NULL AS weekly_usage, NULL AS monthly_usage,
+    (g.is_exclusive=0 OR EXISTS (SELECT 1 FROM user_allowed_groups a
+        WHERE a.user_id=?1 AND a.group_id=g.id)) AS available
     FROM managed_groups g
-    LEFT JOIN user_subscriptions s ON s.user_id=?1 AND s.group_id=g.id AND s.deleted_at IS NULL AND s.status='active' AND s.expires_at_us>?2
-    WHERE g.status='active' AND g.deleted_at IS NULL)
+    WHERE g.subscription_type='standard' AND g.status='active' AND g.deleted_at IS NULL)
     WHERE ?3 OR available ORDER BY sort_order,id"#;
 
 pub(super) async fn offers(store: &Store, owner: &str, zone: chrono_tz::Tz) -> Result<Value> {
     let mut tx = store.0.begin().await?;
     let now: DateTime<Utc> = SystemTime::now().into();
     let us = now.timestamp_micros();
-    let (configured, seven, level) =
-        match rates::profile(&mut tx, owner, now.with_timezone(&zone)).await {
-            Ok(p) => (true, p.spend7, p.level),
-            Err(Error::Levels) => (
-                false,
-                rates::spend(&mut tx, owner, now.with_timezone(&zone), 7)
-                    .await?
-                    .0,
-                10_000,
-            ),
-            Err(err) => return Err(err),
-        };
+    let seven = rates::profile(&mut tx, owner, now.with_timezone(&zone)).await?.spend7;
     let groups: Vec<Row> = sqlx::query_as(GROUPS)
         .bind(owner)
         .bind(us)
@@ -139,8 +131,6 @@ pub(super) async fn offers(store: &Store, owner: &str, zone: chrono_tz::Tz) -> R
             let used = active.used(&mut tx, owner, &group.id, &rule.id).await?;
             let status = if group_status != "participating" {
                 group_status
-            } else if !configured {
-                "level_required"
             } else if !rule.meets_threshold(seven)? {
                 "below_threshold"
             } else if active.exhausted(used) {
@@ -148,9 +138,9 @@ pub(super) async fn offers(store: &Store, owner: &str, zone: chrono_tz::Tz) -> R
             } else {
                 "participating"
             };
-            let rank = (status != "participating", active.factor_e8(level), &rule.id);
+            let rank = (status != "participating", active.coefficient, &rule.id);
             if best.get(&rule.model).is_none_or(|(prior, _)| rank < *prior) {
-                let mut offer = json!({"group_id":group.id,"group_name":group.name,"rule_id":rule.id,"rule_name":rule.name,"apply_user_multiplier":rule.apply_user_multiplier,
+                let mut offer = json!({"group_id":group.id,"group_name":group.name,"rule_id":rule.id,"rule_name":rule.name,
                     "start_at":active.start,"end_at":active.end,"discount_coefficient":number(active.coefficient,4),
                     "activation_spend":rule.activation_spend,"usage_7d":number(seven,8),"personal_quota_amount":rule.personal_quota().cloned().unwrap_or_else(|| 0.into()),
                     "personal_used_amount":number(used,8),"status":status});
@@ -256,69 +246,6 @@ pub(super) async fn read(
     } else {
         json!(rates)
     })
-}
-
-pub(super) async fn dashboard(store: &Store, owner: &str, zone: chrono_tz::Tz) -> Result<Value> {
-    let mut tx = store.0.begin().await?;
-    let now: DateTime<Utc> = SystemTime::now().into();
-    let profile = rates::profile(&mut tx, owner, now.with_timezone(&zone)).await?;
-    let name: String = sqlx::query_scalar("SELECT name FROM user_level_rules WHERE id=?")
-        .bind(&profile.rule)
-        .fetch_one(&mut *tx)
-        .await?;
-    let tiers = crate::user_directory::read_tiers(&mut tx, &profile.rule)
-        .await
-        .map_err(|_| Error::Data)?;
-    let current = tiers
-        .iter()
-        .find(|t| t["sort_order"].as_i64() == Some(profile.order))
-        .ok_or(Error::Levels)?;
-    let level_rate = number(profile.level.into(), 4);
-    let local = now.with_timezone(&zone);
-    let rule = json!({"rule_id":profile.rule,"rule_name":name,"window_days":profile.days,"enabled":true,
-        "spend":number(profile.spend,8),"window_from":rates::spend_since(local, profile.days as u64),"calculated_at":local,
-        "current_tier_id":current["id"],"current_tier_name":current["name"],"current_tier_order":profile.order,
-        "min_spend":current["min_spend"],"default_multiplier":level_rate,"tiers":tiers});
-    let mut result = json!({"user_id":owner,"level":profile.order+1,"configured":true,
-        "usage_7d":number(profile.spend7,8),"window_hours":168,"window_from":rates::profile_since(local, profile.days),"calculated_at":local,
-        "rules":[rule],"current_tier_ids":[current["id"]],"user_level_multiplier":level_rate,"l2_min_spend":0,"l3_min_spend":0});
-    let rows: Vec<Row> = sqlx::query_as(GROUPS)
-        .bind(owner)
-        .bind(now.timestamp_micros())
-        .bind(false)
-        .fetch_all(&mut *tx)
-        .await?;
-    let mut best: Option<(i128, String, String)> = None;
-    let mut lowest_group: Option<i64> = None;
-    for row in rows {
-        let config: Config = serde_json::from_str(&row.config)?;
-        if !row.rankable(&config)? {
-            continue;
-        }
-        let coefficient = profile
-            .coefficient(&mut tx, owner, &row.id, &config.dynamic_rate_rules, now)
-            .await?;
-        let effective = i128::from(row.rate_units) * coefficient;
-        lowest_group = Some(lowest_group.map_or(row.rate_units, |old| old.min(row.rate_units)));
-        if best
-            .as_ref()
-            .is_none_or(|(rate, id, _)| (effective, &row.id) < (*rate, id))
-        {
-            best = Some((effective, row.id, row.name));
-        }
-    }
-    if let (Some(group), Some((effective, _, name))) = (lowest_group, best) {
-        result["group_rule_multiplier"] = json!(number(group.into(), 4));
-        result["level_multiplier"] =
-            json!(number(i128::from(group) * i128::from(profile.level), 8));
-        result["effective_multiplier"] = json!(number(effective, 12));
-        result["effective_source"] = json!("group_times_level");
-        if !name.is_empty() {
-            result["multiplier_group"] = json!(name);
-        }
-    }
-    tx.commit().await?;
-    Ok(result)
 }
 
 pub(crate) async fn available_channel_groups(

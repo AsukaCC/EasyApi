@@ -1,6 +1,16 @@
 # EasyApi 的 OpenAI 网关
 
-2026-12-17 按维护者确认的范围调整。调度设计参考 [codex-proxy-rs 固定提交](https://github.com/zyycn/codex-proxy-rs/tree/f19b3c6b37fbbabc66afac32de264c6ed2e6a863) 的账号选择和重试机制。原接口参考 EasySub2api 的 `895bbb145`。在 EasyApi 的 Rust 服务内实现，复用原有协议转换、HTTP/SSE/WS 传输、鉴权、OAuth 刷新、代理和 SQLite 账务。没有另起代理服务或引入新的用户、账号、钱包数据库。
+## 2026-12-20 网关执行架构
+
+本次按维护者要求移植 Codex Proxy RS 的 Rust 网关架构，唯一注册的上游为 OpenAI。上游基线为 `63955e6d0a7fa2a8338129ca1200618ff9acf50c`，保留 [Apache 许可](../src/gateway-core/LICENSE) 和[改编说明](../src/gateway-core/NOTICE)。EasySub2api 客户端接口沿用 `895bbb145` 的 OpenAI 范围。
+
+- [服务装配](../src/personal_keys/gateway.rs) 初始化一次 [OpenAI 适配器](../src/personal_keys/gateway/openai.rs)，管理 HTTP 客户端、WebSocket 连接池、模型目录与 Live 来源。[API 层](../src/personal_keys/gateway/api.rs) 按已有别名和开关注册路由。
+- [执行引擎](../src/gateway-core/src/engine.rs) 接管 HTTP 生成和图片请求的尝试循环。首轮由入口完成鉴权和计费准入。每次确定拒绝后，核心根据输出状态、续接约束、同账号预算和换号上限作决策。HTTP 和图片适配器分别负责响应、取消、原子替换或释放原凭证。WebSocket 由连接任务按轮创建执行状态，复用核心的失败决策与排除列表。Live 沿用独立的建会、控制和终态结算。
+- [账号策略](../src/gateway-core/src/account.rs) 统一处理四种选择模式。OpenAI 将额度窗口、负载和健康信号投影给核心。额度重置优先模式以最早重置为容差起点，分数相同时按重置时间、占用率、上次使用时间和账号 ID 排序。
+- [等待队列](../src/gateway-core/src/concurrency.rs) 使用 Tokio 通知。各等待队列管理器总计最多 1,024 个等待者，按资源 ID 排队，取消时归还位置并唤醒后继。运行槽位和 Live 已占用容量仍由 [EasyApi 准入层](../src/load.rs) 复核。
+- 路由快照固定 Key、主组、有序组及模型选择。排队与重试重查权限和账号资格，映射或授权范围冲突返回 409。价格及账务沿用本地 SQLite 流程。部署策略在进程启动时加载，进程内队列适用于单副本。
+
+本次选择在 EasyApi 内接入独立 Rust 核心库。另起完整 CPR 服务需要额外维护 PostgreSQL、Redis、Key 与账务同步。当前方案沿用 SQLite、现有 OAuth 凭据、管理界面和用量记录。回退时恢复此前镜像及原有两个挂载，数据库格式兼容。
 
 ## 使用与配置
 

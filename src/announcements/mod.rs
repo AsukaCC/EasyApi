@@ -51,11 +51,11 @@ pub(crate) fn router(store: Store, timezone: chrono_tz::Tz) -> Router {
         )
         .route(
             "/api/v1/announcements",
-            get(move |s, h, q| inbox::list(s, h, q, timezone)),
+            get(inbox::list),
         )
         .route(
             "/api/v1/announcements/{id}/read",
-            axum::routing::post(move |s, h, p| inbox::mark(s, h, p, timezone)),
+            axum::routing::post(inbox::mark),
         )
         .route(
             "/api/v1/admin/announcements",

@@ -1,4 +1,5 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidInput, LiquidTextarea } from '@/components/liquid'
+import { RadioGroup, RadioGroupItem } from '@asukacc/liquid-sc/radio-group'
 import LoadingButtonContent from '@/components/common/LoadingButtonContent'
 import { ref, computed, watch } from '@/ui/state'
 import { useI18n } from '@/i18n'
@@ -374,29 +375,16 @@ export default ui.view(
                         </label>
                       }
                       {
-                        <div className="components-account-oauth-authorization-flow__panel-6">
+                        <RadioGroup
+                          className="components-account-oauth-authorization-flow__panel-6"
+                          aria-label={ctx.props.methodLabel}
+                          value={$.inputMethod}
+                          onValueChange={value => { $.inputMethod = value as AuthInputMethod }}
+                        >
                           {ctx.props.showManualOption ? (
                             <label className="components-account-oauth-authorization-flow__label-2">
                               {
-                                <input
-                                  {...ui.dom(
-                                    {
-                                      type: 'radio',
-                                      value: 'manual',
-                                      className: 'components-account-oauth-authorization-flow__field',
-                                    },
-                                    ui.control(
-                                      'input',
-                                      'radio',
-                                      $.inputMethod,
-                                      ($next: any) => {
-                                        $.inputMethod = $next
-                                      },
-                                      [],
-                                      'manual',
-                                    ),
-                                  )}
-                                />
+                                <RadioGroupItem value="manual" />
                               }
                               {
                                 <span className="components-account-oauth-authorization-flow__text">
@@ -408,25 +396,7 @@ export default ui.view(
                           {ctx.props.showCookieOption ? (
                             <label className="components-account-oauth-authorization-flow__label-2">
                               {
-                                <input
-                                  {...ui.dom(
-                                    {
-                                      type: 'radio',
-                                      value: 'cookie',
-                                      className: 'components-account-oauth-authorization-flow__field',
-                                    },
-                                    ui.control(
-                                      'input',
-                                      'radio',
-                                      $.inputMethod,
-                                      ($next: any) => {
-                                        $.inputMethod = $next
-                                      },
-                                      [],
-                                      'cookie',
-                                    ),
-                                  )}
-                                />
+                                <RadioGroupItem value="cookie" />
                               }
                               {
                                 <span className="components-account-oauth-authorization-flow__text">
@@ -438,25 +408,7 @@ export default ui.view(
                           {ctx.props.showRefreshTokenOption ? (
                             <label className="components-account-oauth-authorization-flow__label-2">
                               {
-                                <input
-                                  {...ui.dom(
-                                    {
-                                      type: 'radio',
-                                      value: 'refresh_token',
-                                      className: 'components-account-oauth-authorization-flow__field',
-                                    },
-                                    ui.control(
-                                      'input',
-                                      'radio',
-                                      $.inputMethod,
-                                      ($next: any) => {
-                                        $.inputMethod = $next
-                                      },
-                                      [],
-                                      'refresh_token',
-                                    ),
-                                  )}
-                                />
+                                <RadioGroupItem value="refresh_token" />
                               }
                               {
                                 <span className="components-account-oauth-authorization-flow__text">
@@ -468,25 +420,7 @@ export default ui.view(
                           {ctx.props.showMobileRefreshTokenOption ? (
                             <label className="components-account-oauth-authorization-flow__label-2">
                               {
-                                <input
-                                  {...ui.dom(
-                                    {
-                                      type: 'radio',
-                                      value: 'mobile_refresh_token',
-                                      className: 'components-account-oauth-authorization-flow__field',
-                                    },
-                                    ui.control(
-                                      'input',
-                                      'radio',
-                                      $.inputMethod,
-                                      ($next: any) => {
-                                        $.inputMethod = $next
-                                      },
-                                      [],
-                                      'mobile_refresh_token',
-                                    ),
-                                  )}
-                                />
+                                <RadioGroupItem value="mobile_refresh_token" />
                               }
                               {
                                 <span className="components-account-oauth-authorization-flow__text">
@@ -498,25 +432,7 @@ export default ui.view(
                           {ctx.props.showSessionTokenOption ? (
                             <label className="components-account-oauth-authorization-flow__label-2">
                               {
-                                <input
-                                  {...ui.dom(
-                                    {
-                                      type: 'radio',
-                                      value: 'session_token',
-                                      className: 'components-account-oauth-authorization-flow__field',
-                                    },
-                                    ui.control(
-                                      'input',
-                                      'radio',
-                                      $.inputMethod,
-                                      ($next: any) => {
-                                        $.inputMethod = $next
-                                      },
-                                      [],
-                                      'session_token',
-                                    ),
-                                  )}
-                                />
+                                <RadioGroupItem value="session_token" />
                               }
                               {
                                 <span className="components-account-oauth-authorization-flow__text">
@@ -528,25 +444,7 @@ export default ui.view(
                           {ctx.props.showAccessTokenOption ? (
                             <label className="components-account-oauth-authorization-flow__label-2">
                               {
-                                <input
-                                  {...ui.dom(
-                                    {
-                                      type: 'radio',
-                                      value: 'access_token',
-                                      className: 'components-account-oauth-authorization-flow__field',
-                                    },
-                                    ui.control(
-                                      'input',
-                                      'radio',
-                                      $.inputMethod,
-                                      ($next: any) => {
-                                        $.inputMethod = $next
-                                      },
-                                      [],
-                                      'access_token',
-                                    ),
-                                  )}
-                                />
+                                <RadioGroupItem value="access_token" />
                               }
                               {
                                 <span className="components-account-oauth-authorization-flow__text">
@@ -558,25 +456,7 @@ export default ui.view(
                           {ctx.props.showCodexSessionImportOption ? (
                             <label className="components-account-oauth-authorization-flow__label-2">
                               {
-                                <input
-                                  {...ui.dom(
-                                    {
-                                      type: 'radio',
-                                      value: 'codex_session',
-                                      className: 'components-account-oauth-authorization-flow__field',
-                                    },
-                                    ui.control(
-                                      'input',
-                                      'radio',
-                                      $.inputMethod,
-                                      ($next: any) => {
-                                        $.inputMethod = $next
-                                      },
-                                      [],
-                                      'codex_session',
-                                    ),
-                                  )}
-                                />
+                                <RadioGroupItem value="codex_session" />
                               }
                               {
                                 <span className="components-account-oauth-authorization-flow__text">
@@ -588,25 +468,7 @@ export default ui.view(
                           {ctx.props.showAgentIdentityOption ? (
                             <label className="components-account-oauth-authorization-flow__label-2">
                               {
-                                <input
-                                  {...ui.dom(
-                                    {
-                                      type: 'radio',
-                                      value: 'agent_identity',
-                                      className: 'components-account-oauth-authorization-flow__field',
-                                    },
-                                    ui.control(
-                                      'input',
-                                      'radio',
-                                      $.inputMethod,
-                                      ($next: any) => {
-                                        $.inputMethod = $next
-                                      },
-                                      [],
-                                      'agent_identity',
-                                    ),
-                                  )}
-                                />
+                                <RadioGroupItem value="agent_identity" />
                               }
                               {
                                 <span className="components-account-oauth-authorization-flow__text">
@@ -618,25 +480,7 @@ export default ui.view(
                           {ctx.props.showCodexPatOption ? (
                             <label className="components-account-oauth-authorization-flow__label-2">
                               {
-                                <input
-                                  {...ui.dom(
-                                    {
-                                      type: 'radio',
-                                      value: 'codex_pat',
-                                      className: 'components-account-oauth-authorization-flow__field',
-                                    },
-                                    ui.control(
-                                      'input',
-                                      'radio',
-                                      $.inputMethod,
-                                      ($next: any) => {
-                                        $.inputMethod = $next
-                                      },
-                                      [],
-                                      'codex_pat',
-                                    ),
-                                  )}
-                                />
+                                <RadioGroupItem value="codex_pat" />
                               }
                               {
                                 <span className="components-account-oauth-authorization-flow__text">
@@ -645,7 +489,7 @@ export default ui.view(
                               }
                             </label>
                           ) : null}
-                        </div>
+                        </RadioGroup>
                       }
                     </div>
                   ) : null}
@@ -684,7 +528,7 @@ export default ui.view(
                                 </label>
                               }
                               {
-                                <textarea
+                                <LiquidTextarea
                                   {...ui.dom(
                                     {
                                       rows: '3',
@@ -730,7 +574,7 @@ export default ui.view(
                                 'aria-busy': ctx.props.loading,
                                 type: 'button',
                                 className:
-                                  'components-account-oauth-authorization-flow__action btn btn-primary',
+                                  'components-account-oauth-authorization-flow__action',
                                 disabled: ctx.props.loading || !$.refreshTokenInput.trim(),
                                 onClick: $.handleValidateRefreshToken,
                               })}
@@ -807,7 +651,7 @@ export default ui.view(
                                 </label>
                               }
                               {
-                                <textarea
+                                <LiquidTextarea
                                   {...ui.dom(
                                     {
                                       rows: '8',
@@ -860,7 +704,7 @@ export default ui.view(
                                 'aria-busy': ctx.props.loading,
                                 type: 'button',
                                 className:
-                                  'components-account-oauth-authorization-flow__action btn btn-primary',
+                                  'components-account-oauth-authorization-flow__action',
                                 disabled: ctx.props.loading || !$.codexSessionInput.trim(),
                                 onClick: $.handleImportCodexSession,
                               })}
@@ -916,7 +760,7 @@ export default ui.view(
                                 </label>
                               }
                               {
-                                <textarea
+                                <LiquidTextarea
                                   {...ui.dom(
                                     {
                                       rows: '3',
@@ -959,7 +803,7 @@ export default ui.view(
                                 'aria-busy': ctx.props.loading,
                                 type: 'button',
                                 className:
-                                  'components-account-oauth-authorization-flow__action btn btn-primary',
+                                  'components-account-oauth-authorization-flow__action',
                                 disabled: ctx.props.loading || !$.codexPATInput.trim(),
                                 onClick: $.handleImportCodexPAT,
                               })}
@@ -1056,7 +900,7 @@ export default ui.view(
                                 </label>
                               }
                               {
-                                <textarea
+                                <LiquidTextarea
                                   {...ui.dom(
                                     {
                                       rows: '3',
@@ -1128,7 +972,7 @@ export default ui.view(
                                 'aria-busy': ctx.props.loading,
                                 type: 'button',
                                 className:
-                                  'components-account-oauth-authorization-flow__action btn btn-primary',
+                                  'components-account-oauth-authorization-flow__action',
                                 disabled: ctx.props.loading || !$.sessionKeyInput.trim(),
                                 onClick: $.handleCookieAuth,
                               })}
@@ -1188,7 +1032,7 @@ export default ui.view(
                                         type: 'button',
                                         disabled: ctx.props.loading,
                                         className:
-                                          'components-account-oauth-authorization-flow__action-3 btn btn-primary',
+                                          'components-account-oauth-authorization-flow__action-3',
                                         onClick: $.handleGenerateUrl,
                                       })}
                                     >
@@ -1218,7 +1062,7 @@ export default ui.view(
                                       {
                                         <div className="components-account-oauth-authorization-flow__label-4">
                                           {
-                                            <input
+                                            <LiquidInput
                                               {...ui.dom({
                                                 value: ctx.props.authUrl,
                                                 readOnly: true,
@@ -1234,7 +1078,7 @@ export default ui.view(
                                                 variant: 'outline',
                                                 type: 'button',
                                                 className:
-                                                  'components-account-oauth-authorization-flow__action-4 btn btn-secondary',
+                                                  'components-account-oauth-authorization-flow__action-4',
                                                 title: $.t('common.copy'),
                                                 onClick: $.handleCopyUrl,
                                               })}
@@ -1387,7 +1231,7 @@ export default ui.view(
                                         </label>
                                       }
                                       {
-                                        <textarea
+                                        <LiquidTextarea
                                           {...ui.dom(
                                             {
                                               rows: '3',

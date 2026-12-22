@@ -1,9 +1,9 @@
 
-.reasoning-pricing[data-s-a2ce7afde] { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border-color);
+.reasoning-pricing[data-s-a2ce7afde] { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border);
 }
 .reasoning-pricing__heading[data-s-a2ce7afde] { display: flex; align-items: center; justify-content: space-between; gap: 8px;
 }
-.reasoning-pricing__inherit[data-s-a2ce7afde] { display: flex; align-items: center; gap: 8px; margin: 8px 0; font-size: 12px;
+.reasoning-pricing__inherit[data-s-a2ce7afde] { display: flex; align-items: center; gap: 8px; margin: 8px 0; font-size: var(--font-size-xs);
 }
 .reasoning-pricing__grid[data-s-a2ce7afde] { display: grid; grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); gap: 8px;
 }

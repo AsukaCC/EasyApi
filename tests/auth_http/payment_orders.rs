@@ -159,8 +159,6 @@ async fn order_archive_uses_original_admin_and_id_contracts() {
     );
     let a = login_only(&app, "a").await;
     let jwt = a["access_token"].as_str();
-    assert_eq!(api(&app, "DELETE", &url, None, jwt).await.0, 423);
-    admin_compliance::acknowledge_fixture(&app, jwt).await;
     assert_eq!(
         api(&app, "DELETE", "admin/payment/orders/bad", None, jwt)
             .await

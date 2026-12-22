@@ -150,58 +150,52 @@ export default ui.view('UserOrdersView', [], [], [], (_ctx) => {
     confirmDelete,
   })
   return () => (
-    <AppLayout
-      {...ui.props({
-        'data-s-50e31fe41': '',
-        slots: {
-          'header-actions': () => (
-            <>
-              {
-                <LiquidButton
-                  {...ui.props({
-                    'data-s-50e31fe41': '',
-                    variant: 'outline',
-                    onClick: $.fetchOrders,
-                    disabled: $.loading,
-                    className: 'btn btn-secondary',
-                    title: $.t('common.refresh'),
-                  })}
-                >
-                  {
-                    <Icon
-                      {...ui.props({
-                        'data-s-50e31fe41': '',
-                        name: 'refresh',
-                        size: 'md',
-                        className: $.loading ? 'views-user-user-orders-view__icon' : '',
-                      })}
-                    />
-                  }
-                </LiquidButton>
-              }
-              {
-                <LiquidButton
-                  {...ui.props({
-                    'data-s-50e31fe41': '',
-                    className: 'btn btn-primary',
-                    onClick: () => {
-                      $.router.push('/purchase')
-                    },
-                  })}
-                >
-                  {ui.text($.t('payment.result.backToRecharge'))}
-                </LiquidButton>
-              }
-            </>
-          ),
-        },
-      })}
-    >
+    <AppLayout data-s-50e31fe41="">
       {
         <TablePageLayout
           {...ui.props({
             'data-s-50e31fe41': '',
             slots: {
+              actions: () => (
+                <>
+                  {
+                    <LiquidButton
+                      {...ui.props({
+                        'data-s-50e31fe41': '',
+                        variant: 'outline',
+                        onClick: $.fetchOrders,
+                        disabled: $.loading,
+                        className: '',
+                        title: $.t('common.refresh'),
+                      })}
+                    >
+                      {
+                        <Icon
+                          {...ui.props({
+                            'data-s-50e31fe41': '',
+                            name: 'refresh',
+                            size: 'md',
+                            className: $.loading ? 'views-user-user-orders-view__icon' : '',
+                          })}
+                        />
+                      }
+                    </LiquidButton>
+                  }
+                  {
+                    <LiquidButton
+                      {...ui.props({
+                        'data-s-50e31fe41': '',
+                        className: '',
+                        onClick: () => {
+                          $.router.push('/purchase')
+                        },
+                      })}
+                    >
+                      {ui.text($.t('payment.result.backToRecharge'))}
+                    </LiquidButton>
+                  }
+                </>
+              ),
               filters: () => (
                 <div data-s-50e31fe41="" className="toolbar-surface toolbar-row">
                   {
@@ -253,7 +247,7 @@ export default ui.view('UserOrdersView', [], [], [], (_ctx) => {
                               {...ui.props({
                                 'data-s-50e31fe41': '',
                                 variant: 'destructive',
-                                className: 'btn btn-danger btn-xs',
+                                size: 'xs', className: '',
                                 onClick: () => {
                                   $.deleteTargetId = row.id
                                 },
@@ -323,7 +317,7 @@ export default ui.view('UserOrdersView', [], [], [], (_ctx) => {
                       {...ui.props({
                         'data-s-50e31fe41': '',
                         variant: 'outline',
-                        className: 'btn btn-secondary',
+                        className: '',
                         onClick: () => {
                           $.cancelTargetId = null
                         },
@@ -337,7 +331,7 @@ export default ui.view('UserOrdersView', [], [], [], (_ctx) => {
                       {...ui.props({
                         'data-s-50e31fe41': '',
                         variant: 'destructive',
-                        className: 'btn btn-danger',
+                        className: '',
                         disabled: $.actionLoading,
                         onClick: $.confirmCancel,
                       })}
@@ -375,7 +369,7 @@ export default ui.view('UserOrdersView', [], [], [], (_ctx) => {
                       {...ui.props({
                         'data-s-50e31fe41': '',
                         variant: 'outline',
-                        className: 'btn btn-secondary',
+                        className: '',
                         disabled: $.actionLoading,
                         onClick: () => {
                           $.deleteTargetId = null
@@ -390,7 +384,7 @@ export default ui.view('UserOrdersView', [], [], [], (_ctx) => {
                       {...ui.props({
                         'data-s-50e31fe41': '',
                         variant: 'destructive',
-                        className: 'btn btn-danger',
+                        className: '',
                         disabled: $.actionLoading,
                         onClick: $.confirmDelete,
                       })}

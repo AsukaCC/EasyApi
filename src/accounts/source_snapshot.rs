@@ -2,7 +2,6 @@
 use super::{
     Error, Result, crypto,
     dto::{Object, Row},
-    protection::legacy,
 };
 use crate::auth::keys::Keys;
 use axum::http::StatusCode;
@@ -34,64 +33,16 @@ pub(super) fn equivalent(a: &Value, b: &Value) -> bool {
     }
 }
 
-#[derive(Clone, Copy)]
-enum Snapshot {
-    Protection,
-    Fingerprint,
+fn context(source: Uuid, account: Uuid) -> String {
+    format!("legacy-account-fingerprint/{source}/{account}")
 }
 
-impl Snapshot {
-    fn fields(self) -> &'static [&'static str] {
-        match self {
-            Self::Protection => legacy::FIELDS,
-            Self::Fingerprint => &["model_fingerprint"],
-        }
-    }
-    fn context(self, source: Uuid, account: Uuid) -> String {
-        let name = match self {
-            Self::Protection => "protection",
-            Self::Fingerprint => "fingerprint",
-        };
-        format!("legacy-account-{name}/{source}/{account}")
-    }
-    fn conflict(self) -> Error {
-        match self {
-            Self::Protection => Error::ProxyFailure(
-                StatusCode::CONFLICT,
-                "MIGRATION_ACCOUNT_PROTECTION_CONFLICT",
-                "Account protection settings differ from the source snapshot",
-            ),
-            Self::Fingerprint => Error::ProxyFailure(
-                StatusCode::CONFLICT,
-                "MIGRATION_ACCOUNT_FINGERPRINT_CONFLICT",
-                "Current model fingerprint differs from the source snapshot",
-            ),
-        }
-    }
-
-    fn merge(self, keys: &Keys, context: &str, bytes: &[u8], row: &mut Row) -> Result<()> {
-        let saved: Object = if bytes.is_empty() {
-            Object::new()
-        } else {
-            crypto::open_json(keys, context, bytes)?
-        };
-        for &field in self.fields() {
-            if let Some(supplied) = row.extra.as_ref().and_then(|extra| extra.get(field)) {
-                let original = saved.get(field).ok_or_else(|| self.conflict())?;
-                let matches = match self {
-                    Self::Protection => legacy::matches_source(field, original, supplied),
-                    Self::Fingerprint => equivalent(original, supplied),
-                };
-                if !matches {
-                    return Err(self.conflict());
-                }
-            }
-        }
-        if !saved.is_empty() {
-            row.extra.get_or_insert_with(Object::new).extend(saved);
-        }
-        Ok(())
-    }
+fn conflict() -> Error {
+    Error::ProxyFailure(
+        StatusCode::CONFLICT,
+        "MIGRATION_ACCOUNT_FINGERPRINT_CONFLICT",
+        "Current model fingerprint differs from the source snapshot",
+    )
 }
 
 pub(super) async fn restore(
@@ -101,53 +52,39 @@ pub(super) async fn restore(
     account: Uuid,
     row: &mut Row,
 ) -> Result<()> {
-    type Record = (String, String, Option<Vec<u8>>, Option<Vec<u8>>);
+    type Record = (String, String, Option<Vec<u8>>);
     let record: Option<Record> = sqlx::query_as(
-        "SELECT platform, account_type, protection_snapshot, fingerprint_snapshot FROM legacy_account_kinds
+        "SELECT platform, account_type, fingerprint_snapshot FROM legacy_account_kinds
          WHERE account_id=? AND EXISTS(SELECT 1 FROM legacy_account_creation_manifest WHERE source_id=?)")
         .bind(account.to_string()).bind(source.to_string()).fetch_optional(db).await?;
-    if let Some((platform, kind, protection, fingerprint)) = record {
-        for (snapshot, bytes) in [
-            (Snapshot::Protection, protection),
-            (Snapshot::Fingerprint, fingerprint),
-        ] {
-            if let Some(bytes) = bytes {
-                if platform != row.platform || kind != row.kind {
-                    return Err(snapshot.conflict());
-                }
-                snapshot.merge(keys, &snapshot.context(source, account), &bytes, row)?;
-            }
-        }
+    let Some((platform, kind, Some(bytes))) = record else {
+        return Ok(());
+    };
+    if platform != row.platform || kind != row.kind {
+        return Err(conflict());
+    }
+    let saved: Object = if bytes.is_empty() {
+        Object::new()
+    } else {
+        crypto::open_json(keys, &context(source, account), &bytes)?
+    };
+    if let Some(supplied) = row.extra.as_ref().and_then(|extra| extra.get("model_fingerprint"))
+        && !saved.get("model_fingerprint").is_some_and(|original| equivalent(original, supplied))
+    {
+        return Err(conflict());
+    }
+    if !saved.is_empty() {
+        row.extra.get_or_insert_with(Object::new).extend(saved);
     }
     Ok(())
 }
 
 #[cfg(feature = "legacy-postgres")]
 impl crate::Store {
-    pub const LEGACY_PROTECTION_FIELDS: &'static [&'static str] = legacy::FIELDS;
-    pub async fn archive_account_protection(
-        &self,
-        db: &mut SqliteConnection,
-        source: Uuid,
-        frame: &[u8],
-    ) -> anyhow::Result<()> {
-        self.archive_account_snapshot(db, source, Snapshot::Protection, frame)
-            .await
-    }
     pub async fn archive_account_fingerprint(
         &self,
         db: &mut SqliteConnection,
         source: Uuid,
-        frame: &[u8],
-    ) -> anyhow::Result<()> {
-        self.archive_account_snapshot(db, source, Snapshot::Fingerprint, frame)
-            .await
-    }
-    async fn archive_account_snapshot(
-        &self,
-        db: &mut SqliteConnection,
-        source: Uuid,
-        snapshot: Snapshot,
         frame: &[u8],
     ) -> anyhow::Result<()> {
         #[derive(serde::Deserialize)]
@@ -162,20 +99,17 @@ impl crate::Store {
                 && record
                     .values
                     .keys()
-                    .all(|key| snapshot.fields().contains(&key.as_str())),
+                    .all(|key| key == "model_fingerprint"),
             "unexpected account snapshot fields"
         );
-        let context = snapshot.context(source, record.account);
+        let context = context(source, record.account);
         let plain = zeroize::Zeroizing::new(serde_json::to_vec(&record.values)?);
         let sealed = crypto::seal_bytes(&self.1, &context, &plain)
             .map_err(|_| anyhow::anyhow!("cannot seal account snapshot"))?;
-        let column = match snapshot {
-            Snapshot::Protection => "protection_snapshot",
-            Snapshot::Fingerprint => "fingerprint_snapshot",
-        };
-        let sql = format!("UPDATE legacy_account_kinds SET {column}=? WHERE account_id=? AND {column}=x''
-            AND EXISTS(SELECT 1 FROM legacy_account_creation_manifest WHERE source_id=?) RETURNING {column}");
-        let bytes: Vec<u8> = sqlx::query_scalar(&sql)
+        let bytes: Vec<u8> = sqlx::query_scalar(
+            "UPDATE legacy_account_kinds SET fingerprint_snapshot=? WHERE account_id=? AND fingerprint_snapshot=x''
+             AND EXISTS(SELECT 1 FROM legacy_account_creation_manifest WHERE source_id=?) RETURNING fingerprint_snapshot",
+        )
             .bind(sealed)
             .bind(record.account.to_string())
             .bind(source.to_string())

@@ -1,4 +1,4 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidInput, LiquidCheckboxField } from '@/components/liquid'
 import { ref, onMounted, computed } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import { useAppStore } from '@/stores/app'
@@ -266,7 +266,7 @@ export default ui.view('OpsEmailNotificationCard', [], [], [], (_ctx) => {
                       {...ui.props({
                         variant: 'outline',
                         size: 'sm',
-                        className: 'btn btn-sm btn-secondary',
+                        className: '',
                         disabled: !$.config,
                         onClick: $.openEditor,
                       })}
@@ -404,7 +404,7 @@ export default ui.view('OpsEmailNotificationCard', [], [], [], (_ctx) => {
                     <LiquidButton
                       {...ui.props({
                         variant: 'outline',
-                        className: 'btn btn-secondary',
+                        className: '',
                         onClick: () => {
                           $.showEditor = false
                         },
@@ -416,7 +416,7 @@ export default ui.view('OpsEmailNotificationCard', [], [], [], (_ctx) => {
                   {
                     <LiquidButton
                       {...ui.props({
-                        className: 'btn btn-primary',
+                        className: '',
                         disabled: $.saving || !$.editorValidation.valid,
                         onClick: $.saveConfig,
                       })}
@@ -466,8 +466,8 @@ export default ui.view('OpsEmailNotificationCard', [], [], [], (_ctx) => {
                           {
                             <label className="views-admin-ops-components-ops-email-notification-card__label">
                               {
-                                <input
-                                  {...ui.dom(
+                                <LiquidCheckboxField
+                                  {...ui.props(
                                     {
                                       type: 'checkbox',
                                       className:
@@ -527,7 +527,7 @@ export default ui.view('OpsEmailNotificationCard', [], [], [], (_ctx) => {
                           {
                             <div className="views-admin-ops-components-ops-email-notification-card__panel-14">
                               {
-                                <input
+                                <LiquidInput
                                   {...ui.dom(
                                     {
                                       type: 'email',
@@ -555,7 +555,7 @@ export default ui.view('OpsEmailNotificationCard', [], [], [], (_ctx) => {
                                   {...ui.props({
                                     variant: 'outline',
                                     className:
-                                      'views-admin-ops-components-ops-email-notification-card__action-2 btn btn-secondary',
+                                      'views-admin-ops-components-ops-email-notification-card__action-2',
                                     type: 'button',
                                     onClick: () => {
                                       $.addRecipient('alert')
@@ -614,7 +614,7 @@ export default ui.view('OpsEmailNotificationCard', [], [], [], (_ctx) => {
                             </div>
                           }
                           {
-                            <input
+                            <LiquidInput
                               {...ui.dom(
                                 { type: 'number', min: '0', max: '100000', className: 'input' },
                                 ui.control(
@@ -640,7 +640,7 @@ export default ui.view('OpsEmailNotificationCard', [], [], [], (_ctx) => {
                             </div>
                           }
                           {
-                            <input
+                            <LiquidInput
                               {...ui.dom(
                                 { type: 'number', min: '0', max: '86400', className: 'input' },
                                 ui.control(
@@ -668,8 +668,8 @@ export default ui.view('OpsEmailNotificationCard', [], [], [], (_ctx) => {
                           {
                             <label className="views-admin-ops-components-ops-email-notification-card__label">
                               {
-                                <input
-                                  {...ui.dom(
+                                <LiquidCheckboxField
+                                  {...ui.props(
                                     {
                                       type: 'checkbox',
                                       className:
@@ -724,8 +724,8 @@ export default ui.view('OpsEmailNotificationCard', [], [], [], (_ctx) => {
                           {
                             <label className="views-admin-ops-components-ops-email-notification-card__label">
                               {
-                                <input
-                                  {...ui.dom(
+                                <LiquidCheckboxField
+                                  {...ui.props(
                                     {
                                       type: 'checkbox',
                                       className:
@@ -765,7 +765,7 @@ export default ui.view('OpsEmailNotificationCard', [], [], [], (_ctx) => {
                           {
                             <div className="views-admin-ops-components-ops-email-notification-card__panel-14">
                               {
-                                <input
+                                <LiquidInput
                                   {...ui.dom(
                                     {
                                       type: 'email',
@@ -793,7 +793,7 @@ export default ui.view('OpsEmailNotificationCard', [], [], [], (_ctx) => {
                                   {...ui.props({
                                     variant: 'outline',
                                     className:
-                                      'views-admin-ops-components-ops-email-notification-card__action-2 btn btn-secondary',
+                                      'views-admin-ops-components-ops-email-notification-card__action-2',
                                     type: 'button',
                                     onClick: () => {
                                       $.addRecipient('report')
@@ -855,8 +855,8 @@ export default ui.view('OpsEmailNotificationCard', [], [], [], (_ctx) => {
                                       {
                                         <label className="views-admin-ops-components-ops-email-notification-card__label">
                                           {
-                                            <input
-                                              {...ui.dom(
+                                            <LiquidCheckboxField
+                                              {...ui.props(
                                                 {
                                                   type: 'checkbox',
                                                   className:
@@ -878,7 +878,7 @@ export default ui.view('OpsEmailNotificationCard', [], [], [], (_ctx) => {
                                         </label>
                                       }
                                       {
-                                        <input
+                                        <LiquidInput
                                           {...ui.dom(
                                             {
                                               type: 'text',
@@ -914,8 +914,8 @@ export default ui.view('OpsEmailNotificationCard', [], [], [], (_ctx) => {
                                       {
                                         <label className="views-admin-ops-components-ops-email-notification-card__label">
                                           {
-                                            <input
-                                              {...ui.dom(
+                                            <LiquidCheckboxField
+                                              {...ui.props(
                                                 {
                                                   type: 'checkbox',
                                                   className:
@@ -937,7 +937,7 @@ export default ui.view('OpsEmailNotificationCard', [], [], [], (_ctx) => {
                                         </label>
                                       }
                                       {
-                                        <input
+                                        <LiquidInput
                                           {...ui.dom(
                                             {
                                               type: 'text',
@@ -973,8 +973,8 @@ export default ui.view('OpsEmailNotificationCard', [], [], [], (_ctx) => {
                                       {
                                         <label className="views-admin-ops-components-ops-email-notification-card__label">
                                           {
-                                            <input
-                                              {...ui.dom(
+                                            <LiquidCheckboxField
+                                              {...ui.props(
                                                 {
                                                   type: 'checkbox',
                                                   className:
@@ -996,7 +996,7 @@ export default ui.view('OpsEmailNotificationCard', [], [], [], (_ctx) => {
                                         </label>
                                       }
                                       {
-                                        <input
+                                        <LiquidInput
                                           {...ui.dom(
                                             {
                                               type: 'text',
@@ -1028,7 +1028,7 @@ export default ui.view('OpsEmailNotificationCard', [], [], [], (_ctx) => {
                                     </div>
                                   }
                                   {
-                                    <input
+                                    <LiquidInput
                                       {...ui.dom(
                                         { type: 'number', min: '0', max: '1000000', className: 'input' },
                                         ui.control(
@@ -1058,8 +1058,8 @@ export default ui.view('OpsEmailNotificationCard', [], [], [], (_ctx) => {
                                       {
                                         <label className="views-admin-ops-components-ops-email-notification-card__label">
                                           {
-                                            <input
-                                              {...ui.dom(
+                                            <LiquidCheckboxField
+                                              {...ui.props(
                                                 {
                                                   type: 'checkbox',
                                                   className:
@@ -1081,7 +1081,7 @@ export default ui.view('OpsEmailNotificationCard', [], [], [], (_ctx) => {
                                         </label>
                                       }
                                       {
-                                        <input
+                                        <LiquidInput
                                           {...ui.dom(
                                             {
                                               type: 'text',
@@ -1113,7 +1113,7 @@ export default ui.view('OpsEmailNotificationCard', [], [], [], (_ctx) => {
                                     </div>
                                   }
                                   {
-                                    <input
+                                    <LiquidInput
                                       {...ui.dom(
                                         {
                                           type: 'number',

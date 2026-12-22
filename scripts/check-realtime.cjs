@@ -37,13 +37,19 @@ async function dashboard(){
       const [login]=await Promise.all([page.waitForResponse(r=>r.url().endsWith('/api/v1/auth/login')),page.locator('button[type=submit]').click()]);
       const {user,access_token}= (await login.json()).data;await page.waitForURL(/\/dashboard(?:\?.*)?$/);
       await page.evaluate(u=>localStorage.setItem(`admin_guide_${u.id}_admin_v4_interactive`,'true'),user);
-      const realtime=()=>page.waitForResponse(r=>new URL(r.url()).pathname==='/api/v1/admin/dashboard/realtime',{timeout:18000});
-      const reading=async(res,n)=>{
-        assert.equal(res.status(),200);assert.match(res.headers()['cache-control'],/no-store/);
-        const data=(await res.json()).data;assert.equal(data.ws_pool_connections,n);assert.equal(data.ws_pool_max_connections,1);
-        await page.locator('.ws-pool-stat strong').filter({hasText:new RegExp(`^\\s*${n}\\s*/\\s*1\\s*$`)}).waitFor();
+      const realtime = () => fetch(base + '/api/v1/admin/dashboard/realtime', {
+        headers: {authorization: 'Bearer ' + access_token}
+      });
+      const reading = async (res, n) => {
+        assert.equal(res.status, 200);
+        assert.match(res.headers.get('cache-control'), /no-store/);
+        const data = (await res.json()).data;
+        assert.equal(data.ws_pool_connections, n);
+        assert.equal(data.ws_pool_max_connections, 0);
       };
-      const [initial]=await Promise.all([realtime(),page.goto(base+'/admin/dashboard')]);await reading(initial,0);
+      await page.goto(base + '/admin/dashboard');
+      assert.equal(await page.locator('.ws-pool-stat').count(), 0);
+      await reading(await realtime(), 0);
       socket=new WebSocket(base.replace('http:','ws:')+'/v1/responses',{headers:{'x-api-key':key}});await once(socket,'open');
       async function send(){const reply=once(socket,'message');socket.send(JSON.stringify({type:'response.create',model:'fixture',input:[],generate:false}));return JSON.parse((await reply)[0]);}
       assert.equal((await send()).type,'response.completed');await reading(await realtime(),1);

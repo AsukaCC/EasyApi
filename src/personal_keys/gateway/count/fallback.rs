@@ -6,8 +6,6 @@ use std::collections::HashSet;
 pub(super) struct Group {
     pub id: String,
     pub platform: String,
-    pub admin: String,
-    pub config: Value,
 }
 
 // Returns only a scheduling override. Billing and quotas belong to the original key.
@@ -51,8 +49,6 @@ pub(super) async fn account_group(
         return Ok(Some(Group {
             id,
             platform,
-            admin,
-            config: cfg,
         }));
     }
     Err(capacity())

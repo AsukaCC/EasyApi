@@ -333,7 +333,7 @@ export default ui.view(
                         {...ui.props({
                           variant: 'outline',
                           type: 'button',
-                          className: 'btn btn-secondary',
+                          className: '',
                           onClick: $.handleClose,
                         })}
                       >
@@ -345,7 +345,7 @@ export default ui.view(
                         {...ui.props({
                           variant: 'destructive',
                           type: 'button',
-                          className: 'btn btn-danger',
+                          className: '',
                           disabled: $.submitting,
                           onClick: $.openConfirm,
                         })}
@@ -405,7 +405,7 @@ export default ui.view(
                               variant: 'ghost',
                               size: 'sm',
                               type: 'button',
-                              className: 'btn btn-ghost btn-sm',
+                              className: '',
                               onClick: $.loadTasks,
                             })}
                           >
@@ -458,8 +458,8 @@ export default ui.view(
                                             {...ui.props({
                                               variant: 'ghost',
                                               type: 'button',
-                                              className:
-                                                'components-admin-usage-usage-cleanup-dialog__action btn btn-ghost btn-xs',
+                                              size: 'xs', className:
+                                                'components-admin-usage-usage-cleanup-dialog__action',
                                               onClick: () => {
                                                 $.openCancelConfirm(task)
                                               },

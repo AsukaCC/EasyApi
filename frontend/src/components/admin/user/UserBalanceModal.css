@@ -18,5 +18,5 @@
 }
 .recharge-summary__validity[data-s-353545cb3] {
   display: block;
-  font-size: 0.75rem;
+  font-size: var(--font-size-xs);
 }

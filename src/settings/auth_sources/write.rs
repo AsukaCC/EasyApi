@@ -1,7 +1,7 @@
-use super::{Error, FIELDS, FORCE_EMAIL, Map, Quota, Subscription, VISIBLE, Value, json};
+use super::{Error, FIELDS, FORCE_EMAIL, Map, Quota, VISIBLE, Value, json};
 use crate::{decimal::Decimal, user_directory::QUOTA_PLATFORMS, wallet::Amount};
 use sqlx::SqliteConnection;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 
 pub(in crate::settings) fn take_changes(body: &mut Map<String, Value>) -> Map<String, Value> {
     let names = VISIBLE
@@ -58,52 +58,6 @@ pub(in crate::settings) fn quotas(value: &Value) -> Result<Value, Error> {
     Ok(json!(quotas))
 }
 
-pub(in crate::settings) async fn subscriptions(
-    db: &mut SqliteConnection,
-    value: &Value,
-    normalize: bool,
-) -> Result<Value, Error> {
-    let items: Vec<Option<Subscription>> =
-        serde_json::from_value(value.clone()).map_err(|_| Error::BadInput)?;
-    let mut groups = HashSet::new();
-    let mut out = Vec::new();
-    for item in items {
-        let (id, mut days) = item
-            .map(|s| {
-                (
-                    s.group_id.unwrap_or_default(),
-                    s.validity_days.unwrap_or_default(),
-                )
-            })
-            .unwrap_or_default();
-        if normalize {
-            if id.is_empty() || days <= 0 {
-                continue;
-            }
-            days = days.min(36500);
-        }
-        if !id.is_empty() {
-            if !groups.insert(id.clone()) {
-                return Err(Error::AuthSource(
-                    "DEFAULT_SUBSCRIPTION_GROUP_DUPLICATE",
-                    "default subscription group cannot be duplicated".into(),
-                    Some(id),
-                ));
-            }
-            let exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM managed_groups WHERE id=? AND deleted_at IS NULL AND subscription_type='subscription')").bind(&id).fetch_one(&mut *db).await?;
-            if !exists {
-                return Err(Error::AuthSource(
-                    "DEFAULT_SUBSCRIPTION_GROUP_INVALID",
-                    "default subscription group must exist and be subscription type".into(),
-                    Some(id),
-                ));
-            }
-        }
-        out.push(json!({"group_id":id,"validity_days":days}));
-    }
-    Ok(Value::Array(out))
-}
-
 pub(in crate::settings) async fn save<'a>(
     db: &mut SqliteConnection,
     changes: &'a Map<String, Value>,
@@ -121,9 +75,6 @@ pub(in crate::settings) async fn save<'a>(
             Some((_, "concurrency" | "bonus_validity_days")) if value.is_i64() => value.clone(),
             Some((_, "balance")) => balance(value)?,
             Some((_, "platform_quotas")) => quotas(value)?,
-            Some((p, "subscriptions")) => {
-                subscriptions(db, value, !matches!(p, "github" | "google")).await?
-            }
             _ => return Err(Error::BadInput),
         };
         if before.get(name) != Some(&normalized) {

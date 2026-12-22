@@ -76,16 +76,19 @@ async fn import_retests_each_reused_proxy_only_for_the_proxy_file() {
 }
 
 #[tokio::test]
-async fn both_imports_recheck_admin_compliance_before_writing_the_file() {
+async fn both_imports_recheck_admin_role_before_writing_the_file() {
     use axum::body::Bytes;
     let (_dir, app, db) = fixture().await;
-    let auth = login(&app, "a").await;
-    let jwt = auth["access_token"].as_str();
     for path in [PROXIES, ACCOUNTS] {
-        admin_compliance::acknowledge_fixture(&app, jwt).await;
+        sqlx::query("UPDATE users SET role='admin' WHERE id='a'")
+            .execute(&db)
+            .await
+            .unwrap();
+        let auth = login(&app, "a").await;
+        let jwt = auth["access_token"].as_str();
         let db = db.clone();
         let body = Body::from_stream(futures_util::stream::once(async move {
-            sqlx::query("DELETE FROM admin_compliance_receipts")
+            sqlx::query("UPDATE users SET role='user' WHERE id='a'")
                 .execute(&db)
                 .await
                 .unwrap();
@@ -99,7 +102,7 @@ async fn both_imports_recheck_admin_compliance_before_writing_the_file() {
             .unwrap();
         assert_eq!(
             app.clone().oneshot(req).await.unwrap().status().as_u16(),
-            423
+            401
         );
     }
     assert_eq!(sqlx::query_as::<_,(i64,i64)>("SELECT (SELECT count(*) FROM upstream_proxies),(SELECT count(*) FROM account_import_receipts)").fetch_one(&db).await.unwrap(),(0,0));

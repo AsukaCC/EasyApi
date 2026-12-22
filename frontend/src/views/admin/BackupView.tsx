@@ -1,4 +1,4 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidInput, LiquidCheckboxField, buttonVariants } from '@/components/liquid'
 import { formatDateWithOptions } from '@/utils/datetime'
 import { computed, onBeforeUnmount, onMounted, ref } from '@/ui/state'
 import { useI18n } from '@/i18n'
@@ -644,7 +644,7 @@ export default ui.view('BackupView', [], [], [], (_ctx) => {
                         </label>
                       }
                       {
-                        <input
+                        <LiquidInput
                           {...ui.dom(
                             {
                               'data-s-776baf502': '',
@@ -674,7 +674,7 @@ export default ui.view('BackupView', [], [], [], (_ctx) => {
                         </label>
                       }
                       {
-                        <input
+                        <LiquidInput
                           {...ui.dom(
                             {
                               'data-s-776baf502': '',
@@ -704,7 +704,7 @@ export default ui.view('BackupView', [], [], [], (_ctx) => {
                         </label>
                       }
                       {
-                        <input
+                        <LiquidInput
                           {...ui.dom(
                             { 'data-s-776baf502': '', className: 'views-admin-backup-view__field input' },
                             ui.control(
@@ -730,7 +730,7 @@ export default ui.view('BackupView', [], [], [], (_ctx) => {
                         </label>
                       }
                       {
-                        <input
+                        <LiquidInput
                           {...ui.dom(
                             {
                               'data-s-776baf502': '',
@@ -760,7 +760,7 @@ export default ui.view('BackupView', [], [], [], (_ctx) => {
                         </label>
                       }
                       {
-                        <input
+                        <LiquidInput
                           {...ui.dom(
                             { 'data-s-776baf502': '', className: 'views-admin-backup-view__field input' },
                             ui.control(
@@ -786,7 +786,7 @@ export default ui.view('BackupView', [], [], [], (_ctx) => {
                         </label>
                       }
                       {
-                        <input
+                        <LiquidInput passwordToggle={false}
                           {...ui.dom(
                             {
                               'data-s-776baf502': '',
@@ -814,8 +814,8 @@ export default ui.view('BackupView', [], [], [], (_ctx) => {
                   {
                     <label data-s-776baf502="" className="views-admin-backup-view__label-2">
                       {
-                        <input
-                          {...ui.dom(
+                        <LiquidCheckboxField
+                          {...ui.props(
                             { 'data-s-776baf502': '', type: 'checkbox' },
                             ui.control(
                               'input',
@@ -844,7 +844,7 @@ export default ui.view('BackupView', [], [], [], (_ctx) => {
                         variant: 'outline',
                         size: 'sm',
                         type: 'button',
-                        className: 'btn btn-secondary btn-sm',
+                        className: '',
                         disabled: $.testingS3,
                         onClick: $.testS3,
                       })}
@@ -858,7 +858,7 @@ export default ui.view('BackupView', [], [], [], (_ctx) => {
                         'data-s-776baf502': '',
                         size: 'sm',
                         type: 'button',
-                        className: 'btn btn-primary btn-sm',
+                        className: '',
                         disabled: $.savingS3,
                         onClick: $.saveS3Config,
                       })}
@@ -891,8 +891,8 @@ export default ui.view('BackupView', [], [], [], (_ctx) => {
                   {
                     <label data-s-776baf502="" className="views-admin-backup-view__label-3">
                       {
-                        <input
-                          {...ui.dom(
+                        <LiquidCheckboxField
+                          {...ui.props(
                             { 'data-s-776baf502': '', type: 'checkbox' },
                             ui.control(
                               'input',
@@ -915,8 +915,8 @@ export default ui.view('BackupView', [], [], [], (_ctx) => {
               {
                 <label data-s-776baf502="" className="views-admin-backup-view__label-3">
                   {
-                    <input
-                      {...ui.dom(
+                    <LiquidCheckboxField
+                      {...ui.props(
                         { 'data-s-776baf502': '', type: 'checkbox' },
                         ui.control(
                           'input',
@@ -944,7 +944,7 @@ export default ui.view('BackupView', [], [], [], (_ctx) => {
                         </label>
                       }
                       {
-                        <input
+                        <LiquidInput
                           {...ui.dom(
                             {
                               'data-s-776baf502': '',
@@ -976,7 +976,7 @@ export default ui.view('BackupView', [], [], [], (_ctx) => {
                         </label>
                       }
                       {
-                        <input
+                        <LiquidInput
                           {...ui.dom(
                             {
                               'data-s-776baf502': '',
@@ -1008,7 +1008,7 @@ export default ui.view('BackupView', [], [], [], (_ctx) => {
                             </label>
                           }
                           {
-                            <input
+                            <LiquidInput
                               {...ui.dom(
                                 {
                                   'data-s-776baf502': '',
@@ -1038,7 +1038,7 @@ export default ui.view('BackupView', [], [], [], (_ctx) => {
                             </label>
                           }
                           {
-                            <input
+                            <LiquidInput
                               {...ui.dom(
                                 {
                                   'data-s-776baf502': '',
@@ -1068,7 +1068,7 @@ export default ui.view('BackupView', [], [], [], (_ctx) => {
                             </label>
                           }
                           {
-                            <input
+                            <LiquidInput
                               {...ui.dom(
                                 { 'data-s-776baf502': '', className: 'views-admin-backup-view__field input' },
                                 ui.control(
@@ -1094,7 +1094,7 @@ export default ui.view('BackupView', [], [], [], (_ctx) => {
                             </label>
                           }
                           {
-                            <input
+                            <LiquidInput passwordToggle={false}
                               {...ui.dom(
                                 {
                                   'data-s-776baf502': '',
@@ -1122,8 +1122,8 @@ export default ui.view('BackupView', [], [], [], (_ctx) => {
                       {
                         <label data-s-776baf502="" className="views-admin-backup-view__label-2">
                           {
-                            <input
-                              {...ui.dom(
+                            <LiquidCheckboxField
+                              {...ui.props(
                                 { 'data-s-776baf502': '', type: 'checkbox' },
                                 ui.control(
                                   'input',
@@ -1151,7 +1151,7 @@ export default ui.view('BackupView', [], [], [], (_ctx) => {
                         </label>
                       }
                       {
-                        <input
+                        <LiquidInput
                           {...ui.dom(
                             {
                               'data-s-776baf502': '',
@@ -1181,7 +1181,7 @@ export default ui.view('BackupView', [], [], [], (_ctx) => {
                         </label>
                       }
                       {
-                        <input
+                        <LiquidInput
                           {...ui.dom(
                             {
                               'data-s-776baf502': '',
@@ -1215,7 +1215,7 @@ export default ui.view('BackupView', [], [], [], (_ctx) => {
                         variant: 'outline',
                         size: 'sm',
                         type: 'button',
-                        className: 'btn btn-secondary btn-sm',
+                        className: '',
                         disabled: $.testingImageStorage,
                         onClick: $.testImageStorage,
                       })}
@@ -1231,7 +1231,7 @@ export default ui.view('BackupView', [], [], [], (_ctx) => {
                         'data-s-776baf502': '',
                         size: 'sm',
                         type: 'button',
-                        className: 'btn btn-primary btn-sm',
+                        className: '',
                         disabled: $.savingImageStorage,
                         onClick: $.saveImageStorageConfig,
                       })}
@@ -1264,8 +1264,8 @@ export default ui.view('BackupView', [], [], [], (_ctx) => {
                   {
                     <label data-s-776baf502="" className="views-admin-backup-view__label-2">
                       {
-                        <input
-                          {...ui.dom(
+                        <LiquidCheckboxField
+                          {...ui.props(
                             { 'data-s-776baf502': '', type: 'checkbox' },
                             ui.control(
                               'input',
@@ -1291,7 +1291,7 @@ export default ui.view('BackupView', [], [], [], (_ctx) => {
                         </label>
                       }
                       {
-                        <input
+                        <LiquidInput
                           {...ui.dom(
                             {
                               'data-s-776baf502': '',
@@ -1326,7 +1326,7 @@ export default ui.view('BackupView', [], [], [], (_ctx) => {
                         </label>
                       }
                       {
-                        <input
+                        <LiquidInput
                           {...ui.dom(
                             {
                               'data-s-776baf502': '',
@@ -1362,7 +1362,7 @@ export default ui.view('BackupView', [], [], [], (_ctx) => {
                         </label>
                       }
                       {
-                        <input
+                        <LiquidInput
                           {...ui.dom(
                             {
                               'data-s-776baf502': '',
@@ -1417,7 +1417,7 @@ export default ui.view('BackupView', [], [], [], (_ctx) => {
                         'data-s-776baf502': '',
                         size: 'sm',
                         type: 'button',
-                        className: 'btn btn-primary btn-sm',
+                        className: '',
                         disabled: $.savingSchedule,
                         onClick: $.saveSchedule,
                       })}
@@ -1457,7 +1457,7 @@ export default ui.view('BackupView', [], [], [], (_ctx) => {
                             </label>
                           }
                           {
-                            <input
+                            <LiquidInput
                               {...ui.dom(
                                 {
                                   'data-s-776baf502': '',
@@ -1486,7 +1486,7 @@ export default ui.view('BackupView', [], [], [], (_ctx) => {
                             'data-s-776baf502': '',
                             size: 'sm',
                             type: 'button',
-                            className: 'btn btn-primary btn-sm',
+                            className: '',
                             disabled: $.creatingBackup,
                             onClick: $.createBackup,
                           })}
@@ -1505,7 +1505,7 @@ export default ui.view('BackupView', [], [], [], (_ctx) => {
                             variant: 'outline',
                             size: 'sm',
                             type: 'button',
-                            className: 'btn btn-secondary btn-sm',
+                            className: '',
                             disabled: $.loadingBackups,
                             onClick: $.loadBackups,
                           })}
@@ -1672,7 +1672,7 @@ export default ui.view('BackupView', [], [], [], (_ctx) => {
                                             'data-s-776baf502': '',
                                             variant: 'outline',
                                             type: 'button',
-                                            className: 'btn btn-secondary btn-xs',
+                                            size: 'xs', className: '',
                                             onClick: () => {
                                               $.downloadBackup(record.id)
                                             },
@@ -1687,7 +1687,7 @@ export default ui.view('BackupView', [], [], [], (_ctx) => {
                                             'data-s-776baf502': '',
                                             variant: 'outline',
                                             type: 'button',
-                                            className: 'btn btn-secondary btn-xs',
+                                            size: 'xs', className: '',
                                             disabled: $.restoringId === record.id,
                                             onClick: () => {
                                               $.restoreBackup(record.id)
@@ -1707,7 +1707,7 @@ export default ui.view('BackupView', [], [], [], (_ctx) => {
                                             'data-s-776baf502': '',
                                             variant: 'destructive',
                                             type: 'button',
-                                            className: 'btn btn-danger btn-xs',
+                                            size: 'xs', className: '',
                                             onClick: () => {
                                               $.removeBackup(record.id)
                                             },
@@ -1766,7 +1766,7 @@ export default ui.view('BackupView', [], [], [], (_ctx) => {
                     variant: 'outline',
                     size: 'sm',
                     type: 'button',
-                    className: 'btn btn-secondary btn-sm',
+                    className: '',
                     onClick: () => {
                       $.showR2Guide = false
                     },
@@ -1951,7 +1951,7 @@ export default ui.view('BackupView', [], [], [], (_ctx) => {
                     variant: 'outline',
                     size: 'sm',
                     type: 'button',
-                    className: 'btn btn-secondary btn-sm',
+                    className: '',
                     onClick: $.closeDownloadParts,
                   })}
                 >
@@ -1995,7 +1995,7 @@ export default ui.view('BackupView', [], [], [], (_ctx) => {
                           {...ui.dom({
                             'data-s-776baf502': '',
                             href: part.url,
-                            className: 'btn btn-secondary btn-xs',
+                            className: buttonVariants({ variant: 'outline', size: 'xs' }),
                             rel: 'noopener',
                           })}
                         >

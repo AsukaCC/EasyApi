@@ -42,33 +42,12 @@ impl SchedulingFields {
         let Some(envelope) = envelope else {
             return Ok(false);
         };
-        let mut fields = crypto::open(keys, id, &envelope)?;
-        let protection = fields
-            .extra
-            .as_ref()
-            .and_then(|e| e.get("anti_degrade"))
-            .and_then(|p| p.get("enabled"));
-        let protected =
-            protection.is_some_and(|v| v.as_bool() == Some(true) || v.as_str() == Some("true"));
-        let concurrency = self
-            .concurrency
-            .map(|v| if protected && v <= 0 { 16 } else { v });
-        let changed_envelope = if let Some(value) = concurrency
-            && fields
-                .extra
-                .as_ref()
-                .is_some_and(super::protection::native_concurrency)
-        {
-            super::protection::sync_cap(fields.extra.as_mut(), value);
-            Some(crypto::seal(keys, id, &fields)?)
-        } else {
-            None
-        };
+        let fields = crypto::open(keys, id, &envelope)?;
         let updated: String = sqlx::query_scalar(
             "UPDATE upstream_account_data SET concurrency=coalesce(?,concurrency),priority=coalesce(?,priority),
-             envelope=coalesce(?,envelope),load_factor=coalesce(?,load_factor),status=coalesce(?,status),schedulable=coalesce(?,schedulable),
+             load_factor=coalesce(?,load_factor),status=coalesce(?,status),schedulable=coalesce(?,schedulable),
              updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE account_id=? RETURNING updated_at",
-        ).bind(concurrency).bind(self.priority).bind(changed_envelope).bind(self.load_factor).bind(&self.status)
+        ).bind(self.concurrency).bind(self.priority).bind(self.load_factor).bind(&self.status)
         .bind(self.schedulable).bind(id).fetch_one(&mut *db).await?;
         weekly::save(db, id, fields.extra.as_ref(), &updated).await?;
         Ok(true)

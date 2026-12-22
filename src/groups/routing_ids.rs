@@ -16,8 +16,7 @@ pub(crate) async fn resolve(
             .as_object()
             .into_iter()
             .flat_map(|rules| rules.values());
-        let manifest = group.pointer("/codex_models_manifest_config/account_ids");
-        for ids in routes.chain(manifest).filter_map(Value::as_array) {
+        for ids in routes.filter_map(Value::as_array) {
             references.extend(
                 ids.iter()
                     .filter_map(Value::as_str)
@@ -60,12 +59,6 @@ pub(crate) async fn resolve(
                 .filter_map(Value::as_array_mut)
                 .for_each(replace);
         }
-        if let Some(ids) = group
-            .pointer_mut("/codex_models_manifest_config/account_ids")
-            .and_then(Value::as_array_mut)
-        {
-            replace(ids);
-        }
     }
     Ok(())
 }
@@ -93,8 +86,6 @@ mod tests {
         let mut groups = [
             json!({"id":"group","model_routing":{"a":["wrong","old","gone","archived","new"],"b":[]}}),
             json!({"id":"elsewhere","model_routing":{"a":["old"]}}),
-            json!({"id":"group","codex_models_manifest_config":{"enabled":true,"fallback_to_scheduler":true,"account_ids":["ordinary","old","gone","wrong"]}}),
-            json!({"id":"group","model_routing":{"a":["old"]},"codex_models_manifest_config":{"enabled":false,"account_ids":["old"]}}),
         ];
         resolve(&mut db, &mut groups).await.unwrap();
         assert_eq!(
@@ -102,14 +93,5 @@ mod tests {
             json!({"a":["wrong","new","gone","archived","new"],"b":[]})
         );
         assert_eq!(groups[1]["model_routing"]["a"], json!(["old"]));
-        assert_eq!(
-            groups[2],
-            json!({"id":"group","codex_models_manifest_config":{"enabled":true,"fallback_to_scheduler":true,"account_ids":["ordinary","new","gone","wrong"]}})
-        );
-        assert_eq!(groups[3]["model_routing"]["a"], json!(["new"]));
-        assert_eq!(
-            groups[3]["codex_models_manifest_config"],
-            json!({"enabled":false,"account_ids":["new"]})
-        );
     }
 }

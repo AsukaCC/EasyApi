@@ -1,6 +1,7 @@
 import { LiquidButton } from '@/components/liquid'
 import { computed, ref, watch } from '@/ui/state'
-import { useMediaQuery } from '@/ui/browser'
+import DataTable from '@/components/common/DataTable'
+import type { Column } from '@/components/common/types'
 import { useI18n } from '@/i18n'
 import Select from '@/components/common/Select'
 import EmptyState from '@/components/common/EmptyState'
@@ -29,9 +30,6 @@ export default ui.view(
     })
 
     const { t } = useI18n()
-
-    // 与 DataTable 一致：< 768px 切换为卡片视图，避免宽表在移动端被截断。
-    const isDesktopViewport = useMediaQuery('(min-width: 768px)')
 
     const loading = ref(false)
     const errorMessage = ref('')
@@ -165,6 +163,34 @@ export default ui.view(
       if (page.value < totalPages.value) page.value += 1
     }
 
+    const columns = computed<Column[]>(() => [
+      { key: 'model', label: t('admin.ops.openaiTokenStats.table.model') },
+      {
+        key: 'request_count', label: t('admin.ops.openaiTokenStats.table.requestCount'),
+        align: 'end', formatter: formatInt,
+      },
+      {
+        key: 'avg_tokens_per_sec', label: t('admin.ops.openaiTokenStats.table.avgTokensPerSec'),
+        align: 'end', formatter: formatRate,
+      },
+      {
+        key: 'avg_first_token_ms', label: t('admin.ops.openaiTokenStats.table.avgFirstTokenMs'),
+        align: 'end', formatter: formatRate,
+      },
+      {
+        key: 'total_output_tokens', label: t('admin.ops.openaiTokenStats.table.totalOutputTokens'),
+        align: 'end', formatter: formatInt,
+      },
+      {
+        key: 'avg_duration_ms', label: t('admin.ops.openaiTokenStats.table.avgDurationMs'),
+        align: 'end', formatter: formatInt,
+      },
+      {
+        key: 'requests_with_first_token', label: t('admin.ops.openaiTokenStats.table.requestsWithFirstToken'),
+        align: 'end', formatter: formatInt,
+      },
+    ])
+
     const $ = ui.bindings({
       t,
       timeRangeOptions,
@@ -182,9 +208,7 @@ export default ui.view(
       onNextPage,
       errorMessage,
       items,
-      formatInt,
-      formatRate,
-      isDesktopViewport,
+      columns,
       total,
     })
     return () => (
@@ -264,7 +288,7 @@ export default ui.view(
                         {...ui.props({
                           variant: 'outline',
                           size: 'sm',
-                          className: 'btn btn-secondary btn-sm',
+                          className: '',
                           disabled: $.loading || $.page <= 1,
                           onClick: $.onPrevPage,
                         })}
@@ -277,7 +301,7 @@ export default ui.view(
                         {...ui.props({
                           variant: 'outline',
                           size: 'sm',
-                          className: 'btn btn-secondary btn-sm',
+                          className: '',
                           disabled: $.loading || $.page >= $.totalPages,
                           onClick: $.onNextPage,
                         })}
@@ -306,234 +330,26 @@ export default ui.view(
             {ui.text($.errorMessage)}
           </div>
         ) : null}
-        {$.loading ? (
-          <div className="views-admin-ops-components-ops-open-aitoken-stats-card__panel-7">
-            {ui.text($.t('admin.ops.loadingText'))}
-          </div>
-        ) : $.items.length === 0 ? (
-          <EmptyState
-            {...ui.props({
-              title: $.t('common.noData'),
-              description: $.t('admin.ops.openaiTokenStats.empty'),
-            })}
+        <div className="max-h-[420px] overflow-auto">
+          <DataTable
+            className="md:max-h-[420px]"
+            columns={$.columns}
+            data={$.items}
+            loading={$.loading}
+            rowKey="model"
+            slots={{
+              empty: () => (
+                <EmptyState title={t('common.noData')} description={t('admin.ops.openaiTokenStats.empty')} />
+              ),
+              'cell-model': ({ value }: { value: string }) => (
+                <span className="block max-w-64 truncate font-semibold" title={value}>{value}</span>
+              ),
+            }}
           />
-        ) : (
-          <div className="views-admin-ops-components-ops-open-aitoken-stats-card__panel-8">
-            {
-              <div className="views-admin-ops-components-ops-open-aitoken-stats-card__panel-9">
-                {
-                  <div className="views-admin-ops-components-ops-open-aitoken-stats-card__panel-10">
-                    {!$.isDesktopViewport ? (
-                      <div className="views-admin-ops-components-ops-open-aitoken-stats-card__panel-11">
-                        {ui.list($.items, (row) => (
-                          <div
-                            key={row.model}
-                            className="views-admin-ops-components-ops-open-aitoken-stats-card__panel-12"
-                          >
-                            {
-                              <div className="views-admin-ops-components-ops-open-aitoken-stats-card__panel-13">
-                                {ui.text(row.model)}
-                              </div>
-                            }
-                            {
-                              <div className="views-admin-ops-components-ops-open-aitoken-stats-card__panel-14">
-                                {
-                                  <div className="views-admin-ops-components-ops-open-aitoken-stats-card__panel-15">
-                                    {
-                                      <span className="views-admin-ops-components-ops-open-aitoken-stats-card__text-2">
-                                        {ui.text($.t('admin.ops.openaiTokenStats.table.requestCount'))}
-                                      </span>
-                                    }
-                                    {
-                                      <span className="views-admin-ops-components-ops-open-aitoken-stats-card__text-3">
-                                        {ui.text($.formatInt(row.request_count))}
-                                      </span>
-                                    }
-                                  </div>
-                                }
-                                {
-                                  <div className="views-admin-ops-components-ops-open-aitoken-stats-card__panel-15">
-                                    {
-                                      <span className="views-admin-ops-components-ops-open-aitoken-stats-card__text-2">
-                                        {ui.text($.t('admin.ops.openaiTokenStats.table.avgTokensPerSec'))}
-                                      </span>
-                                    }
-                                    {
-                                      <span className="views-admin-ops-components-ops-open-aitoken-stats-card__text-3">
-                                        {ui.text($.formatRate(row.avg_tokens_per_sec))}
-                                      </span>
-                                    }
-                                  </div>
-                                }
-                                {
-                                  <div className="views-admin-ops-components-ops-open-aitoken-stats-card__panel-15">
-                                    {
-                                      <span className="views-admin-ops-components-ops-open-aitoken-stats-card__text-2">
-                                        {ui.text($.t('admin.ops.openaiTokenStats.table.avgFirstTokenMs'))}
-                                      </span>
-                                    }
-                                    {
-                                      <span className="views-admin-ops-components-ops-open-aitoken-stats-card__text-3">
-                                        {ui.text($.formatRate(row.avg_first_token_ms))}
-                                      </span>
-                                    }
-                                  </div>
-                                }
-                                {
-                                  <div className="views-admin-ops-components-ops-open-aitoken-stats-card__panel-15">
-                                    {
-                                      <span className="views-admin-ops-components-ops-open-aitoken-stats-card__text-2">
-                                        {ui.text($.t('admin.ops.openaiTokenStats.table.totalOutputTokens'))}
-                                      </span>
-                                    }
-                                    {
-                                      <span className="views-admin-ops-components-ops-open-aitoken-stats-card__text-3">
-                                        {ui.text($.formatInt(row.total_output_tokens))}
-                                      </span>
-                                    }
-                                  </div>
-                                }
-                                {
-                                  <div className="views-admin-ops-components-ops-open-aitoken-stats-card__panel-15">
-                                    {
-                                      <span className="views-admin-ops-components-ops-open-aitoken-stats-card__text-2">
-                                        {ui.text($.t('admin.ops.openaiTokenStats.table.avgDurationMs'))}
-                                      </span>
-                                    }
-                                    {
-                                      <span className="views-admin-ops-components-ops-open-aitoken-stats-card__text-3">
-                                        {ui.text($.formatInt(row.avg_duration_ms))}
-                                      </span>
-                                    }
-                                  </div>
-                                }
-                                {
-                                  <div className="views-admin-ops-components-ops-open-aitoken-stats-card__panel-15">
-                                    {
-                                      <span className="views-admin-ops-components-ops-open-aitoken-stats-card__text-2">
-                                        {ui.text(
-                                          $.t('admin.ops.openaiTokenStats.table.requestsWithFirstToken'),
-                                        )}
-                                      </span>
-                                    }
-                                    {
-                                      <span className="views-admin-ops-components-ops-open-aitoken-stats-card__text-3">
-                                        {ui.text($.formatInt(row.requests_with_first_token))}
-                                      </span>
-                                    }
-                                  </div>
-                                }
-                              </div>
-                            }
-                          </div>
-                        ))}
-                      </div>
-                    ) : (
-                      <table className="views-admin-ops-components-ops-open-aitoken-stats-card__table">
-                        {
-                          <thead className="views-admin-ops-components-ops-open-aitoken-stats-card__header">
-                            {
-                              <tr className="views-admin-ops-components-ops-open-aitoken-stats-card__row">
-                                {
-                                  <th className="views-admin-ops-components-ops-open-aitoken-stats-card__heading-2">
-                                    {ui.text($.t('admin.ops.openaiTokenStats.table.model'))}
-                                  </th>
-                                }
-                                {
-                                  <th className="views-admin-ops-components-ops-open-aitoken-stats-card__heading-2">
-                                    {ui.text($.t('admin.ops.openaiTokenStats.table.requestCount'))}
-                                  </th>
-                                }
-                                {
-                                  <th className="views-admin-ops-components-ops-open-aitoken-stats-card__heading-2">
-                                    {ui.text($.t('admin.ops.openaiTokenStats.table.avgTokensPerSec'))}
-                                  </th>
-                                }
-                                {
-                                  <th className="views-admin-ops-components-ops-open-aitoken-stats-card__heading-2">
-                                    {ui.text($.t('admin.ops.openaiTokenStats.table.avgFirstTokenMs'))}
-                                  </th>
-                                }
-                                {
-                                  <th className="views-admin-ops-components-ops-open-aitoken-stats-card__heading-2">
-                                    {ui.text($.t('admin.ops.openaiTokenStats.table.totalOutputTokens'))}
-                                  </th>
-                                }
-                                {
-                                  <th className="views-admin-ops-components-ops-open-aitoken-stats-card__heading-2">
-                                    {ui.text($.t('admin.ops.openaiTokenStats.table.avgDurationMs'))}
-                                  </th>
-                                }
-                                {
-                                  <th className="views-admin-ops-components-ops-open-aitoken-stats-card__heading-2">
-                                    {ui.text($.t('admin.ops.openaiTokenStats.table.requestsWithFirstToken'))}
-                                  </th>
-                                }
-                              </tr>
-                            }
-                          </thead>
-                        }
-                        {
-                          <tbody>
-                            {ui.list($.items, (row) => (
-                              <tr
-                                key={row.model}
-                                className="views-admin-ops-components-ops-open-aitoken-stats-card__row-2"
-                              >
-                                {
-                                  <td className="views-admin-ops-components-ops-open-aitoken-stats-card__cell">
-                                    {ui.text(row.model)}
-                                  </td>
-                                }
-                                {
-                                  <td className="views-admin-ops-components-ops-open-aitoken-stats-card__cell-2">
-                                    {ui.text($.formatInt(row.request_count))}
-                                  </td>
-                                }
-                                {
-                                  <td className="views-admin-ops-components-ops-open-aitoken-stats-card__cell-2">
-                                    {ui.text($.formatRate(row.avg_tokens_per_sec))}
-                                  </td>
-                                }
-                                {
-                                  <td className="views-admin-ops-components-ops-open-aitoken-stats-card__cell-2">
-                                    {ui.text($.formatRate(row.avg_first_token_ms))}
-                                  </td>
-                                }
-                                {
-                                  <td className="views-admin-ops-components-ops-open-aitoken-stats-card__cell-2">
-                                    {ui.text($.formatInt(row.total_output_tokens))}
-                                  </td>
-                                }
-                                {
-                                  <td className="views-admin-ops-components-ops-open-aitoken-stats-card__cell-2">
-                                    {ui.text($.formatInt(row.avg_duration_ms))}
-                                  </td>
-                                }
-                                {
-                                  <td className="views-admin-ops-components-ops-open-aitoken-stats-card__cell-2">
-                                    {ui.text($.formatInt(row.requests_with_first_token))}
-                                  </td>
-                                }
-                              </tr>
-                            ))}
-                          </tbody>
-                        }
-                      </table>
-                    )}
-                  </div>
-                }
-              </div>
-            }
-            {$.viewMode === 'topn' ? (
-              <div className="views-admin-ops-components-ops-open-aitoken-stats-card__panel-16">
-                {ui.text(
-                  $.t('admin.ops.openaiTokenStats.totalModels', {
-                    total: $.total,
-                  }),
-                )}
-              </div>
-            ) : null}
+        </div>
+        {!$.loading && $.items.length > 0 && $.viewMode === 'topn' && (
+          <div className="mt-3 text-xs tabular-nums text-muted-foreground">
+            {t('admin.ops.openaiTokenStats.totalModels', { total: $.total })}
           </div>
         )}
       </section>

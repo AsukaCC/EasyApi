@@ -153,7 +153,6 @@ pub(super) async fn diagnostics(
         "responses_beta_header": "", "live_alpha_header": "",
         "proxy_direct_fallback_allowed": store.8.pricing.allow_direct_on_error,
         "openai_http2_enabled": enabled, "openai_http2_proxy_fallback_to_http1": http2.allow_fallback(),
-        "tls_fingerprint_enabled": false, "tls_fingerprint_profile_count": 0,
         "protocol_mode": if enabled { "http2" } else { "http1" }, "generated_at": chrono::DateTime::<chrono::Utc>::from(std::time::SystemTime::now())
     });
     for (field, value) in [

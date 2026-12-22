@@ -156,13 +156,7 @@ async fn apply(
         return Err(Error::RedeemUsed);
     }
     match row.kind.as_str() {
-        "subscription" if row.group_id.is_none() => {
-            return Err(Error::Protected(
-                "REDEEM_CODE_INVALID",
-                "invalid subscription redeem code: missing group_id",
-            ));
-        }
-        "balance" | "concurrency" | "subscription" => (),
+        "balance" | "concurrency" => (),
         kind => {
             return Err(Error::RedeemFailure(
                 StatusCode::BAD_REQUEST,

@@ -94,7 +94,7 @@ export default ui.view(
                     variant: 'outline',
                     type: 'button',
                     disabled: ctx.props.disabled,
-                    className: 'components-auth-email-oauth-buttons__action btn btn-secondary',
+                    className: 'components-auth-email-oauth-buttons__action',
                     onClick: () => {
                       $.startLogin(provider)
                     },

@@ -40,7 +40,7 @@ pub(super) async fn create(
     for (key, raw) in &fields {
         let permission = match key.as_str() {
             "name" | "notes" | "type" | "platform" | "group_ids" => continue,
-            "concurrency" | "priority" | "load_factor" | "expires_at" | "auto_pause_on_expired" => {
+            "concurrency" | "priority" | "load_factor" | "expires_at" | "subscription_deadline_at" | "auto_pause_on_expired" => {
                 "accounts.schedule"
             }
             "rate_multiplier"

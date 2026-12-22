@@ -2,7 +2,6 @@ use super::{Fields, take};
 use crate::groups::{Error, Result};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use sqlx::SqliteConnection;
 use std::collections::{BTreeMap, HashSet};
 
 #[derive(Default, Deserialize)]
@@ -10,13 +9,6 @@ use std::collections::{BTreeMap, HashSet};
 struct Models {
     enabled: bool,
     models: Option<Vec<String>>,
-}
-#[derive(Default, Deserialize)]
-#[serde(default)]
-struct Manifest {
-    enabled: bool,
-    account_ids: Option<Vec<String>>,
-    fallback_to_scheduler: bool,
 }
 fn unique(items: Option<Vec<String>>) -> Vec<String> {
     let mut seen = HashSet::new();
@@ -88,13 +80,7 @@ pub(crate) fn scoped_models(source: &[u8]) -> Result<Value> {
     Ok(result)
 }
 
-pub(super) async fn merge(
-    db: &mut SqliteConnection,
-    id: &str,
-    platform: &str,
-    req: &mut Fields,
-    cfg: &mut Value,
-) -> Result<()> {
+pub(super) fn merge(req: &mut Fields, cfg: &mut Value) -> Result<()> {
     if let Some(m) = take::<Models>(req, "models_list_config")? {
         cfg["models_list_config"] = json!({"enabled":m.enabled,"models":unique(m.models)});
     }
@@ -107,27 +93,6 @@ pub(super) async fn merge(
     }
     if let Some(v) = take::<bool>(req, "model_routing_enabled")? {
         cfg["model_routing_enabled"] = json!(v);
-    }
-    let input = take::<Manifest>(req, "codex_models_manifest_config")?;
-    if platform != "openai" {
-        cfg["codex_models_manifest_config"] = json!({"enabled":false});
-    } else if let Some(m) = input {
-        let ids = unique(m.account_ids);
-        if m.enabled {
-            let fail = |msg| Error::Policy("INVALID_CODEX_MODELS_MANIFEST_CONFIG", msg);
-            if ids.is_empty() || ids.len() > 10 {
-                return Err(fail(
-                    "codex models manifest config requires 1 to 10 accounts",
-                ));
-            }
-            let members:i64=sqlx::query_scalar("SELECT count(*) FROM json_each(?) j JOIN upstream_account_groups b ON b.account_id=j.value AND b.group_id=? JOIN upstream_accounts a ON a.id=b.account_id AND a.platform='openai' AND a.deleted_at IS NULL JOIN upstream_account_data d ON d.account_id=a.id AND d.status='active'").bind(serde_json::to_string(&ids)?).bind(id).fetch_one(db).await?;
-            if members != ids.len() as i64 {
-                return Err(fail(
-                    "codex models manifest config contains accounts not in this group or not active openai accounts",
-                ));
-            }
-        }
-        cfg["codex_models_manifest_config"] = json!({"enabled":m.enabled,"account_ids":ids,"fallback_to_scheduler":m.fallback_to_scheduler});
     }
     Ok(())
 }

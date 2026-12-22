@@ -40,6 +40,12 @@
   flex: 0 1 11.5rem;
   min-width: 10.5rem;
 }
+@media (max-width: 767px) {
+  .keys-toolbar__filters[data-s-9da60254b] .keys-toolbar__field {
+    min-width: 0;
+    flex: 1 1 8rem;
+  }
+}
 .key-groups[data-s-9da60254b] {
   display: flex;
   max-width: 32rem;
