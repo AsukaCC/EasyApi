@@ -282,19 +282,18 @@ export default ui.view('UserOrdersView', [], [], [], (_ctx) => {
                   })}
                 />
               ),
-              pagination: () =>
-                $.pagination.total > 0 ? (
-                  <Pagination
-                    {...ui.props({
-                      'data-s-50e31fe41': '',
-                      page: $.pagination.page,
-                      total: $.pagination.total,
-                      pageSize: $.pagination.page_size,
-                      onUpdatePage: $.handlePageChange,
-                      onUpdatePageSize: $.handlePageSizeChange,
-                    })}
-                  />
-                ) : null,
+              pagination: () => (
+                <Pagination
+                  {...ui.props({
+                    'data-s-50e31fe41': '',
+                    page: $.pagination.page,
+                    total: $.pagination.total,
+                    pageSize: $.pagination.page_size,
+                    onUpdatePage: $.handlePageChange,
+                    onUpdatePageSize: $.handlePageSizeChange,
+                  })}
+                />
+              ),
             },
           })}
         />

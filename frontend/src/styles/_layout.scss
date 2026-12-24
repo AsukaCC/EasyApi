@@ -24,7 +24,7 @@
 
 .page-shell--wide,
 .page-shell__content:has(> .page-shell--wide),
-.page-shell__content:has(> .table-page-layout) {
+.page-shell__content:has(.list-page) {
   max-width: none;
 }
 
@@ -52,138 +52,6 @@
   margin-inline: auto;
 }
 
-// ============ 侧边栏(材质由 glass.scss 提供;桌面在 app-layout__main 文档流内,不再悬浮) ============
-.sidebar {
-  display: flex;
-  flex-direction: column;
-  flex: 0 0 clamp(13rem, 16vw, 15rem);
-  width: clamp(13rem, 16vw, 15rem);
-  min-height: 0;
-  padding-block: 1rem;
-  overflow: hidden;
-  border: 1px solid var(--glass-border);
-  border-radius: var(--radius-xl);
-  box-shadow:
-    var(--glass-shadow),
-    0 1px 0 var(--glass-highlight) inset;
-  transition: width 300ms ease, transform 300ms ease;
-}
-
-.sidebar--collapsed {
-  flex: 0 0 4.5rem;
-  width: 4.5rem;
-}
-
-.sidebar--collapsed .sidebar-nav {
-  padding-inline: 0.5rem;
-}
-
-@media (max-width: 1023px) {
-  .sidebar {
-    position: fixed;
-    inset: calc(var(--app-shell-sticky-offset) + env(safe-area-inset-top, 0px)) auto 0 0;
-    z-index: var(--z-sidebar);
-    height: auto;
-    max-height: calc(100dvh - var(--app-shell-sticky-offset) - env(safe-area-inset-top, 0px));
-    padding-bottom: max(1rem, env(safe-area-inset-bottom, 0px));
-    border: 0;
-    border-radius: 0;
-    box-shadow: none;
-  }
-}
-
-.sidebar-header {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  height: 4rem;
-  padding: 0 1.5rem;
-  border-bottom: 1px solid var(--color-border-subtle);
-  transition: padding 200ms ease, gap 200ms ease;
-}
-
-.sidebar-nav {
-  position: relative;
-  flex: 1;
-  overflow-y: auto;
-  padding: 0 0.75rem;
-}
-
-// 菜单项样式与顶部导航(.app-top-nav-item)保持同一标准:
-// 悬浮为通透微光 + 高斯模糊加深，激活材质由 GSAP 驱动的共享玻璃高亮层承载。
-.sidebar-link {
-  position: relative;
-  isolation: isolate;
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  overflow: hidden;
-  padding: 0.625rem 0.875rem 0.625rem 1.0625rem;
-  border: 1px solid transparent;
-  border-radius: var(--radius-lg);
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-sm);
-  font-weight: var(--font-weight-medium);
-  z-index: 1;
-  transition: color 180ms ease, border-color 180ms ease, box-shadow 180ms ease, padding 200ms ease;
-
-  &::before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    z-index: -1;
-    border-radius: inherit;
-    opacity: 0;
-    background-color: var(--glass-bg-subtle-hover);
-    -webkit-backdrop-filter: blur(var(--glass-blur-xs-hover)) saturate(var(--glass-saturate));
-    backdrop-filter: blur(var(--glass-blur-xs-hover)) saturate(var(--glass-saturate));
-    transition: opacity 180ms ease, background-color 180ms ease, backdrop-filter 180ms ease;
-  }
-
-  &:hover {
-    color: var(--color-text-primary);
-    border-color: var(--glass-border);
-    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04), 0 1px 0 var(--glass-highlight) inset;
-  }
-
-  &:hover::before,
-  &:focus-visible::before {
-    opacity: 1;
-  }
-}
-
-.sidebar-link-active {
-  border-color: transparent;
-  background-color: transparent;
-  color: var(--color-text-brand);
-  box-shadow: none;
-
-  &::before,
-  &:hover::before {
-    opacity: 0;
-  }
-
-  &:hover {
-    color: var(--color-text-brand);
-    border-color: transparent;
-  }
-
-  .dark & {
-    border-color: transparent;
-    background-color: transparent;
-    color: var(--color-text-primary);
-    box-shadow: none;
-
-    &:hover {
-      color: var(--color-text-primary);
-    }
-  }
-}
-
-.sidebar-section {
-  margin-bottom: 1rem;
-}
-
 .sr-only {
   position: absolute;
   width: 1px;
@@ -196,9 +64,8 @@
   border: 0;
 }
 
-// Shared action alignment. Admin pages place actions below the filters.
-.page-actions,
-.table-toolbar__actions {
+// Shared alignment for actions outside a list.
+.page-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -212,7 +79,7 @@
   margin-bottom: var(--page-gap);
 }
 
-:is(.page-actions, .table-toolbar__actions) > :is(button, a) {
+.page-actions > :is(button, a) {
   max-width: 100%;
   white-space: normal;
 }

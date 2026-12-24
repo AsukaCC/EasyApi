@@ -5,7 +5,7 @@ const EMAIL: &str = "admin/ops/email-notification/config";
 const METRICS: &str = "admin/ops/settings/metric-thresholds";
 
 #[tokio::test]
-async fn ops_dialog_round_trips_all_four_sections_and_enforces_monitoring() {
+async fn ops_dialog_round_trips_all_four_sections_without_a_panel_switch() {
     let (_dir, app, db) = fixture().await;
     let admin = login(&app, "a").await;
     let user = login(&app, "b").await;
@@ -86,11 +86,10 @@ async fn ops_dialog_round_trips_all_four_sections_and_enforces_monitoring() {
         200
     );
     for path in [ADVANCED, ALERT, EMAIL, METRICS] {
-        assert_eq!(get(path).await.1["reason"], "OPS_DISABLED");
-        assert_eq!(put(path, json!(null)).await.0, 404);
+        assert_eq!(get(path).await.0, 200);
     }
     sqlx::query(
-        "UPDATE ops_settings SET value=' legacy-enabled ' WHERE name='ops_monitoring_enabled'",
+        "INSERT OR REPLACE INTO ops_settings(name,value) VALUES('ops_monitoring_enabled','false')",
     )
     .execute(&db)
     .await

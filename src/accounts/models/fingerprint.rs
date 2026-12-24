@@ -6,17 +6,15 @@ use crate::{
     accounts::fingerprint::Actor,
     accounts::{Error, account_id, codex_catalog},
     auth::scoped::AdminCredential,
-    personal_keys::fingerprint::selected,
 };
 use axum::{
     Json,
-    extract::{Path, Query, State},
+    extract::{Path, State},
     http::StatusCode,
     response::{IntoResponse, Response, Result},
 };
 use chrono::{DateTime, Utc};
 pub(in crate::accounts) use options::text_model;
-use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::SqliteConnection;
 use std::{
@@ -24,12 +22,6 @@ use std::{
     sync::Arc,
     time::{Duration, SystemTime},
 };
-
-#[derive(Deserialize)]
-pub(in crate::accounts) struct Selection {
-    #[serde(default)]
-    api_key_id: String,
-}
 
 fn unavailable(message: impl AsRef<str>) -> axum::response::ErrorResponse {
     let body = json!({
@@ -67,9 +59,11 @@ fn cached(private: &PrivateFields, hash: &str) -> Option<Value> {
     Some(catalog.clone())
 }
 
-async fn authorize(db: &mut SqliteConnection, actor: Actor<'_>, id: &str, key: &str) -> Result<()> {
+async fn authorize(db: &mut SqliteConnection, actor: Actor<'_>, id: &str) -> Result<()> {
     let owner = actor.owner(db, id, SystemTime::now().into(), false).await?;
-    selected(db, &owner, id, key, SystemTime::now().into()).await?;
+    if !crate::accounts::fingerprint::authorized(db, &owner).await? {
+        return Err(Error::Denied.into());
+    }
     Ok(())
 }
 
@@ -77,17 +71,9 @@ pub(in crate::accounts) async fn list(
     State(store): State<Store>,
     actor: AdminCredential,
     Path(raw): Path<String>,
-    Query(query): Query<Selection>,
 ) -> Result<Response> {
     let id = account_id(&raw).map_err(|_| Error::Bad("Invalid account ID"))?;
-    let catalog = catalog(
-        &store,
-        Actor::ScheduleEditor(&actor),
-        &id,
-        &query.api_key_id,
-        None,
-    )
-    .await?;
+    let catalog = catalog(&store, Actor::ScheduleEditor(&actor), &id, None).await?;
     Ok(crate::accounts::fingerprint::private(catalog.models))
 }
 
@@ -117,24 +103,19 @@ pub(in crate::accounts) async fn catalog(
     store: &Store,
     actor: Actor<'_>,
     id: &str,
-    key: &str,
     selection: Option<(&str, &str)>,
 ) -> Result<Catalog> {
-    tokio::time::timeout(
-        Duration::from_secs(20),
-        load(store, actor, id, key, selection),
-    )
-    .await
-    .map_err(|_| unavailable("Could not fetch the upstream model list"))?
+    tokio::time::timeout(Duration::from_secs(20), load(store, actor, id, selection))
+        .await
+        .map_err(|_| unavailable("Could not fetch the upstream model list"))?
 }
 async fn load(
     store: &Store,
     actor: Actor<'_>,
     id: &str,
-    key: &str,
     selection: Option<(&str, &str)>,
 ) -> Result<Catalog> {
-    // Serialize cache fills for this account. Each waiter still authorizes its own key.
+    // Serialize cache fills for this account. Recheck each waiting operator.
     let lock = {
         let mut locks = store
             .4
@@ -153,7 +134,7 @@ async fn load(
     let mut refreshed = false;
     let (mut row, private, hash, manifest) = loop {
         let mut tx = store.0.begin().await.map_err(Error::from)?;
-        authorize(&mut tx, actor, id, key).await?;
+        authorize(&mut tx, actor, id).await?;
         let row = ModelAccount::load(&mut tx, id).await?;
         let private = crypto::open(&store.1, id, &row.envelope)?;
         let api = matches!(row.kind.as_str(), "apikey" | "upstream");
@@ -205,7 +186,7 @@ async fn load(
                 .begin_with("BEGIN IMMEDIATE")
                 .await
                 .map_err(Error::from)?;
-            authorize(&mut tx, actor, id, key).await?;
+            authorize(&mut tx, actor, id).await?;
             if ModelAccount::load(&mut tx, id).await? != row {
                 refreshed = true;
                 continue;
@@ -288,7 +269,7 @@ async fn load(
         .begin_with("BEGIN IMMEDIATE")
         .await
         .map_err(Error::from)?;
-    authorize(&mut tx, actor, id, key).await?;
+    authorize(&mut tx, actor, id).await?;
     let current = ModelAccount::load(&mut tx, id).await?;
     if current != row {
         return Err(unavailable(

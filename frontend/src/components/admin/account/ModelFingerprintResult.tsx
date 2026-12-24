@@ -143,7 +143,9 @@ export default ui.view('ModelFingerprintResult', ['snapshot', 'compact'], [], ['
             })}
           >
             {ui.text(
-              $.t(`admin.accounts.fingerprint.errors.${ctx.props.snapshot.error || 'upstream_failed'}`),
+              ctx.props.compact && ctx.props.snapshot.error === 'timeout'
+                ? $.t('admin.accounts.monitor.timeout')
+                : $.t(`admin.accounts.fingerprint.errors.${ctx.props.snapshot.error || 'upstream_failed'}`),
             )}
           </div>
         ) : ctx.props.snapshot.result ? (

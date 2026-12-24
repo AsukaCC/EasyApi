@@ -312,8 +312,6 @@ export default ui.view(
     type AnthropicAPIKeyAuthScheme = 'x_api_key' | 'authorization_bearer'
     const anthropicPassthroughEnabled = ref(false)
     const anthropicAPIKeyAuthScheme = ref<AnthropicAPIKeyAuthScheme>('x_api_key')
-    const webSearchEmulationMode = ref('default')
-    const webSearchGlobalEnabled = ref(false)
     const {
       globalEnabled: quotaNotifyGlobalEnabled,
       state: quotaNotifyState,
@@ -324,14 +322,6 @@ export default ui.view(
     } = useQuotaNotifyState()
 
     function loadGlobalFeatureStates() {
-      adminAPI.settings
-        .getWebSearchEmulationConfig()
-        .then((cfg) => {
-          webSearchGlobalEnabled.value = cfg?.enabled === true && (cfg?.providers?.length ?? 0) > 0
-        })
-        .catch(() => {
-          webSearchGlobalEnabled.value = false
-        })
       loadQuotaNotifyGlobal()
     }
     const editQuotaLimit = ref<number | null>(null)
@@ -612,7 +602,6 @@ export default ui.view(
       codexImageToolMode.value = 'inherit'
       anthropicPassthroughEnabled.value = false
       anthropicAPIKeyAuthScheme.value = 'x_api_key'
-      webSearchEmulationMode.value = 'default'
       if (
         newAccount.platform === 'openai' &&
         (newAccount.type === 'oauth' || newAccount.type === 'setup-token')
@@ -673,15 +662,6 @@ export default ui.view(
           extra?.anthropic_apikey_auth_scheme === 'authorization_bearer'
             ? 'authorization_bearer'
             : 'x_api_key'
-        // 三态：string "default"/"enabled"/"disabled"，向后兼容旧 bool
-        const wsVal = extra?.web_search_emulation
-        if (wsVal === 'enabled' || wsVal === 'disabled') {
-          webSearchEmulationMode.value = wsVal
-        } else if (wsVal === true) {
-          webSearchEmulationMode.value = 'enabled'
-        } else {
-          webSearchEmulationMode.value = 'default'
-        }
       }
 
       // Load quota limit for apikey/bedrock accounts (bedrock quota is also loaded in its own branch above)
@@ -1544,8 +1524,6 @@ export default ui.view(
       openaiResponsesWebSocketV2Mode,
       anthropicPassthroughEnabled,
       anthropicAPIKeyAuthScheme,
-      webSearchEmulationMode,
-      webSearchGlobalEnabled,
       editQuotaLimit,
       editQuotaDailyLimit,
       editQuotaWeeklyLimit,
@@ -4266,55 +4244,6 @@ export default ui.view(
                           modelValue: $.anthropicAPIKeyAuthScheme,
                           onUpdateModelValue: ($next: any) => {
                             $.anthropicAPIKeyAuthScheme = $next
-                          },
-                        })}
-                      />
-                    }
-                  </div>
-                }
-              </div>
-            ) : null}
-            {ctx.props.account?.platform === 'anthropic' &&
-            ctx.props.account?.type === 'apikey' &&
-            $.webSearchGlobalEnabled ? (
-              <div className="components-account-edit-account-modal__panel-3">
-                {
-                  <div className="components-account-edit-account-modal__panel-27">
-                    {
-                      <div>
-                        {
-                          <label className="components-account-edit-account-modal__label input-label">
-                            {ui.text($.t('admin.accounts.anthropic.webSearchEmulation'))}
-                          </label>
-                        }
-                        {
-                          <p className="components-account-edit-account-modal__description-4">
-                            {ui.text($.t('admin.accounts.anthropic.webSearchEmulationDesc'))}
-                          </p>
-                        }
-                      </div>
-                    }
-                    {
-                      <Select
-                        {...ui.props({
-                          className: 'components-account-edit-account-modal__field-7',
-                          options: [
-                            {
-                              value: 'default',
-                              label: $.t('admin.accounts.anthropic.webSearchDefault'),
-                            },
-                            {
-                              value: 'enabled',
-                              label: $.t('admin.accounts.anthropic.webSearchEnabled'),
-                            },
-                            {
-                              value: 'disabled',
-                              label: $.t('admin.accounts.anthropic.webSearchDisabled'),
-                            },
-                          ],
-                          modelValue: $.webSearchEmulationMode,
-                          onUpdateModelValue: ($next: any) => {
-                            $.webSearchEmulationMode = $next
                           },
                         })}
                       />

@@ -7,6 +7,8 @@ use crate::modeltrace::Fingerprint;
 
 #[derive(Serialize, Deserialize)]
 pub(super) struct Snapshot {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    system_test: bool,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     api_key_id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -68,7 +70,7 @@ impl Snapshot {
         }
         serde_json::from_value(raw).map_err(|_| Error::Storage)
     }
-    
+
     pub(super) fn visible(raw: Value, now: DateTime<Utc>) -> Result<Option<Self>> {
         if raw.is_null() {
             return Ok(None);

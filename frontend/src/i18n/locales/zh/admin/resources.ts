@@ -471,10 +471,8 @@ export default {
       failedToLoadUsages: '加载使用记录失败'
     },
 
-    // Usage Records
+    // 流量监控 · 请求明细
     usage: {
-      title: '使用记录',
-      description: '查看和管理所有用户的使用记录',
       userFilter: '用户',
       searchUserPlaceholder: '按邮箱搜索用户...',
       searchApiKeyPlaceholder: '按名称搜索 API 密钥...',
@@ -503,7 +501,6 @@ export default {
       cacheCreation5mTokens: '缓存创建',
       cacheCreation1hTokens: '缓存创建',
       cacheReadTokens: '缓存读取 Token',
-      failedToLoad: '加载使用记录失败',
       billingType: '计费类型',
       allBillingTypes: '全部计费类型',
       billingTypeBalance: '平台积分',
@@ -524,7 +521,7 @@ export default {
       userDeletedBadge: '已删除',
       tokenRanking: {
         subtitle: '按当前筛选与时间范围统计每个用户的 Token 用量',
-        rowHint: '点击查看该用户的用量明细',
+        rowHint: '查看该用户的请求明细',
         userCount: '共 {count} 位用户',
         columns: {
           user: '用户',
@@ -538,7 +535,7 @@ export default {
       },
       cleanup: {
         button: '清理',
-        title: '清理使用记录',
+        title: '清理请求记录',
         warning: '清理不可恢复，且会影响历史统计回看。',
         submit: '提交清理',
         submitting: '提交中...',

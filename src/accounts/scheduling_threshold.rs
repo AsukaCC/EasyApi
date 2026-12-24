@@ -244,7 +244,7 @@ async fn pending(
          SELECT a.id,a.account_type,d.envelope,d.credential_tag,
                 a.parent_account_id IS NULL
          FROM members m JOIN managed_upstream_accounts a ON a.id=m.id JOIN upstream_account_data d ON d.account_id=a.id
-         WHERE a.platform=?2 AND a.deleted_at IS NULL AND d.status='active' AND d.schedulable
+         WHERE a.platform=?2 AND a.deleted_at IS NULL AND d.status='active' AND d.schedulable AND d.fingerprint_cooldown_until_us IS NULL
            AND (d.auto_pause=0 OR d.expires_at IS NULL OR d.expires_at>unixepoch())
            AND coalesce(d.rate_limit_reset_at,0)<=unixepoch() AND coalesce(d.overload_until,0)<=unixepoch()
            AND coalesce(d.temp_unschedulable_until,0)<=unixepoch()"

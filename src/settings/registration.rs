@@ -125,11 +125,19 @@ pub(crate) struct Affiliate {
 }
 
 pub(crate) async fn affiliate(db: &mut SqliteConnection) -> Result<Affiliate, sqlx::Error> {
-    let (enabled,visible):(bool,Option<String>)=sqlx::query_as("SELECT EXISTS(SELECT 1 FROM wallet_recharge_policy WHERE affiliate_enabled=1),(SELECT value FROM registration_settings WHERE name='affiliate_user_visible')").fetch_one(db).await?;
+    let ready: bool =
+        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM wallet_recharge_policy WHERE singleton=1)")
+            .fetch_one(&mut *db)
+            .await?;
+    let configured = ready
+        && (crate::affiliates::policy::read(db).await?.rate.units() > 0
+            || crate::affiliates::reward_config(db)
+                .await?
+                .iter()
+                .any(|(points, _)| *points > 0));
     Ok(Affiliate {
-        affiliate_enabled: enabled,
-        affiliate_user_visible: enabled
-            && visible.is_none_or(|v| v.trim().is_empty() || v == "true"),
+        affiliate_enabled: configured,
+        affiliate_user_visible: configured,
     })
 }
 
@@ -216,46 +224,12 @@ pub(super) fn take_changes(body: &mut Map<String, Value>) -> Result<Patch, Error
 
 pub(super) async fn save(
     db: &mut SqliteConnection,
-    before: &Affiliate,
     changes: &super::Changes,
 ) -> Result<Vec<&'static str>, Error> {
     let mut changed = Vec::new();
-    let enabled = changes
-        .affiliate_enabled
-        .unwrap_or(before.affiliate_enabled);
-    if !enabled && changes.affiliate_user_visible == Some(true) {
-        return Err(Error::Visibility);
-    }
-    if enabled != before.affiliate_enabled {
-        let result =
-            sqlx::query("UPDATE wallet_recharge_policy SET affiliate_enabled=? WHERE singleton=1")
-                .bind(enabled)
-                .execute(&mut *db)
-                .await?;
-        if result.rows_affected() != 1 {
-            return Err(Error::Unavailable);
-        }
-        changed.push("affiliate_enabled");
-    }
-    let visible = enabled
-        && changes
-            .affiliate_user_visible
-            .unwrap_or(before.affiliate_user_visible);
-    let mut patch = changes.registration.clone();
-    if changes.affiliate_user_visible.is_some() || changes.affiliate_enabled == Some(false) {
-        patch.insert(VISIBLE, visible.to_string());
-    }
-    if !visible {
-        if let Some(requested) = patch.get_mut("invitation_code_enabled") {
-            *requested = "false".into();
-        } else {
-            let cleared = sqlx::query("UPDATE registration_settings SET value='false' WHERE name='invitation_code_enabled' AND value='true'")
-                .execute(&mut *db).await?;
-            if cleared.rows_affected() != 0 {
-                changed.push("invitation_code_enabled");
-            }
-        }
-    }
+    let patch = changes.registration.clone();
+    // The effective policy masks a required code whenever no rewards are
+    // configured. Unrelated settings saves must not erase that preference.
     for (name, mut value) in patch {
         if name == super::signup_quotas::KEY {
             let previous: Option<String> =

@@ -198,25 +198,16 @@ export default ui.view(
       formatSmartMessage,
     })
     return () => (
-      <div className="views-admin-ops-components-ops-error-log-table__panel">
+      <div className={ctx.props.flat ? 'list-table' : 'views-admin-ops-components-ops-error-log-table__panel'}>
         {
           <div
             {...ui.dom({
-              className: [
-                'views-admin-ops-components-ops-error-log-table__panel-2',
-                ctx.props.flat ? '' : 'card',
-              ],
+              className: ctx.props.flat ? 'list-table__rows' : 'views-admin-ops-components-ops-error-log-table__panel-2 card',
             })}
           >
             {
-              <IpGeoBatchToolbar
-                {...ui.props({
-                  ips: ctx.props.rows.map((r: any) => r.client_ip),
-                  onFailed: () => {
-                    $.emit('ipGeoBatchFailed')
-                  },
-                })}
-              />
+              !ctx.props.flat && <IpGeoBatchToolbar ips={ctx.props.rows.map((row: { client_ip?: string }) => row.client_ip)}
+                onFailed={() => $.emit('ipGeoBatchFailed')} />
             }
             {
               <DataTable
@@ -514,7 +505,7 @@ export default ui.view(
             }
           </div>
         }
-        {
+        {!ctx.props.flat && (
           <div className="views-admin-ops-components-ops-error-log-table__panel-10">
             {ctx.props.total > 0 ? (
               <Pagination
@@ -532,7 +523,7 @@ export default ui.view(
               />
             ) : null}
           </div>
-        }
+        )}
       </div>
     )
   },

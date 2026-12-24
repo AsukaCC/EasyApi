@@ -92,7 +92,8 @@ pub(super) fn base_text(value: &BigDecimal, sub: bool) -> Result<String> {
     }
 }
 
-pub(super) async fn ingress(State(g): State<Gateway>, req: Request) -> Response {
+pub(super) async fn ingress(State(mut g): State<Gateway>, req: Request) -> Response {
+    g.store.pin_gateway_policy();
     let mut attempt = None;
     match process(&g, req, &mut attempt).await {
         Ok(r) => r,
@@ -307,16 +308,23 @@ async fn forward(
                 crate::image_request::codex::RESPONSES,
             );
         }
-        let (client, req) =
-            match upstream::prepare(g, &account, call, observer, bridge, &mut requested_format)
-                .await
-            {
-                Ok(prepared) => prepared,
-                Err(e) => {
-                    receipt.discard(g).await?;
-                    return Err(e);
-                }
-            };
+        let (client, req) = match upstream::prepare(
+            g,
+            &account,
+            call,
+            observer,
+            bridge,
+            &receipt,
+            &mut requested_format,
+        )
+        .await
+        {
+            Ok(prepared) => prepared,
+            Err(e) => {
+                receipt.discard(g).await?;
+                return Err(e);
+            }
+        };
         let send = client.execute(&g.store, req);
         let receive_headers = async {
             if header_timeout == 0 {

@@ -7,13 +7,11 @@ import FingerprintScheduleWindow from './FingerprintScheduleWindow'
 import { extractApiErrorMessage } from '@/utils/apiError'
 import {
   fingerprintDailyLimit,
-  getFingerprintKeys,
   getFingerprintModels,
   getFingerprintSchedule,
   setFingerprintSchedule,
   startModelFingerprint,
   type ModelFingerprintSnapshot,
-  type FingerprintKey,
   type FingerprintModel,
   type FingerprintProtocol,
   type FingerprintSchedule,
@@ -35,11 +33,6 @@ export default ui.view('BulkFingerprintModal', ['targets', 'action'], ['onClose'
   const { t } = useI18n()
   const mode = ref<'run' | 'enable' | 'disable'>(props.action === 'run' ? 'run' : 'enable')
   const reference = ref(props.targets[0]?.id || '')
-  const keys = ref<FingerprintKey[]>([])
-  const keyId = ref('')
-  const loadingKeys = ref(false)
-  const keyError = ref(false)
-  const keyRetry = ref(0)
   const modelRetry = ref(0)
   const models = ref<FingerprintModel[]>([])
   const modelId = ref('')
@@ -76,51 +69,26 @@ export default ui.view('BulkFingerprintModal', ['targets', 'action'], ['onClose'
       !results.value.length &&
       props.targets.length > 0 &&
       (mode.value === 'disable' ||
-        ((mode.value === 'run' || validFrequency.value) && keyId.value && modelId.value && !loadingKeys.value && !loadingModels.value)),
+        ((mode.value === 'run' || validFrequency.value) && modelId.value && !loadingModels.value)),
   )
   const errors = computed(() => ({
     UNSUPPORTED_FINGERPRINT_ACCOUNT: t('admin.accounts.fingerprint.unsupportedAccount'),
-    FINGERPRINT_API_KEY_PLATFORM: t('admin.accounts.fingerprint.bulk.groupMismatch'),
     INVALID_MODEL: t('admin.accounts.fingerprint.bulk.modelMismatch'),
     INVALID_REASONING_EFFORT: t('admin.accounts.fingerprint.bulk.effortMismatch'),
     INVALID_PROTOCOL: t('admin.accounts.fingerprint.bulk.protocolMismatch'),
   }))
 
-  watch(
-    [reference, keyRetry],
-    async ([id], _, onCleanup) => {
-      let stale = false
-      onCleanup(() => {
-        stale = true
-      })
-      keyId.value = ''
-      keys.value = []
-      keyError.value = false
-      protocol.value = 'auto'
-      if (!id) return
-      loadingKeys.value = true
-      try {
-        const items = await getFingerprintKeys(id)
-        if (!stale) keys.value = items
-      } catch {
-        if (!stale) keyError.value = true
-      } finally {
-        if (!stale) loadingKeys.value = false
-      }
-    },
-    { immediate: true },
-  )
-
-  watch([keyId, modelRetry], async ([key], _, onCleanup) => {
+  watch([reference, modelRetry], async ([id], _, onCleanup) => {
+    protocol.value = 'auto'
     const controller = new AbortController()
     onCleanup(() => controller.abort())
     modelId.value = ''
     models.value = []
     modelError.value = ''
-    loadingModels.value = Boolean(key)
-    if (!key) return
+    loadingModels.value = Boolean(id)
+    if (!id) return
     try {
-      const items = await getFingerprintModels(reference.value, key, controller.signal)
+      const items = await getFingerprintModels(id, controller.signal)
       if (!controller.signal.aborted) models.value = items
     } catch (err) {
       if (!controller.signal.aborted)
@@ -132,7 +100,7 @@ export default ui.view('BulkFingerprintModal', ['targets', 'action'], ['onClose'
     } finally {
       if (!controller.signal.aborted) loadingModels.value = false
     }
-  })
+  }, { immediate: true })
   watch(modelId, () => {
     effort.value = ''
   })
@@ -149,7 +117,6 @@ export default ui.view('BulkFingerprintModal', ['targets', 'action'], ['onClose'
       tests_per_day: testsPerDay.value,
       time_window: { start_hour: Number(startHour.value), end_hour: Number(endHour.value), timezone },
       options: {
-        api_key_id: keyId.value,
         model_id: modelId.value,
         protocol: protocol.value,
         reasoning_effort: effort.value,
@@ -200,17 +167,12 @@ export default ui.view('BulkFingerprintModal', ['targets', 'action'], ['onClose'
     results,
     mode,
     reference,
-    keys,
-    loadingKeys,
-    keyId,
-    keyError,
     protocols,
     protocol,
     models,
     loadingModels,
     modelId,
     modelError,
-    keyRetry,
     modelRetry,
     efforts,
     effort,
@@ -332,36 +294,6 @@ export default ui.view('BulkFingerprintModal', ['targets', 'action'], ['onClose'
                   }
                   {
                     <label data-s-5565bf56c="" className="input-label">
-                      {ui.text($.t('admin.accounts.fingerprint.apiKey'))}
-                    </label>
-                  }
-                  {
-                    <Select
-                      {...ui.props({
-                        'data-s-5565bf56c': '',
-                        options: $.keys,
-                        valueKey: 'id',
-                        labelKey: 'name',
-                        searchable: true,
-                        disabled: $.loadingKeys,
-                        modelValue: $.keyId,
-                        onUpdateModelValue: ($next: any) => {
-                          $.keyId = $next
-                        },
-                      })}
-                    />
-                  }
-                  {$.keyError ? (
-                    <p data-s-5565bf56c="" role="alert">
-                      {ui.text($.t('admin.accounts.fingerprint.keysFailed'))}
-                    </p>
-                  ) : !$.loadingKeys && !$.keys.length ? (
-                    <p data-s-5565bf56c="" className="input-hint">
-                      {ui.text($.t('admin.accounts.fingerprint.noKeys'))}
-                    </p>
-                  ) : null}
-                  {
-                    <label data-s-5565bf56c="" className="input-label">
                       {ui.text($.t('admin.accounts.fingerprint.protocol'))}
                     </label>
                   }
@@ -390,7 +322,7 @@ export default ui.view('BulkFingerprintModal', ['targets', 'action'], ['onClose'
                         valueKey: 'id',
                         labelKey: 'display_name',
                         searchable: true,
-                        disabled: !$.keyId || $.loadingModels,
+                        disabled: $.loadingModels,
                         placeholder: $.loadingModels
                           ? $.t('common.loading')
                           : $.t('admin.accounts.selectTestModel'),
@@ -405,19 +337,19 @@ export default ui.view('BulkFingerprintModal', ['targets', 'action'], ['onClose'
                     <p data-s-5565bf56c="" role="alert">
                       {ui.text($.modelError)}
                     </p>
-                  ) : $.keyId && !$.loadingModels && !$.models.length ? (
+                  ) : !$.loadingModels && !$.models.length ? (
                     <p data-s-5565bf56c="" className="input-hint">
                       {ui.text($.t('admin.accounts.fingerprint.noModels'))}
                     </p>
                   ) : null}
-                  {$.modelError || $.keyError ? (
+                  {$.modelError ? (
                     <LiquidButton
                       {...ui.props({
                         'data-s-5565bf56c': '',
                         type: 'button',
                         variant: 'outline', size: 'sm', className: '',
                         onClick: () => {
-                          $.keyError ? $.keyRetry++ : $.modelRetry++
+                          $.modelRetry++
                         },
                       })}
                     >

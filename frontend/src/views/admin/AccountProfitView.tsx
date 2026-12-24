@@ -419,23 +419,22 @@ export default ui.view('AccountProfitView', [], [], [], (_ctx) => {
                       </Table>
                     </div>
                   ),
-                  pagination: () =>
-                    $.total > 0 ? (
-                      <Pagination
-                        {...ui.props({
-                          'data-s-e6c9d5fe7': '',
-                          page: $.page,
-                          total: $.total,
-                          pageSize: $.pageSize,
-                          onUpdatePage: ($event: any) => {
-                            $.page = $event
-                          },
-                          onUpdatePageSize: ($event: any) => {
-                            $.pageSize = $event
-                          },
-                        })}
-                      />
-                    ) : null,
+                  pagination: () => (
+                    <Pagination
+                      {...ui.props({
+                        'data-s-e6c9d5fe7': '',
+                        page: $.page,
+                        total: $.total,
+                        pageSize: $.pageSize,
+                        onUpdatePage: ($event: any) => {
+                          $.page = $event
+                        },
+                        onUpdatePageSize: ($event: any) => {
+                          $.pageSize = $event
+                        },
+                      })}
+                    />
+              ),
                 },
               })}
             />

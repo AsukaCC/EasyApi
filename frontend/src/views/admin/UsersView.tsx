@@ -1291,62 +1291,6 @@ export default ui.view('UsersView', [], [], [], (ctx) => {
                       <Icon name="refresh" size="md" className={$.loading ? 'animate-spin' : ''} />
                     </LiquidButton>
                   }
-                  {
-                    <div
-                      {...ui.dom({
-                        ref: ctx.attach('filterDropdownRef', filterDropdownRef),
-                      })}
-                    >
-                      <DropdownMenu
-                        open={$.showFilterDropdown}
-                        onOpenChange={(open) => {
-                          $.showFilterDropdown = open
-                        }}
-                      >
-                        <DropdownMenuTrigger
-                          render={
-                            <LiquidButton
-                              {...ui.props({
-                                variant: 'outline',
-                                'aria-label': $.t('admin.users.filterSettings'),
-                                title: $.t('admin.users.filterSettings'),
-                              })}
-                            />
-                          }
-                        >
-                          <Icon name="filter" size="sm" />
-                          <span className="hidden sm:inline">
-                            {ui.text($.t('admin.users.filterSettings'))}
-                          </span>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end" className="min-w-44">
-                          {ui.list($.builtInFilters, (filter) => (
-                            <DropdownMenuCheckboxItem
-                              key={filter.key}
-                              checked={$.visibleFilters.has(filter.key)}
-                              onCheckedChange={() => {
-                                $.toggleBuiltInFilter(filter.key)
-                              }}
-                            >
-                              {ui.text(filter.name)}
-                            </DropdownMenuCheckboxItem>
-                          ))}
-                          {$.filterableAttributes.length > 0 ? <DropdownMenuSeparator /> : null}
-                          {ui.list($.filterableAttributes, (attr) => (
-                            <DropdownMenuCheckboxItem
-                              key={attr.id}
-                              checked={$.visibleFilters.has(`attr_${attr.id}`)}
-                              onCheckedChange={() => {
-                                $.toggleAttributeFilter(attr)
-                              }}
-                            >
-                              {ui.text(attr.name)}
-                            </DropdownMenuCheckboxItem>
-                          ))}
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    </div>
-                  }
                   <DropdownMenu>
                     <DropdownMenuTrigger
                       render={
@@ -1490,6 +1434,33 @@ export default ui.view('UsersView', [], [], [], (ctx) => {
                       onInput={$.handleSearch}
                       onChange={(event) => { $.searchQuery = event.currentTarget.value }}
                     />
+                    <InputGroupAddon align="inline-end">
+                      <div ref={ctx.attach('filterDropdownRef', filterDropdownRef)}>
+                        <DropdownMenu open={$.showFilterDropdown} onOpenChange={open => { $.showFilterDropdown = open }}>
+                          <DropdownMenuTrigger render={
+                            <LiquidButton type="button" variant="ghost" size="icon-sm"
+                              aria-label={t('admin.users.filterSettings')} title={t('admin.users.filterSettings')} />
+                          }>
+                            <Icon name="filter" size="sm" />
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end" className="min-w-44">
+                            {ui.list($.builtInFilters, filter => (
+                              <DropdownMenuCheckboxItem key={filter.key} checked={$.visibleFilters.has(filter.key)}
+                                onCheckedChange={() => $.toggleBuiltInFilter(filter.key)}>
+                                {filter.name}
+                              </DropdownMenuCheckboxItem>
+                            ))}
+                            {$.filterableAttributes.length > 0 && <DropdownMenuSeparator />}
+                            {ui.list($.filterableAttributes, attr => (
+                              <DropdownMenuCheckboxItem key={attr.id} checked={$.visibleFilters.has('attr_' + attr.id)}
+                                onCheckedChange={() => $.toggleAttributeFilter(attr)}>
+                                {attr.name}
+                              </DropdownMenuCheckboxItem>
+                            ))}
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      </div>
+                    </InputGroupAddon>
                   </InputGroup>
                   {$.visibleFilters.has('role') ? (
                     <LiquidSelect
@@ -2097,19 +2068,18 @@ export default ui.view('UsersView', [], [], [], (ctx) => {
                   })}
                 />
               ),
-              pagination: () =>
-                $.pagination.total > 0 ? (
-                  <Pagination
-                    {...ui.props({
-                      'data-s-81a0a36aa': '',
-                      page: $.pagination.page,
-                      total: $.pagination.total,
-                      pageSize: $.pagination.page_size,
-                      onUpdatePage: $.handlePageChange,
-                      onUpdatePageSize: $.handlePageSizeChange,
-                    })}
-                  />
-                ) : null,
+              pagination: () => (
+                <Pagination
+                  {...ui.props({
+                    'data-s-81a0a36aa': '',
+                    page: $.pagination.page,
+                    total: $.pagination.total,
+                    pageSize: $.pagination.page_size,
+                    onUpdatePage: $.handlePageChange,
+                    onUpdatePageSize: $.handlePageSizeChange,
+                  })}
+                />
+              ),
             },
           })}
         />

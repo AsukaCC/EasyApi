@@ -44,7 +44,8 @@ pub(super) struct Filters {
 impl Filters {
     fn push_schedulable(&self, query: &mut QueryBuilder<'_, Sqlite>) {
         if let Some(ids) = &self.quota_blocked {
-            query.push("(d.schedulable AND a.id NOT IN (SELECT value FROM json_each(")
+            query
+                .push("(d.schedulable AND a.id NOT IN (SELECT value FROM json_each(")
                 .push_bind(ids.clone())
                 .push(")))");
         } else {
@@ -68,7 +69,8 @@ impl Filters {
                 "SELECT a.id,d.envelope FROM managed_upstream_accounts a
                  JOIN upstream_account_data d ON d.account_id=a.id
                  WHERE a.deleted_at IS NULL AND a.account_type='apikey' AND d.schedulable=1",
-            ).fetch(&mut *db);
+            )
+            .fetch(&mut *db);
             while let Some((id, envelope)) = rows.try_next().await? {
                 let fields = crypto::open(keys, &id, &envelope)?;
                 if super::quota::eligibility(fields.extra.as_ref(), instant).is_none() {
@@ -149,6 +151,11 @@ impl Filters {
         if !self.kind.is_empty() {
             q.push(" AND a.account_type=").push_bind(&self.kind);
         }
+        if self.status == "cooldown" {
+            q.push(" AND d.fingerprint_cooldown_until_us IS NOT NULL");
+        } else if !self.status.is_empty() {
+            q.push(" AND d.fingerprint_cooldown_until_us IS NULL");
+        }
         match self.status.as_str() {
             status @ ("active" | "unschedulable" | "rate_limited" | "temp_unschedulable") => {
                 q.push(" AND d.status='active'");
@@ -168,7 +175,7 @@ impl Filters {
                     }
                 }
             }
-            "" => (),
+            "" | "cooldown" => (),
             s => {
                 q.push(" AND d.status=").push_bind(s);
             }
@@ -249,6 +256,9 @@ struct Record {
     expires_at: Option<i64>,
     status: String,
     schedulable: bool,
+    fingerprint_cooldown_until_us: Option<i64>,
+    fingerprint_cooldown_reason: Option<String>,
+    retesting: bool,
     rate_limited_at: Option<i64>,
     rate_limit_reset_at: Option<i64>,
     overload_until: Option<i64>,
@@ -391,7 +401,9 @@ impl Record {
             }
             extra.insert("model_rate_limits".to_owned(), visible.into());
         }
-        if let Some(snapshot) = fields.extra.as_ref()
+        if let Some(snapshot) = fields
+            .extra
+            .as_ref()
             .and_then(|values| values.get("model_fingerprint"))
             .and_then(super::fingerprint::list_snapshot)
         {
@@ -415,6 +427,14 @@ impl Record {
             .map(|us| chrono::DateTime::from_timestamp_micros(us).ok_or(Error::Storage))
             .transpose()?;
         let mut v = json!({"id":self.id,"name":self.name,"notes":fields.notes,"platform":self.platform,"type":self.account_type,"credentials":credentials,"extra":extra,"proxy_id":self.proxy_id,"proxy":proxy,"priority":self.priority,"concurrency":self.concurrency,"rate_multiplier":crate::groups::account_rate_number(self.rate_units),"auto_pause_on_expired":self.auto_pause,"expires_at":self.expires_at,"status":self.status,"schedulable":self.schedulable,"created_at":self.created_at,"updated_at":self.updated_at,"last_used_at":last_used_at});
+        if let Some(until) = self.fingerprint_cooldown_until_us {
+            v["schedulable"] = false.into();
+            v["fingerprint_cooldown"] = json!({
+                "until": chrono::DateTime::from_timestamp_micros(until).ok_or(Error::Storage)?,
+                "reason": self.fingerprint_cooldown_reason,
+                "retesting": self.retesting,
+            });
+        }
         if let Some(factor) = self.load_factor {
             v["load_factor"] = factor.into();
         }
@@ -497,7 +517,7 @@ impl Record {
     }
 }
 
-const SELECT:&str="SELECT coalesce((SELECT occupied FROM live_bound_account_load WHERE account_id=a.id),0) live_slots,d.subscription_tier,a.id,a.name,a.platform,a.account_type,a.proxy_id,p.auth_sealed proxy_auth,a.parent_account_id,a.quota_dimension,a.proxy_fallback_origin_id,(SELECT name FROM current_upstream_proxies WHERE id=a.proxy_fallback_origin_id) proxy_fallback_origin_name,d.envelope,d.priority,d.concurrency,d.load_factor,d.last_used_us,d.rate_units,d.auto_pause,d.expires_at,d.status,d.schedulable,d.rate_limited_at,d.rate_limit_reset_at,d.overload_until,d.temp_unschedulable_until,d.created_at,d.updated_at,
+const SELECT:&str="SELECT coalesce((SELECT occupied FROM live_bound_account_load WHERE account_id=a.id),0) live_slots,d.subscription_tier,a.id,a.name,a.platform,a.account_type,a.proxy_id,p.auth_sealed proxy_auth,a.parent_account_id,a.quota_dimension,a.proxy_fallback_origin_id,(SELECT name FROM current_upstream_proxies WHERE id=a.proxy_fallback_origin_id) proxy_fallback_origin_name,d.envelope,d.priority,d.concurrency,d.load_factor,d.last_used_us,d.rate_units,d.auto_pause,d.expires_at,d.status,d.schedulable,d.fingerprint_cooldown_until_us,d.fingerprint_cooldown_reason,d.fingerprint_retest_id IS NOT NULL AS retesting,d.rate_limited_at,d.rate_limit_reset_at,d.overload_until,d.temp_unschedulable_until,d.created_at,d.updated_at,
   (SELECT json_object('start',w.start_us,'end',w.end_us,'status',w.status)
    FROM current_account_session_windows w WHERE w.account_id=a.id) session_window,
   (SELECT pd.envelope FROM managed_upstream_accounts parent JOIN upstream_account_data pd ON pd.account_id=parent.id
@@ -677,15 +697,12 @@ impl Filters {
         };
         query.push(" ORDER BY ");
         if field == "d.schedulable" {
+            query.push("d.fingerprint_cooldown_until_us IS NULL AND ");
             self.push_schedulable(&mut query);
         } else {
             query.push(field);
         }
-        query
-            .push(order)
-            .push(nulls)
-            .push(", a.id")
-            .push(order);
+        query.push(order).push(nulls).push(", a.id").push(order);
         if let Some((offset, size)) = page {
             query
                 .push(" LIMIT ")

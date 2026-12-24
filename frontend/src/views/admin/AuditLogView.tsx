@@ -1,3 +1,4 @@
+import { ListFilterButton } from '@/components/layout/ListPage'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@asukacc/liquid-sc/input-group'
 import { LiquidButton, LiquidInput, LiquidSelect, LiquidBadge } from '@/components/liquid'
 import DateTimePicker from '@/components/common/DateTimePicker'
@@ -29,6 +30,7 @@ export default ui.view('AuditLogView', [], [], [], (_ctx) => {
   const page = ref(1)
   const pageSize = ref(20)
 
+  const expanded = ref(false)
   const filters = reactive({
     q: '',
     actor_email: '',
@@ -413,23 +415,26 @@ export default ui.view('AuditLogView', [], [], [], (_ctx) => {
                 </>
               ),
               filters: () => (
-                <div className="grid w-full min-w-0 grid-cols-2 items-end gap-3 md:grid-cols-4">
-                  <div className="col-span-full grid min-w-0 gap-1 md:col-span-1">
-                    <label className="text-sm font-medium" htmlFor="audit-query">{$.t('admin.audit.filters.q')}</label>
-                    <InputGroup className="w-full">
-                      <InputGroupAddon align="inline-start">
-                        <Icon name="search" size="sm" />
-                      </InputGroupAddon>
-                      <InputGroupInput
-                        id="audit-query" type="text"
-                        aria-label={$.t('admin.audit.filters.q')}
-                        placeholder={$.t('admin.audit.filters.qPlaceholder')}
-                        value={$.filters.q}
-                        onKeyUp={ui.event(['enter'], $.search)}
-                        onChange={(event) => { $.filters.q = event.currentTarget.value.trim() }}
-                      />
-                    </InputGroup>
+                <div className="flex w-full min-w-0 flex-wrap items-center gap-2">
+                  <InputGroup className="w-full md:max-w-80 md:flex-1">
+                    <InputGroupAddon align="inline-start"><Icon name="search" size="sm" /></InputGroupAddon>
+                    <InputGroupInput id="audit-query" type="search" aria-label={$.t('admin.audit.filters.q')}
+                      placeholder={$.t('admin.audit.filters.qPlaceholder')} value={$.filters.q}
+                      onKeyUp={ui.event(['enter'], $.search)}
+                      onChange={event => { $.filters.q = event.currentTarget.value }} />
+                  </InputGroup>
+                  <div className="min-w-0 flex-1 md:max-w-40">
+                    <Select ariaLabel={$.t('admin.dashboard.timeRange')} modelValue={$.timeRange}
+                      options={$.timeRangeOptions} onUpdateModelValue={$.handleTimeRangeChange} />
                   </div>
+                  <ListFilterButton expanded={expanded.value}
+                    count={[$.filters.actor_email, $.filters.action, $.filters.client_ip, $.filters.method,
+                      $.filters.auth_method, $.filters.success].filter(Boolean).length}
+                    onClick={() => { expanded.value = !expanded.value }} />
+                </div>
+              ),
+              expanded: () => expanded.value && (
+                <div className="grid w-full min-w-0 grid-cols-2 items-end gap-3 md:grid-cols-3 xl:grid-cols-6">
                   {([
                     ['actor_email', 'admin.audit.filters.actorEmail'],
                     ['action', 'admin.audit.filters.action'],
@@ -478,15 +483,6 @@ export default ui.view('AuditLogView', [], [], [], (_ctx) => {
                         $.filters.success = value
                         $.search()
                       }}
-                    />
-                  </div>
-                  <div className="grid min-w-0 gap-1">
-                    <span className="text-sm font-medium">{$.t('admin.dashboard.timeRange')}</span>
-                    <Select
-                      ariaLabel={$.t('admin.dashboard.timeRange')}
-                      modelValue={$.timeRange}
-                      options={$.timeRangeOptions}
-                      onUpdateModelValue={$.handleTimeRangeChange}
                     />
                   </div>
                 </div>
@@ -553,18 +549,17 @@ export default ui.view('AuditLogView', [], [], [], (_ctx) => {
                   })}
                 />
               ),
-              pagination: () =>
-                $.total > 0 ? (
-                  <Pagination
-                    {...ui.props({
-                      total: $.total,
-                      page: $.page,
-                      pageSize: $.pageSize,
-                      onUpdatePage: $.onPageChange,
-                      onUpdatePageSize: $.onPageSizeChange,
-                    })}
-                  />
-                ) : null,
+              pagination: () => (
+                <Pagination
+                  {...ui.props({
+                    total: $.total,
+                    page: $.page,
+                    pageSize: $.pageSize,
+                    onUpdatePage: $.onPageChange,
+                    onUpdatePageSize: $.onPageSizeChange,
+                  })}
+                />
+              ),
             },
           })}
         />

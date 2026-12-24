@@ -190,6 +190,7 @@ async fn run(
             worker_store.run_scheduler_outbox(),
             worker_store.run_account_oauth_expiry(),
             worker_store.run_pool_monitor(),
+            worker_store.run_model_fingerprints(),
             worker_store.run_backup_recovery(),
             worker_store.run_backup_schedule(zone),
             worker_store.run_log_settings_refresh(),

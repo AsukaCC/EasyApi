@@ -160,7 +160,15 @@ pub(super) async fn test(
     let mut audit = None;
     for (i, key) in keys.iter().enumerate() {
         let start = Instant::now();
+        use crate::system_tests::{Outcome, Purpose, Request};
+        let mut request = Request::new(Purpose::Moderation);
+        request.model = (!keys.iter().any(|k| profile.model.contains(k.as_str())))
+            .then_some(profile.model.as_str());
+        let ticket = request.start(&store).await?;
         let (http, result) = call(&store, &engine, &profile, key, &input).await;
+        ticket
+            .finish(&store, Outcome::from_success(result.is_ok()))
+            .await?;
         store.17.health.record(
             &engine,
             key,

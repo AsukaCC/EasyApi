@@ -29,12 +29,8 @@ pub(crate) async fn accrue(
     {
         return Ok(Amount::default());
     }
-    let rate = inviter
-        .aff_rebate_rate_percent
-        .as_deref()
-        .and_then(|s| s.trim().parse().ok())
-        .and_then(|v| policy::fixed(&v, true))
-        .unwrap_or(policy.rate)
+    let rate = policy
+        .effective_rate(inviter.aff_rebate_rate_percent.as_deref())
         .units();
     // Both inputs use 8 fractional digits. Divide by the rate scale and by 100.
     let divisor = 10_000_000_000_i128;

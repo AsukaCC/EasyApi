@@ -182,8 +182,8 @@ impl Target {
             account.credentials()?
         };
         if account
-                .extra()
-                .is_some_and(|m| m.get("synthetic_ui_test") == Some(&Value::Bool(true)))
+            .extra()
+            .is_some_and(|m| m.get("synthetic_ui_test") == Some(&Value::Bool(true)))
         {
             return None;
         }
@@ -373,7 +373,7 @@ impl Target {
         let response = client
             .send(store, request)
             .await
-            .map_err(|_| Failure::Upstream)?;
+            .map_err(Failure::transport)?;
         let status = response.status().as_u16();
         if self.protocol == Protocol::Codex {
             progress.health.headers(status, response.headers());
@@ -390,6 +390,7 @@ impl Target {
         }
         let failure = match status {
             200 => None,
+            408 | 504 => Some(Failure::Timeout),
             _ if matches!(
                 self.protocol,
                 Protocol::Bedrock | Protocol::Vertex | Protocol::ClaudeOAuth | Protocol::Codex
@@ -473,6 +474,16 @@ pub(super) enum Failure {
     Fatal,
     Timeout,
     Cancelled,
+}
+
+impl Failure {
+    fn transport(error: reqwest::Error) -> Self {
+        if error.is_timeout() {
+            Self::Timeout
+        } else {
+            Self::Upstream
+        }
+    }
 }
 
 #[cfg(test)]

@@ -1525,6 +1525,7 @@ export default ui.view(
                                 className: [
                                   'data-table__row',
                                   {
+                                    'is-striped': item.index % 2 === 0,
                                     'is-clickable': ctx.props.clickableRows,
                                     'is-selected':
                                       ctx.props.selectable && $.isRowSelected(item.row, item.index),

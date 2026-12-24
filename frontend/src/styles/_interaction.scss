@@ -127,23 +127,23 @@ html body .views-user-stripe-popup-view__panel-2 {
 }
 
 @media (pointer: coarse) {
-  :is(.table-toolbar, .page-actions, .settings-directory__topics, .auth-layout, .toolbar-surface)
+  :is(.list-toolbar, .page-actions, .settings-directory__topics, .auth-layout, .toolbar-surface)
     :is(button, .btn, input:not([type='checkbox'], [type='radio'])):not([data-slot], [role='switch'], [role='checkbox'], [role='radio']) {
     min-height: 2.75rem;
   }
 
-  .table-toolbar button:not([data-slot], [role='switch'], [role='checkbox'], [role='radio']):has(svg:only-child) {
+  .list-toolbar button:not([data-slot], [role='switch'], [role='checkbox'], [role='radio']):has(svg:only-child) {
     min-width: 2.75rem;
   }
 }
 
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
-  html body :is(.app-top-nav-shell, .floating-nav-shell, .sidebar, .dropdown, .modal-content, .dialog-container) {
+  html body :is(.floating-nav-shell, .nav-panel, .dropdown, .modal-content, .dialog-container) {
     background: var(--card);
     backdrop-filter: none;
   }
 
-  html body :is(.app-top-nav-shell, .floating-nav-shell, .sidebar)::before {
+  html body :is(.floating-nav-shell, .nav-panel)::before {
     display: none;
   }
 }

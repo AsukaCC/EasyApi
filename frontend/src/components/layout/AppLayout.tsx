@@ -4,7 +4,6 @@ import { useI18n } from '@/i18n'
 import { useAuthStore } from '@/stores/auth'
 import { useOnboardingTour } from '@/composables/useOnboardingTour'
 import { useOnboardingStore } from '@/stores/onboarding'
-import AppTopNav from './AppTopNav'
 import AppSidebar from './AppSidebar'
 import './AppLayout.css'
 
@@ -35,23 +34,19 @@ export default ui.view('AppLayout', [], [], [], (ctx) => {
 
   const exposedHandle = ctx.expose({ replayTour })
 
-  const $ = ui.bindings({ isAdmin, pageTitle })
+  const $ = ui.bindings({ pageTitle })
   return Object.assign(
     () => (
       <div className="app-layout">
-        <div className="app-layout__content">
-          <AppTopNav />
-          <main className="app-layout__main" aria-label={$.pageTitle || undefined}>
-            {$.isAdmin && <AppSidebar adminMenuOnly />}
-            <div className="app-layout__page">
-              <div className="page-shell">
-                <div className={route.meta.requiresAdmin ? 'page-shell__content admin-page' : 'page-shell__content'}>
-                  {ctx.slot('default', {})}
-                </div>
-              </div>
+        <a href="#page-main" className="app-layout__skip">{t('nav.skipContent')}</a>
+        <AppSidebar pageTitle={$.pageTitle} />
+        <main id="page-main" className="app-layout__page" tabIndex={-1} aria-label={$.pageTitle || undefined}>
+          <div className="page-shell">
+            <div className={route.meta.requiresAdmin ? 'page-shell__content admin-page' : 'page-shell__content'}>
+              {ctx.slot('default', {})}
             </div>
-          </main>
-        </div>
+          </div>
+        </main>
       </div>
     ),
     { handle: exposedHandle },

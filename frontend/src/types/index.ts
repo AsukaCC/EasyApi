@@ -65,6 +65,7 @@ export interface UserProfileSourceContext {
 
 export interface User {
   id: string
+  has_available_channels?: boolean
   username: string
   email: string
   avatar_url?: string | null
@@ -650,7 +651,12 @@ export interface Group {
   updated_at: string
 }
 
-export interface AdminGroup extends Group {
+export interface GroupModelSettings {
+  model_forwarding?: Record<string, string>
+  models_list_config?: ModelsListConfig
+}
+
+export interface AdminGroup extends Group, GroupModelSettings {
   force_openai_fast?: boolean
   force_openai_ultrafast?: boolean
   free_openai_fast?: boolean
@@ -666,8 +672,6 @@ export interface AdminGroup extends Group {
   // OpenAI Messages 调度配置（仅 openai 平台使用）
   default_mapped_model?: string
   messages_dispatch_model_config?: OpenAIMessagesDispatchModelConfig
-  model_forwarding?: Record<string, string>
-  models_list_config?: ModelsListConfig
 
   // 分组排序
   sort_order: number
@@ -778,7 +782,6 @@ export interface CreateGroupRequest {
   claude_code_only?: boolean
   fallback_group_id?: string | null
   fallback_group_id_on_invalid_request?: string | null
-  model_forwarding?: Record<string, string>
   models_list_config?: ModelsListConfig
   allow_messages_dispatch?: boolean
   allow_live?: boolean
@@ -833,7 +836,6 @@ export interface UpdateGroupRequest {
   claude_code_only?: boolean
   fallback_group_id?: string | null
   fallback_group_id_on_invalid_request?: string | null
-  model_forwarding?: Record<string, string>
   models_list_config?: ModelsListConfig
   allow_messages_dispatch?: boolean
   allow_live?: boolean
@@ -1123,6 +1125,11 @@ export interface Account {
 
   // Rate limit & scheduling fields
   schedulable: boolean
+  fingerprint_cooldown?: {
+    reason: 'mismatch' | 'timeout'
+    until: string
+    retesting: boolean
+  }
   rate_limited_at: string | null
   rate_limit_reset_at: string | null
   overload_until: string | null
@@ -1631,7 +1638,7 @@ export type ImageSizeBreakdown = Record<string, number>
 export interface UsageLog {
   id: string
   user_id: string
-  api_key_id: string
+  api_key_id: string | null
   account_id: string | null
   request_id: string
   model: string
@@ -1663,7 +1670,7 @@ export interface UsageLog {
   account_billed_points?: number
   rate_multiplier: number
   long_context_billing_applied: boolean
-  billing_type: number
+  billing_type: number | null
 
   request_type?: UsageRequestType
   stream: boolean
@@ -1707,6 +1714,9 @@ export interface UsageLogAccountSummary {
 }
 
 export interface AdminUsageLog extends UsageLog {
+  system_test?: boolean
+  test_purpose?: 'fingerprint' | 'connection' | 'billing' | 'quota' | 'proxy' | 'moderation' | 'smtp' | 'email' | 'storage' | 'image_storage'
+  test_outcome?: 'success' | 'failed' | 'timeout' | 'cancelled' | 'interrupted'
   upstream_model?: string | null
   upstream_response_model?: string | null
   upstream_model_mismatch?: boolean | null

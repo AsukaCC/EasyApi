@@ -6,12 +6,12 @@ pub(super) fn starts_output(kind: &str, event: &Value) -> bool {
     let part = &event["part"];
     match kind {
         "response.created"
-        | "response.queued"
         | "response.in_progress"
         | "response.metadata"
         | "codex.rate_limits"
         | "codex.response.metadata"
-        | "keepalive" => false,
+        | "response.queued" => !super::http_bridge::unbilled_prelude(kind, event),
+        "keepalive" => false,
         "response.content_part.added" => match part["type"].as_str().map(str::trim) {
             Some("output_text") => nonempty(&part["text"]),
             Some("refusal") => nonempty(&part["refusal"]),

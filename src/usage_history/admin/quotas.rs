@@ -149,7 +149,7 @@ async fn read(db: &mut SqliteConnection, p: &Params<'_>, detail: bool, now: i64)
                 o.used_percent,o.observed_us,o.reset_us
          FROM upstream_accounts a LEFT JOIN upstream_account_data d ON d.account_id=a.id
          LEFT JOIN account_weekly_observation o ON o.account_id=a.id
-         WHERE a.deleted_at IS NULL AND (d.account_id IS NULL OR (d.status='active' AND d.schedulable))
+         WHERE a.deleted_at IS NULL AND (d.account_id IS NULL OR (d.status='active' AND d.schedulable AND d.fingerprint_cooldown_until_us IS NULL))
            AND EXISTS(SELECT 1 FROM upstream_account_groups b JOIN groups g ON b.group_id=g.id
                       WHERE b.account_id=a.id AND g.status='active' AND g.deleted_at IS NULL
                         AND (?2 IS NULL OR (g.id=?2 AND (?3='' OR g.platform=?3))))"

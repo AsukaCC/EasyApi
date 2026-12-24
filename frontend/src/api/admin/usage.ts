@@ -81,7 +81,8 @@ export interface CreateUsageCleanupTaskRequest {
 }
 
 export interface AdminUsageQueryParams extends UsageQueryParams {
-	scope?: AdminUsageRoleScope
+  scope?: AdminUsageRoleScope
+  request_id?: string
   user_id?: string
   exact_total?: boolean
   billing_mode?: string
@@ -94,7 +95,7 @@ export interface AdminUsageQueryParams extends UsageQueryParams {
   status_code?: number | null
 }
 
-export type AdminUsageRoleScope = 'all' | 'regular' | 'admin'
+export type AdminUsageRoleScope = 'all' | 'regular' | 'admin' | 'system'
 
 export interface AdminUsageRequestOptions {
 	signal?: AbortSignal
@@ -112,10 +113,17 @@ export async function list(
   params: AdminUsageQueryParams,
   options?: AdminUsageRequestOptions
 ): Promise<PaginatedResponse<AdminUsageLog>> {
-  const { data } = await apiClient.get<PaginatedResponse<AdminUsageLog>>(options?.basePath || '/admin/usage', {
-    params,
-    signal: options?.signal
-  })
+  const getPage = (query: AdminUsageQueryParams) =>
+    apiClient.get<PaginatedResponse<AdminUsageLog>>(options?.basePath || '/admin/usage', {
+      params: query, signal: options?.signal,
+    })
+  const { data } = await getPage(params)
+  // An imported request can already use a bare UUID. Prefer the exact match.
+  const id = params.request_id
+  if (id && !data.items.length && !data.total && !options?.signal?.aborted &&
+    /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(id)) {
+    return (await getPage({ ...params, request_id: 'client:' + id.toLowerCase() })).data
+  }
   return data
 }
 

@@ -61,78 +61,28 @@ pub(super) fn filtered_text(model: &str, text: Option<&Value>) -> Option<Value> 
     Some(Value::Object(filtered))
 }
 
-pub(super) fn codex_wire(
-    mut body: BTreeMap<&str, &Value>,
-    compact: bool,
-    wrap_object: bool,
-) -> serde_json::Result<Vec<u8>> {
-    for key in [
-        "user",
-        "metadata",
-        "prompt_cache_retention",
-        "safety_identifier",
-        "stream_options",
-    ] {
-        body.remove(key);
-    }
-    let input = body.get("input").and_then(|v| match v {
-        Value::String(text) if text.trim().is_empty() => Some(serde_json::json!([])),
-        Value::String(text) => {
-            Some(serde_json::json!([{"type":"message","role":"user","content":text}]))
-        }
-        Value::Object(_) if wrap_object => Some(serde_json::json!([v])),
-        _ => None,
-    });
-    // Only borrow the rest of the incoming body. A large input array remains shared.
-    let mut wire = body;
-    if let Some(input) = &input {
-        wire.insert("input", input);
-    }
-    if compact {
-        wire.remove("stream");
-        wire.remove("store");
-    } else {
-        wire.insert("store", &Value::Bool(false));
-        wire.insert("stream", &Value::Bool(true));
-    }
-    serde_json::to_vec(&wire)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
 
     #[test]
-    fn oauth_wire_input_and_stream_options_preserve_client_payload() {
-        let message = json!({"type":"message","role":"user","content":"hello"});
-        for (input, expected) in [
-            (json!("hello"), json!([message])),
-            (json!("  "), json!([])),
-            (message.clone(), json!([message])),
-            (json!([message]), json!([message])),
-        ] {
-            let original = json!({"input":input,"store":true,"stream":false,"metadata":{"a":1},"model":"gpt-4.1-mini"});
-            for compact in [false, true] {
-                let borrowed = original
-                    .as_object()
-                    .unwrap()
-                    .iter()
-                    .map(|(k, v)| (k.as_str(), v))
-                    .collect();
-                let bytes = codex_wire(borrowed, compact, true).unwrap();
-                let wire: Value = serde_json::from_slice(&bytes).unwrap();
-                assert_eq!(wire["input"], expected);
-                assert_eq!(wire["model"], original["model"]);
-                assert!(wire.get("metadata").is_none());
-                assert_eq!(wire.get("store"), (!compact).then_some(&Value::Bool(false)));
-                assert_eq!(wire.get("stream"), (!compact).then_some(&Value::Bool(true)));
-            }
-            assert_eq!(original["input"], input);
-            assert_eq!(original["metadata"]["a"], 1);
-            assert_eq!(original["store"], true);
-            assert_eq!(original["stream"], false);
-        }
+    fn replayed_search_reaches_codex_projection() {
+        let mut body = json!({"model":"gpt-4.1-mini","input":[{"type":"web_search_call","status":"completed"},{"role":"user","content":"next"}]});
+        assert!(
+            super::super::validate_text(
+                body.as_object().unwrap(),
+                &body["input"],
+                false,
+                true,
+                true,
+                false
+            )
+            .is_ok()
+        );
+        super::super::super::codex_adapter::normalize(body.as_object_mut().unwrap(), false);
+        assert_eq!(body["tools"][0]["external_web_access"], false);
+        assert_eq!(body["tool_choice"], "none");
     }
 
     #[test]

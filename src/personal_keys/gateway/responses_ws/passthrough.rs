@@ -76,6 +76,19 @@ pub(super) fn request_fields(fields: &Map<String, Value>) -> bool {
         "top_logprobs" => value.is_null() || value.is_u64(),
         "temperature" | "top_p" => value.is_null() || value.is_number(),
         "truncation" | "user" => value.is_null() || value.is_string(),
+        name if super::codex_adapter::codex_option(name) => {
+            value.is_null()
+                || match name {
+                    "max_tokens" | "max_completion_tokens" => value.as_u64().is_some_and(|n| n > 0),
+                    "frequency_penalty" | "presence_penalty" => value.is_number(),
+                    "chat_template_kwargs" | "prompt_cache_options" => value.is_object(),
+                    "stop_sequences" => value
+                        .as_array()
+                        .is_some_and(|items| items.iter().all(Value::is_string)),
+                    "request_country" | "safety_identifier" => value.is_string(),
+                    _ => false,
+                }
+        }
         _ => false,
     })
 }

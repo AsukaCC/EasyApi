@@ -2,6 +2,7 @@ import apiClient from '../client'
 
 export interface ModelFingerprintSnapshot {
   api_key_id?: string
+  system_test?: boolean
   id: string
   model: string
   status: 'queued' | 'waiting' | 'running' | 'completed' | 'failed' | 'skipped' | 'cancelled'
@@ -10,7 +11,7 @@ export interface ModelFingerprintSnapshot {
   protocol?: FingerprintProtocol
   resolved_protocol?: FingerprintProtocol
   reasoning_effort?: string
-  source?: 'manual' | 'scheduled'
+  source?: 'manual' | 'scheduled' | 'cooldown'
   completed: number
   valid: number
   total: number
@@ -32,8 +33,7 @@ export interface ModelFingerprintSnapshot {
 // 'native' is assigned by the backend for OAuth / setup-token / Bedrock / Vertex
 // accounts: they sample through the account's own transport instead of a JSON probe.
 export type FingerprintProtocol = 'auto' | 'chat' | 'anthropic' | 'native'
-export interface FingerprintOptions { api_key_id: string; model_id: string; protocol: FingerprintProtocol; reasoning_effort: string }
-export interface FingerprintKey { id: string; name: string }
+export interface FingerprintOptions { model_id: string; protocol: FingerprintProtocol; reasoning_effort: string }
 export interface FingerprintModel { id: string; display_name: string; reasoning_levels: string[] | null }
 export interface FingerprintTimeWindow { start_hour: number; end_hour: number; timezone: string }
 export interface FingerprintSchedule { enabled: boolean; options: FingerprintOptions; tests_per_day?: number; time_window?: FingerprintTimeWindow; next_run_at?: string }
@@ -48,13 +48,8 @@ export async function startModelFingerprint(id: string, model: string, options?:
   return data
 }
 
-export async function getFingerprintKeys(id: string, search = '') {
-  const { data } = await apiClient.get<FingerprintKey[]>(`/admin/accounts/${id}/model-fingerprint/api-keys`, { params: { search } })
-  return data
-}
-
-export async function getFingerprintModels(id: string, apiKeyId: string, signal?: AbortSignal) {
-  const { data } = await apiClient.get<FingerprintModel[]>(`/admin/accounts/${id}/model-fingerprint/models`, { params: { api_key_id: apiKeyId }, signal })
+export async function getFingerprintModels(id: string, signal?: AbortSignal) {
+  const { data } = await apiClient.get<FingerprintModel[]>(`/admin/accounts/${id}/model-fingerprint/models`, { signal })
   return data
 }
 export async function getFingerprintHistory(id: string, page = 1) {

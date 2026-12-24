@@ -4,16 +4,12 @@ use sqlx::SqliteConnection;
 
 #[derive(sqlx::FromRow)]
 struct PublicRow {
-    support_tickets_enabled: bool,
-    support_ticket_account_enabled: bool,
-    support_ticket_refund_enabled: bool,
     api_base_url: String,
     account_quota_notify_enabled: bool,
     passkey_enabled: Option<bool>,
     balance_low_notify_enabled: bool,
     balance_low_notify_threshold: String,
     balance_low_notify_recharge_url: String,
-    payment_enabled: Option<bool>,
     allow_user_view_error_requests: bool,
     totp_enabled: bool,
     site_name: String,
@@ -21,11 +17,19 @@ struct PublicRow {
     backend_mode_enabled: bool,
 }
 impl PublicSettings {
-    fn from_row(row: PublicRow, passkey_configured: bool) -> Self {
-        Self {
-            support_tickets_enabled: row.support_tickets_enabled,
-            support_ticket_account_enabled: row.support_ticket_account_enabled,
-            support_ticket_refund_enabled: row.support_ticket_refund_enabled,
+    async fn from_row(
+        db: &mut SqliteConnection,
+        row: PublicRow,
+        passkey_configured: bool,
+    ) -> Result<Self, Error> {
+        let tickets = crate::user_directory::tickets_ready(db).await?;
+        let payment = crate::user_directory::payment_configured(db)
+            .await
+            .map_err(Error::Directory)?;
+        Ok(Self {
+            support_tickets_enabled: tickets,
+            support_ticket_account_enabled: tickets,
+            support_ticket_refund_enabled: tickets && payment,
             api_base_url: row.api_base_url,
             account_quota_notify_enabled: row.account_quota_notify_enabled,
             passkey_enabled: passkey_configured && row.passkey_enabled.unwrap_or(true),
@@ -37,13 +41,13 @@ impl PublicSettings {
                 .filter(|v| v.is_finite() && *v >= 0.0)
                 .unwrap_or_default(),
             balance_low_notify_recharge_url: row.balance_low_notify_recharge_url,
-            payment_enabled: row.payment_enabled,
+            payment_enabled: Some(payment),
             allow_user_view_error_requests: row.allow_user_view_error_requests,
             totp_enabled: row.totp_enabled,
             site_name: row.site_name,
             site_subtitle: row.site_subtitle,
             backend_mode_enabled: row.backend_mode_enabled,
-        }
+        })
     }
 }
 #[derive(sqlx::FromRow)]
@@ -56,18 +60,10 @@ struct PublicOidcRow {
 
 #[derive(sqlx::FromRow)]
 struct SettingsRow {
-    openai_oauth_scheduling_rate_multiplier: Option<String>,
-    openai_low_upstream_rate_priority_enabled: Option<String>,
-    openai_advanced_scheduler_sticky_weighted_enabled: Option<String>,
-    openai_advanced_scheduler_lb_top_k: Option<String>,
-    openai_advanced_scheduler_enabled: Option<String>,
-    openai_advanced_scheduler_subscription_priority_enabled: Option<String>,
     openai_fast_policy_settings: Option<String>,
     openai_ttft_mode: Option<String>,
-    support_tickets_user_visible: bool,
     account_quota_notify_emails: String,
     frontend_url: String,
-    payment_user_visible: Option<bool>,
     allow_ungrouped_key_scheduling: bool,
     step_up_enabled: bool,
     #[sqlx(flatten)]
@@ -87,15 +83,16 @@ pub(crate) fn semantic_ttft(mode: Option<&str>) -> bool {
 
 async fn settings_row(conn: &mut SqliteConnection, store: &Store) -> Result<AdminSettings, Error> {
     let deployment = store.5.as_deref();
-    let row: SettingsRow = sqlx::query_as("SELECT p.*,f.admin_enabled AS payment_enabled,f.public_enabled AS payment_user_visible FROM panel_settings p LEFT JOIN payment_feature_flags f ON true WHERE p.singleton=1")
+    let row: SettingsRow = sqlx::query_as("SELECT * FROM panel_settings WHERE singleton=1")
         .fetch_one(&mut *conn)
         .await?;
+    let public = PublicSettings::from_row(conn, row.public, deployment.is_some()).await?;
     let affiliate = super::registration::affiliate(conn).await?;
-    let policy = &store.8.openai_gateway;
+    let policy = &store.gateway_policy();
     Ok(AdminSettings {
         openai_gateway_policy: serde_json::json!({
             "strategy": policy.strategy, "affinity":policy.affinity,
-            "session_seconds":store.8.session_ttl().as_secs(), "response_seconds":store.8.response_id_ttl().as_secs(),
+            "session_seconds":store.gateway_session_ttl().as_secs(), "response_seconds":store.8.response_id_ttl().as_secs(),
             "key_rpm":policy.key_rpm, "key_concurrency":policy.key_concurrency,
             "same_account_retries":policy.same_account_retries,"max_rotations":policy.max_rotations,
             "timezone":policy.timezone.name(),"shift_count":policy.shifts.len(),
@@ -103,7 +100,6 @@ async fn settings_row(conn: &mut SqliteConnection, store: &Store) -> Result<Admi
             "tolerance_minutes":policy.tolerance_minutes, "diagnostics":policy.diagnostics,
             "keep_off_shift_sessions":policy.keep_off_shift_sessions, "max_retry_after_seconds":policy.max_retry_after_seconds
         }),
-        web_search_emulation_enabled: super::web_search::active(conn).await?,
         payment_fields: crate::user_directory::payment_edit::panel(conn)
             .await
             .map_err(Error::Directory)?,
@@ -111,39 +107,14 @@ async fn settings_row(conn: &mut SqliteConnection, store: &Store) -> Result<Admi
         monitor: super::channel_monitor::read(conn).await?,
         channels: super::available_channels::read(conn).await?,
         platform: super::platform::read(conn, true).await?,
-        ops: super::ops::Panel::read(conn).await?,
+        ops: {
+            let mut panel = super::ops::Panel::read(conn).await?;
+            panel.ops_monitoring_enabled = store.8.ops.enabled.unwrap_or(true);
+            panel
+        },
         account_scheduling_thresholds: super::scheduling_thresholds::read(conn).await?,
         codex_versions: super::codex_versions::read(conn).await?,
         codex_restrictions: super::codex_restrictions::read(conn).await?,
-        openai_oauth_scheduling_rate_multiplier: super::oauth_scheduling_rate(
-            row.openai_oauth_scheduling_rate_multiplier.as_deref(),
-        ),
-        openai_low_upstream_rate_priority_enabled: row
-            .openai_low_upstream_rate_priority_enabled
-            .as_deref()
-            == Some("true"),
-        scheduler_weights: super::scheduler_weights::panel(
-            conn,
-            store.8.openai_ws.scheduler_score_weights,
-        )
-        .await?,
-        openai_advanced_scheduler_sticky_weighted_enabled: row
-            .openai_advanced_scheduler_sticky_weighted_enabled
-            .as_deref()
-            == Some("true"),
-        openai_advanced_scheduler_lb_top_k: row
-            .openai_advanced_scheduler_lb_top_k
-            .as_deref()
-            .unwrap_or_default()
-            .trim()
-            .to_owned(),
-        openai_advanced_scheduler_effective_lb_top_k: store.8.openai_ws.lb_top_k.to_string(),
-        openai_advanced_scheduler_enabled: row.openai_advanced_scheduler_enabled.as_deref()
-            == Some("true"),
-        openai_advanced_scheduler_subscription_priority_enabled: row
-            .openai_advanced_scheduler_subscription_priority_enabled
-            .as_deref()
-            == Some("true"),
         openai_fast_policy_settings: super::fast_policy::Policy::stored(
             row.openai_fast_policy_settings.as_deref(),
         ),
@@ -152,19 +123,10 @@ async fn settings_row(conn: &mut SqliteConnection, store: &Store) -> Result<Admi
         } else {
             "visible"
         },
-        model_fallback: super::model_fallback::read(conn).await?,
-        claude_versions: super::claude_versions::read(conn).await?,
-        enable_anthropic_cache_ttl_1h_injection: sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM anthropic_gateway_settings WHERE name=? AND value='true')",
-        )
-        .bind(Store::ANTHROPIC_CACHE_TTL_SETTING)
-        .fetch_one(&mut *conn)
-        .await?,
         dingtalk: super::dingtalk::read(store, conn).await?,
         oidc: super::oidc::read(store, conn).await?,
         wechat: super::wechat_connect::read(store, conn, true).await?,
-        support_tickets_user_visible: row.public.support_tickets_enabled
-            && row.support_tickets_user_visible,
+        support_tickets_user_visible: public.support_tickets_enabled,
         account_quota_notify_emails: serde_json::from_str(&row.account_quota_notify_emails)
             .map_err(|_| Error::Unavailable)?,
         email_oauth: super::email_oauth::read(conn, true).await?,
@@ -185,11 +147,11 @@ async fn settings_row(conn: &mut SqliteConnection, store: &Store) -> Result<Admi
         passkey_rp_id: deployment.map(|d| d.rp_id.clone()).unwrap_or_default(),
         passkey_rp_origins: deployment.map(|d| d.origins.clone()).unwrap_or_default(),
         frontend_url: row.frontend_url,
-        payment_user_visible: row.payment_user_visible,
+        payment_user_visible: public.payment_enabled,
         allow_ungrouped_key_scheduling: row.allow_ungrouped_key_scheduling,
         session_binding_enabled: Store::network_binding_enabled(conn).await?,
         step_up_enabled: row.step_up_enabled,
-        public: PublicSettings::from_row(row.public, deployment.is_some()),
+        public,
     })
 }
 
@@ -200,8 +162,11 @@ impl Store {
             .await
     }
     pub(super) async fn public_settings(&self, mcp_enabled: bool) -> Result<PublicResponse, Error> {
-        let row:PublicOidcRow=sqlx::query_as("SELECT (support_tickets_enabled AND support_tickets_user_visible) AS support_tickets_enabled,support_ticket_account_enabled,support_ticket_refund_enabled,
-            (SELECT public_enabled FROM payment_feature_flags) payment_enabled,api_base_url,site_name,site_subtitle,backend_mode_enabled,totp_enabled,passkey_enabled,allow_user_view_error_requests,balance_low_notify_enabled,balance_low_notify_threshold,balance_low_notify_recharge_url,account_quota_notify_enabled,oidc_connect_enabled,oidc_connect_provider_name FROM panel_settings WHERE singleton=1").fetch_one(&self.0).await?;
+        let mut tx = self.0.begin().await?;
+        let row: PublicOidcRow = sqlx::query_as("SELECT * FROM panel_settings WHERE singleton=1")
+            .fetch_one(&mut *tx)
+            .await?;
+        let common = PublicSettings::from_row(&mut tx, row.common, self.5.is_some()).await?;
         let enabled = row.oidc_connect_enabled.unwrap_or_else(|| {
             std::env::var("OIDC_CONNECT_ENABLED")
                 .is_ok_and(|v| matches!(v.as_str(), "1" | "t" | "T" | "true" | "TRUE" | "True"))
@@ -215,7 +180,6 @@ impl Store {
                     .filter(|s| !s.trim().is_empty())
             })
             .unwrap_or_else(|| "OIDC".to_owned());
-        let mut tx = self.0.begin().await?;
         let affiliate = super::registration::affiliate(&mut tx).await?;
         let registration =
             super::registration::read(&mut tx, affiliate.affiliate_user_visible).await?;
@@ -240,7 +204,7 @@ impl Store {
             affiliate_enabled: affiliate.affiliate_user_visible,
             force_email_on_third_party_signup:sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM auth_source_default_settings WHERE name='force_email_on_third_party_signup' AND value='true')").fetch_one(&self.0).await?,
             captcha: super::captcha::Public::read(&mut *self.0.acquire().await?).await?,
-            common: PublicSettings::from_row(row.common, self.5.is_some()),
+            common,
             dingtalk_oauth_enabled,
             oidc_oauth_enabled: enabled,
             oidc_oauth_provider_name: name.trim().to_owned(),
@@ -248,15 +212,15 @@ impl Store {
     }
     pub(super) async fn admin_settings(&self) -> Result<AdminSettings, Error> {
         let mut tx = self.0.begin().await?;
-        let mut cfg = settings_row(&mut tx, self).await?;
+        let cfg = settings_row(&mut tx, self).await?;
         tx.commit().await?;
-        cfg.ops.ops_monitoring_enabled &= self.8.ops.enabled.unwrap_or(true);
         Ok(cfg)
     }
     pub(super) async fn update_settings(
         &self,
         who: &Subject,
         changes: &Changes,
+        expected_rules: Option<&serde_json::Map<String, serde_json::Value>>,
     ) -> Result<AdminSettings, Error> {
         let captcha = self.prepare_captcha_patch(&changes.captcha).await?;
         let mut tx = self.0.begin_with("BEGIN IMMEDIATE").await?;
@@ -273,6 +237,9 @@ impl Store {
             sqlx::query_as::<_,(bool,bool)>("SELECT u.totp_enabled,s.step_up_until>unixepoch() FROM auth_sessions s JOIN users u ON u.id=s.user_id AND u.token_version=s.token_version AND u.totp_enabled=s.mfa_verified WHERE s.sid=? AND u.id=? AND s.refresh_expires>unixepoch() AND u.status='active' AND u.deleted_at IS NULL AND u.role='admin'").bind(&who.sid).bind(&who.id).fetch_optional(&mut *tx).await?.ok_or(Error::Revoked)?
         };
         let before = settings_row(&mut tx, self).await?;
+        if let Some(expected) = expected_rules {
+            super::gateway_rules::check(&before, expected)?;
+        }
         if changes.totp_enabled == Some(true)
             && !before.public.totp_enabled
             && !before.totp_encryption_key_configured
@@ -281,7 +248,7 @@ impl Store {
         }
         let mut fields = Vec::new();
         if !changes.payment.panel_fields.is_empty() {
-            crate::user_directory::payment_edit::save(&mut tx, &changes.payment, None)
+            crate::user_directory::payment_edit::save(&mut tx, &changes.payment)
                 .await
                 .map_err(Error::Directory)?;
             let current = crate::user_directory::payment_edit::panel(&mut tx)
@@ -293,69 +260,6 @@ impl Store {
                 }
             }
         }
-        let enabled = changes
-            .support_tickets_enabled
-            .unwrap_or(before.public.support_tickets_enabled);
-        let visible = changes
-            .support_tickets_user_visible
-            .unwrap_or(before.support_tickets_user_visible);
-        let account = changes
-            .support_ticket_account_enabled
-            .unwrap_or(before.public.support_ticket_account_enabled);
-        let refund = changes
-            .support_ticket_refund_enabled
-            .unwrap_or(before.public.support_ticket_refund_enabled);
-        for (field, changed) in [
-            (
-                "support_tickets_enabled",
-                enabled != before.public.support_tickets_enabled,
-            ),
-            (
-                "support_tickets_user_visible",
-                visible != before.support_tickets_user_visible,
-            ),
-            (
-                "support_ticket_account_enabled",
-                account != before.public.support_ticket_account_enabled,
-            ),
-            (
-                "support_ticket_refund_enabled",
-                refund != before.public.support_ticket_refund_enabled,
-            ),
-        ] {
-            if changed {
-                fields.push(field);
-            }
-        }
-        if !fields.is_empty() {
-            sqlx::query("UPDATE panel_settings SET support_tickets_enabled=?,support_tickets_user_visible=?,support_ticket_account_enabled=?,support_ticket_refund_enabled=? WHERE singleton=1")
-                .bind(enabled).bind(visible).bind(account).bind(refund).execute(&mut *tx).await?;
-        }
-        if changes.payment_enabled.is_some() || changes.payment_user_visible.is_some() {
-            let previous_enabled = before.public.payment_enabled.ok_or(Error::Unavailable)?;
-            let previous_visible = before.payment_user_visible.ok_or(Error::Unavailable)?;
-            let enabled = changes.payment_enabled.unwrap_or(previous_enabled);
-            if !enabled && changes.payment_user_visible == Some(true) {
-                return Err(Error::Visibility);
-            }
-            let visible = enabled && changes.payment_user_visible.unwrap_or(previous_visible);
-            sqlx::query(
-                "INSERT INTO payment_feature_settings(scope,enabled,visible,preferred_visible)
-                VALUES((SELECT scope FROM payment_feature_flags),?,?,?)
-                ON CONFLICT(scope) DO UPDATE SET enabled=excluded.enabled,visible=excluded.visible,preferred_visible=excluded.preferred_visible",
-            )
-            .bind(enabled)
-            .bind(visible)
-            .bind(visible)
-            .execute(&mut *tx)
-            .await?;
-            if enabled != previous_enabled {
-                fields.push("payment_enabled");
-            }
-            if visible != previous_visible {
-                fields.push("payment_user_visible");
-            }
-        }
         if let Some(url) = &changes.api_base_url
             && url != &before.public.api_base_url
         {
@@ -364,13 +268,6 @@ impl Store {
                 .execute(&mut *tx)
                 .await?;
             fields.push("api_base_url");
-        }
-        if let Some(enabled) = changes.enable_anthropic_cache_ttl_1h_injection {
-            sqlx::query("INSERT INTO anthropic_gateway_settings(name,value) VALUES(?,?) ON CONFLICT(name) DO UPDATE SET value=excluded.value WHERE value<>excluded.value")
-                .bind(Store::ANTHROPIC_CACHE_TTL_SETTING).bind(enabled.to_string()).execute(&mut *tx).await?;
-            if enabled != before.enable_anthropic_cache_ttl_1h_injection {
-                fields.push(Store::ANTHROPIC_CACHE_TTL_SETTING);
-            }
         }
         fields
             .extend(super::creation_policy::save(&mut tx, &before.creation_policy, changes).await?);
@@ -389,85 +286,6 @@ impl Store {
             super::codex_restrictions::save(&mut tx, &before.codex_restrictions, changes).await?,
         );
         fields.extend(super::codex_versions::save(&mut tx, &before.codex_versions, changes).await?);
-        fields.extend(
-            super::scheduler_weights::save(
-                &mut tx,
-                self.8.openai_ws.scheduler_score_weights,
-                &before.scheduler_weights,
-                &changes.scheduler_weights,
-            )
-            .await?,
-        );
-        if let Some(raw) = &changes.openai_advanced_scheduler_lb_top_k {
-            let raw = raw.trim();
-            let value = if raw.is_empty() {
-                String::new()
-            } else {
-                raw.parse::<isize>()
-                    .ok()
-                    .filter(|v| *v > 0)
-                    .ok_or(Error::InvalidTopK)?
-                    .to_string()
-            };
-            sqlx::query(
-                "UPDATE panel_settings SET openai_advanced_scheduler_lb_top_k=? WHERE singleton=1",
-            )
-            .bind(&value)
-            .execute(&mut *tx)
-            .await?;
-            if before.openai_advanced_scheduler_lb_top_k != value {
-                fields.push("openai_advanced_scheduler_lb_top_k");
-            }
-        }
-        if let Some(submitted) = &changes.openai_oauth_scheduling_rate_multiplier {
-            let rate = submitted
-                .as_ref()
-                .map(|n| {
-                    super::oauth_scheduling_rate(Some(n.as_str()))
-                        .ok_or(Error::InvalidOauthSchedulingRate)
-                })
-                .transpose()?;
-            let raw = rate.as_ref().map_or("", serde_json::Number::as_str);
-            sqlx::query("UPDATE panel_settings SET openai_oauth_scheduling_rate_multiplier=? WHERE singleton=1")
-                .bind(raw).execute(&mut *tx).await?;
-            if before.openai_oauth_scheduling_rate_multiplier != rate {
-                fields.push("openai_oauth_scheduling_rate_multiplier");
-            }
-        }
-        for (column, submitted, previous) in [
-            (
-                "openai_low_upstream_rate_priority_enabled",
-                changes.openai_low_upstream_rate_priority_enabled,
-                before.openai_low_upstream_rate_priority_enabled,
-            ),
-            (
-                "openai_advanced_scheduler_enabled",
-                changes.openai_advanced_scheduler_enabled,
-                before.openai_advanced_scheduler_enabled,
-            ),
-            (
-                "openai_advanced_scheduler_sticky_weighted_enabled",
-                changes.openai_advanced_scheduler_sticky_weighted_enabled,
-                before.openai_advanced_scheduler_sticky_weighted_enabled,
-            ),
-            (
-                "openai_advanced_scheduler_subscription_priority_enabled",
-                changes.openai_advanced_scheduler_subscription_priority_enabled,
-                before.openai_advanced_scheduler_subscription_priority_enabled,
-            ),
-        ] {
-            if let Some(enabled) = submitted {
-                sqlx::query(&format!(
-                    "UPDATE panel_settings SET {column}=? WHERE singleton=1"
-                ))
-                .bind(enabled.to_string())
-                .execute(&mut *tx)
-                .await?;
-                if previous != enabled {
-                    fields.push(column);
-                }
-            }
-        }
         if let Some(policy) = &changes.openai_fast_policy_settings {
             policy.save(&mut tx).await?;
             if *policy != before.openai_fast_policy_settings {
@@ -488,21 +306,8 @@ impl Store {
                 fields.push("openai_ttft_mode");
             }
         }
-        if let Some(enabled) = changes.risk_control_enabled
-            && enabled != before.risk_control_enabled
-        {
-            sqlx::query("UPDATE panel_settings SET risk_control_enabled=? WHERE singleton=1")
-                .bind(enabled)
-                .execute(&mut *tx)
-                .await?;
-            fields.push("risk_control_enabled");
-        }
         fields.extend(super::channel_monitor::save(&mut tx, &before.monitor, changes).await?);
-        fields.extend(super::available_channels::save(&mut tx, &before.channels, changes).await?);
         fields.extend(super::platform::save(&mut tx, &before.platform, &changes.platform).await?);
-        fields.extend(super::model_fallback::save(&mut tx, &before.model_fallback, changes).await?);
-        fields
-            .extend(super::claude_versions::save(&mut tx, &before.claude_versions, changes).await?);
         if let Some(enabled) = changes.account_quota_notify_enabled
             && enabled != before.public.account_quota_notify_enabled
         {
@@ -538,7 +343,7 @@ impl Store {
             }
         }
         fields.extend(super::forwarded_ip::save(&mut tx, &before.forwarded_ip, changes).await?);
-        fields.extend(super::registration::save(&mut tx, &before.affiliate, changes).await?);
+        fields.extend(super::registration::save(&mut tx, changes).await?);
         if let Some(captcha) = captcha {
             fields.extend(self.save_captcha_patch(&mut tx, captcha).await?);
         }

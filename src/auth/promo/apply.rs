@@ -25,7 +25,7 @@ pub(in crate::auth) async fn redeem(store: &Store, owner: &str, code: &str) -> R
     if used {
         return Ok(());
     }
-    let amount = Amount::canonical(&promo.bonus_amount)
+    let amount = Amount::from_decimal_text(&promo.bonus_amount)
         .filter(|v| *v > Amount::default())
         .ok_or(Error::Unavailable)?;
     let (recharge, before): (String, String) = sqlx::query_as(
@@ -36,6 +36,7 @@ pub(in crate::auth) async fn redeem(store: &Store, owner: &str, code: &str) -> R
     .await?;
     let mut after = Amount::canonical(&before).ok_or(Error::Unavailable)?;
     after.add(amount).ok_or(Error::Unavailable)?;
+    let amount = amount.text();
     let after = after.text();
     Amount::canonical(&after).ok_or(Error::Unavailable)?;
     let now =
@@ -46,11 +47,11 @@ pub(in crate::auth) async fn redeem(store: &Store, owner: &str, code: &str) -> R
         .execute(&mut *tx)
         .await?;
     sqlx::query("INSERT INTO wallet_bonus_grants(id,user_id,original_amount,remaining_amount,source_type,source_id,status,created_at_us,updated_at_us) VALUES(?1,?2,?3,?3,'promo_code',?4,'active',?5,?5)")
-        .bind(Uuid::now_v7().to_string()).bind(owner).bind(&promo.bonus_amount).bind(&promo.id).bind(now).execute(&mut *tx).await?;
+        .bind(Uuid::now_v7().to_string()).bind(owner).bind(&amount).bind(&promo.id).bind(now).execute(&mut *tx).await?;
     sqlx::query("INSERT INTO promo_wallet_credits(id,digest,user_id,promo_id,amount,recharge_balance,bonus_before,bonus_after,notes,created_at_us) VALUES(?,?,?,?,?,?,?,?,?,?)")
-        .bind(Uuid::now_v7().to_string()).bind(&digest[..]).bind(owner).bind(&promo.id).bind(&promo.bonus_amount).bind(recharge).bind(before).bind(after).bind(promo.notes.unwrap_or_default()).bind(now).execute(&mut *tx).await?;
+        .bind(Uuid::now_v7().to_string()).bind(&digest[..]).bind(owner).bind(&promo.id).bind(&amount).bind(recharge).bind(before).bind(after).bind(promo.notes.unwrap_or_default()).bind(now).execute(&mut *tx).await?;
     sqlx::query("INSERT INTO promo_code_usages(id,promo_code_id,user_id,bonus_amount,used_us) VALUES(?,?,?,?,?)")
-        .bind(Uuid::now_v7().to_string()).bind(&promo.id).bind(owner).bind(&promo.bonus_amount).bind(now).execute(&mut *tx).await?;
+        .bind(Uuid::now_v7().to_string()).bind(&promo.id).bind(owner).bind(amount).bind(now).execute(&mut *tx).await?;
     sqlx::query("UPDATE promo_codes SET used_count=used_count+1,updated_us=? WHERE id=?")
         .bind(now)
         .bind(promo.id)

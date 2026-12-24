@@ -58,7 +58,7 @@ impl CleanupFilters {
         limit: i64,
     ) -> Result<QueryBuilder<'_, Sqlite>> {
         let mut q = QueryBuilder::new(
-            "INSERT INTO temp.usage_cleanup_targets SELECT m.id,m.measured_us,m.archived FROM usage_report_rows m WHERE m.archived<=",
+            "INSERT INTO temp.usage_cleanup_targets SELECT m.id,m.measured_us,CASE WHEN m.system_test THEN 2 ELSE m.archived END FROM admin_request_rows m WHERE m.archived<=",
         );
         q.push_bind(archive)
             .push(" AND m.measured_us>=")
@@ -150,6 +150,7 @@ pub(in crate::usage_history::admin) async fn remove(
             .execute(&mut *db).await?;
         sqlx::query("DELETE FROM legacy_usage_history WHERE id IN (SELECT id FROM temp.usage_cleanup_targets WHERE archived=1)").execute(&mut *db).await?;
     }
+    sqlx::query("DELETE FROM system_test_requests WHERE id IN (SELECT id FROM temp.usage_cleanup_targets WHERE archived=2) AND measured_us IS NOT NULL").execute(&mut *db).await?;
     sqlx::query("INSERT INTO native_usage_removed SELECT id FROM temp.usage_cleanup_targets WHERE archived=0")
         .execute(&mut *db).await?;
     for source in super::super::repo::sources(archive) {
@@ -166,7 +167,7 @@ pub(in crate::usage_history::admin) async fn remove(
         }
     }
     sqlx::query(
-        "DELETE FROM usage_cost_events WHERE id IN (SELECT id FROM temp.usage_cleanup_targets)",
+        "DELETE FROM usage_cost_events WHERE id IN (SELECT id FROM temp.usage_cleanup_targets WHERE archived<>2)",
     )
     .execute(&mut *db)
     .await?;

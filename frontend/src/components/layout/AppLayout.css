@@ -1,52 +1,122 @@
-.app-layout,
-.app-layout__content {
-  height: 100dvh;
-  overflow: hidden;
-}
-.app-layout__content {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-}
-.app-layout__main {
-  --app-page-padding-top: var(--page-gap);
-  --app-page-padding-bottom: max(var(--page-gap), env(safe-area-inset-bottom));
+@layer components {
+  .app-layout {
+    --app-shell-sticky-offset: 0px;
+    --app-page-padding-top: max(var(--page-gap), env(safe-area-inset-top));
+    --app-page-padding-bottom: max(var(--page-gap), env(safe-area-inset-bottom));
+    position: relative;
+    display: flex;
+    align-items: stretch;
+    gap: var(--page-gap);
+    height: 100dvh;
+    padding-inline: max(var(--page-inset), env(safe-area-inset-left)) max(var(--page-inset), env(safe-area-inset-right));
+    overflow: hidden;
+  }
 
-  display: flex;
-  align-items: stretch;
-  gap: var(--page-gap);
-  flex: 1 1 auto;
-  width: 100%;
-  min-height: 0;
-  padding-inline: var(--page-inset);
-  overflow: hidden;
-}
-#admin-sidebar {
-  align-self: stretch;
-  min-height: 0;
-  margin-block: var(--page-gap);
-}
-.app-layout__page {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-  padding-block: var(--app-page-padding-top) var(--app-page-padding-bottom);
-  overflow-y: auto;
-  overscroll-behavior-y: contain;
-  scroll-padding-block: var(--app-page-padding-top) var(--app-page-padding-bottom);
-  scrollbar-width: thin;
-}
-.app-layout__page::-webkit-scrollbar {
-  width: 0.5rem;
-}
-.page-shell > .page-shell__content.admin-page {
-  max-width: none;
-  gap: var(--page-gap);
-}
-@media (max-width: 1023px) {
-  #admin-sidebar {
-    margin-block: 0;
+  .app-layout__skip {
+    position: absolute;
+    top: var(--page-gap);
+    inset-inline-start: var(--page-inset);
+    padding: 0.5rem 1rem;
+    z-index: var(--z-nav);
+    border-radius: var(--radius-md);
+    color: var(--color-text-brand);
+    background: var(--card);
+    transform: translateY(calc(-100% - var(--page-gap) - 0.25rem));
+  }
+
+  .app-layout__skip:focus-visible {
+    transform: none;
+  }
+
+  .app-layout__page {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    padding-block: var(--app-page-padding-top) var(--app-page-padding-bottom);
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+    scroll-padding-block: var(--app-page-padding-top) var(--app-page-padding-bottom);
+    scrollbar-width: thin;
+  }
+
+  .app-layout__page::-webkit-scrollbar {
+    width: 0.5rem;
+  }
+
+  .page-shell > .page-shell__content.admin-page {
+    max-width: none;
+    gap: var(--page-gap);
+  }
+
+  @media (width < 768px) {
+    .app-layout {
+      flex-direction: column;
+      gap: 0;
+      padding-top: max(0.5rem, env(safe-area-inset-top));
+    }
+
+    .app-layout__page {
+      --app-page-padding-top: 0.625rem;
+    }
+  }
+
+  /* The guide renders in a portal above the drawer. Keep its controls
+     reachable even when a landscape phone has very little vertical space. */
+  .driver-popover.theme-tour-popover {
+    /* driver.css resets all properties outside the application layers. */
+    display: flex !important;
+    flex-direction: column !important;
+    max-height: min(calc(100dvh - 1.5rem), var(--guide-room, 100dvh)) !important;
+  }
+
+  .theme-tour-popover .driver-popover-description {
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+  }
+
+  .theme-tour-popover :is(.driver-popover-title, .driver-popover-footer) {
+    flex: none;
+  }
+
+  @media (width < 768px), (height < 560px) {
+    .theme-tour-popover .driver-popover-title {
+      padding: 0.75rem 2.75rem 0.625rem 1rem !important;
+      font-size: var(--font-size-base) !important;
+    }
+
+    .theme-tour-popover .driver-popover-description {
+      padding: 0 1rem 0.75rem !important;
+    }
+
+    .theme-tour-popover .driver-popover-footer {
+      padding: 0.5rem 0.875rem !important;
+      gap: 0.5rem;
+    }
+
+    .theme-tour-popover .footer-shortcuts {
+      display: none;
+    }
+
+    .theme-tour-popover .footer-right {
+      display: flex;
+      align-items: center;
+      gap: 0.375rem;
+    }
+
+    .theme-tour-popover :is(.driver-popover-next-btn, .driver-popover-prev-btn) {
+      padding-inline: 0.625rem !important;
+      margin: 0 !important;
+    }
+
+    .theme-tour-popover .driver-popover-close-btn {
+      width: 2.5rem !important;
+      height: 2.5rem !important;
+      padding: 0 !important;
+      color: var(--color-text-secondary) !important;
+    }
   }
 }

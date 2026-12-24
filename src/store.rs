@@ -45,6 +45,7 @@ pub struct Store(
     pub(crate) Arc<crate::accounts::grok_quota::team::Limits>,
     pub(crate) Arc<crate::settings::risk_control::Runtime>,
     pub(crate) Arc<crate::auth::dingtalk::AppTokenCache>,
+    pub(crate) crate::settings::gateway_policy::Runtime,
 );
 
 impl Store {
@@ -117,6 +118,7 @@ impl Store {
                 Default::default(),
                 Default::default(),
                 Default::default(),
+                Default::default(),
             ),
             pool,
         ))
@@ -176,6 +178,7 @@ impl Store {
         crate::accounts::weekly::backfill(&pool, &keys).await?;
         crate::accounts::tiers::backfill(&pool, &keys).await?;
         crate::accounts::subscription_deadline::backfill(&pool, &keys).await?;
+        let policy = crate::settings::gateway_policy::Runtime::load(&pool).await?;
         let store = Self(
             pool,
             Arc::new(keys),
@@ -196,6 +199,7 @@ impl Store {
             Default::default(),
             Default::default(),
             Default::default(),
+            policy,
         );
         store.backfill_live_source_controllers().await?;
         Ok(store)

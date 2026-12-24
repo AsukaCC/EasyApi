@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, ref, watch } from '@/ui/state'
 import DataTable from '@/components/common/DataTable'
 import type { Column } from '@/components/common/types'
 import { useI18n } from '@/i18n'
+import TrafficRequestDialog from '../../gateway/TrafficRequestDialog'
 import BaseDialog from '@/components/common/BaseDialog'
 import Pagination from '@/components/common/Pagination'
 import { useClipboard } from '@/composables/useClipboard'
@@ -22,13 +23,15 @@ import * as ui from '@/ui/view'
 
 export default ui.view(
   'OpsRequestDetailsModal',
-  ['modelValue', 'timeRange', 'preset', 'platform', 'groupId'],
+  ['modelValue', 'timeRange', 'customStartTime', 'customEndTime', 'preset', 'platform', 'groupId'],
   ['onUpdateModelValue', 'onOpenErrorDetail'],
   ['modelValue'],
   (ctx) => {
     interface Props {
       modelValue: boolean
       timeRange: string
+      customStartTime?: string
+      customEndTime?: string
       preset: OpsRequestDetailsPreset
       platform?: string
       groupId?: string | null
@@ -45,6 +48,7 @@ export default ui.view(
     const { copyToClipboard } = useClipboard()
 
     const loading = ref(false)
+    const selected = ref<OpsRequestDetail | null>(null)
     const items = ref<OpsRequestDetail[]>([])
     const total = ref(0)
     const page = ref(1)
@@ -70,12 +74,18 @@ export default ui.view(
     const close = () => emit('update:modelValue', false)
 
     const rangeLabel = computed(() => {
+      if (props.timeRange === 'custom' && props.customStartTime && props.customEndTime) {
+        return formatDateTime(props.customStartTime) + ' – ' + formatDateTime(props.customEndTime)
+      }
       const minutes = parseTimeRangeMinutes(props.timeRange)
       if (minutes >= 60) return t('admin.ops.requestDetails.rangeHours', { n: Math.round(minutes / 60) })
       return t('admin.ops.requestDetails.rangeMinutes', { n: minutes })
     })
 
     function buildTimeParams(): Pick<OpsRequestDetailsParams, 'start_time' | 'end_time'> {
+      if (props.timeRange === 'custom' && props.customStartTime && props.customEndTime) {
+        return { start_time: props.customStartTime, end_time: props.customEndTime }
+      }
       const minutes = parseTimeRangeMinutes(props.timeRange)
       const endTime = new Date()
       const startTime = new Date(endTime.getTime() - minutes * 60 * 1000)
@@ -137,11 +147,14 @@ export default ui.view(
           accountNames.value = new Map()
         }
       },
+      { immediate: true },
     )
 
     watch(
       () => [
         props.timeRange,
+        props.customStartTime,
+        props.customEndTime,
         props.platform,
         props.groupId,
         props.preset.kind,
@@ -205,6 +218,7 @@ export default ui.view(
     ])
 
     return () => (
+      <>
       <BaseDialog
         show={props.modelValue}
         title={props.preset.title || t('admin.ops.requestDetails.title')}
@@ -265,7 +279,11 @@ export default ui.view(
                   <LiquidButton variant="ghost" size="sm" onClick={() => openErrorDetail(row.error_id)}>
                     {t('admin.ops.requestDetails.viewError')}
                   </LiquidButton>
-                ) : '-',
+                ) : row.kind === 'success' && row.request_id ? (
+                    <LiquidButton variant="ghost" size="sm" onClick={() => { selected.value = row }}>
+                      {t('gatewayTraffic.detail')}
+                    </LiquidButton>
+                  ) : '-',
               }}
             />
           </div>
@@ -280,6 +298,8 @@ export default ui.view(
           )}
         </div>
       </BaseDialog>
+      {selected.value && <TrafficRequestDialog lookup={selected.value} onClose={() => { selected.value = null }} />}
+      </>
     )
   },
 )

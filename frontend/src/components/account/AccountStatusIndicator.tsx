@@ -1,6 +1,7 @@
 import { LiquidBadge } from '@/components/liquid'
 import { computed } from '@/ui/state'
 import { useI18n } from '@/i18n'
+import { formatDateValue } from '@/utils/datetime'
 import Icon from '@/components/icons/Icon'
 import HelpTooltip from '@/components/common/HelpTooltip'
 import type { Account } from '@/types'
@@ -224,7 +225,21 @@ export default ui.view('AccountStatusIndicator', ['account', 'compact'], ['onSho
     )
   }
 
-  return () => props.compact && !$.isTempUnschedulable && !$.activeModelStatuses.length ? compactStatus() : (
+  const cooldownStatus = (state: NonNullable<Account['fingerprint_cooldown']>) => {
+    const reason = t(state.reason === 'timeout' ? 'admin.accounts.monitor.timeout' : 'admin.accounts.monitor.mismatch')
+    const next = state.retesting ? t('admin.accounts.monitor.retesting')
+      : Date.parse(state.until) <= Date.now() ? t('admin.accounts.monitor.awaitingRetest')
+      : t('admin.accounts.monitor.retestAt', { time: formatDateValue(state.until, 'MM-DD HH:mm') })
+    return (
+      <div className="flex flex-col items-start gap-1 whitespace-nowrap" title={t('admin.accounts.monitor.testsPaused')}>
+        <LiquidBadge size="sm" variant="warning">{t('admin.accounts.monitor.cooldown')} · {reason}</LiquidBadge>
+        <time dateTime={state.until} className="text-xs text-muted-foreground tabular-nums">{next}</time>
+      </div>
+    )
+  }
+
+  return () => props.account.fingerprint_cooldown ? cooldownStatus(props.account.fingerprint_cooldown)
+    : props.compact && !$.isTempUnschedulable && !$.activeModelStatuses.length ? compactStatus() : (
     <div className="components-account-account-status-indicator__panel">
       {$.isRateLimited ? (
         <div className="components-account-account-status-indicator__panel-2">

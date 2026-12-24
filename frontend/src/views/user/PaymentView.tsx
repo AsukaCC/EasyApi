@@ -13,8 +13,6 @@ import { extractApiErrorMessage, extractI18nErrorMessage } from '@/utils/apiErro
 import { isMobileDevice } from '@/utils/device'
 import type { CheckoutInfoResponse, CreateOrderResult, OrderType } from '@/types/payment'
 import AppLayout from '@/components/layout/AppLayout'
-import FeatureClosed from '@/components/common/FeatureClosed'
-import { useAdminSettingsStore } from '@/stores/adminSettings'
 import BaseDialog from '@/components/common/BaseDialog'
 import AmountInput from '@/components/payment/AmountInput'
 import PaymentMethodSelector from '@/components/payment/PaymentMethodSelector'
@@ -53,12 +51,6 @@ export default ui.view(
   [],
   [],
   (ctx) => {
-    const props = ctx.defaults<{
-      embedded?: boolean
-    }>({
-      embedded: false,
-    })
-
     const i18n = useI18n()
     const { t } = i18n
     const route = useRoute()
@@ -68,8 +60,6 @@ export default ui.view(
     const appStore = useAppStore()
 
     const user = computed(() => authStore.user)
-    const adminSettings = useAdminSettingsStore()
-    const closed = ref(false)
     const loading = ref(true)
     const submitting = ref(false)
     const errorMessage = ref('')
@@ -763,16 +753,6 @@ export default ui.view(
 
     onMounted(async () => {
       try {
-        if (!props.embedded) {
-          if (authStore.isAdmin) {
-            await adminSettings.fetch()
-            closed.value = adminSettings.loaded && !adminSettings.paymentEnabled
-          } else {
-            const settings = await appStore.fetchPublicSettings()
-            closed.value = settings?.payment_enabled === false
-          }
-          if (closed.value) return
-        }
         const res = await paymentAPI.getCheckoutInfo()
         checkout.value = res.data
         if (enabledMethods.value.length) {
@@ -826,7 +806,6 @@ export default ui.view(
 
     const $ = ui.bindings({
       AppLayout,
-      closed,
       loading,
       paymentPhase,
       paymentState,
@@ -882,9 +861,7 @@ export default ui.view(
                 ],
               })}
             >
-              {$.closed ? (
-                <FeatureClosed />
-              ) : $.loading ? (
+              {$.loading ? (
                 <LoadingState {...ui.props({ 'data-s-fe5199b2b': '', variant: 'page' })} />
               ) : (
                 <>

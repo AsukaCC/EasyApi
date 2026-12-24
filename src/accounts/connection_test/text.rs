@@ -18,6 +18,7 @@ pub(super) fn payload(mode: Mode, model: &str, prompt: &str) -> Value {
 struct Decoder<'a> {
     echoes_secret: &'a (dyn Fn(&str) -> bool + Sync),
     mode: Mode,
+    meter: &'a mut crate::system_tests::Meter,
     seen_chat_json: bool,
     seen_finish: bool,
 }
@@ -64,6 +65,7 @@ impl Decoder<'_> {
                 Ok(false)
             };
         };
+        self.meter.observe(&v, |model| !(self.echoes_secret)(model));
         if self.mode == Mode::Gemini {
             return super::gemini::event(&v, sender).await;
         }
@@ -129,9 +131,11 @@ pub(super) async fn forward(
     sender: &Sender<Value>,
     line_limit: usize,
     echoes_secret: &(impl Fn(&str) -> bool + Sync),
+    meter: &mut crate::system_tests::Meter,
 ) -> Result<(), &'static str> {
     let mut decoder = Decoder {
         echoes_secret,
+        meter,
         mode,
         seen_chat_json: false,
         seen_finish: false,
@@ -162,6 +166,7 @@ mod tests {
     async fn done_marker_requires_a_completed_response_only_for_responses() {
         let (sender, _) = tokio::sync::mpsc::channel(1);
         let mut decoder = Decoder {
+            meter: &mut crate::system_tests::Meter::default(),
             echoes_secret: &|_| false,
             mode: Mode::Responses,
             seen_chat_json: false,
@@ -203,6 +208,7 @@ mod claude_tests {
     async fn text_deltas_stop_and_error_follow_the_modal_contract() {
         let (sender, mut received) = tokio::sync::mpsc::channel(2);
         let mut decoder = Decoder {
+            meter: &mut crate::system_tests::Meter::default(),
             echoes_secret: &|text| text.contains("synthetic-private"),
             mode: Mode::Claude,
             seen_chat_json: false,

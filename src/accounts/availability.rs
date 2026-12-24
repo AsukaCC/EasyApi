@@ -153,7 +153,7 @@ pub(crate) async fn diagnose(
     let mut rows = sqlx::query_as::<_, (String,String,Vec<u8>,i64)>(concat!(
         "SELECT a.id,a.account_type,d.envelope,max(coalesce(d.rate_limit_reset_at,0),coalesce(d.overload_until,0),coalesce(d.temp_unschedulable_until,0)) FROM managed_upstream_accounts a
          JOIN upstream_account_data d ON d.account_id=a.id
-         WHERE a.platform=?1 AND a.deleted_at IS NULL AND d.status='active' AND d.schedulable=1 AND ",
+         WHERE a.platform=?1 AND a.deleted_at IS NULL AND d.status='active' AND d.schedulable=1 AND d.fingerprint_cooldown_until_us IS NULL AND ",
         super::scheduling_pool::includes!("a.id","?2","?3")
     )).bind(platform).bind(pool.group_ids_json.as_deref()).bind(pool.platform_wide).fetch(db);
     let now =
@@ -224,7 +224,7 @@ pub(crate) async fn unsupported_image_tier(
         "SELECT a.id,a.account_type,d.envelope FROM managed_upstream_accounts a
          JOIN upstream_account_data d ON d.account_id=a.id WHERE a.platform='openai'
          AND a.account_type IN ('apikey','oauth') AND a.deleted_at IS NULL
-         AND d.status='active' AND d.schedulable=1 AND ",
+         AND d.status='active' AND d.schedulable=1 AND d.fingerprint_cooldown_until_us IS NULL AND ",
         super::scheduling_pool::includes!("a.id", "?1", "?2")
     ))
     .bind(pool.group_ids_json.as_deref())

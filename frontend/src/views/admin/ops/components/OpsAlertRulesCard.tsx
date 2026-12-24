@@ -15,7 +15,8 @@ import { formatDateTime } from '../utils/opsFormatters'
 
 import * as ui from '@/ui/view'
 
-export default ui.view('OpsAlertRulesCard', [], [], [], (_ctx) => {
+export default ui.view('OpsAlertRulesCard', ['ruleId'], [], [], (ctx) => {
+  const props = ctx.inputs<{ ruleId?: string }>()
   const { t } = useI18n()
   const appStore = useAppStore()
 
@@ -35,9 +36,11 @@ export default ui.view('OpsAlertRulesCard', [], [], [], (_ctx) => {
     }
   }
 
-  onMounted(() => {
-    load()
-    loadGroups()
+  onMounted(async () => {
+    void loadGroups()
+    await load()
+    const linkedRule = props.ruleId && rules.value.find(rule => rule.id === props.ruleId)
+    if (linkedRule) openEdit(linkedRule)
   })
 
   const sortedRules = computed(() => {
@@ -564,7 +567,7 @@ export default ui.view('OpsAlertRulesCard', [], [], [], (_ctx) => {
           }}
         />
       </div>
-      {
+      {($.showEditor && $.draft) && (
         <BaseDialog
           {...ui.props({
             show: $.showEditor,
@@ -950,7 +953,7 @@ export default ui.view('OpsAlertRulesCard', [], [], [], (_ctx) => {
             </div>
           }
         </BaseDialog>
-      }
+      )}
       {
         <ConfirmDialog
           {...ui.props({

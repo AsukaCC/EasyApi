@@ -1,14 +1,10 @@
-import { LiquidButton } from '@/components/liquid'
-import { AdminToolbar } from '@/components/layout/AdminPageLayout'
-import DateTimePicker from '@/components/common/DateTimePicker'
-import { formatDateWithOptions, formatDateValue } from '@/utils/datetime'
-import { computed, onMounted, ref, watch } from '@/ui/state'
+import { LiquidButton, LiquidCard } from '@/components/liquid'
+import { formatDateWithOptions } from '@/utils/datetime'
+import { computed, onUnmounted, ref, watch } from '@/ui/state'
 import { useI18n } from '@/i18n'
-import Select from '@/components/common/Select'
 import HelpTooltip from '@/components/common/HelpTooltip'
 import BaseDialog from '@/components/common/BaseDialog'
 import Icon from '@/components/icons/Icon'
-import { adminAPI } from '@/api'
 import {
   opsAPI,
   type OpsDashboardOverview,
@@ -19,76 +15,30 @@ import type { OpsRequestDetailsPreset } from './OpsRequestDetailsModal'
 import { useAdminSettingsStore } from '@/stores'
 import { formatNumber } from '@/utils/format'
 import { formatMemorySizeMB } from '../utils/opsFormatters'
-import { accountPlatformOptions } from '@/utils/accountPlatforms'
-import './OpsDashboardHeader.css'
 
 import * as ui from '@/ui/view'
 
 export default ui.view(
   'OpsDashboardHeader',
-  [
-    'compact',
-    'platform',
-    'groupId',
-    'timeRange',
-    'queryMode',
-    'loading',
-    'lastUpdated',
-    'thresholds',
-    'autoRefreshEnabled',
-    'autoRefreshCountdown',
-    'fullscreen',
-    'customStartTime',
-    'customEndTime',
-  ],
-  [
-    'onUpdatePlatform',
-    'onUpdateGroup',
-    'onUpdateTimeRange',
-    'onUpdateQueryMode',
-    'onUpdateCustomTimeRange',
-    'onRefresh',
-    'onOpenRequestDetails',
-    'onOpenErrorDetails',
-    'onOpenSettings',
-    'onOpenAlertRules',
-    'onEnterFullscreen',
-    'onExitFullscreen',
-  ],
-  ['compact', 'loading', 'autoRefreshEnabled', 'fullscreen'],
+  ['overview', 'platform', 'groupId', 'timeRange', 'thresholds', 'refreshToken', 'fullscreen'],
+  ['onOpenRequestDetails', 'onOpenErrorDetails'],
+  ['fullscreen'],
   (ctx) => {
     type RealtimeWindow = '1min' | '5min' | '30min' | '1h'
 
     interface Props {
       overview?: OpsDashboardOverview | null
-      compact?: boolean
       platform: string
       groupId: string | null
       timeRange: string
-      queryMode: string
-      loading: boolean
-      lastUpdated: Date | null
-      thresholds?: OpsMetricThresholds | null // 阈值配置
-      autoRefreshEnabled?: boolean
-      autoRefreshCountdown?: number
+      thresholds?: OpsMetricThresholds | null
+      refreshToken: number
       fullscreen?: boolean
-      customStartTime?: string | null
-      customEndTime?: string | null
     }
 
     interface Emits {
-      (e: 'update:platform', value: string): void
-      (e: 'update:group', value: string | null): void
-      (e: 'update:timeRange', value: string): void
-      (e: 'update:queryMode', value: string): void
-      (e: 'update:customTimeRange', startTime: string, endTime: string): void
-      (e: 'refresh'): void
       (e: 'openRequestDetails', preset?: OpsRequestDetailsPreset): void
       (e: 'openErrorDetails', kind: 'request' | 'upstream'): void
-      (e: 'openSettings'): void
-      (e: 'openAlertRules'): void
-      (e: 'enterFullscreen'): void
-      (e: 'exitFullscreen'): void
     }
 
     const props = ctx.inputs<Props>()
@@ -97,6 +47,7 @@ export default ui.view(
     const { t } = useI18n()
     const adminSettingsStore = useAdminSettingsStore()
 
+    const metricsExpanded = ref(false)
     const realtimeWindow = ref<RealtimeWindow>('1min')
 
     const overview = computed(() => props.overview ?? null)
@@ -124,132 +75,7 @@ export default ui.view(
       )
     })
 
-    watch(
-      () => props.timeRange,
-      () => {
-        // The realtime window must be inside the toolbar window; reset to keep UX predictable.
-        realtimeWindow.value = '1min'
-        // Keep realtime traffic consistent with toolbar changes even when the window is already 1min.
-        loadRealtimeTrafficSummary()
-      },
-    )
-
-    // --- Filters ---
-
-    const showCustomTimeRangeDialog = ref(false)
-    const customStartTimeInput = ref('')
-    const customEndTimeInput = ref('')
-
-    function formatCustomTimeRangeLabel(startTime: string, endTime: string): string {
-      return `${formatDateValue(startTime, 'MM-DD HH:mm')} ~ ${formatDateValue(endTime, 'MM-DD HH:mm')}`
-    }
-
-    const groups = ref<Array<{ id: string; name: string; platform: string }>>([])
-
-    const platformOptions = computed(() => [
-      { value: '', label: t('common.all') },
-      ...accountPlatformOptions(t),
-    ])
-
-    const timeRangeOptions = computed(() => [
-      { value: '5m', label: t('admin.ops.timeRange.5m') },
-      { value: '30m', label: t('admin.ops.timeRange.30m') },
-      { value: '1h', label: t('admin.ops.timeRange.1h') },
-      { value: '6h', label: t('admin.ops.timeRange.6h') },
-      { value: '24h', label: t('admin.ops.timeRange.24h') },
-      {
-        value: 'custom',
-        label:
-          props.timeRange === 'custom' && props.customStartTime && props.customEndTime
-            ? `${t('admin.ops.timeRange.custom')} (${formatCustomTimeRangeLabel(props.customStartTime, props.customEndTime)})`
-            : t('admin.ops.timeRange.custom'),
-      },
-    ])
-
-    const queryModeOptions = computed(() => [
-      { value: 'auto', label: t('admin.ops.queryMode.auto') },
-      { value: 'raw', label: t('admin.ops.queryMode.raw') },
-      { value: 'preagg', label: t('admin.ops.queryMode.preagg') },
-    ])
-
-    const groupOptions = computed(() => {
-      const filtered = props.platform
-        ? groups.value.filter((g) => g.platform === props.platform)
-        : groups.value
-      return [
-        { value: null, label: t('common.all') },
-        ...filtered.map((g) => ({ value: g.id, label: g.name })),
-      ]
-    })
-
-    watch(
-      () => props.platform,
-      (newPlatform) => {
-        if (!newPlatform) return
-        const currentGroup = groups.value.find((g) => g.id === props.groupId)
-        if (currentGroup && currentGroup.platform !== newPlatform) {
-          emit('update:group', null)
-        }
-      },
-    )
-
-    onMounted(async () => {
-      try {
-        const list = await adminAPI.groups.getAll()
-        groups.value = list.map((g) => ({ id: g.id, name: g.name, platform: g.platform }))
-      } catch (e) {
-        console.error('[OpsDashboardHeader] Failed to load groups', e)
-        groups.value = []
-      }
-    })
-
-    function handlePlatformChange(val: string | number | boolean | null) {
-      emit('update:platform', String(val || ''))
-    }
-
-    function handleGroupChange(val: string | number | boolean | null) {
-      if (val === null || val === '' || typeof val === 'boolean') {
-        emit('update:group', null)
-        return
-      }
-      const id = String(val).trim()
-      emit('update:group', id || null)
-    }
-
-    function handleTimeRangeChange(val: string | number | boolean | null) {
-      const newValue = String(val || '1h')
-      if (newValue === 'custom') {
-        // 初始化为最近1小时
-        const now = new Date()
-        const oneHourAgo = new Date(now.getTime() - 60 * 60 * 1000)
-        customStartTimeInput.value = formatDateValue(oneHourAgo, 'YYYY-MM-DDTHH:mm')
-        customEndTimeInput.value = formatDateValue(now, 'YYYY-MM-DDTHH:mm')
-        showCustomTimeRangeDialog.value = true
-      } else {
-        emit('update:timeRange', newValue)
-      }
-    }
-
-    function handleCustomTimeRangeConfirm() {
-      if (!customStartTimeInput.value || !customEndTimeInput.value) return
-      const startTime = new Date(customStartTimeInput.value).toISOString()
-      const endTime = new Date(customEndTimeInput.value).toISOString()
-      // Emit custom time range first so the parent can build correct API params
-      // when it reacts to timeRange switching to "custom".
-      emit('update:customTimeRange', startTime, endTime)
-      emit('update:timeRange', 'custom')
-      showCustomTimeRangeDialog.value = false
-    }
-
-    function handleCustomTimeRangeCancel() {
-      showCustomTimeRangeDialog.value = false
-      // 如果当前不是 custom，不需要做任何事
-      // 如果当前是 custom，保持不变
-    }
-
-    function handleQueryModeChange(val: string | number | boolean | null) {
-      emit('update:queryMode', String(val || 'auto'))
-    }
+    watch(() => props.timeRange, () => { realtimeWindow.value = '1min' })
 
     function openDetails(preset?: OpsRequestDetailsPreset) {
       emit('openRequestDetails', preset)
@@ -321,81 +147,33 @@ export default ui.view(
     const totalTokensLabel = computed(() => formatNumber(overview.value?.token_consumed ?? 0))
 
     const realtimeTrafficSummary = ref<OpsRealtimeTrafficSummary | null>(null)
-    const realtimeTrafficLoading = ref(false)
-
-    function makeZeroRealtimeTrafficSummary(): OpsRealtimeTrafficSummary {
-      const now = new Date().toISOString()
-      return {
-        window: realtimeWindow.value,
-        start_time: now,
-        end_time: now,
-        platform: props.platform,
-        group_id: props.groupId,
-        qps: { current: 0, peak: 0, avg: 0 },
-        tps: { current: 0, peak: 0, avg: 0 },
-      }
-    }
-
+    let summaryRequest: AbortController | undefined
     async function loadRealtimeTrafficSummary() {
-      if (realtimeTrafficLoading.value) return
-      if (!adminSettingsStore.opsRealtimeMonitoringEnabled) {
-        realtimeTrafficSummary.value = makeZeroRealtimeTrafficSummary()
+      summaryRequest?.abort()
+      if ((!props.fullscreen && !metricsExpanded.value) || !adminSettingsStore.opsRealtimeMonitoringEnabled) {
+        realtimeTrafficSummary.value = null
         return
       }
-      realtimeTrafficLoading.value = true
+      const controller = new AbortController()
+      summaryRequest = controller
       try {
         const res = await opsAPI.getRealtimeTrafficSummary(
-          realtimeWindow.value,
-          props.platform,
-          props.groupId,
+          realtimeWindow.value, props.platform, props.groupId, { signal: controller.signal },
         )
-        if (res && res.enabled === false) {
-          adminSettingsStore.setOpsRealtimeMonitoringEnabledLocal(false)
-        }
+        if (controller.signal.aborted) return
+        if (res?.enabled === false) adminSettingsStore.setOpsRealtimeMonitoringEnabledLocal(false)
         realtimeTrafficSummary.value = res?.summary ?? null
-      } catch (err) {
-        console.error('[OpsDashboardHeader] Failed to load realtime traffic summary', err)
-        realtimeTrafficSummary.value = null
-      } finally {
-        realtimeTrafficLoading.value = false
+      } catch {
+        if (!controller.signal.aborted) realtimeTrafficSummary.value = null
       }
     }
 
     watch(
-      () => [realtimeWindow.value, props.platform, props.groupId] as const,
-      () => {
-        loadRealtimeTrafficSummary()
-      },
-      { immediate: true },
+      () => [realtimeWindow.value, props.platform, props.groupId, props.refreshToken,
+        adminSettingsStore.opsRealtimeMonitoringEnabled, props.fullscreen, metricsExpanded.value] as const,
+      loadRealtimeTrafficSummary, { immediate: true },
     )
-
-    watch(
-      () => adminSettingsStore.opsRealtimeMonitoringEnabled,
-      (enabled) => {
-        if (!enabled) {
-          // Keep UI stable when realtime monitoring is turned off.
-          realtimeTrafficSummary.value = makeZeroRealtimeTrafficSummary()
-        } else {
-          loadRealtimeTrafficSummary()
-        }
-      },
-      { immediate: true },
-    )
-
-    // Realtime traffic refresh follows the parent (OpsDashboard) refresh cadence.
-    watch(
-      () => [props.autoRefreshEnabled, props.autoRefreshCountdown, props.loading] as const,
-      ([enabled, countdown, loading]) => {
-        if (!enabled) return
-        if (loading) return
-        // Treat countdown reset (or reaching 0) as a refresh boundary.
-        if (countdown === 0) {
-          loadRealtimeTrafficSummary()
-        }
-      },
-    )
-
-    // no-op: parent controls refresh cadence
+    onUnmounted(() => summaryRequest?.abort())
 
     const displayRealTimeQps = computed(() => {
       const v = realtimeTrafficSummary.value?.qps?.current
@@ -909,31 +687,14 @@ export default ui.view(
     })
 
     const showJobsDetails = ref(false)
-    const metricsExpanded = ref(false)
 
     function openJobsDetails() {
       showJobsDetails.value = true
     }
 
-    function handleToolbarRefresh() {
-      loadRealtimeTrafficSummary()
-      emit('refresh')
-    }
-
     const $ = ui.bindings({
       props,
       t,
-      formatDateValue,
-      platformOptions,
-      handlePlatformChange,
-      groupOptions,
-      handleGroupChange,
-      timeRangeOptions,
-      handleTimeRangeChange,
-      queryModeOptions,
-      handleQueryModeChange,
-      handleToolbarRefresh,
-      emit,
       healthScoreClass,
       isSystemIdle,
       healthScoreValue,
@@ -1012,419 +773,48 @@ export default ui.view(
       jobsWarnCount,
       showJobsDetails,
       formatTimeShort,
-      showCustomTimeRangeDialog,
-      handleCustomTimeRangeCancel,
-      customStartTimeInput,
-      customEndTimeInput,
-      handleCustomTimeRangeConfirm,
     })
     return () => (
       <div
         {...ui.dom({
-          'data-s-708bb6608': '',
           className: $.props.fullscreen
             ? 'views-admin-ops-components-ops-dashboard-header__panel-64 views-admin-ops-components-ops-dashboard-header__panel-65'
             : 'page-stack',
         })}
       >
-        <AdminToolbar filters={!$.props.fullscreen && (
-          <>
-            {ctx.slot('tabs', {})}
-            {
-              <Select
-                {...ui.props({
-                  'data-s-708bb6608': '',
-                  modelValue: ctx.props.platform,
-                  options: $.platformOptions,
-                  className: 'views-admin-ops-components-ops-dashboard-header__field',
-                  onUpdateModelValue: $.handlePlatformChange,
-                })}
-              />
-            }
-            {
-              <Select
-                {...ui.props({
-                  'data-s-708bb6608': '',
-                  modelValue: ctx.props.groupId,
-                  options: $.groupOptions,
-                  className: 'views-admin-ops-components-ops-dashboard-header__field-2',
-                  onUpdateModelValue: $.handleGroupChange,
-                })}
-              />
-            }
-            {
-              <div
-                data-s-708bb6608=""
-                className="views-admin-ops-components-ops-dashboard-header__panel-4"
-              />
-            }
-            {
-              <Select
-                {...ui.props({
-                  'data-s-708bb6608': '',
-                  modelValue: ctx.props.timeRange,
-                  options: $.timeRangeOptions,
-                  className: 'views-admin-ops-components-ops-dashboard-header__field-3',
-                  onUpdateModelValue: $.handleTimeRangeChange,
-                })}
-              />
-            }
-          </>
-        )} actionsClassName={$.props.fullscreen ? 'views-admin-ops-components-ops-dashboard-header__panel' : undefined} actions={<>
-          <div className="mr-auto">
-            {$.props.fullscreen ? (
-              <h1
-                data-s-708bb6608=""
-                className="views-admin-ops-components-ops-dashboard-header__heading"
-              >
-                {
-                  <svg
-                    data-s-708bb6608=""
-                    className="views-admin-ops-components-ops-dashboard-header__icon"
-                    fill="none"
-                    viewBox="0 0 24 24"
-                    stroke="currentColor"
-                  >
-                    {
-                      <path
-                        {...ui.dom({
-                          'data-s-708bb6608': '',
-                          strokeLinecap: 'round',
-                          strokeLinejoin: 'round',
-                          strokeWidth: '2',
-                          d: 'M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 01-2 2h-2a2 2 0 01-2-2z',
-                        })}
-                      />
-                    }
-                  </svg>
-                }{' '}
-                {ui.text($.t('admin.ops.title'))}
-              </h1>
-            ) : null}
-            {!$.props.fullscreen ? (
-              <div
-                data-s-708bb6608=""
-                className="views-admin-ops-components-ops-dashboard-header__panel-2"
-              >
-                {
-                  <span
-                    {...ui.dom({
-                      'data-s-708bb6608': '',
-                      className: 'views-admin-ops-components-ops-dashboard-header__text',
-                      title: $.props.loading ? $.t('admin.ops.loadingText') : $.t('admin.ops.ready'),
-                    })}
-                  >
-                    {
-                      <span
-                        data-s-708bb6608=""
-                        className="views-admin-ops-components-ops-dashboard-header__text-2"
-                      >
-                        {
-                          <span
-                            {...ui.dom({
-                              'data-s-708bb6608': '',
-                              className: [
-                                'views-admin-ops-components-ops-dashboard-header__text-3',
-                                $.props.loading
-                                  ? 'views-admin-ops-components-ops-dashboard-header__text-17'
-                                  : 'views-admin-ops-components-ops-dashboard-header__text-18',
-                              ],
-                            })}
-                          />
-                        }
-                      </span>
-                    }{' '}
-                    {ui.text($.props.loading ? $.t('admin.ops.loadingText') : $.t('admin.ops.ready'))}
-                  </span>
-                }
-                {<span data-s-708bb6608="">{'·'}</span>}
-                {
-                  <span data-s-708bb6608="">
-                    {ui.text($.t('common.refresh'))}
-                    {': '}
-                    {ui.text(
-                      $.props.lastUpdated
-                        ? $.formatDateValue($.props.lastUpdated)
-                        : $.t('common.unknown'),
-                    )}
-                  </span>
-                }
-                {$.props.autoRefreshEnabled && $.props.autoRefreshCountdown !== undefined ? (
-                  <>
-                    {<span data-s-708bb6608="">{'·'}</span>}
-                    {
-                      <span data-s-708bb6608="">
-                        {ui.text(
-                          $.t('admin.ops.autoRefreshRemaining', {
-                            seconds: $.props.autoRefreshCountdown,
-                          }),
-                        )}
-                      </span>
-                    }
-                  </>
-                ) : null}
-              </div>
-            ) : null}
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-                {!$.props.fullscreen ? (
-                  <LiquidButton
-                    {...ui.props({
-                      'data-s-708bb6608': '',
-                      variant: 'ghost',
-                      type: 'button',
-                      className: 'views-admin-ops-components-ops-dashboard-header__action',
-                      disabled: ctx.props.loading,
-                      title: $.t('common.refresh'),
-                      onClick: $.handleToolbarRefresh,
-                    })}
-                  >
-                    {
-                      <svg
-                        {...ui.dom({
-                          'data-s-708bb6608': '',
-                          className: [
-                            'views-admin-ops-components-ops-dashboard-header__icon-2',
-                            {
-                              'views-admin-ops-components-ops-dashboard-header__icon-9': ctx.props.loading,
-                            },
-                          ],
-                          fill: 'none',
-                          viewBox: '0 0 24 24',
-                          stroke: 'currentColor',
-                        })}
-                      >
-                        {
-                          <path
-                            {...ui.dom({
-                              'data-s-708bb6608': '',
-                              strokeLinecap: 'round',
-                              strokeLinejoin: 'round',
-                              strokeWidth: '2',
-                              d: 'M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15',
-                            })}
-                          />
-                        }
-                      </svg>
-                    }
-                  </LiquidButton>
-                ) : null}
-                {!$.props.fullscreen ? (
-                  <div
-                    data-s-708bb6608=""
-                    className="views-admin-ops-components-ops-dashboard-header__panel-4"
-                  />
-                ) : null}
-                {!$.props.fullscreen ? (
-                  <LiquidButton
-                    {...ui.props({
-                      'data-s-708bb6608': '',
-                      variant: 'ghost',
-                      type: 'button',
-                      className: 'views-admin-ops-components-ops-dashboard-header__action-2',
-                      title: $.t('admin.ops.alertRules.title'),
-                      onClick: () => {
-                        $.emit('openAlertRules')
-                      },
-                    })}
-                  >
-                    {
-                      <svg
-                        data-s-708bb6608=""
-                        className="views-admin-ops-components-ops-dashboard-header__icon-2"
-                        fill="none"
-                        viewBox="0 0 24 24"
-                        stroke="currentColor"
-                      >
-                        {
-                          <path
-                            {...ui.dom({
-                              'data-s-708bb6608': '',
-                              strokeLinecap: 'round',
-                              strokeLinejoin: 'round',
-                              strokeWidth: '2',
-                              d: 'M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9',
-                            })}
-                          />
-                        }
-                      </svg>
-                    }
-                    {
-                      <span
-                        data-s-708bb6608=""
-                        className="views-admin-ops-components-ops-dashboard-header__text-4"
-                      >
-                        {ui.text($.t('admin.ops.alertRules.manage'))}
-                      </span>
-                    }
-                  </LiquidButton>
-                ) : null}
-                {!$.props.fullscreen ? (
-                  <LiquidButton
-                    {...ui.props({
-                      'data-s-708bb6608': '',
-                      variant: 'ghost',
-                      type: 'button',
-                      className: 'views-admin-ops-components-ops-dashboard-header__action-3',
-                      title: $.t('admin.ops.settings.title'),
-                      onClick: () => {
-                        $.emit('openSettings')
-                      },
-                    })}
-                  >
-                    {
-                      <svg
-                        data-s-708bb6608=""
-                        className="views-admin-ops-components-ops-dashboard-header__icon-2"
-                        fill="none"
-                        viewBox="0 0 24 24"
-                        stroke="currentColor"
-                      >
-                        {
-                          <path
-                            {...ui.dom({
-                              'data-s-708bb6608': '',
-                              strokeLinecap: 'round',
-                              strokeLinejoin: 'round',
-                              strokeWidth: '2',
-                              d: 'M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z',
-                            })}
-                          />
-                        }
-                        {
-                          <path
-                            {...ui.dom({
-                              'data-s-708bb6608': '',
-                              strokeLinecap: 'round',
-                              strokeLinejoin: 'round',
-                              strokeWidth: '2',
-                              d: 'M15 12a3 3 0 11-6 0 3 3 0 016 0z',
-                            })}
-                          />
-                        }
-                      </svg>
-                    }
-                    {
-                      <span
-                        data-s-708bb6608=""
-                        className="views-admin-ops-components-ops-dashboard-header__text-4"
-                      >
-                        {ui.text($.t('common.settings'))}
-                      </span>
-                    }
-                  </LiquidButton>
-                ) : null}
-                {!$.props.fullscreen ? (
-                  <LiquidButton
-                    {...ui.props({
-                      'data-s-708bb6608': '',
-                      variant: 'ghost',
-                      type: 'button',
-                      className: 'views-admin-ops-components-ops-dashboard-header__action-4',
-                      title: $.t('admin.ops.fullscreen.enter'),
-                      onClick: () => {
-                        $.emit('enterFullscreen')
-                      },
-                    })}
-                  >
-                    {
-                      <svg
-                        data-s-708bb6608=""
-                        className="views-admin-ops-components-ops-dashboard-header__icon-2"
-                        fill="none"
-                        viewBox="0 0 24 24"
-                        stroke="currentColor"
-                      >
-                        {
-                          <path
-                            {...ui.dom({
-                              'data-s-708bb6608': '',
-                              strokeLinecap: 'round',
-                              strokeLinejoin: 'round',
-                              strokeWidth: '2',
-                              d: 'M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4',
-                            })}
-                          />
-                        }
-                      </svg>
-                    }
-                  </LiquidButton>
-                ) : null}
-          </div>
-        </>} />
-        {$.overview && !$.props.compact && !$.props.fullscreen ? (
-          <section data-s-708bb6608="" className="ops-summary card">
-            {
-              <dl data-s-708bb6608="" className="ops-summary__metrics">
-                {
-                  <div data-s-708bb6608="">
-                    {<dt data-s-708bb6608="">{ui.text($.t('admin.ops.health'))}</dt>}
-                    {
-                      <dd {...ui.dom({ 'data-s-708bb6608': '', className: $.healthScoreClass })}>
-                        {ui.text($.isSystemIdle ? $.t('admin.ops.idleStatus') : ($.healthScoreValue ?? '—'))}
-                      </dd>
-                    }
+        {$.overview && !$.props.fullscreen ? (
+          <LiquidCard glass={false} className="gap-3 p-4 sm:p-5">
+            {!$.metricsExpanded && (
+              <dl className="grid min-w-0 grid-cols-2 gap-4 sm:grid-cols-4">
+                {[
+                  ['health', $.isSystemIdle ? t('admin.ops.idleStatus') : ($.healthScoreValue ?? '—')],
+                  ['requestsTitle', $.totalRequestsLabel],
+                  ['sla', $.slaPercent == null ? '—' : $.slaPercent.toFixed(2) + '%'],
+                  ['requestErrors', $.errorRatePercent == null || $.isSystemIdle ? '—' : $.errorRatePercent.toFixed(2) + '%'],
+                ].map(([key, value]) => (
+                  <div key={key} className="min-w-0">
+                    <dt className="text-xs text-muted-foreground">{t('admin.ops.' + key)}</dt>
+                    <dd className={`mt-1 break-words text-xl font-semibold tabular-nums ${key === 'health' ? $.healthScoreClass : ''}`}>
+                      {value}
+                    </dd>
                   </div>
-                }
-                {
-                  <div data-s-708bb6608="">
-                    {<dt data-s-708bb6608="">{ui.text($.t('admin.ops.requestsTitle'))}</dt>}
-                    {<dd data-s-708bb6608="">{ui.text($.totalRequestsLabel)}</dd>}
-                  </div>
-                }
-                {
-                  <div data-s-708bb6608="">
-                    {<dt data-s-708bb6608="">{ui.text($.t('admin.ops.sla'))}</dt>}
-                    {
-                      <dd data-s-708bb6608="">
-                        {ui.text($.slaPercent == null ? '—' : $.slaPercent.toFixed(2) + '%')}
-                      </dd>
-                    }
-                  </div>
-                }
-                {
-                  <div data-s-708bb6608="">
-                    {<dt data-s-708bb6608="">{ui.text($.t('admin.ops.requestErrors'))}</dt>}
-                    {
-                      <dd data-s-708bb6608="">
-                        {ui.text($.errorRatePercent == null ? '—' : $.errorRatePercent.toFixed(2) + '%')}
-                      </dd>
-                    }
-                  </div>
-                }
+                ))}
               </dl>
-            }
-            {
-              <LiquidButton
-                {...ui.props({
-                  'data-s-708bb6608': '',
-                  variant: 'ghost',
-                  type: 'button',
-                  className: 'ops-summary__toggle',
-                  'aria-expanded': $.metricsExpanded,
-                  onClick: () => {
-                    $.metricsExpanded = !$.metricsExpanded
-                  },
-                })}
-              >
-                {ui.text($.t('admin.ops.metricDetails'))}{' '}
-                {
-                  <span data-s-708bb6608="" aria-hidden="true">
-                    {ui.text($.metricsExpanded ? '−' : '+')}
-                  </span>
-                }
-              </LiquidButton>
-            }
-          </section>
+            )}
+            <LiquidButton variant="ghost" size="sm" type="button" className="self-start"
+              aria-expanded={$.metricsExpanded} onClick={() => { $.metricsExpanded = !$.metricsExpanded }}>
+              {t('admin.ops.metricDetails')}
+              <Icon name={$.metricsExpanded ? 'chevronUp' : 'chevronDown'} size="sm" />
+            </LiquidButton>
+          </LiquidCard>
         ) : null}
         {$.props.fullscreen || $.metricsExpanded ? (
           <>
-            {$.overview && !$.props.compact ? (
-              <div data-s-708bb6608="" className="views-admin-ops-components-ops-dashboard-header__panel-5">
+            {$.overview ? (
+              <div className="views-admin-ops-components-ops-dashboard-header__panel-5">
                 {
                   <div
                     {...ui.dom({
-                      'data-s-708bb6608': '',
                       className: [
                         'views-admin-ops-components-ops-dashboard-header__panel-67',
                         $.props.fullscreen
@@ -1435,33 +825,27 @@ export default ui.view(
                   >
                     {
                       <div
-                        data-s-708bb6608=""
                         className="views-admin-ops-components-ops-dashboard-header__panel-6"
                       >
                         {
                           <div
-                            data-s-708bb6608=""
                             className="views-admin-ops-components-ops-dashboard-header__panel-7"
                           >
                             {
                               <div
-                                data-s-708bb6608=""
                                 className="views-admin-ops-components-ops-dashboard-header__panel-8"
                               >
                                 {
                                   <div
-                                    data-s-708bb6608=""
                                     className="views-admin-ops-components-ops-dashboard-header__panel-9"
                                   >
                                     {
                                       <h4
-                                        data-s-708bb6608=""
                                         className="views-admin-ops-components-ops-dashboard-header__heading-2"
                                       >
                                         {
                                           <Icon
                                             {...ui.props({
-                                              'data-s-708bb6608': '',
                                               name: 'brain',
                                               size: 'sm',
                                               className:
@@ -1474,23 +858,19 @@ export default ui.view(
                                     }
                                     {
                                       <div
-                                        data-s-708bb6608=""
                                         className="views-admin-ops-components-ops-dashboard-header__panel-10"
                                       >
                                         {ui.list($.diagnosisReport, (item, idx) => (
                                           <div
                                             key={idx}
-                                            data-s-708bb6608=""
                                             className="views-admin-ops-components-ops-dashboard-header__panel-11"
                                           >
                                             {
                                               <div
-                                                data-s-708bb6608=""
                                                 className="views-admin-ops-components-ops-dashboard-header__panel-12"
                                               >
                                                 {item.type === 'critical' ? (
                                                   <svg
-                                                    data-s-708bb6608=""
                                                     className="views-admin-ops-components-ops-dashboard-header__icon-4"
                                                     fill="currentColor"
                                                     viewBox="0 0 20 20"
@@ -1498,7 +878,6 @@ export default ui.view(
                                                     {
                                                       <path
                                                         {...ui.dom({
-                                                          'data-s-708bb6608': '',
                                                           fillRule: 'evenodd',
                                                           d: 'M10 18a8 8 0 100-16 8 8 0 000 16zM8.707 7.293a1 1 0 00-1.414 1.414L8.586 10l-1.293 1.293a1 1 0 101.414 1.414L10 11.414l1.293 1.293a1 1 0 001.414-1.414L11.414 10l1.293-1.293a1 1 0 00-1.414-1.414L10 8.586 8.707 7.293z',
                                                           clipRule: 'evenodd',
@@ -1508,7 +887,6 @@ export default ui.view(
                                                   </svg>
                                                 ) : item.type === 'warning' ? (
                                                   <svg
-                                                    data-s-708bb6608=""
                                                     className="views-admin-ops-components-ops-dashboard-header__icon-5"
                                                     fill="currentColor"
                                                     viewBox="0 0 20 20"
@@ -1516,7 +894,6 @@ export default ui.view(
                                                     {
                                                       <path
                                                         {...ui.dom({
-                                                          'data-s-708bb6608': '',
                                                           fillRule: 'evenodd',
                                                           d: 'M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z',
                                                           clipRule: 'evenodd',
@@ -1526,7 +903,6 @@ export default ui.view(
                                                   </svg>
                                                 ) : (
                                                   <svg
-                                                    data-s-708bb6608=""
                                                     className="views-admin-ops-components-ops-dashboard-header__icon-6"
                                                     fill="currentColor"
                                                     viewBox="0 0 20 20"
@@ -1534,7 +910,6 @@ export default ui.view(
                                                     {
                                                       <path
                                                         {...ui.dom({
-                                                          'data-s-708bb6608': '',
                                                           fillRule: 'evenodd',
                                                           d: 'M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-8-3a1 1 0 100 2 1 1 0 000-2zm-1 3a1 1 0 012 0v4a1 1 0 11-2 0v-4z',
                                                           clipRule: 'evenodd',
@@ -1547,12 +922,10 @@ export default ui.view(
                                             }
                                             {
                                               <div
-                                                data-s-708bb6608=""
                                                 className="views-admin-ops-components-ops-dashboard-header__panel-13"
                                               >
                                                 {
                                                   <div
-                                                    data-s-708bb6608=""
                                                     className="views-admin-ops-components-ops-dashboard-header__panel-14"
                                                   >
                                                     {ui.text(item.message)}
@@ -1560,7 +933,6 @@ export default ui.view(
                                                 }
                                                 {
                                                   <div
-                                                    data-s-708bb6608=""
                                                     className="views-admin-ops-components-ops-dashboard-header__panel-15"
                                                   >
                                                     {ui.text(item.impact)}
@@ -1568,13 +940,11 @@ export default ui.view(
                                                 }
                                                 {item.action ? (
                                                   <div
-                                                    data-s-708bb6608=""
                                                     className="views-admin-ops-components-ops-dashboard-header__panel-16"
                                                   >
                                                     {
                                                       <Icon
                                                         {...ui.props({
-                                                          'data-s-708bb6608': '',
                                                           name: 'lightbulb',
                                                           size: 'xs',
                                                         })}
@@ -1591,7 +961,6 @@ export default ui.view(
                                     }
                                     {
                                       <div
-                                        data-s-708bb6608=""
                                         className="views-admin-ops-components-ops-dashboard-header__panel-17"
                                       >
                                         {ui.text($.t('admin.ops.diagnosis.footer'))}
@@ -1603,13 +972,11 @@ export default ui.view(
                             }
                             {
                               <div
-                                data-s-708bb6608=""
                                 className="views-admin-ops-components-ops-dashboard-header__panel-18"
                               >
                                 {
                                   <svg
                                     {...ui.dom({
-                                      'data-s-708bb6608': '',
                                       width: $.circleSize,
                                       height: $.circleSize,
                                       className: 'views-admin-ops-components-ops-dashboard-header__icon-7',
@@ -1618,7 +985,6 @@ export default ui.view(
                                     {
                                       <circle
                                         {...ui.dom({
-                                          'data-s-708bb6608': '',
                                           cx: $.circleSize / 2,
                                           cy: $.circleSize / 2,
                                           r: $.radius,
@@ -1633,7 +999,6 @@ export default ui.view(
                                     {
                                       <circle
                                         {...ui.dom({
-                                          'data-s-708bb6608': '',
                                           cx: $.circleSize / 2,
                                           cy: $.circleSize / 2,
                                           r: $.radius,
@@ -1652,13 +1017,11 @@ export default ui.view(
                                 }
                                 {
                                   <div
-                                    data-s-708bb6608=""
                                     className="views-admin-ops-components-ops-dashboard-header__panel-19"
                                   >
                                     {
                                       <span
                                         {...ui.dom({
-                                          'data-s-708bb6608': '',
                                           className: [
                                             $.props.fullscreen
                                               ? 'views-admin-ops-components-ops-dashboard-header__text-19'
@@ -1678,7 +1041,6 @@ export default ui.view(
                                     {
                                       <span
                                         {...ui.dom({
-                                          'data-s-708bb6608': '',
                                           className: [
                                             $.props.fullscreen
                                               ? 'views-admin-ops-components-ops-dashboard-header__text-8'
@@ -1696,19 +1058,16 @@ export default ui.view(
                             }
                             {!$.props.fullscreen ? (
                               <div
-                                data-s-708bb6608=""
                                 className="views-admin-ops-components-ops-dashboard-header__panel-20"
                               >
                                 {
                                   <div
-                                    data-s-708bb6608=""
                                     className="views-admin-ops-components-ops-dashboard-header__panel-21"
                                   >
                                     {ui.text($.t('admin.ops.healthCondition'))}{' '}
                                     {
                                       <HelpTooltip
                                         {...ui.props({
-                                          'data-s-708bb6608': '',
                                           content: $.t('admin.ops.healthHelp'),
                                         })}
                                       />
@@ -1718,7 +1077,6 @@ export default ui.view(
                                 {
                                   <div
                                     {...ui.dom({
-                                      'data-s-708bb6608': '',
                                       className: [
                                         'views-admin-ops-components-ops-dashboard-header__panel-22',
                                         $.healthScoreClass,
@@ -1741,33 +1099,27 @@ export default ui.view(
                         }
                         {
                           <div
-                            data-s-708bb6608=""
                             className="views-admin-ops-components-ops-dashboard-header__panel-23"
                           >
                             {
                               <div
-                                data-s-708bb6608=""
                                 className="views-admin-ops-components-ops-dashboard-header__panel-24"
                               >
                                 {
                                   <div
-                                    data-s-708bb6608=""
                                     className="views-admin-ops-components-ops-dashboard-header__panel-25"
                                   >
                                     {
                                       <div
-                                        data-s-708bb6608=""
                                         className="views-admin-ops-components-ops-dashboard-header__panel-26"
                                       >
                                         {
                                           <span
-                                            data-s-708bb6608=""
                                             className="views-admin-ops-components-ops-dashboard-header__text-5"
                                           />
                                         }
                                         {
                                           <span
-                                            data-s-708bb6608=""
                                             className="views-admin-ops-components-ops-dashboard-header__text-6"
                                           />
                                         }
@@ -1775,7 +1127,6 @@ export default ui.view(
                                     }
                                     {
                                       <h3
-                                        data-s-708bb6608=""
                                         className="views-admin-ops-components-ops-dashboard-header__heading-3"
                                       >
                                         {ui.text($.t('admin.ops.realtime.title'))}
@@ -1784,7 +1135,6 @@ export default ui.view(
                                     {!$.props.fullscreen ? (
                                       <HelpTooltip
                                         {...ui.props({
-                                          'data-s-708bb6608': '',
                                           content: $.t('admin.ops.tooltips.qps'),
                                         })}
                                       />
@@ -1793,14 +1143,12 @@ export default ui.view(
                                 }
                                 {
                                   <div
-                                    data-s-708bb6608=""
                                     className="views-admin-ops-components-ops-dashboard-header__panel-27"
                                   >
                                     {ui.list($.availableRealtimeWindows, (window) => (
                                       <LiquidButton
                                         key={window}
                                         {...ui.props({
-                                          'data-s-708bb6608': '',
                                           variant: 'ghost',
                                           type: 'button',
                                           className: [
@@ -1824,18 +1172,16 @@ export default ui.view(
                             {
                               <div
                                 {...ui.dom({
-                                  'data-s-708bb6608': '',
                                   className: $.props.fullscreen
                                     ? 'views-admin-ops-components-ops-dashboard-header__panel-62'
                                     : 'views-admin-ops-components-ops-dashboard-header__panel-10',
                                 })}
                               >
                                 {
-                                  <div data-s-708bb6608="">
+                                  <div>
                                     {
                                       <div
                                         {...ui.dom({
-                                          'data-s-708bb6608': '',
                                           className: [
                                             $.props.fullscreen
                                               ? 'views-admin-ops-components-ops-dashboard-header__text-8'
@@ -1849,18 +1195,15 @@ export default ui.view(
                                     }
                                     {
                                       <div
-                                        data-s-708bb6608=""
                                         className="views-admin-ops-components-ops-dashboard-header__panel-28"
                                       >
                                         {
                                           <div
-                                            data-s-708bb6608=""
                                             className="views-admin-ops-components-ops-dashboard-header__panel-29"
                                           >
                                             {
                                               <span
                                                 {...ui.dom({
-                                                  'data-s-708bb6608': '',
                                                   className: [
                                                     $.props.fullscreen
                                                       ? 'views-admin-ops-components-ops-dashboard-header__text-24'
@@ -1875,7 +1218,6 @@ export default ui.view(
                                             {
                                               <span
                                                 {...ui.dom({
-                                                  'data-s-708bb6608': '',
                                                   className: [
                                                     $.props.fullscreen
                                                       ? 'views-admin-ops-components-ops-dashboard-header__text-26'
@@ -1891,13 +1233,11 @@ export default ui.view(
                                         }
                                         {
                                           <div
-                                            data-s-708bb6608=""
                                             className="views-admin-ops-components-ops-dashboard-header__panel-29"
                                           >
                                             {
                                               <span
                                                 {...ui.dom({
-                                                  'data-s-708bb6608': '',
                                                   className: [
                                                     $.props.fullscreen
                                                       ? 'views-admin-ops-components-ops-dashboard-header__text-24'
@@ -1912,7 +1252,6 @@ export default ui.view(
                                             {
                                               <span
                                                 {...ui.dom({
-                                                  'data-s-708bb6608': '',
                                                   className: [
                                                     $.props.fullscreen
                                                       ? 'views-admin-ops-components-ops-dashboard-header__text-26'
@@ -1932,15 +1271,13 @@ export default ui.view(
                                 }
                                 {
                                   <div
-                                    data-s-708bb6608=""
                                     className="views-admin-ops-components-ops-dashboard-header__panel-30"
                                   >
                                     {
-                                      <div data-s-708bb6608="">
+                                      <div>
                                         {
                                           <div
                                             {...ui.dom({
-                                              'data-s-708bb6608': '',
                                               className: [
                                                 $.props.fullscreen
                                                   ? 'views-admin-ops-components-ops-dashboard-header__text-8'
@@ -1955,7 +1292,6 @@ export default ui.view(
                                         {
                                           <div
                                             {...ui.dom({
-                                              'data-s-708bb6608': '',
                                               className: [
                                                 $.props.fullscreen
                                                   ? 'views-admin-ops-components-ops-dashboard-header__panel-70'
@@ -1966,12 +1302,10 @@ export default ui.view(
                                           >
                                             {
                                               <div
-                                                data-s-708bb6608=""
                                                 className="views-admin-ops-components-ops-dashboard-header__panel-29"
                                               >
                                                 {
                                                   <span
-                                                    data-s-708bb6608=""
                                                     className="views-admin-ops-components-ops-dashboard-header__text-7"
                                                   >
                                                     {ui.text($.realtimeQpsPeakLabel)}
@@ -1979,7 +1313,6 @@ export default ui.view(
                                                 }
                                                 {
                                                   <span
-                                                    data-s-708bb6608=""
                                                     className="views-admin-ops-components-ops-dashboard-header__text-8"
                                                   >
                                                     {'QPS'}
@@ -1989,12 +1322,10 @@ export default ui.view(
                                             }
                                             {
                                               <div
-                                                data-s-708bb6608=""
                                                 className="views-admin-ops-components-ops-dashboard-header__panel-29"
                                               >
                                                 {
                                                   <span
-                                                    data-s-708bb6608=""
                                                     className="views-admin-ops-components-ops-dashboard-header__text-7"
                                                   >
                                                     {ui.text($.realtimeTpsPeakLabel)}
@@ -2002,7 +1333,6 @@ export default ui.view(
                                                 }
                                                 {
                                                   <span
-                                                    data-s-708bb6608=""
                                                     className="views-admin-ops-components-ops-dashboard-header__text-8"
                                                   >
                                                     {ui.text($.t('admin.ops.tps'))}
@@ -2015,11 +1345,10 @@ export default ui.view(
                                       </div>
                                     }
                                     {
-                                      <div data-s-708bb6608="">
+                                      <div>
                                         {
                                           <div
                                             {...ui.dom({
-                                              'data-s-708bb6608': '',
                                               className: [
                                                 $.props.fullscreen
                                                   ? 'views-admin-ops-components-ops-dashboard-header__text-8'
@@ -2034,7 +1363,6 @@ export default ui.view(
                                         {
                                           <div
                                             {...ui.dom({
-                                              'data-s-708bb6608': '',
                                               className: [
                                                 $.props.fullscreen
                                                   ? 'views-admin-ops-components-ops-dashboard-header__panel-70'
@@ -2045,12 +1373,10 @@ export default ui.view(
                                           >
                                             {
                                               <div
-                                                data-s-708bb6608=""
                                                 className="views-admin-ops-components-ops-dashboard-header__panel-29"
                                               >
                                                 {
                                                   <span
-                                                    data-s-708bb6608=""
                                                     className="views-admin-ops-components-ops-dashboard-header__text-7"
                                                   >
                                                     {ui.text($.realtimeQpsAvgLabel)}
@@ -2058,7 +1384,6 @@ export default ui.view(
                                                 }
                                                 {
                                                   <span
-                                                    data-s-708bb6608=""
                                                     className="views-admin-ops-components-ops-dashboard-header__text-8"
                                                   >
                                                     {'QPS'}
@@ -2068,12 +1393,10 @@ export default ui.view(
                                             }
                                             {
                                               <div
-                                                data-s-708bb6608=""
                                                 className="views-admin-ops-components-ops-dashboard-header__panel-29"
                                               >
                                                 {
                                                   <span
-                                                    data-s-708bb6608=""
                                                     className="views-admin-ops-components-ops-dashboard-header__text-7"
                                                   >
                                                     {ui.text($.realtimeTpsAvgLabel)}
@@ -2081,7 +1404,6 @@ export default ui.view(
                                                 }
                                                 {
                                                   <span
-                                                    data-s-708bb6608=""
                                                     className="views-admin-ops-components-ops-dashboard-header__text-8"
                                                   >
                                                     {ui.text($.t('admin.ops.tps'))}
@@ -2095,51 +1417,6 @@ export default ui.view(
                                     }
                                   </div>
                                 }
-                                {
-                                  <div
-                                    data-s-708bb6608=""
-                                    className="views-admin-ops-components-ops-dashboard-header__panel-31"
-                                  >
-                                    {
-                                      <svg
-                                        {...ui.dom({
-                                          'data-s-708bb6608': '',
-                                          className:
-                                            'views-admin-ops-components-ops-dashboard-header__icon-8',
-                                          viewBox: '0 0 280 32',
-                                          preserveAspectRatio: 'none',
-                                        })}
-                                      >
-                                        {
-                                          <path
-                                            {...ui.dom({
-                                              'data-s-708bb6608': '',
-                                              d: 'M0 16 Q 20 16, 40 16 T 80 16 T 120 10 T 160 22 T 200 16 T 240 16 T 280 16',
-                                              fill: 'none',
-                                              stroke: '#3b82f6',
-                                              strokeWidth: '2',
-                                              vectorEffect: 'non-scaling-stroke',
-                                            })}
-                                          >
-                                            {
-                                              <animate
-                                                {...ui.dom({
-                                                  'data-s-708bb6608': '',
-                                                  attributeName: 'd',
-                                                  dur: '2s',
-                                                  repeatCount: 'indefinite',
-                                                  values:
-                                                    'M0 16 Q 20 16, 40 16 T 80 16 T 120 10 T 160 22 T 200 16 T 240 16 T 280 16;\n                              M0 16 Q 20 16, 40 16 T 80 16 T 120 16 T 160 16 T 200 10 T 240 22 T 280 16;\n                              M0 16 Q 20 16, 40 16 T 80 16 T 120 16 T 160 16 T 200 16 T 240 16 T 280 16',
-                                                  keyTimes: '0;0.5;1',
-                                                })}
-                                              />
-                                            }
-                                          </path>
-                                        }
-                                      </svg>
-                                    }
-                                  </div>
-                                }
                               </div>
                             }
                           </div>
@@ -2150,30 +1427,25 @@ export default ui.view(
                 }
                 {
                   <div
-                    data-s-708bb6608=""
                     className="views-admin-ops-components-ops-dashboard-header__panel-32"
                   >
                     {
                       <div
                         {...ui.dom({
-                          'data-s-708bb6608': '',
                           className: 'views-admin-ops-components-ops-dashboard-header__panel-33',
                           style: 'order: 1;',
                         })}
                       >
                         {
                           <div
-                            data-s-708bb6608=""
                             className="views-admin-ops-components-ops-dashboard-header__panel-34"
                           >
                             {
                               <div
-                                data-s-708bb6608=""
                                 className="views-admin-ops-components-ops-dashboard-header__panel-35"
                               >
                                 {
                                   <span
-                                    data-s-708bb6608=""
                                     className="views-admin-ops-components-ops-dashboard-header__text-9"
                                   >
                                     {ui.text($.t('admin.ops.requestsTitle'))}
@@ -2182,7 +1454,6 @@ export default ui.view(
                                 {!$.props.fullscreen ? (
                                   <HelpTooltip
                                     {...ui.props({
-                                      'data-s-708bb6608': '',
                                       content: $.t('admin.ops.tooltips.totalRequests'),
                                     })}
                                   />
@@ -2192,7 +1463,6 @@ export default ui.view(
                             {!$.props.fullscreen ? (
                               <LiquidButton
                                 {...ui.props({
-                                  'data-s-708bb6608': '',
                                   variant: 'ghost',
                                   className: 'views-admin-ops-components-ops-dashboard-header__action-6',
                                   type: 'button',
@@ -2210,17 +1480,14 @@ export default ui.view(
                         }
                         {
                           <div
-                            data-s-708bb6608=""
                             className="views-admin-ops-components-ops-dashboard-header__panel-36"
                           >
                             {
                               <div
-                                data-s-708bb6608=""
                                 className="views-admin-ops-components-ops-dashboard-header__panel-37"
                               >
                                 {
                                   <span
-                                    data-s-708bb6608=""
                                     className="views-admin-ops-components-ops-dashboard-header__text-10"
                                   >
                                     {ui.text($.t('admin.ops.requests'))}
@@ -2229,7 +1496,6 @@ export default ui.view(
                                 }
                                 {
                                   <span
-                                    data-s-708bb6608=""
                                     className="views-admin-ops-components-ops-dashboard-header__text-11"
                                   >
                                     {ui.text($.totalRequestsLabel)}
@@ -2239,12 +1505,10 @@ export default ui.view(
                             }
                             {
                               <div
-                                data-s-708bb6608=""
                                 className="views-admin-ops-components-ops-dashboard-header__panel-37"
                               >
                                 {
                                   <span
-                                    data-s-708bb6608=""
                                     className="views-admin-ops-components-ops-dashboard-header__text-10"
                                   >
                                     {ui.text($.t('admin.ops.tokens'))}
@@ -2253,7 +1517,6 @@ export default ui.view(
                                 }
                                 {
                                   <span
-                                    data-s-708bb6608=""
                                     className="views-admin-ops-components-ops-dashboard-header__text-11"
                                   >
                                     {ui.text($.totalTokensLabel)}
@@ -2263,12 +1526,10 @@ export default ui.view(
                             }
                             {
                               <div
-                                data-s-708bb6608=""
                                 className="views-admin-ops-components-ops-dashboard-header__panel-37"
                               >
                                 {
                                   <span
-                                    data-s-708bb6608=""
                                     className="views-admin-ops-components-ops-dashboard-header__text-10"
                                   >
                                     {ui.text($.t('admin.ops.avgQps'))}
@@ -2277,7 +1538,6 @@ export default ui.view(
                                 }
                                 {
                                   <span
-                                    data-s-708bb6608=""
                                     className="views-admin-ops-components-ops-dashboard-header__text-11"
                                   >
                                     {ui.text($.qpsAvgLabel)}
@@ -2287,12 +1547,10 @@ export default ui.view(
                             }
                             {
                               <div
-                                data-s-708bb6608=""
                                 className="views-admin-ops-components-ops-dashboard-header__panel-37"
                               >
                                 {
                                   <span
-                                    data-s-708bb6608=""
                                     className="views-admin-ops-components-ops-dashboard-header__text-10"
                                   >
                                     {ui.text($.t('admin.ops.avgTps'))}
@@ -2301,7 +1559,6 @@ export default ui.view(
                                 }
                                 {
                                   <span
-                                    data-s-708bb6608=""
                                     className="views-admin-ops-components-ops-dashboard-header__text-11"
                                   >
                                     {ui.text($.tpsAvgLabel)}
@@ -2316,24 +1573,20 @@ export default ui.view(
                     {
                       <div
                         {...ui.dom({
-                          'data-s-708bb6608': '',
                           className: 'views-admin-ops-components-ops-dashboard-header__panel-33',
                           style: 'order: 2;',
                         })}
                       >
                         {
                           <div
-                            data-s-708bb6608=""
                             className="views-admin-ops-components-ops-dashboard-header__panel-34"
                           >
                             {
                               <div
-                                data-s-708bb6608=""
                                 className="views-admin-ops-components-ops-dashboard-header__panel-25"
                               >
                                 {
                                   <span
-                                    data-s-708bb6608=""
                                     className="views-admin-ops-components-ops-dashboard-header__text-9"
                                   >
                                     {ui.text($.t('admin.ops.sla'))}
@@ -2342,7 +1595,6 @@ export default ui.view(
                                 {!$.props.fullscreen ? (
                                   <HelpTooltip
                                     {...ui.props({
-                                      'data-s-708bb6608': '',
                                       content: $.t('admin.ops.tooltips.sla'),
                                     })}
                                   />
@@ -2350,7 +1602,6 @@ export default ui.view(
                                 {
                                   <span
                                     {...ui.dom({
-                                      'data-s-708bb6608': '',
                                       className: [
                                         'views-admin-ops-components-ops-dashboard-header__text-12',
                                         $.getSLAThresholdLevel($.slaPercent) === 'critical'
@@ -2367,7 +1618,6 @@ export default ui.view(
                             {!$.props.fullscreen ? (
                               <LiquidButton
                                 {...ui.props({
-                                  'data-s-708bb6608': '',
                                   variant: 'ghost',
                                   className: 'views-admin-ops-components-ops-dashboard-header__action-6',
                                   type: 'button',
@@ -2387,7 +1637,6 @@ export default ui.view(
                         {
                           <div
                             {...ui.dom({
-                              'data-s-708bb6608': '',
                               className: [
                                 'views-admin-ops-components-ops-dashboard-header__panel-38',
                                 $.getThresholdColorClass($.getSLAThresholdLevel($.slaPercent)),
@@ -2399,13 +1648,11 @@ export default ui.view(
                         }
                         {
                           <div
-                            data-s-708bb6608=""
                             className="views-admin-ops-components-ops-dashboard-header__panel-39"
                           >
                             {
                               <div
                                 {...ui.dom({
-                                  'data-s-708bb6608': '',
                                   className: [
                                     'views-admin-ops-components-ops-dashboard-header__panel-40',
                                     $.getSLAThresholdLevel($.slaPercent) === 'critical'
@@ -2424,17 +1671,14 @@ export default ui.view(
                         }
                         {
                           <div
-                            data-s-708bb6608=""
                             className="views-admin-ops-components-ops-dashboard-header__panel-41"
                           >
                             {
                               <div
-                                data-s-708bb6608=""
                                 className="views-admin-ops-components-ops-dashboard-header__panel-37"
                               >
                                 {
                                   <span
-                                    data-s-708bb6608=""
                                     className="views-admin-ops-components-ops-dashboard-header__text-10"
                                   >
                                     {ui.text($.t('admin.ops.exceptions'))}
@@ -2443,7 +1687,6 @@ export default ui.view(
                                 }
                                 {
                                   <span
-                                    data-s-708bb6608=""
                                     className="views-admin-ops-components-ops-dashboard-header__text-11"
                                   >
                                     {ui.text(
@@ -2462,24 +1705,20 @@ export default ui.view(
                     {
                       <div
                         {...ui.dom({
-                          'data-s-708bb6608': '',
                           className: 'views-admin-ops-components-ops-dashboard-header__panel-33',
                           style: 'order: 4;',
                         })}
                       >
                         {
                           <div
-                            data-s-708bb6608=""
                             className="views-admin-ops-components-ops-dashboard-header__panel-34"
                           >
                             {
                               <div
-                                data-s-708bb6608=""
                                 className="views-admin-ops-components-ops-dashboard-header__panel-35"
                               >
                                 {
                                   <span
-                                    data-s-708bb6608=""
                                     className="views-admin-ops-components-ops-dashboard-header__text-9"
                                   >
                                     {ui.text($.t('admin.ops.latencyDuration'))}
@@ -2488,7 +1727,6 @@ export default ui.view(
                                 {!$.props.fullscreen ? (
                                   <HelpTooltip
                                     {...ui.props({
-                                      'data-s-708bb6608': '',
                                       content: $.t('admin.ops.tooltips.latency'),
                                     })}
                                   />
@@ -2498,7 +1736,6 @@ export default ui.view(
                             {!$.props.fullscreen ? (
                               <LiquidButton
                                 {...ui.props({
-                                  'data-s-708bb6608': '',
                                   variant: 'ghost',
                                   className: 'views-admin-ops-components-ops-dashboard-header__action-6',
                                   type: 'button',
@@ -2517,12 +1754,10 @@ export default ui.view(
                         }
                         {
                           <div
-                            data-s-708bb6608=""
                             className="views-admin-ops-components-ops-dashboard-header__panel-42"
                           >
                             {
                               <div
-                                data-s-708bb6608=""
                                 className="views-admin-ops-components-ops-dashboard-header__panel-43"
                               >
                                 {ui.text($.durationP99Ms ?? '-')}
@@ -2530,7 +1765,6 @@ export default ui.view(
                             }
                             {
                               <span
-                                data-s-708bb6608=""
                                 className="views-admin-ops-components-ops-dashboard-header__text-13"
                               >
                                 {'ms (P99)'}
@@ -2540,17 +1774,14 @@ export default ui.view(
                         }
                         {
                           <div
-                            data-s-708bb6608=""
                             className="views-admin-ops-components-ops-dashboard-header__panel-44"
                           >
                             {
                               <div
-                                data-s-708bb6608=""
                                 className="views-admin-ops-components-ops-dashboard-header__panel-45"
                               >
                                 {
                                   <span
-                                    data-s-708bb6608=""
                                     className="views-admin-ops-components-ops-dashboard-header__text-10"
                                   >
                                     {'P95:'}
@@ -2558,7 +1789,6 @@ export default ui.view(
                                 }
                                 {
                                   <span
-                                    data-s-708bb6608=""
                                     className="views-admin-ops-components-ops-dashboard-header__text-11"
                                   >
                                     {ui.text($.durationP95Ms ?? '-')}
@@ -2566,7 +1796,6 @@ export default ui.view(
                                 }
                                 {
                                   <span
-                                    data-s-708bb6608=""
                                     className="views-admin-ops-components-ops-dashboard-header__text-14"
                                   >
                                     {'ms'}
@@ -2576,12 +1805,10 @@ export default ui.view(
                             }
                             {
                               <div
-                                data-s-708bb6608=""
                                 className="views-admin-ops-components-ops-dashboard-header__panel-45"
                               >
                                 {
                                   <span
-                                    data-s-708bb6608=""
                                     className="views-admin-ops-components-ops-dashboard-header__text-10"
                                   >
                                     {'P90:'}
@@ -2589,7 +1816,6 @@ export default ui.view(
                                 }
                                 {
                                   <span
-                                    data-s-708bb6608=""
                                     className="views-admin-ops-components-ops-dashboard-header__text-11"
                                   >
                                     {ui.text($.durationP90Ms ?? '-')}
@@ -2597,7 +1823,6 @@ export default ui.view(
                                 }
                                 {
                                   <span
-                                    data-s-708bb6608=""
                                     className="views-admin-ops-components-ops-dashboard-header__text-14"
                                   >
                                     {'ms'}
@@ -2607,12 +1832,10 @@ export default ui.view(
                             }
                             {
                               <div
-                                data-s-708bb6608=""
                                 className="views-admin-ops-components-ops-dashboard-header__panel-45"
                               >
                                 {
                                   <span
-                                    data-s-708bb6608=""
                                     className="views-admin-ops-components-ops-dashboard-header__text-10"
                                   >
                                     {'P50:'}
@@ -2620,7 +1843,6 @@ export default ui.view(
                                 }
                                 {
                                   <span
-                                    data-s-708bb6608=""
                                     className="views-admin-ops-components-ops-dashboard-header__text-11"
                                   >
                                     {ui.text($.durationP50Ms ?? '-')}
@@ -2628,7 +1850,6 @@ export default ui.view(
                                 }
                                 {
                                   <span
-                                    data-s-708bb6608=""
                                     className="views-admin-ops-components-ops-dashboard-header__text-14"
                                   >
                                     {'ms'}
@@ -2638,12 +1859,10 @@ export default ui.view(
                             }
                             {
                               <div
-                                data-s-708bb6608=""
                                 className="views-admin-ops-components-ops-dashboard-header__panel-45"
                               >
                                 {
                                   <span
-                                    data-s-708bb6608=""
                                     className="views-admin-ops-components-ops-dashboard-header__text-10"
                                   >
                                     {ui.text($.t('admin.ops.avg'))}
@@ -2651,7 +1870,6 @@ export default ui.view(
                                 }
                                 {
                                   <span
-                                    data-s-708bb6608=""
                                     className="views-admin-ops-components-ops-dashboard-header__text-11"
                                   >
                                     {ui.text($.durationAvgMs ?? '-')}
@@ -2659,7 +1877,6 @@ export default ui.view(
                                 }
                                 {
                                   <span
-                                    data-s-708bb6608=""
                                     className="views-admin-ops-components-ops-dashboard-header__text-14"
                                   >
                                     {'ms'}
@@ -2669,12 +1886,10 @@ export default ui.view(
                             }
                             {
                               <div
-                                data-s-708bb6608=""
                                 className="views-admin-ops-components-ops-dashboard-header__panel-45"
                               >
                                 {
                                   <span
-                                    data-s-708bb6608=""
                                     className="views-admin-ops-components-ops-dashboard-header__text-10"
                                   >
                                     {ui.text($.t('admin.ops.max'))}
@@ -2682,7 +1897,6 @@ export default ui.view(
                                 }
                                 {
                                   <span
-                                    data-s-708bb6608=""
                                     className="views-admin-ops-components-ops-dashboard-header__text-11"
                                   >
                                     {ui.text($.durationMaxMs ?? '-')}
@@ -2690,7 +1904,6 @@ export default ui.view(
                                 }
                                 {
                                   <span
-                                    data-s-708bb6608=""
                                     className="views-admin-ops-components-ops-dashboard-header__text-14"
                                   >
                                     {'ms'}
@@ -2705,24 +1918,20 @@ export default ui.view(
                     {
                       <div
                         {...ui.dom({
-                          'data-s-708bb6608': '',
                           className: 'views-admin-ops-components-ops-dashboard-header__panel-33',
                           style: 'order: 5;',
                         })}
                       >
                         {
                           <div
-                            data-s-708bb6608=""
                             className="views-admin-ops-components-ops-dashboard-header__panel-34"
                           >
                             {
                               <div
-                                data-s-708bb6608=""
                                 className="views-admin-ops-components-ops-dashboard-header__panel-35"
                               >
                                 {
                                   <span
-                                    data-s-708bb6608=""
                                     className="views-admin-ops-components-ops-dashboard-header__text-9"
                                   >
                                     {'TTFT'}
@@ -2731,7 +1940,6 @@ export default ui.view(
                                 {!$.props.fullscreen ? (
                                   <HelpTooltip
                                     {...ui.props({
-                                      'data-s-708bb6608': '',
                                       content: $.t('admin.ops.tooltips.ttft'),
                                     })}
                                   />
@@ -2741,7 +1949,6 @@ export default ui.view(
                             {!$.props.fullscreen ? (
                               <LiquidButton
                                 {...ui.props({
-                                  'data-s-708bb6608': '',
                                   variant: 'ghost',
                                   className: 'views-admin-ops-components-ops-dashboard-header__action-6',
                                   type: 'button',
@@ -2760,13 +1967,11 @@ export default ui.view(
                         }
                         {
                           <div
-                            data-s-708bb6608=""
                             className="views-admin-ops-components-ops-dashboard-header__panel-42"
                           >
                             {
                               <div
                                 {...ui.dom({
-                                  'data-s-708bb6608': '',
                                   className: [
                                     'views-admin-ops-components-ops-dashboard-header__panel-46',
                                     $.getThresholdColorClass($.getTTFTThresholdLevel($.ttftP99Ms)),
@@ -2778,7 +1983,6 @@ export default ui.view(
                             }
                             {
                               <span
-                                data-s-708bb6608=""
                                 className="views-admin-ops-components-ops-dashboard-header__text-13"
                               >
                                 {'ms (P99)'}
@@ -2788,17 +1992,14 @@ export default ui.view(
                         }
                         {
                           <div
-                            data-s-708bb6608=""
                             className="views-admin-ops-components-ops-dashboard-header__panel-44"
                           >
                             {
                               <div
-                                data-s-708bb6608=""
                                 className="views-admin-ops-components-ops-dashboard-header__panel-45"
                               >
                                 {
                                   <span
-                                    data-s-708bb6608=""
                                     className="views-admin-ops-components-ops-dashboard-header__text-10"
                                   >
                                     {'P95:'}
@@ -2807,7 +2008,6 @@ export default ui.view(
                                 {
                                   <span
                                     {...ui.dom({
-                                      'data-s-708bb6608': '',
                                       className: [
                                         'views-admin-ops-components-ops-dashboard-header__text-15',
                                         $.getThresholdColorClass($.getTTFTThresholdLevel($.ttftP95Ms)),
@@ -2819,7 +2019,6 @@ export default ui.view(
                                 }
                                 {
                                   <span
-                                    data-s-708bb6608=""
                                     className="views-admin-ops-components-ops-dashboard-header__text-14"
                                   >
                                     {'ms'}
@@ -2829,12 +2028,10 @@ export default ui.view(
                             }
                             {
                               <div
-                                data-s-708bb6608=""
                                 className="views-admin-ops-components-ops-dashboard-header__panel-45"
                               >
                                 {
                                   <span
-                                    data-s-708bb6608=""
                                     className="views-admin-ops-components-ops-dashboard-header__text-10"
                                   >
                                     {'P90:'}
@@ -2843,7 +2040,6 @@ export default ui.view(
                                 {
                                   <span
                                     {...ui.dom({
-                                      'data-s-708bb6608': '',
                                       className: [
                                         'views-admin-ops-components-ops-dashboard-header__text-15',
                                         $.getThresholdColorClass($.getTTFTThresholdLevel($.ttftP90Ms)),
@@ -2855,7 +2051,6 @@ export default ui.view(
                                 }
                                 {
                                   <span
-                                    data-s-708bb6608=""
                                     className="views-admin-ops-components-ops-dashboard-header__text-14"
                                   >
                                     {'ms'}
@@ -2865,12 +2060,10 @@ export default ui.view(
                             }
                             {
                               <div
-                                data-s-708bb6608=""
                                 className="views-admin-ops-components-ops-dashboard-header__panel-45"
                               >
                                 {
                                   <span
-                                    data-s-708bb6608=""
                                     className="views-admin-ops-components-ops-dashboard-header__text-10"
                                   >
                                     {'P50:'}
@@ -2879,7 +2072,6 @@ export default ui.view(
                                 {
                                   <span
                                     {...ui.dom({
-                                      'data-s-708bb6608': '',
                                       className: [
                                         'views-admin-ops-components-ops-dashboard-header__text-15',
                                         $.getThresholdColorClass($.getTTFTThresholdLevel($.ttftP50Ms)),
@@ -2891,7 +2083,6 @@ export default ui.view(
                                 }
                                 {
                                   <span
-                                    data-s-708bb6608=""
                                     className="views-admin-ops-components-ops-dashboard-header__text-14"
                                   >
                                     {'ms'}
@@ -2901,12 +2092,10 @@ export default ui.view(
                             }
                             {
                               <div
-                                data-s-708bb6608=""
                                 className="views-admin-ops-components-ops-dashboard-header__panel-45"
                               >
                                 {
                                   <span
-                                    data-s-708bb6608=""
                                     className="views-admin-ops-components-ops-dashboard-header__text-10"
                                   >
                                     {ui.text($.t('admin.ops.avg'))}
@@ -2915,7 +2104,6 @@ export default ui.view(
                                 {
                                   <span
                                     {...ui.dom({
-                                      'data-s-708bb6608': '',
                                       className: [
                                         'views-admin-ops-components-ops-dashboard-header__text-15',
                                         $.getThresholdColorClass($.getTTFTThresholdLevel($.ttftAvgMs)),
@@ -2927,7 +2115,6 @@ export default ui.view(
                                 }
                                 {
                                   <span
-                                    data-s-708bb6608=""
                                     className="views-admin-ops-components-ops-dashboard-header__text-14"
                                   >
                                     {'ms'}
@@ -2937,12 +2124,10 @@ export default ui.view(
                             }
                             {
                               <div
-                                data-s-708bb6608=""
                                 className="views-admin-ops-components-ops-dashboard-header__panel-45"
                               >
                                 {
                                   <span
-                                    data-s-708bb6608=""
                                     className="views-admin-ops-components-ops-dashboard-header__text-10"
                                   >
                                     {ui.text($.t('admin.ops.max'))}
@@ -2951,7 +2136,6 @@ export default ui.view(
                                 {
                                   <span
                                     {...ui.dom({
-                                      'data-s-708bb6608': '',
                                       className: [
                                         'views-admin-ops-components-ops-dashboard-header__text-15',
                                         $.getThresholdColorClass($.getTTFTThresholdLevel($.ttftMaxMs)),
@@ -2963,7 +2147,6 @@ export default ui.view(
                                 }
                                 {
                                   <span
-                                    data-s-708bb6608=""
                                     className="views-admin-ops-components-ops-dashboard-header__text-14"
                                   >
                                     {'ms'}
@@ -2978,24 +2161,20 @@ export default ui.view(
                     {
                       <div
                         {...ui.dom({
-                          'data-s-708bb6608': '',
                           className: 'views-admin-ops-components-ops-dashboard-header__panel-33',
                           style: 'order: 3;',
                         })}
                       >
                         {
                           <div
-                            data-s-708bb6608=""
                             className="views-admin-ops-components-ops-dashboard-header__panel-34"
                           >
                             {
                               <div
-                                data-s-708bb6608=""
                                 className="views-admin-ops-components-ops-dashboard-header__panel-35"
                               >
                                 {
                                   <span
-                                    data-s-708bb6608=""
                                     className="views-admin-ops-components-ops-dashboard-header__text-9"
                                   >
                                     {ui.text($.t('admin.ops.requestErrors'))}
@@ -3004,7 +2183,6 @@ export default ui.view(
                                 {!$.props.fullscreen ? (
                                   <HelpTooltip
                                     {...ui.props({
-                                      'data-s-708bb6608': '',
                                       content: $.t('admin.ops.tooltips.errors'),
                                     })}
                                   />
@@ -3014,7 +2192,6 @@ export default ui.view(
                             {!$.props.fullscreen ? (
                               <LiquidButton
                                 {...ui.props({
-                                  'data-s-708bb6608': '',
                                   variant: 'ghost',
                                   className: 'views-admin-ops-components-ops-dashboard-header__action-6',
                                   type: 'button',
@@ -3031,7 +2208,6 @@ export default ui.view(
                         {
                           <div
                             {...ui.dom({
-                              'data-s-708bb6608': '',
                               className: [
                                 'views-admin-ops-components-ops-dashboard-header__panel-38',
                                 $.getThresholdColorClass(
@@ -3045,17 +2221,14 @@ export default ui.view(
                         }
                         {
                           <div
-                            data-s-708bb6608=""
                             className="views-admin-ops-components-ops-dashboard-header__panel-47"
                           >
                             {
                               <div
-                                data-s-708bb6608=""
                                 className="views-admin-ops-components-ops-dashboard-header__panel-37"
                               >
                                 {
                                   <span
-                                    data-s-708bb6608=""
                                     className="views-admin-ops-components-ops-dashboard-header__text-10"
                                   >
                                     {ui.text($.t('admin.ops.errorCount'))}
@@ -3064,7 +2237,6 @@ export default ui.view(
                                 }
                                 {
                                   <span
-                                    data-s-708bb6608=""
                                     className="views-admin-ops-components-ops-dashboard-header__text-11"
                                   >
                                     {ui.text($.formatNumber($.overview.error_count_sla ?? 0))}
@@ -3074,12 +2246,10 @@ export default ui.view(
                             }
                             {
                               <div
-                                data-s-708bb6608=""
                                 className="views-admin-ops-components-ops-dashboard-header__panel-37"
                               >
                                 {
                                   <span
-                                    data-s-708bb6608=""
                                     className="views-admin-ops-components-ops-dashboard-header__text-10"
                                   >
                                     {ui.text($.t('admin.ops.businessLimited'))}
@@ -3088,7 +2258,6 @@ export default ui.view(
                                 }
                                 {
                                   <span
-                                    data-s-708bb6608=""
                                     className="views-admin-ops-components-ops-dashboard-header__text-11"
                                   >
                                     {ui.text($.formatNumber($.overview.business_limited_count ?? 0))}
@@ -3103,24 +2272,20 @@ export default ui.view(
                     {
                       <div
                         {...ui.dom({
-                          'data-s-708bb6608': '',
                           className: 'views-admin-ops-components-ops-dashboard-header__panel-33',
                           style: 'order: 6;',
                         })}
                       >
                         {
                           <div
-                            data-s-708bb6608=""
                             className="views-admin-ops-components-ops-dashboard-header__panel-34"
                           >
                             {
                               <div
-                                data-s-708bb6608=""
                                 className="views-admin-ops-components-ops-dashboard-header__panel-35"
                               >
                                 {
                                   <span
-                                    data-s-708bb6608=""
                                     className="views-admin-ops-components-ops-dashboard-header__text-9"
                                   >
                                     {ui.text($.t('admin.ops.upstreamErrors'))}
@@ -3129,7 +2294,6 @@ export default ui.view(
                                 {!$.props.fullscreen ? (
                                   <HelpTooltip
                                     {...ui.props({
-                                      'data-s-708bb6608': '',
                                       content: $.t('admin.ops.tooltips.upstreamErrors'),
                                     })}
                                   />
@@ -3139,7 +2303,6 @@ export default ui.view(
                             {!$.props.fullscreen ? (
                               <LiquidButton
                                 {...ui.props({
-                                  'data-s-708bb6608': '',
                                   variant: 'ghost',
                                   className: 'views-admin-ops-components-ops-dashboard-header__action-6',
                                   type: 'button',
@@ -3156,7 +2319,6 @@ export default ui.view(
                         {
                           <div
                             {...ui.dom({
-                              'data-s-708bb6608': '',
                               className: [
                                 'views-admin-ops-components-ops-dashboard-header__panel-38',
                                 $.getThresholdColorClass(
@@ -3174,17 +2336,14 @@ export default ui.view(
                         }
                         {
                           <div
-                            data-s-708bb6608=""
                             className="views-admin-ops-components-ops-dashboard-header__panel-47"
                           >
                             {
                               <div
-                                data-s-708bb6608=""
                                 className="views-admin-ops-components-ops-dashboard-header__panel-37"
                               >
                                 {
                                   <span
-                                    data-s-708bb6608=""
                                     className="views-admin-ops-components-ops-dashboard-header__text-10"
                                   >
                                     {ui.text($.t('admin.ops.errorCountExcl429529'))}
@@ -3193,7 +2352,6 @@ export default ui.view(
                                 }
                                 {
                                   <span
-                                    data-s-708bb6608=""
                                     className="views-admin-ops-components-ops-dashboard-header__text-11"
                                   >
                                     {ui.text(
@@ -3205,12 +2363,10 @@ export default ui.view(
                             }
                             {
                               <div
-                                data-s-708bb6608=""
                                 className="views-admin-ops-components-ops-dashboard-header__panel-37"
                               >
                                 {
                                   <span
-                                    data-s-708bb6608=""
                                     className="views-admin-ops-components-ops-dashboard-header__text-10"
                                   >
                                     {'429/529:'}
@@ -3218,7 +2374,6 @@ export default ui.view(
                                 }
                                 {
                                   <span
-                                    data-s-708bb6608=""
                                     className="views-admin-ops-components-ops-dashboard-header__text-11"
                                   >
                                     {ui.text(
@@ -3239,20 +2394,17 @@ export default ui.view(
                 }
               </div>
             ) : null}
-            {$.overview && !$.props.compact ? (
+            {$.overview ? (
               <div
-                data-s-708bb6608=""
                 className="views-admin-ops-components-ops-dashboard-header__panel-33"
                 data-testid="output-tps-card"
               >
                 {
                   <div
-                    data-s-708bb6608=""
                     className="views-admin-ops-components-ops-dashboard-header__panel-35"
                   >
                     {
                       <span
-                        data-s-708bb6608=""
                         className="views-admin-ops-components-ops-dashboard-header__text-9"
                       >
                         {ui.text($.t('admin.ops.outputTps'))}
@@ -3261,7 +2413,6 @@ export default ui.view(
                     {!$.props.fullscreen ? (
                       <HelpTooltip
                         {...ui.props({
-                          'data-s-708bb6608': '',
                           content: $.t('admin.ops.tooltips.outputTps'),
                         })}
                       />
@@ -3270,18 +2421,15 @@ export default ui.view(
                 }
                 {
                   <div
-                    data-s-708bb6608=""
                     className="views-admin-ops-components-ops-dashboard-header__panel-47"
                   >
                     {ui.list(['p5', 'p10', 'p50', 'avg'] as const, (metric) => (
                       <div
                         key={metric}
-                        data-s-708bb6608=""
                         className="views-admin-ops-components-ops-dashboard-header__panel-37"
                       >
                         {
                           <span
-                            data-s-708bb6608=""
                             className="views-admin-ops-components-ops-dashboard-header__text-10"
                           >
                             {ui.text(metric.toUpperCase())}
@@ -3290,7 +2438,6 @@ export default ui.view(
                         {
                           <span
                             {...ui.dom({
-                              'data-s-708bb6608': '',
                               className: 'views-admin-ops-components-ops-dashboard-header__text-11',
                               'data-testid': `output-tps-${metric}`,
                             })}
@@ -3305,7 +2452,6 @@ export default ui.view(
                 }
                 {
                   <div
-                    data-s-708bb6608=""
                     className="views-admin-ops-components-ops-dashboard-header__text-10"
                     data-testid="output-tps-samples"
                   >
@@ -3321,26 +2467,22 @@ export default ui.view(
                 }
               </div>
             ) : null}
-            {$.overview && !$.props.compact ? (
-              <div data-s-708bb6608="" className="views-admin-ops-components-ops-dashboard-header__panel-48">
+            {$.overview ? (
+              <div className="views-admin-ops-components-ops-dashboard-header__panel-48">
                 {
                   <div
-                    data-s-708bb6608=""
                     className="views-admin-ops-components-ops-dashboard-header__panel-49"
                   >
                     {
                       <div
-                        data-s-708bb6608=""
                         className="views-admin-ops-components-ops-dashboard-header__panel-50"
                       >
                         {
                           <div
-                            data-s-708bb6608=""
                             className="views-admin-ops-components-ops-dashboard-header__panel-35"
                           >
                             {
                               <div
-                                data-s-708bb6608=""
                                 className="views-admin-ops-components-ops-dashboard-header__panel-51"
                               >
                                 {'CPU'}
@@ -3349,7 +2491,6 @@ export default ui.view(
                             {!$.props.fullscreen ? (
                               <HelpTooltip
                                 {...ui.props({
-                                  'data-s-708bb6608': '',
                                   content: $.t('admin.ops.tooltips.cpu'),
                                 })}
                               />
@@ -3359,7 +2500,6 @@ export default ui.view(
                         {
                           <div
                             {...ui.dom({
-                              'data-s-708bb6608': '',
                               className: [
                                 'views-admin-ops-components-ops-dashboard-header__panel-52',
                                 $.cpuPercentClass,
@@ -3371,7 +2511,6 @@ export default ui.view(
                         }
                         {!$.props.fullscreen ? (
                           <div
-                            data-s-708bb6608=""
                             className="views-admin-ops-components-ops-dashboard-header__panel-53"
                           >
                             {ui.text($.t('common.warning'))}
@@ -3384,17 +2523,14 @@ export default ui.view(
                     }
                     {
                       <div
-                        data-s-708bb6608=""
                         className="views-admin-ops-components-ops-dashboard-header__panel-50"
                       >
                         {
                           <div
-                            data-s-708bb6608=""
                             className="views-admin-ops-components-ops-dashboard-header__panel-35"
                           >
                             {
                               <div
-                                data-s-708bb6608=""
                                 className="views-admin-ops-components-ops-dashboard-header__panel-51"
                               >
                                 {ui.text($.t('admin.ops.memory'))}
@@ -3403,7 +2539,6 @@ export default ui.view(
                             {!$.props.fullscreen ? (
                               <HelpTooltip
                                 {...ui.props({
-                                  'data-s-708bb6608': '',
                                   content: $.t('admin.ops.tooltips.memory'),
                                 })}
                               />
@@ -3413,7 +2548,6 @@ export default ui.view(
                         {
                           <div
                             {...ui.dom({
-                              'data-s-708bb6608': '',
                               className: [
                                 'views-admin-ops-components-ops-dashboard-header__panel-52',
                                 $.memPercentClass,
@@ -3425,7 +2559,6 @@ export default ui.view(
                         }
                         {!$.props.fullscreen ? (
                           <div
-                            data-s-708bb6608=""
                             className="views-admin-ops-components-ops-dashboard-header__panel-53"
                           >
                             {ui.text(
@@ -3440,17 +2573,14 @@ export default ui.view(
                     }
                     {
                       <div
-                        data-s-708bb6608=""
                         className="views-admin-ops-components-ops-dashboard-header__panel-50"
                       >
                         {
                           <div
-                            data-s-708bb6608=""
                             className="views-admin-ops-components-ops-dashboard-header__panel-35"
                           >
                             {
                               <div
-                                data-s-708bb6608=""
                                 className="views-admin-ops-components-ops-dashboard-header__panel-51"
                               >
                                 {ui.text($.t('admin.ops.db'))}
@@ -3459,7 +2589,6 @@ export default ui.view(
                             {!$.props.fullscreen ? (
                               <HelpTooltip
                                 {...ui.props({
-                                  'data-s-708bb6608': '',
                                   content: $.t('admin.ops.tooltips.db'),
                                 })}
                               />
@@ -3469,7 +2598,6 @@ export default ui.view(
                         {
                           <div
                             {...ui.dom({
-                              'data-s-708bb6608': '',
                               className: [
                                 'views-admin-ops-components-ops-dashboard-header__panel-52',
                                 $.dbMiddleClass,
@@ -3481,7 +2609,6 @@ export default ui.view(
                         }
                         {!$.props.fullscreen ? (
                           <div
-                            data-s-708bb6608=""
                             className="views-admin-ops-components-ops-dashboard-header__panel-53"
                           >
                             {ui.text($.t('admin.ops.conns'))} {ui.text($.dbConnOpenValue ?? '-')}
@@ -3492,7 +2619,7 @@ export default ui.view(
                             {' · '}
                             {ui.text($.t('admin.ops.idle'))} {ui.text($.dbConnIdleValue ?? '-')}{' '}
                             {$.dbConnWaitingValue != null ? (
-                              <span data-s-708bb6608="">
+                              <span>
                                 {' · '}
                                 {ui.text($.t('admin.ops.waiting'))} {ui.text($.dbConnWaitingValue)}
                               </span>
@@ -3503,17 +2630,14 @@ export default ui.view(
                     }
                     {
                       <div
-                        data-s-708bb6608=""
                         className="views-admin-ops-components-ops-dashboard-header__panel-50"
                       >
                         {
                           <div
-                            data-s-708bb6608=""
                             className="views-admin-ops-components-ops-dashboard-header__panel-35"
                           >
                             {
                               <div
-                                data-s-708bb6608=""
                                 className="views-admin-ops-components-ops-dashboard-header__panel-51"
                               >
                                 {'Redis'}
@@ -3522,7 +2646,6 @@ export default ui.view(
                             {!$.props.fullscreen ? (
                               <HelpTooltip
                                 {...ui.props({
-                                  'data-s-708bb6608': '',
                                   content: $.t('admin.ops.tooltips.redis'),
                                 })}
                               />
@@ -3532,7 +2655,6 @@ export default ui.view(
                         {
                           <div
                             {...ui.dom({
-                              'data-s-708bb6608': '',
                               className: [
                                 'views-admin-ops-components-ops-dashboard-header__panel-52',
                                 $.redisMiddleClass,
@@ -3544,20 +2666,19 @@ export default ui.view(
                         }
                         {!$.props.fullscreen ? (
                           <div
-                            data-s-708bb6608=""
                             className="views-admin-ops-components-ops-dashboard-header__panel-53"
                           >
                             {ui.text($.t('admin.ops.conns'))} {ui.text($.redisConnTotalValue ?? '-')}
                             {' / '}
                             {ui.text($.redisPoolSizeValue ?? '-')}{' '}
                             {$.redisConnActiveValue != null ? (
-                              <span data-s-708bb6608="">
+                              <span>
                                 {' · '}
                                 {ui.text($.t('admin.ops.active'))} {ui.text($.redisConnActiveValue)}
                               </span>
                             ) : null}
                             {$.redisConnIdleValue != null ? (
-                              <span data-s-708bb6608="">
+                              <span>
                                 {' · '}
                                 {ui.text($.t('admin.ops.idle'))} {ui.text($.redisConnIdleValue)}
                               </span>
@@ -3568,17 +2689,14 @@ export default ui.view(
                     }
                     {
                       <div
-                        data-s-708bb6608=""
                         className="views-admin-ops-components-ops-dashboard-header__panel-50"
                       >
                         {
                           <div
-                            data-s-708bb6608=""
                             className="views-admin-ops-components-ops-dashboard-header__panel-35"
                           >
                             {
                               <div
-                                data-s-708bb6608=""
                                 className="views-admin-ops-components-ops-dashboard-header__panel-51"
                               >
                                 {ui.text($.t('admin.ops.goroutines'))}
@@ -3587,7 +2705,6 @@ export default ui.view(
                             {!$.props.fullscreen ? (
                               <HelpTooltip
                                 {...ui.props({
-                                  'data-s-708bb6608': '',
                                   content: $.t('admin.ops.tooltips.goroutines'),
                                 })}
                               />
@@ -3597,7 +2714,6 @@ export default ui.view(
                         {
                           <div
                             {...ui.dom({
-                              'data-s-708bb6608': '',
                               className: [
                                 'views-admin-ops-components-ops-dashboard-header__panel-52',
                                 $.goroutineStatusClass,
@@ -3609,13 +2725,11 @@ export default ui.view(
                         }
                         {!$.props.fullscreen ? (
                           <div
-                            data-s-708bb6608=""
                             className="views-admin-ops-components-ops-dashboard-header__panel-53"
                           >
                             {ui.text($.t('admin.ops.current'))}{' '}
                             {
                               <span
-                                data-s-708bb6608=""
                                 className="views-admin-ops-components-ops-dashboard-header__text-16"
                               >
                                 {ui.text($.goroutineCountValue ?? '-')}
@@ -3625,7 +2739,6 @@ export default ui.view(
                             {ui.text($.t('common.warning'))}{' '}
                             {
                               <span
-                                data-s-708bb6608=""
                                 className="views-admin-ops-components-ops-dashboard-header__text-16"
                               >
                                 {ui.text($.goroutinesWarnThreshold)}
@@ -3635,19 +2748,17 @@ export default ui.view(
                             {ui.text($.t('common.critical'))}{' '}
                             {
                               <span
-                                data-s-708bb6608=""
                                 className="views-admin-ops-components-ops-dashboard-header__text-16"
                               >
                                 {ui.text($.goroutinesCriticalThreshold)}
                               </span>
                             }
                             {$.systemMetrics?.concurrency_queue_depth != null ? (
-                              <span data-s-708bb6608="">
+                              <span>
                                 {' · '}
                                 {ui.text($.t('admin.ops.queue'))}{' '}
                                 {
                                   <span
-                                    data-s-708bb6608=""
                                     className="views-admin-ops-components-ops-dashboard-header__text-16"
                                   >
                                     {ui.text($.systemMetrics.concurrency_queue_depth)}
@@ -3661,22 +2772,18 @@ export default ui.view(
                     }
                     {
                       <div
-                        data-s-708bb6608=""
                         className="views-admin-ops-components-ops-dashboard-header__panel-50"
                       >
                         {
                           <div
-                            data-s-708bb6608=""
                             className="views-admin-ops-components-ops-dashboard-header__panel-54"
                           >
                             {
                               <div
-                                data-s-708bb6608=""
                                 className="views-admin-ops-components-ops-dashboard-header__panel-35"
                               >
                                 {
                                   <div
-                                    data-s-708bb6608=""
                                     className="views-admin-ops-components-ops-dashboard-header__panel-51"
                                   >
                                     {ui.text($.t('admin.ops.jobs'))}
@@ -3685,7 +2792,6 @@ export default ui.view(
                                 {!$.props.fullscreen ? (
                                   <HelpTooltip
                                     {...ui.props({
-                                      'data-s-708bb6608': '',
                                       content: $.t('admin.ops.tooltips.jobs'),
                                     })}
                                   />
@@ -3695,7 +2801,6 @@ export default ui.view(
                             {!$.props.fullscreen ? (
                               <LiquidButton
                                 {...ui.props({
-                                  'data-s-708bb6608': '',
                                   variant: 'ghost',
                                   className: 'views-admin-ops-components-ops-dashboard-header__action-6',
                                   type: 'button',
@@ -3710,7 +2815,6 @@ export default ui.view(
                         {
                           <div
                             {...ui.dom({
-                              'data-s-708bb6608': '',
                               className: [
                                 'views-admin-ops-components-ops-dashboard-header__panel-52',
                                 $.jobsStatusClass,
@@ -3722,13 +2826,11 @@ export default ui.view(
                         }
                         {!$.props.fullscreen ? (
                           <div
-                            data-s-708bb6608=""
                             className="views-admin-ops-components-ops-dashboard-header__panel-53"
                           >
                             {ui.text($.t('common.total'))}{' '}
                             {
                               <span
-                                data-s-708bb6608=""
                                 className="views-admin-ops-components-ops-dashboard-header__text-16"
                               >
                                 {ui.text($.jobHeartbeats.length)}
@@ -3738,7 +2840,6 @@ export default ui.view(
                             {ui.text($.t('common.warning'))}{' '}
                             {
                               <span
-                                data-s-708bb6608=""
                                 className="views-admin-ops-components-ops-dashboard-header__text-16"
                               >
                                 {ui.text($.jobsWarnCount)}
@@ -3757,7 +2858,6 @@ export default ui.view(
         {
           <BaseDialog
             {...ui.props({
-              'data-s-708bb6608': '',
               show: $.showJobsDetails,
               title: $.t('admin.ops.jobs'),
               width: 'wide',
@@ -3767,25 +2867,22 @@ export default ui.view(
             })}
           >
             {!$.jobHeartbeats.length ? (
-              <div data-s-708bb6608="" className="views-admin-ops-components-ops-dashboard-header__panel-55">
+              <div className="views-admin-ops-components-ops-dashboard-header__panel-55">
                 {ui.text($.t('admin.ops.noData'))}
               </div>
             ) : (
-              <div data-s-708bb6608="" className="views-admin-ops-components-ops-dashboard-header__panel-10">
+              <div className="views-admin-ops-components-ops-dashboard-header__panel-10">
                 {ui.list($.jobHeartbeats, (hb) => (
                   <div
                     key={hb.job_name}
-                    data-s-708bb6608=""
                     className="views-admin-ops-components-ops-dashboard-header__panel-56"
                   >
                     {
                       <div
-                        data-s-708bb6608=""
                         className="views-admin-ops-components-ops-dashboard-header__panel-57"
                       >
                         {
                           <div
-                            data-s-708bb6608=""
                             className="views-admin-ops-components-ops-dashboard-header__panel-58"
                           >
                             {ui.text(hb.job_name)}
@@ -3793,34 +2890,30 @@ export default ui.view(
                         }
                         {
                           <div
-                            data-s-708bb6608=""
                             className="views-admin-ops-components-ops-dashboard-header__panel-59"
                           >
                             {hb.last_duration_ms != null ? (
                               <span
-                                data-s-708bb6608=""
                                 className="views-admin-ops-components-ops-dashboard-header__text-16"
                               >
                                 {ui.text(hb.last_duration_ms)}
                                 {'ms'}
                               </span>
                             ) : null}
-                            {<span data-s-708bb6608="">{ui.text($.formatTimeShort(hb.updated_at))}</span>}
+                            {<span>{ui.text($.formatTimeShort(hb.updated_at))}</span>}
                           </div>
                         }
                       </div>
                     }
                     {
                       <div
-                        data-s-708bb6608=""
                         className="views-admin-ops-components-ops-dashboard-header__panel-60"
                       >
                         {
-                          <div data-s-708bb6608="">
+                          <div>
                             {ui.text($.t('admin.ops.lastSuccess'))}{' '}
                             {
                               <span
-                                data-s-708bb6608=""
                                 className="views-admin-ops-components-ops-dashboard-header__text-16"
                               >
                                 {ui.text($.formatTimeShort(hb.last_success_at))}
@@ -3829,11 +2922,10 @@ export default ui.view(
                           </div>
                         }
                         {
-                          <div data-s-708bb6608="">
+                          <div>
                             {ui.text($.t('admin.ops.lastError'))}{' '}
                             {
                               <span
-                                data-s-708bb6608=""
                                 className="views-admin-ops-components-ops-dashboard-header__text-16"
                               >
                                 {ui.text($.formatTimeShort(hb.last_error_at))}
@@ -3842,11 +2934,10 @@ export default ui.view(
                           </div>
                         }
                         {
-                          <div data-s-708bb6608="">
+                          <div>
                             {ui.text($.t('admin.ops.result'))}{' '}
                             {
                               <span
-                                data-s-708bb6608=""
                                 className="views-admin-ops-components-ops-dashboard-header__text-16"
                               >
                                 {ui.text(hb.last_result || '-')}
@@ -3858,7 +2949,6 @@ export default ui.view(
                     }
                     {hb.last_error ? (
                       <div
-                        data-s-708bb6608=""
                         className="views-admin-ops-components-ops-dashboard-header__panel-61"
                       >
                         {ui.text(hb.last_error)}
@@ -3868,105 +2958,6 @@ export default ui.view(
                 ))}
               </div>
             )}
-          </BaseDialog>
-        }
-        {
-          <BaseDialog
-            {...ui.props({
-              'data-s-708bb6608': '',
-              show: $.showCustomTimeRangeDialog,
-              title: $.t('admin.ops.timeRange.custom'),
-              width: 'narrow',
-              onClose: $.handleCustomTimeRangeCancel,
-            })}
-          >
-            {
-              <div data-s-708bb6608="" className="views-admin-ops-components-ops-dashboard-header__panel-62">
-                {
-                  <div data-s-708bb6608="">
-                    {
-                      <label
-                        data-s-708bb6608=""
-                        className="views-admin-ops-components-ops-dashboard-header__label"
-                      >
-                        {ui.text($.t('admin.ops.customTimeRange.startTime'))}
-                      </label>
-                    }
-                    {
-                      <DateTimePicker
-                        {...ui.props({
-                          'data-s-708bb6608': '',
-                          type: 'datetime-local',
-                          className: 'views-admin-ops-components-ops-dashboard-header__field-5',
-                          modelValue: $.customStartTimeInput,
-                          onUpdateModelValue: ($next: any) => {
-                            $.customStartTimeInput = $next
-                          },
-                        })}
-                      />
-                    }
-                  </div>
-                }
-                {
-                  <div data-s-708bb6608="">
-                    {
-                      <label
-                        data-s-708bb6608=""
-                        className="views-admin-ops-components-ops-dashboard-header__label"
-                      >
-                        {ui.text($.t('admin.ops.customTimeRange.endTime'))}
-                      </label>
-                    }
-                    {
-                      <DateTimePicker
-                        {...ui.props({
-                          'data-s-708bb6608': '',
-                          type: 'datetime-local',
-                          className: 'views-admin-ops-components-ops-dashboard-header__field-5',
-                          modelValue: $.customEndTimeInput,
-                          onUpdateModelValue: ($next: any) => {
-                            $.customEndTimeInput = $next
-                          },
-                        })}
-                      />
-                    }
-                  </div>
-                }
-                {
-                  <div
-                    data-s-708bb6608=""
-                    className="views-admin-ops-components-ops-dashboard-header__panel-63"
-                  >
-                    {
-                      <LiquidButton
-                        {...ui.props({
-                          'data-s-708bb6608': '',
-                          variant: 'ghost',
-                          type: 'button',
-                          className: 'views-admin-ops-components-ops-dashboard-header__action-7',
-                          onClick: $.handleCustomTimeRangeCancel,
-                        })}
-                      >
-                        {ui.text($.t('common.cancel'))}
-                      </LiquidButton>
-                    }
-                    {
-                      <LiquidButton
-                        {...ui.props({
-                          'data-s-708bb6608': '',
-                          variant: 'ghost',
-                          type: 'button',
-                          className: 'views-admin-ops-components-ops-dashboard-header__action-8',
-                          onClick: $.handleCustomTimeRangeConfirm,
-                        })}
-                      >
-                        {ui.text($.t('common.confirm'))}
-                      </LiquidButton>
-                    }
-                  </div>
-                }
-              </div>
-            }
           </BaseDialog>
         }
       </div>

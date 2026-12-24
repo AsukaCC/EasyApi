@@ -1,123 +1,78 @@
+@layer components {
+  .list-pagination {
+    container-type: inline-size;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.625rem;
+    width: 100%;
+    min-width: 0;
+    font-size: var(--font-size-sm);
+    font-variant-numeric: tabular-nums;
+  }
 
-.page-size-select[data-s-362b4cd6a] .select-trigger {
-  padding: 0.375rem 0.75rem;
-  font-size: var(--font-size-sm);
-}
+  .list-pagination__total {
+    color: var(--color-text-secondary);
+    white-space: nowrap;
+  }
 
-/* ============================================================
-   对齐项目风格:覆盖迁移别名样式
-   容器透明化(去白底/上边框),页码从连体按钮组改为分离圆角按钮,
-   当前页用主色浅底 + 主色描边(与顶部导航激活态同语言)。
-   ============================================================ */
-.components-common-pagination__panel[data-s-362b4cd6a],
-.dark .components-common-pagination__panel[data-s-362b4cd6a] {
-  flex-wrap: wrap;
-  gap: 0.5rem 1rem;
-  padding: 0.25rem;
-  border: 0;
-  background: transparent;
-  color: var(--color-text-tertiary);
-  font-variant-numeric: tabular-nums;
-}
-.components-common-pagination__navigation[data-s-362b4cd6a] {
-  gap: 0.25rem;
-  border-radius: 0;
-  box-shadow: none;
-  font-variant-numeric: tabular-nums;
-}
+  .list-pagination__controls,
+  .list-pagination__jump,
+  .list-pagination__pages {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 0.5rem;
+    min-width: 0;
+    max-width: 100%;
+  }
 
-/* 前后箭头 + 页码:透明底圆角按钮 */
-.components-common-pagination__action-3[data-s-362b4cd6a],
-.components-common-pagination__action-4[data-s-362b4cd6a],
-.components-common-pagination__action-5[data-s-362b4cd6a],
-.dark .components-common-pagination__action-3[data-s-362b4cd6a],
-.dark .components-common-pagination__action-4[data-s-362b4cd6a],
-.dark .components-common-pagination__action-5[data-s-362b4cd6a] {
-  justify-content: center;
-  min-width: 2.25rem;
-  padding: 0.375rem 0.625rem;
-  border: 1px solid transparent;
-  border-radius: var(--radius-md);
-  background: transparent;
-  color: var(--color-text-secondary);
-  transition: color 160ms ease, background-color 160ms ease, border-color 160ms ease;
-}
-.components-common-pagination__action-3[data-s-362b4cd6a]:hover:not(:disabled),
-.components-common-pagination__action-4[data-s-362b4cd6a]:hover:not(:disabled),
-.components-common-pagination__action-7[data-s-362b4cd6a]:hover:not(:disabled),
-.dark .components-common-pagination__action-3[data-s-362b4cd6a]:hover:not(:disabled),
-.dark .components-common-pagination__action-4[data-s-362b4cd6a]:hover:not(:disabled),
-.dark .components-common-pagination__action-7[data-s-362b4cd6a]:hover:not(:disabled) {
-  color: var(--color-text-primary);
-  border-color: var(--glass-border);
-  background-color: var(--glass-bg-interactive-hover);
-  -webkit-backdrop-filter: blur(var(--glass-blur-xs-hover)) saturate(var(--glass-saturate));
-  backdrop-filter: blur(var(--glass-blur-xs-hover)) saturate(var(--glass-saturate));
-  box-shadow: 0 1px 0 var(--glass-highlight) inset;
-}
-.components-common-pagination__action-3[data-s-362b4cd6a]:disabled,
-.components-common-pagination__action-4[data-s-362b4cd6a]:disabled {
-  opacity: 0.4;
+  .list-pagination__controls {
+    margin-inline-start: auto;
+  }
+
+  .list-pagination__pages {
+    gap: 0.25rem;
+  }
+
+  .list-pagination__gap,
+  .list-pagination__position {
+    padding-inline: 0.25rem;
+    color: var(--color-text-secondary);
+  }
+
+  .list-pagination__position {
+    display: none;
+    white-space: nowrap;
+  }
 }
 
-/* 普通页码 */
-.components-common-pagination__action-7[data-s-362b4cd6a],
-.dark .components-common-pagination__action-7[data-s-362b4cd6a] {
-  border-color: transparent;
-  background: transparent;
-  color: var(--color-text-secondary);
-}
+@layer utilities {
+  .list-pagination .list-pagination__number {
+    width: auto;
+    min-width: 2rem;
+    padding-inline: 0.375rem;
+  }
 
-/* 当前页:主色浅底 + 主色描边 + 拟态玻璃高光 */
-.components-common-pagination__action-6[data-s-362b4cd6a],
-.dark .components-common-pagination__action-6[data-s-362b4cd6a] {
-  border-color: var(--glass-border-active);
-  background-color: var(--color-primary-subtle);
-  color: var(--color-text-brand);
-  font-weight: var(--font-weight-semibold);
-  box-shadow:
-    0 2px 8px rgba(10, 132, 255, 0.15),
-    0 1px 0 var(--glass-highlight-hover) inset;
-}
-.components-common-pagination__action-6[data-s-362b4cd6a]:hover,
-.dark .components-common-pagination__action-6[data-s-362b4cd6a]:hover {
-  border-color: var(--glass-border-hover);
-  background-color: var(--color-primary-subtle);
-  color: var(--color-text-brand);
-}
+  @container (max-width: 19rem) {
+    .list-pagination__controls,
+    .list-pagination__pages {
+      gap: 0.125rem;
+    }
+    .list-pagination__position {
+      padding-inline: 0;
+    }
+  }
 
-/* 省略号:纯文本,无交互反馈 */
-.components-common-pagination__action-8[data-s-362b4cd6a],
-.dark .components-common-pagination__action-8[data-s-362b4cd6a] {
-  border-color: transparent;
-  background: transparent;
-  color: var(--color-text-tertiary);
-  opacity: 0.8;
-  cursor: default;
-}
+  @container (max-width: 38rem) {
+    .list-pagination__pages :is(.list-pagination__number, .list-pagination__gap) {
+      display: none;
+    }
 
-/* 移动端上一页/下一页:玻璃次级按钮 */
-.components-common-pagination__action[data-s-362b4cd6a],
-.components-common-pagination__action-2[data-s-362b4cd6a],
-.dark .components-common-pagination__action[data-s-362b4cd6a],
-.dark .components-common-pagination__action-2[data-s-362b4cd6a] {
-  border: 1px solid var(--glass-border);
-  border-radius: var(--radius-md);
-  background: var(--glass-bg);
-  color: var(--color-text-secondary);
-  transition: background-color 160ms ease, color 160ms ease;
-}
-.components-common-pagination__action[data-s-362b4cd6a]:hover:not(:disabled),
-.components-common-pagination__action-2[data-s-362b4cd6a]:hover:not(:disabled),
-.dark .components-common-pagination__action[data-s-362b4cd6a]:hover:not(:disabled),
-.dark .components-common-pagination__action-2[data-s-362b4cd6a]:hover:not(:disabled) {
-  border-color: var(--glass-border-hover);
-  background: var(--glass-layer-inset-bg);
-  -webkit-backdrop-filter: blur(var(--glass-layer-inset-blur-hover)) saturate(var(--glass-saturate-hover));
-  backdrop-filter: blur(var(--glass-layer-inset-blur-hover)) saturate(var(--glass-saturate-hover));
-  color: var(--color-text-primary);
-}
-.components-common-pagination__action[data-s-362b4cd6a]:disabled,
-.components-common-pagination__action-2[data-s-362b4cd6a]:disabled {
-  opacity: 0.4;
+    .list-pagination__position {
+      display: inline;
+    }
+  }
 }

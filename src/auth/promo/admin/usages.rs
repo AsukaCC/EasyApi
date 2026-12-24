@@ -36,7 +36,7 @@ async fn page(
     };
     let mut items = Vec::with_capacity(rows.len());
     for r in rows {
-        let amount = Amount::canonical(&r.bonus_amount).ok_or(Error::Store)?;
+        let amount = Amount::from_decimal_text(&r.bonus_amount).ok_or(Error::Store)?;
         let mut item = json!({"id":r.id,"promo_code_id":id,"user_id":r.user_id,"bonus_amount":amount.number(),"used_at":timestamp(r.used_us)?});
         if let Some(user) = users.remove(&r.user_id) {
             item["user"] = user;

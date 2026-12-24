@@ -8,6 +8,7 @@ pub(super) struct Account {
     pub(super) kind: String,
     pub(super) status: String,
     pub(super) schedulable: bool,
+    pub(super) cooling: bool,
     pub(super) deadline: Option<i64>,
     pub(super) proxy_id: Option<String>,
     #[sqlx(skip)]
@@ -19,7 +20,7 @@ pub(super) async fn load(
     keys: &crate::auth::keys::Keys,
     id: &str,
 ) -> Result<Account> {
-    let mut account: Account = sqlx::query_as("SELECT a.platform,a.account_type AS kind,d.status,d.schedulable,d.temp_unschedulable_until AS deadline,a.proxy_id,d.envelope FROM managed_upstream_accounts a JOIN upstream_account_data d ON a.id=d.account_id WHERE a.id=? AND a.deleted_at IS NULL")
+    let mut account: Account = sqlx::query_as("SELECT a.platform,a.account_type AS kind,d.status,d.schedulable,d.fingerprint_cooldown_until_us IS NOT NULL AS cooling,d.temp_unschedulable_until AS deadline,a.proxy_id,d.envelope FROM managed_upstream_accounts a JOIN upstream_account_data d ON a.id=d.account_id WHERE a.id=? AND a.deleted_at IS NULL")
         .bind(id).fetch_optional(&mut *db).await?.ok_or(Error::AccountNotFound)?;
     if let Some(id) = &account.proxy_id {
         account.proxy = proxies::ForwardProxy::load(db, keys, id).await.ok();

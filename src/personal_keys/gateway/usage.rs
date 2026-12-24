@@ -37,7 +37,6 @@ pub(super) struct Record {
     #[sqlx(flatten)]
     pub(super) meters: Meters,
 }
-// Internal fingerprint runs bill the selected binding even when it is not the Key's first group.
 macro_rules! key_record_query {
     ($group:literal,$selector:literal) => { concat!("SELECT k.*,u.status owner_status,coalesce(u.concurrency,0) owner_concurrency,g.status group_status,g.name group_name,g.config group_config,(g.id IS NULL OR json_type(g.config,'$.allow_image_generation') IS 'true') allows_images,g.admin_config group_admin_config,g.model_forwarding,g.subscription_type group_type,g.platform group_platform,g.deleted_at group_deleted,g.is_exclusive exclusive, EXISTS(SELECT 1 FROM user_allowed_groups a WHERE a.user_id=k.user_id AND a.group_id=g.id) granted, s.allow_ungrouped_key_scheduling ungrouped FROM personal_keys k LEFT JOIN users u ON u.id=k.user_id AND u.deleted_at IS NULL LEFT JOIN groups g ON g.id=", $group, " JOIN panel_settings s ON s.singleton=1 WHERE ", $selector, " AND k.deleted_at IS NULL") };
 }
@@ -282,37 +281,6 @@ pub(super) struct Authorized {
 }
 
 pub(super) const UNASSIGNED_GROUP: &str = "API Key is not assigned to any group and cannot be used. Please contact the administrator to assign it to a group.";
-
-pub(super) async fn fingerprint_key(
-    mut tx: sqlx::Transaction<'static, sqlx::Sqlite>,
-    owner: &str,
-    key: &str,
-    group: &str,
-    now: DateTime<Utc>,
-    zone: chrono_tz::Tz,
-) -> Result<Authorized> {
-    let mut row: Record = sqlx::query_as(key_record_query!("?1", "k.id=?2 AND k.user_id=?3"))
-        .bind(group)
-        .bind(key)
-        .bind(owner)
-        .fetch_one(&mut *tx)
-        .await?;
-    row.group_id = Some(group.to_owned());
-    // The caller rechecks key status, quota, expiry and membership for this account in this transaction.
-    row.authorize_owner_and_group()?;
-    let policy: Policy = serde_json::from_str(&row.policy)?;
-    row.admit(&mut tx, &policy, now).await?;
-    Ok(Authorized {
-        tx,
-        row,
-        policy,
-        now,
-        zone,
-        subscription_id: None,
-        lookup: Vec::new(),
-        client_ip: None,
-    })
-}
 
 pub(super) async fn authorize(
     gateway: &Gateway,

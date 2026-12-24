@@ -1,9 +1,5 @@
 //! Select accounts for native Responses transports.
-#[cfg(test)]
-mod advanced;
 mod destination;
-#[cfg(test)]
-mod legacy;
 mod scheduler;
 #[cfg(test)]
 mod shadow_tests;
@@ -548,7 +544,7 @@ pub(crate) async fn select(
     if target.platform != "openai" {
         return Ok((None, false));
     }
-    let policy = &store.8.openai_gateway;
+    let policy = &store.gateway_policy();
     let mut candidates = Vec::new();
     let (_, blocked) = scan(
         db,
@@ -618,7 +614,7 @@ async fn scan(
     if !super::managed_platform(target.platform) {
         return Ok((None, false));
     }
-    let policy = &store.8.openai_gateway;
+    let policy = &store.gateway_policy();
     let Target {
         scheduling,
         session_preference,
@@ -697,7 +693,7 @@ async fn scan(
             FROM managed_upstream_accounts a JOIN upstream_account_data d ON d.account_id=a.id
             WHERE a.platform=?4 AND (a.account_type='apikey' OR (?2 AND a.account_type='oauth' AND (?4='openai' OR (?4='grok' AND a.parent_account_id IS NULL)))) AND a.deleted_at IS NULL
                 AND (?3 IS NULL OR a.id=?3)
-                AND d.status='active' AND d.schedulable AND coalesce(d.rate_limit_reset_at,0)<=unixepoch()
+                AND d.status='active' AND d.schedulable AND d.fingerprint_cooldown_until_us IS NULL AND coalesce(d.rate_limit_reset_at,0)<=unixepoch()
                 AND coalesce(d.overload_until,0)<=unixepoch() AND coalesce(d.temp_unschedulable_until,0)<=unixepoch()
                 AND (NOT d.auto_pause OR d.expires_at IS NULL OR d.expires_at>unixepoch())
                 AND ", super::scheduling_pool::includes!("a.id", "?1", "?6"), "
@@ -1823,6 +1819,11 @@ fn known_policy(
             // API keys can carry a migrated privacy observation too. The group gate
             // above still requires an exact training_off value when configured.
             || platform == "openai" && k == "privacy_mode" && (e[k].is_null() || e[k].is_string())
+            // Opening the picker caches the catalog, then sampling saves a result.
+            // Neither is transport policy. Only the separate cooldown gates dispatch.
+            || platform == "openai"
+                && matches!(k.as_str(), "model_fingerprint" | "upstream_model_catalog")
+                && (e[k].is_null() || e[k].is_object())
             || platform == "openai"
                 && matches!(
                     k.as_str(),

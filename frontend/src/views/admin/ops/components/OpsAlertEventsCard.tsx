@@ -1,3 +1,4 @@
+import { gatewayPaths } from '@/router/gateway'
 import { LiquidBadge, LiquidButton } from '@/components/liquid'
 import LoadingSpinner from '@/components/common/LoadingSpinner'
 import DataTable from '@/components/common/DataTable'
@@ -757,7 +758,7 @@ export default ui.view('OpsAlertEventsCard', [], [], [], (_ctx) => {
                             <a
                               {...ui.dom({
                                 className: 'views-admin-ops-components-ops-alert-events-card__link',
-                                href: `/admin/ops?open_alert_rules=1&alert_rule_id=${$.selected.rule_id}`,
+                                href: `${gatewayPaths.traffic}?tab=alerts&open_alert_rules=1&alert_rule_id=${encodeURIComponent($.selected.rule_id)}`,
                               })}
                             >
                               {<Icon {...ui.props({ name: 'externalLink', size: 'xs' })} />}{' '}
@@ -768,7 +769,7 @@ export default ui.view('OpsAlertEventsCard', [], [], [], (_ctx) => {
                             <a
                               {...ui.dom({
                                 className: 'views-admin-ops-components-ops-alert-events-card__link',
-                                href: `/admin/ops?platform=${encodeURIComponent($.getDimensionString($.selected, 'platform') || '')}&group_id=${$.selected.dimensions?.group_id || ''}&error_type=request&open_error_details=1`,
+                                href: `${gatewayPaths.traffic}?tab=analysis&platform=${encodeURIComponent($.getDimensionString($.selected, 'platform') || '')}&group_id=${encodeURIComponent(String($.selected.dimensions?.group_id || ''))}&error_type=request&open_error_details=1`,
                               })}
                             >
                               {<Icon {...ui.props({ name: 'externalLink', size: 'xs' })} />}{' '}

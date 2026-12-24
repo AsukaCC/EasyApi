@@ -122,6 +122,15 @@ pub(crate) async fn openai_usage(
         .as_str()
         .and_then(|s| s.parse::<DateTime<Utc>>().ok())
         .is_none_or(|t| (now - t).num_seconds() >= 600);
+    // A read-only API key can inspect cached windows, never send a model probe.
+    if !matches!(
+        actor,
+        AdminCredential::Unrestricted(crate::auth::AdminProof::Session(_))
+    ) && !shadow
+        && original.scope.is_none()
+    {
+        return Ok(info);
+    }
     if !(force
         || (stale && (shadow || websocket_enabled(original.row_extra.as_ref())))
         || original.rate_limited
@@ -145,7 +154,18 @@ pub(crate) async fn openai_usage(
                 .ok()
                 .and_then(|usage| usage.windows(shadow, SystemTime::now().into()))
         } else {
-            probe_response_headers(&before).await
+            use crate::system_tests::{Outcome, Purpose, Request};
+            let mut probe = Request::new(Purpose::Quota).for_account(id);
+            probe.model = Some("codex-auto-review");
+            probe.upstream_path = Some("/v1/responses");
+            probe.stream = true;
+            let ticket = probe.start(store).await.map_err(Error::from)?;
+            let result = probe_response_headers(&before).await;
+            ticket
+                .finish(store, Outcome::from_success(result.is_some()))
+                .await
+                .map_err(Error::from)?;
+            result
         };
         attempted = Some(before);
     }

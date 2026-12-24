@@ -180,10 +180,6 @@ async fn read_raw(db: &mut SqliteConnection, key: &str) -> Result<Option<String>
         .fetch_optional(db)
         .await
 }
-pub(crate) async fn monitoring(db: &mut SqliteConnection) -> Result<bool, sqlx::Error> {
-    let raw = read_raw(db, MONITORING).await?;
-    Ok(panel::enabled(raw.as_deref().unwrap_or("")))
-}
 pub(super) async fn save(
     db: &mut SqliteConnection,
     key: &str,
@@ -211,7 +207,7 @@ async fn read(
         credential
             .actor_on(&mut tx, ScopedPermission::FullAccess)
             .await?;
-        if store.8.ops.enabled == Some(false) || !monitoring(&mut tx).await? {
+        if store.8.ops.enabled == Some(false) {
             return Ok(disabled());
         }
         let raw = read_raw(&mut tx, section.key()).await?;
@@ -274,7 +270,7 @@ pub(crate) async fn authorize(
     if write && !crate::admin_compliance::accepted_on(db, &actor).await? {
         return Ok(Err(crate::admin_compliance::locked()));
     }
-    if store.8.ops.enabled == Some(false) || !monitoring(db).await? {
+    if store.8.ops.enabled == Some(false) {
         return Ok(Err(disabled()));
     }
     Ok(Ok(actor))

@@ -346,6 +346,7 @@ pub(crate) fn user_router(store: Store, zone: chrono_tz::Tz) -> Router {
 pub(crate) enum Error {
     Data,
     BadSort,
+    ModelSettingsChanged,
     BadId,
     GroupNotFound,
     GroupNotVisible,
@@ -411,6 +412,10 @@ impl IntoResponse for Error {
             Self::RetryBackoff => (
                 StatusCode::CONFLICT,
                 json!({"code":409,"reason":"IDEMPOTENCY_RETRY_BACKOFF","message":"idempotent request is in retry backoff window"}),
+            ),
+            Self::ModelSettingsChanged => (
+                StatusCode::CONFLICT,
+                json!({"code":409,"reason":"MODEL_SETTINGS_CHANGED","message":"Reload before changing model settings"}),
             ),
             Self::BadUpdate(message) => (
                 StatusCode::BAD_REQUEST,

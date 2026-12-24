@@ -43,7 +43,9 @@ async fn read(
 ) -> Result<Response> {
     let p = Params::parse(raw.as_deref().unwrap_or(""));
     let parsed = Query::parse(&p, zone, forced, true);
-    let bypass = p.flag("nocache", false);
+    // A diagnostic run can add several samples in a few seconds. Keep the
+    // system-only totals aligned with the uncached receipt list.
+    let bypass = p.flag("nocache", false) || parsed.as_ref().is_ok_and(|q| q.role == "system");
     let key = parsed.as_ref().ok().filter(|_| !bypass).map(filter_key);
     // Queue duplicate reads outside SQLite. Authorization still runs for every caller,
     // including waiters, and takes precedence over invalid query parameters.

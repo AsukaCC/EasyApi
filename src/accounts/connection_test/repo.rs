@@ -17,6 +17,7 @@ pub(super) struct Account {
     proxy_auth: Option<Vec<u8>>,
     status: String,
     schedulable: bool,
+    pub cooling: bool,
     rate_limited_at: Option<i64>,
     rate_limit_reset_at: Option<i64>,
     temp_unschedulable_until: Option<i64>,
@@ -26,7 +27,8 @@ pub(super) struct Account {
 
 pub(super) async fn load(db: &mut SqliteConnection, id: &str) -> Result<Option<Account>> {
     Ok(sqlx::query_as("SELECT a.platform,a.account_type kind,d.envelope,a.proxy_id,a.parent_account_id parent_id,pd.envelope parent_envelope,p.identity_tag proxy_tag,
-        p.auth_sealed proxy_auth,d.status,d.schedulable,d.rate_limited_at,d.rate_limit_reset_at,d.temp_unschedulable_until,d.overload_until,d.fable_limit_until
+        p.auth_sealed proxy_auth,d.status,d.schedulable,d.fingerprint_cooldown_until_us IS NOT NULL AS cooling,
+        d.rate_limited_at,d.rate_limit_reset_at,d.temp_unschedulable_until,d.overload_until,d.fable_limit_until
         FROM managed_upstream_accounts a JOIN upstream_account_data d ON d.account_id=a.id
         LEFT JOIN managed_upstream_accounts parent ON parent.id=a.parent_account_id AND parent.deleted_at IS NULL
             AND parent.parent_account_id IS NULL AND parent.platform='openai' AND parent.account_type='oauth'
@@ -46,7 +48,7 @@ pub(super) async fn ready_to_send(
     actor.authorize(&mut tx, id).await?;
     let current = load(&mut tx, id).await?;
     tx.commit().await?;
-    Ok(current.as_ref() == Some(expected))
+    Ok(!expected.cooling && current.as_ref() == Some(expected))
 }
 
 pub(super) async fn pause_after_token_failure(

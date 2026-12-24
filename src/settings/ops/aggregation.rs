@@ -1,9 +1,6 @@
 //! Aggregate stable UTC windows on the service worker. Stage expensive reads in
 //! a connection-local table before taking the SQLite writer lock to publish.
-use super::{
-    jobs::{heartbeat, now_us},
-    monitoring,
-};
+use super::jobs::{heartbeat, now_us};
 use crate::Store;
 use chrono::{DateTime, SecondsFormat};
 use sqlx::{Connection, SqliteConnection};
@@ -119,7 +116,7 @@ impl Period {
         let mut write = db.begin_with("BEGIN IMMEDIATE").await?;
         let owned:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM ops_evaluator_leases WHERE name=? AND owner=? AND expires_us>?)")
             .bind(self.job()).bind(owner).bind(now_us()).fetch_one(&mut *write).await?;
-        if !owned || !monitoring(&mut write).await? {
+        if !owned {
             return Ok(None);
         }
         let updates = COLUMNS
@@ -152,7 +149,7 @@ impl Period {
         };
         {
             let mut db = store.0.acquire().await?;
-            if !monitoring(&mut db).await? || !ready(&mut db).await? {
+            if !ready(&mut db).await? {
                 return Ok(());
             }
             let lease=sqlx::query("INSERT INTO ops_evaluator_leases(name,owner,expires_us) VALUES(?1,?2,?3)

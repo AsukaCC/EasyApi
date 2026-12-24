@@ -397,25 +397,3 @@ pub(crate) async fn routing(
             .map_err(decode)?,
     })
 }
-
-#[derive(Default, sqlx::FromRow)]
-pub(crate) struct MessagesFeatures {
-    pub web_search: bool,
-    pub bedrock_cc: bool,
-}
-
-pub(crate) async fn messages_features(
-    db: &mut SqliteConnection,
-    group: Option<&str>,
-) -> std::result::Result<MessagesFeatures, sqlx::Error> {
-    let Some(group) = group else {
-        return Ok(MessagesFeatures::default());
-    };
-    let features = sqlx::query_as("SELECT
-        json_type(c.config,'$.features_config.web_search_emulation.anthropic') IS 'true' AS web_search,
-        json_type(c.config,'$.features_config.bedrock_cc_compat') IS 'true' AS bedrock_cc
-        FROM model_channel_groups g JOIN model_channels c ON c.id=g.channel_id
-        WHERE g.group_id=? AND c.status='active'")
-        .bind(group).fetch_optional(db).await?;
-    Ok(features.unwrap_or_default())
-}

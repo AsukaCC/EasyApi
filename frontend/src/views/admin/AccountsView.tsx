@@ -147,6 +147,7 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
   const upstreamBillingNow = ref(Date.now())
 
   // Account tools dropdown
+  const showBulkActions = ref(false)
   const showAccountToolsDropdown = ref(false)
   const accountToolsDropdownRef = ref<HTMLElement | null>(null)
   const accountToolsTriggerRef = ref<HTMLElement | null>(null)
@@ -874,10 +875,11 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
 
   const scheduleSwitch = (row: Account) => (
     <LiquidSwitch
-      checked={row.schedulable}
-      disabled={row.quota_exhausted || togglingSchedulable.value === row.id}
+      checked={!row.fingerprint_cooldown && row.schedulable}
+      disabled={!!row.fingerprint_cooldown || row.quota_exhausted || togglingSchedulable.value === row.id}
       aria-label={t('admin.accounts.columns.schedulable') + ' ' + row.name}
-      title={row.quota_exhausted ? t('admin.accounts.quotaExhausted')
+      title={row.fingerprint_cooldown ? t('admin.accounts.monitor.testsPaused')
+        : row.quota_exhausted ? t('admin.accounts.quotaExhausted')
         : t(row.schedulable ? 'admin.accounts.schedulableEnabled' : 'admin.accounts.schedulableDisabled')}
       onCheckedChange={() => handleToggleSchedulable(row)}
     />
@@ -1000,7 +1002,7 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
     if (accountIds.length === 0) return
     const idSet = new Set(accountIds)
     accounts.value = accounts.value.map((account) =>
-      idSet.has(account.id) ? { ...account, schedulable: schedulable && !account.quota_exhausted } : account,
+      idSet.has(account.id) ? { ...account, schedulable: schedulable && !account.fingerprint_cooldown && !account.quota_exhausted } : account,
     )
   }
   const normalizeBulkSchedulableResult = (
@@ -1228,7 +1230,11 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
         : Number.NaN
       const isTempUnschedulable = Number.isFinite(tempUnschedUntil) && tempUnschedUntil > now
 
-      if (filters.status === 'active') {
+      if (filters.status === 'cooldown') {
+        if (!account.fingerprint_cooldown) return false
+      } else if (account.fingerprint_cooldown) {
+        return false
+      } else if (filters.status === 'active') {
         if (account.status !== 'active' || isRateLimited || isTempUnschedulable || !account.schedulable)
           return false
       } else if (filters.status === 'rate_limited') {
@@ -1751,6 +1757,12 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
                       $.showCreate = true
                     },
                     slots: {
+                      before: () => $.selIds.length === 0 && (
+                        <LiquidButton type="button" variant={showBulkActions.value ? 'secondary' : 'outline'}
+                          aria-expanded={showBulkActions.value} onClick={() => { showBulkActions.value = !showBulkActions.value }}>
+                          {t('admin.accounts.bulkActions.toggle')}
+                        </LiquidButton>
+                      ),
                       beforeCreate: () => (
                         <BatchAddAccounts groups={$.groups} proxies={$.proxies} onCreated={$.reload} />
                       ),
@@ -2050,26 +2062,27 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
                     },
                   })}
                 />
-                  <AccountBulkActionsBar
-                    {...ui.props({
-                      'data-s-ad6b8b950': '',
-                      selectedIds: $.selIds,
-                      totalResults: $.pagination.total,
-                      selectingAll: $.selectingAllResults,
-                      allResultsSelected: $.allResultsSelected,
-                      onArchive: $.handleBulkArchive,
-                      onResetStatus: $.handleBulkResetStatus,
-                      onRefreshToken: $.handleBulkRefreshToken,
-                      onProbeUpstreamBilling: $.handleBulkProbeUpstreamBilling,
-                      onEditSelected: $.openBulkEditSelected,
-                      onEditFiltered: $.openBulkEditFiltered,
-                      onClear: $.clearSelection,
-                      onSelectPage: $.selectPage,
-                      onSelectAllResults: $.handleSelectAllResults,
-                      onToggleSchedulable: $.handleBulkToggleSchedulable,
-                    })}
-                  />
                 </>
+              ),
+              summary: () => (showBulkActions.value || $.selIds.length > 0) && (
+                <AccountBulkActionsBar
+                  {...ui.props({
+                      selectedIds: $.selIds,
+                    totalResults: $.pagination.total,
+                    selectingAll: $.selectingAllResults,
+                    allResultsSelected: $.allResultsSelected,
+                    onArchive: $.handleBulkArchive,
+                    onResetStatus: $.handleBulkResetStatus,
+                    onRefreshToken: $.handleBulkRefreshToken,
+                    onProbeUpstreamBilling: $.handleBulkProbeUpstreamBilling,
+                    onEditSelected: $.openBulkEditSelected,
+                    onEditFiltered: $.openBulkEditFiltered,
+                    onClear: $.clearSelection,
+                    onSelectPage: $.selectPage,
+                    onSelectAllResults: $.handleSelectAllResults,
+                    onToggleSchedulable: $.handleBulkToggleSchedulable,
+                  })}
+                />
               ),
               filters: () => (
                 <>
@@ -2540,19 +2553,18 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
                   }
                 </>
               ),
-              pagination: () =>
-                $.pagination.total > 0 ? (
-                  <Pagination
-                    {...ui.props({
-                      'data-s-ad6b8b950': '',
-                      page: $.pagination.page,
-                      total: $.pagination.total,
-                      pageSize: $.pagination.page_size,
-                      onUpdatePage: $.handlePageChange,
-                      onUpdatePageSize: $.handlePageSizeChange,
-                    })}
-                  />
-                ) : null,
+              pagination: () => (
+                <Pagination
+                  {...ui.props({
+                    'data-s-ad6b8b950': '',
+                    page: $.pagination.page,
+                    total: $.pagination.total,
+                    pageSize: $.pagination.page_size,
+                    onUpdatePage: $.handlePageChange,
+                    onUpdatePageSize: $.handlePageSizeChange,
+                  })}
+                />
+              ),
             },
           })}
         />

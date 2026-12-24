@@ -54,7 +54,7 @@ pub(super) struct Handshake {
     subagent: Option<String>,
     metadata: Option<Metadata>,
     supplied: Option<HeaderValue>,
-    pub(super) grok_headers: HeaderMap,
+    pub(super) protocol_headers: HeaderMap,
     beta_features: Vec<HeaderValue>,
 }
 
@@ -108,9 +108,9 @@ impl Handshake {
             subagent: field("x-openai-subagent").map(str::to_owned),
             metadata: field(METADATA).and_then(|s| serde_json::from_str(s).ok()),
             supplied,
-            grok_headers: {
-                let mut selected = HeaderMap::new();
-                for name in ["openai-beta", "x-claude-code-session-id", "x-grok-conv-id"] {
+            protocol_headers: {
+                let mut selected = super::codex_adapter::client_headers(headers);
+                for name in ["x-claude-code-session-id", "x-grok-conv-id"] {
                     if let Some(value) = headers.get(name) {
                         selected.insert(name, value.clone());
                     }
@@ -207,7 +207,7 @@ impl Handshake {
             ("thread", id)
         } else {
             let conversation = self
-                .grok_headers
+                .protocol_headers
                 .get("x-grok-conv-id")
                 .filter(|_| grok)
                 .and_then(|value| nonempty(value.to_str().ok()?));

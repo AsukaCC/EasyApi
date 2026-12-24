@@ -231,85 +231,6 @@ async fn gateway_ttft_mode_normalizes_and_rejects_invalid_batch_atomically() {
 }
 
 #[tokio::test]
-async fn rectifier_settings_preserve_defaults_and_validate_api_key_patterns() {
-    let (_dir, app, _) = fixture().await;
-    let admin = login(&app, "a").await;
-    let user = login(&app, "b").await;
-    let path = "admin/settings/rectifier";
-    let jwt = admin["access_token"].as_str();
-    let write = async |v| api(&app, "PUT", path, Some(v), jwt).await;
-    assert_eq!(
-        api(&app, "GET", path, None, user["access_token"].as_str())
-            .await
-            .0,
-        403
-    );
-    assert_eq!(
-        api(&app, "GET", path, None, jwt).await.1["data"],
-        json!({"enabled":true,"thinking_signature_enabled":true,"thinking_budget_enabled":true,"apikey_signature_enabled":false,"apikey_signature_patterns":[]})
-    );
-    let saved=write(json!({"enabled":true,"apikey_signature_enabled":true,"apikey_signature_patterns":[" first "," ",null,"first"]})).await;
-    assert_eq!(
-        saved.1["data"]["apikey_signature_patterns"],
-        json!(["first", "first"])
-    );
-    assert_eq!(saved.1["data"]["thinking_signature_enabled"], false);
-    for invalid in [json!(vec![""; 51]), json!(["界".repeat(167)])] {
-        assert_eq!(
-            write(json!({"apikey_signature_patterns":invalid})).await.0,
-            400
-        );
-    }
-    assert_eq!(
-        api(&app, "GET", path, None, jwt).await.1["data"],
-        saved.1["data"]
-    );
-}
-
-#[tokio::test]
-async fn beta_policy_preserves_rule_order_and_distinguishes_empty_from_missing() {
-    let (_dir, app, db) = fixture().await;
-    let a = login(&app, "a").await;
-    let b = login(&app, "b").await;
-    let jwt = a["access_token"].as_str();
-    let path = "admin/settings/beta-policy";
-    let read = async || api(&app, "GET", path, None, jwt).await.1["data"].clone();
-    let write = async |body| api(&app, "PUT", path, Some(body), jwt).await;
-    assert_eq!(
-        api(&app, "GET", path, None, b["access_token"].as_str())
-            .await
-            .0,
-        403
-    );
-    let defaults = read().await;
-    assert_eq!(defaults["rules"][0]["beta_token"], "fast-mode-2026-02-01");
-    assert_eq!(defaults["rules"][1]["fallback_action"], "filter");
-    let first = json!({"beta_token":"custom","action":"pass","scope":"all","model_whitelist":[" model-* "],"fallback_action":"block"});
-    let second = json!({"beta_token":"custom","action":"filter","scope":"oauth"});
-    let mut rules = json!({"rules":[first,second]});
-    let saved = write(rules.clone()).await;
-    rules["rules"][0]["model_whitelist"][0] = json!("model-*");
-    assert_eq!(saved.1["data"], rules);
-    assert_eq!(read().await, rules);
-    let mut invalid = rules.clone();
-    invalid["rules"][1]["action"] = json!("deny");
-    let err = write(invalid).await;
-    assert_eq!(err.0, 400);
-    assert_eq!(err.1["message"], r#"rule[1]: invalid action "deny""#);
-    assert_eq!(read().await, rules);
-    assert_eq!(
-        write(json!({"rules":null})).await.1["data"],
-        json!({"rules":[]})
-    );
-    assert_eq!(read().await, json!({"rules":[]}));
-    sqlx::query("UPDATE panel_settings SET beta_policy_settings='{'")
-        .execute(&db)
-        .await
-        .unwrap();
-    assert_eq!(read().await, defaults);
-}
-
-#[tokio::test]
 async fn image_tool_cooldown_rejects_invalid_writes_and_defaults_invalid_imports() {
     let (_dir, app, db) = fixture().await;
     let a = login(&app, "a").await;
@@ -3590,12 +3511,11 @@ async fn probe_runner_settings_and_account_toggle_use_original_routes() {
         jwt,
     )
     .await;
-    assert_eq!(code, 200);
-    assert_eq!(off["data"], json!({"account_id":ids[0],"enabled":false}));
-    assert_eq!(
-        api(&app, "GET", &path, None, jwt).await.1["data"]["extra"]["upstream_billing_rate_sync_enabled"],
-        false
-    );
+    // The OpenAI API key editor retired automatic billing probes and their switches.
+    assert_eq!(code, 400);
+    assert_eq!(off["message"],"Automatic billing probes are unavailable for API keys");
+    assert!(api(&app, "GET", &path, None, jwt).await.1["data"]["extra"]
+        .get("upstream_billing_rate_sync_enabled").is_none());
     let (code, error) = api(
         &app,
         "PUT",

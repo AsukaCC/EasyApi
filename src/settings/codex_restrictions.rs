@@ -1,5 +1,5 @@
 //! Admin settings for the fixed upstream Codex client restriction policy.
-use super::{Changes, Error, claude_versions::components};
+use super::{Changes, Error};
 use crate::Store;
 use serde::{
     Deserialize, Deserializer,
@@ -112,6 +112,26 @@ fn entries<const SIGNAL: bool>(raw: &str, key: &str) -> Result<Vec<Option<Entry<
                 "{key} must be empty or a valid JSON array of {shape}"
             ))
         })
+}
+
+fn components(value: &str, error: &'static str) -> Result<Option<[i64; 3]>, Error> {
+    if value.is_empty() {
+        return Ok(None);
+    }
+    let mut parts = value.split('.');
+    let mut numbers = [0; 3];
+    for number in &mut numbers {
+        let part = parts
+            .next()
+            .filter(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
+            .ok_or(Error::ClientVersion(error))?;
+        // The fixed upstream compares an overflowing component as zero.
+        *number = part.parse().unwrap_or(0);
+    }
+    if parts.next().is_some() {
+        return Err(Error::ClientVersion(error));
+    }
+    Ok(Some(numbers))
 }
 
 fn validate(changes: &Changes) -> Result<(), Error> {

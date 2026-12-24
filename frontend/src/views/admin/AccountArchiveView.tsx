@@ -265,7 +265,7 @@ export default ui.view('AccountArchiveView', [], [], [], () => {
               }} />
           </div>
         ),
-        pagination: () => total.value > 0 && !failed.value && (
+        pagination: () => !failed.value && (
           <Pagination
             total={total.value}
             page={page.value}

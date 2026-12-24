@@ -5,7 +5,7 @@ import { useI18n } from '@/i18n'
 import { useAppStore } from '@/stores/app'
 import { adminAPI } from '@/api/admin'
 import type { AccountSubscriptionTierOption } from '@/api/admin/accounts'
-import type { ModelFingerprintSnapshot } from '@/api/admin/modelFingerprint'
+import { isModelFingerprintPending, type ModelFingerprintSnapshot } from '@/api/admin/modelFingerprint'
 import { getPoolStatus, inspectPool, logoutAccounts, setPoolInspection, type PoolStatus } from '@/api/admin/accountMonitor'
 import type { Account, AdminGroup } from '@/types'
 import AppLayout from '@/components/layout/AppLayout'
@@ -68,6 +68,7 @@ export default ui.view('AccountMonitorView', [], [], [], () => {
   const busy = ref(false)
   const selected = ref<Account[]>([])
   const selectedIds = computed(() => new Set(selected.value.map(account => account.id)))
+  const testable = computed(() => selected.value.filter(account => !account.fingerprint_cooldown))
   const canManageSession = (row: Account) => row.type === 'oauth' && !row.parent_account_id
   const sessionSelection = computed(() => selected.value.length > 0 && selected.value.every(canManageSession))
   const fingerprint = ref<{ account: Account; mode: 'schedule' | 'run' | 'details' } | null>(null)
@@ -110,6 +111,12 @@ export default ui.view('AccountMonitorView', [], [], [], () => {
       }
       summary.value = pool
       rows.value = result.items
+      const latest = new Map(result.items.map(row => [row.id, row]))
+      selected.value = selected.value.map(row => latest.get(row.id) ?? row)
+      if (fingerprint.value) {
+        const updated = latest.get(fingerprint.value.account.id)
+        if (updated) fingerprint.value.account = updated
+      }
       page.value = result.page
       total.value = result.total
       lastFetch = Date.now()
@@ -171,7 +178,8 @@ export default ui.view('AccountMonitorView', [], [], [], () => {
     timer = window.setInterval(() => {
       if (document.hidden || !group.value || loading.value || busy.value || authorizing.value) return
       if (pausedAccount.value || testingAccount.value || fingerprintBatch.value || fingerprint.value || reauthAccount.value || logoutTarget.value) return
-      if (summary.value?.running || Date.now() - lastFetch > 29000) void load(page.value, true)
+      const retestDue = rows.value.some(row => row.fingerprint_cooldown && Date.parse(row.fingerprint_cooldown.until) <= Date.now())
+      if (summary.value?.running || retestDue || Date.now() - lastFetch > 29000) void load(page.value, true)
     }, 5000)
   })
   onUnmounted(() => {
@@ -198,13 +206,21 @@ export default ui.view('AccountMonitorView', [], [], [], () => {
 
   function updateFingerprint(id: string, snapshot: ModelFingerprintSnapshot | null) {
     const account = rows.value.find(row => row.id === id)
-    if (account) account.extra = { ...account.extra, model_fingerprint: snapshot }
+    if (!account) return
+    const previous = account.extra?.model_fingerprint as ModelFingerprintSnapshot | undefined
+    account.extra = { ...account.extra, model_fingerprint: snapshot }
+    if (snapshot && !isModelFingerprintPending(snapshot) &&
+      (previous?.id !== snapshot.id || previous.status !== snapshot.status)) {
+      void load(page.value, true)
+    }
   }
 
   function openFingerprintBatch(action: 'schedule' | 'run') {
+    const targets = action === 'run' ? testable.value : selected.value
+    if (!targets.length) return
     fingerprintBatch.value = {
       action,
-      targets: selected.value.map(({ id, name }) => ({ id, name })),
+      targets: targets.map(({ id, name }) => ({ id, name })),
     }
   }
 
@@ -289,17 +305,18 @@ export default ui.view('AccountMonitorView', [], [], [], () => {
     const available = actions.filter(action => !('session' in action) || session)
     const moreActions = available.slice(3)
     const disabled = busy.value || authorizing.value
+    const paused = (icon: string) => !!row.fingerprint_cooldown && (icon === 'bolt' || icon === 'play')
     return (
       <div className="flex items-center gap-0.5 whitespace-nowrap">
         {available.slice(0, 3).map(action => (
           <Tooltip key={action.icon}>
             <TooltipTrigger render={
               <LiquidButton type="button" variant="ghost" size="icon-sm"
-                aria-label={action.title + ' ' + row.name} disabled={disabled} onClick={action.click} />
+                aria-label={action.title + ' ' + row.name} disabled={disabled || paused(action.icon)} onClick={action.click} />
             }>
               <Icon name={action.icon} size="sm" />
             </TooltipTrigger>
-            <TooltipContent>{action.title}</TooltipContent>
+            <TooltipContent>{paused(action.icon) ? label('testsPaused') : action.title}</TooltipContent>
           </Tooltip>
         ))}
         {moreActions.length > 0 && (
@@ -385,7 +402,7 @@ export default ui.view('AccountMonitorView', [], [], [], () => {
                 onUpdateModelValue={(value: string) => { status.value = value; void load(1) }}
                 options={[
                   { value: '', label: label('allStatus') },
-                  ...['active', 'error', 'inactive', 'unschedulable', 'rate_limited', 'temp_unschedulable']
+                  ...['active', 'cooldown', 'error', 'inactive', 'unschedulable', 'rate_limited', 'temp_unschedulable']
                     .map(value => ({ value, label: label(value) })),
                 ]} />
             </form>
@@ -398,6 +415,10 @@ export default ui.view('AccountMonitorView', [], [], [], () => {
                   <Icon name="refresh" size="sm" />{t('common.refresh')}
                 </LiquidButton>
               </div>
+            </>
+          ),
+          expanded: () => (
+            <>
               <div className="admin-row justify-end text-sm">
                 {selected.value.length > 0 && (
                   <div className="mr-auto flex items-center gap-2">
@@ -409,7 +430,12 @@ export default ui.view('AccountMonitorView', [], [], [], () => {
                   onClick={() => openFingerprintBatch('schedule')}>
                   {t('admin.accounts.fingerprint.bulk.settings')}
                 </LiquidButton>
-                <LiquidButton size="sm" disabled={!selected.value.length || busy.value || loading.value}
+                {selected.value.length > testable.value.length && (
+                  <span className="text-xs text-muted-foreground">
+                    {label('excluded', { count: selected.value.length - testable.value.length })}
+                  </span>
+                )}
+                <LiquidButton size="sm" disabled={!testable.value.length || busy.value || loading.value}
                   onClick={() => openFingerprintBatch('run')}>
                   {t('admin.accounts.fingerprint.bulk.title')}
                 </LiquidButton>
@@ -454,11 +480,11 @@ export default ui.view('AccountMonitorView', [], [], [], () => {
           ),
           summary: () => (
             <>
-              <dl className="admin-metrics">
-                {(['total', 'available', 'errors', 'inactive'] as const).map(key => (
+              <dl className="admin-metrics account-list__metrics">
+                {(['total', 'available', 'cooldown', 'errors', 'inactive'] as const).map(key => (
                   <LiquidCard key={key} glass={false} className="gap-1 px-4">
                     <dt className="text-sm text-muted-foreground">{label(key)}</dt>
-                    <dd className={'text-2xl font-semibold tabular-nums ' + (key === 'errors' && summary.value?.errors ? 'text-destructive' : '')}>
+                    <dd className={'text-2xl font-semibold tabular-nums ' + (key === 'errors' && summary.value?.errors ? 'text-destructive' : key === 'cooldown' && summary.value?.cooldown ? 'text-warning' : '')}>
                       {summary.value?.[key] ?? '\u2014'}
                     </dd>
                   </LiquidCard>
@@ -490,9 +516,9 @@ export default ui.view('AccountMonitorView', [], [], [], () => {
                     <AccountStatusIndicator account={row} compact onShowTempUnsched={() => { pausedAccount.value = row }} />
                   ),
                   'cell-schedulable': ({ row }: { row: Account }) => (
-                    <LiquidSwitch checked={row.schedulable} disabled={busy.value || row.quota_exhausted}
+                    <LiquidSwitch checked={!row.fingerprint_cooldown && row.schedulable} disabled={busy.value || !!row.fingerprint_cooldown || row.quota_exhausted}
                       aria-label={t('admin.accounts.columns.schedulable') + ' ' + row.name}
-                      title={row.quota_exhausted ? t('admin.accounts.quotaExhausted')
+                      title={row.fingerprint_cooldown ? label('testsPaused') : row.quota_exhausted ? t('admin.accounts.quotaExhausted')
                         : t(row.schedulable ? 'admin.accounts.schedulableEnabled' : 'admin.accounts.schedulableDisabled')}
                       onCheckedChange={checked => run(() => adminAPI.accounts.setSchedulable(row.id, checked))} />
                   ),
@@ -510,7 +536,7 @@ export default ui.view('AccountMonitorView', [], [], [], () => {
                 }} />
             </div>
           ),
-          pagination: () => total.value > 0 && <Pagination page={page.value} pageSize={size.value} total={total.value}
+          pagination: () => <Pagination page={page.value} pageSize={size.value} total={total.value}
             onUpdatePage={(value: number) => load(value)} onUpdatePageSize={(value: number) => { size.value = value; void load(1) }} />,
         }} />
         <TempUnschedStatusModal show={!!pausedAccount.value} account={pausedAccount.value}
@@ -520,7 +546,7 @@ export default ui.view('AccountMonitorView', [], [], [], () => {
           onClose={() => { testingAccount.value = null }} />
         {fingerprint.value && (
           <ModelFingerprintModal show={true} account={fingerprint.value.account} mode={fingerprint.value.mode}
-            onUpdate={updateFingerprint} onClose={() => { fingerprint.value = null }} />
+            onUpdate={updateFingerprint} onClose={() => { fingerprint.value = null; void load(page.value, true) }} />
         )}
         {reauthAccount.value && (
           <ReAuthAccountModal show={true} account={reauthAccount.value}

@@ -58,15 +58,10 @@ pub(super) async fn submit(
     if !crate::admin_compliance::accepted_on(&mut tx, &owner).await? {
         return Ok(crate::admin_compliance::locked());
     }
-    let enabled: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM wallet_recharge_policy WHERE affiliate_enabled=1)",
-    )
-    .fetch_one(&mut *tx)
-    .await?;
-    if !enabled {
+    if !crate::settings::affiliate(&mut tx).await?.affiliate_enabled {
         return Ok(conflict(
             "FEATURE_DISABLED",
-            "affiliate feature must be enabled before backfill",
+            "configure referral rewards before backfill",
         ));
     }
     let preview = snapshot(&mut tx).await?;

@@ -56,6 +56,7 @@ struct Filter<'a> {
     user: Option<String>,
     keyword: Option<String>,
     kind: &'a str,
+    source_type: &'a str,
     direction: &'a str,
     start: Option<i64>,
     end: Option<i64>,
@@ -89,6 +90,7 @@ impl<'a> Filter<'a> {
         Ok(Self {
             user,
             kind,
+            source_type: p.raw("source_type").trim(),
             direction,
             keyword,
             start: start.map(pg_micros),
@@ -102,12 +104,19 @@ impl<'a> Filter<'a> {
         source: &'static str,
     ) -> QueryBuilder<'q, Sqlite> {
         let mut q = QueryBuilder::new(select);
-        q.push(" FROM (").push(DEBITS).push(" UNION ALL SELECT * FROM ").push(source).push(" UNION ALL SELECT * FROM redeem_wallet_point_events UNION ALL SELECT * FROM local_bonus_point_events UNION ALL SELECT * FROM subscription_hold_point_events UNION ALL SELECT * FROM payment_recharge_point_events UNION ALL SELECT * FROM refund_hold_point_events UNION ALL SELECT * FROM affiliate_refund_point_events) t JOIN users u ON u.id=t.user_id CROSS JOIN (SELECT 'bonus' AS kind UNION ALL SELECT 'recharge') k WHERE ").push(RAW).push(" <> '0.00000000'");
+        q.push(" FROM (").push(DEBITS).push(" UNION ALL SELECT * FROM ").push(source).push(" UNION ALL SELECT * FROM redeem_wallet_point_events UNION ALL SELECT * FROM local_bonus_point_events UNION ALL SELECT * FROM subscription_hold_point_events UNION ALL SELECT * FROM payment_recharge_point_events UNION ALL SELECT * FROM refund_hold_point_events UNION ALL SELECT * FROM affiliate_refund_point_events) t JOIN users u ON u.id=t.user_id CROSS JOIN (SELECT 'bonus' AS kind UNION ALL SELECT 'recharge') k WHERE ");
+        // Filter zero buckets before counting and paging. Older events can store
+        // 0 or 0.0 instead of 0.00000000. Avoid converting ledger amounts to REAL.
+        q.push(RAW)
+            .push(r" NOT REGEXP '^-?0+([.]0+)?([eE][+-]?[0-9]+)?$'");
         if let Some(id) = &self.user {
             q.push(" AND t.user_id=").push_bind(id);
         }
         if !self.kind.is_empty() {
             q.push(" AND k.kind=").push_bind(self.kind);
+        }
+        if !self.source_type.is_empty() {
+            q.push(" AND t.source_type=").push_bind(self.source_type);
         }
         if !self.direction.is_empty() {
             q.push(" AND t.action<>'capture' AND substr(")
@@ -184,7 +193,7 @@ struct Entry {
 
 impl Entry {
     fn dto(self) -> Result<Value> {
-        let parse = |s: &str| Amount::canonical(s).ok_or(Error::PointHistoryData);
+        let parse = |s: &str| Amount::from_decimal_text(s).ok_or(Error::PointHistoryData);
         let sum = |mut a: Amount, b: Amount| -> Result<Amount> {
             a.add(b).ok_or(Error::PointHistoryData)?;
             Ok(a)

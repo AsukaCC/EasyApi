@@ -1,7 +1,7 @@
 //! Evaluate persisted rules on the service worker; SMTP runs after the event commits.
 mod dispatch;
 mod mail;
-use super::{Section, Store, monitoring, parse, read_raw, runtime::Runtime};
+use super::{Section, Store, parse, read_raw, runtime::Runtime};
 use super::{
     jobs::{heartbeat, now_us},
     system_metrics::Global,
@@ -205,9 +205,6 @@ impl Evaluator {
         cfg: &Runtime,
         interval: i64,
     ) -> Result<(), sqlx::Error> {
-        if !monitoring(&mut *store.0.acquire().await?).await? {
-            return Ok(());
-        }
         let now = now_us();
         let lock = cfg.leader();
         if let Some((key, ttl)) = lock {

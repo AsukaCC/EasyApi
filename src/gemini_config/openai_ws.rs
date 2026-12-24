@@ -28,8 +28,6 @@ impl WsMode {
 pub(crate) struct OpenAiWs {
     pub client_first_message_timeout_seconds: u64,
     pub ingress_inter_turn_idle_timeout_seconds: u64,
-    pub scheduler_score_weights: super::scheduler_weights::SchedulerWeights,
-    pub lb_top_k: usize,
     pub min_idle_per_account: usize,
     pub max_idle_per_account: usize,
     pub pool_target_utilization: f64,
@@ -62,8 +60,6 @@ impl Default for OpenAiWs {
         Self {
             client_first_message_timeout_seconds: 30,
             ingress_inter_turn_idle_timeout_seconds: 300,
-            scheduler_score_weights: Default::default(),
-            lb_top_k: 7,
             min_idle_per_account: 4,
             max_idle_per_account: 12,
             pool_target_utilization: 0.7,
@@ -95,7 +91,6 @@ impl Default for OpenAiWs {
 
 impl OpenAiWs {
     pub(super) fn configure(&mut self, env: impl Fn(&str) -> Option<String>) -> Result<()> {
-        self.scheduler_score_weights.configure(&env)?;
         for (key, seconds) in [
             (
                 "GATEWAY_OPENAI_WS_CLIENT_FIRST_MESSAGE_TIMEOUT_SECONDS",
@@ -139,7 +134,6 @@ impl OpenAiWs {
             "gateway.openai_ws.write_timeout_seconds must be positive"
         );
         for (key, cap) in [
-            ("GATEWAY_OPENAI_WS_LB_TOP_K", &mut self.lb_top_k),
             (
                 "GATEWAY_OPENAI_WS_QUEUE_LIMIT_PER_CONN",
                 &mut self.queue_limit_per_conn,

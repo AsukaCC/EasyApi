@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 
 const viewsRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const fullscreenHeader = 'ops/components/OpsDashboardHeader.tsx'
+const fullscreenHeader = 'gateway/TrafficView.tsx'
 
 function collectViews(directory: string): string[] {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
@@ -28,11 +28,11 @@ describe('admin page titles', () => {
     },
   )
 
-  it('keeps the operations title for fullscreen mode only', () => {
+  it('keeps the traffic title for fullscreen mode only', () => {
     const header = views.find((view) => view.path === fullscreenHeader)
     expect(header).toBeDefined()
     expect(header?.source).toMatch(
-      /\{\$\.props\.fullscreen \? \(\s*<h1[\s\S]*?views-admin-ops-components-ops-dashboard-header__heading/,
+      /\{inFullscreen && <h1\b[^>]*>\{t\('nav\.gatewayTraffic'\)\}<\/h1>/,
     )
     expect(header?.source.match(/<h1\b/g)).toHaveLength(1)
   })

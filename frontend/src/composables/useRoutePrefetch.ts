@@ -1,3 +1,4 @@
+import { gatewayPaths } from '@/router/gateway'
 /**
  * 路由预加载组合式函数
  * 在浏览器空闲时预加载可能访问的下一个页面，提升导航体验
@@ -24,7 +25,8 @@ const PREFETCH_ADJACENCY: Record<string, string[]> = {
   '/admin/dashboard': ['/admin/accounts', '/admin/users'],
   '/admin/accounts': ['/admin/dashboard', '/admin/users'],
   '/admin/users': ['/admin/groups', '/admin/dashboard'],
-  '/admin/groups': ['/admin/users', '/admin/redeem'],
+  '/admin/groups': [gatewayPaths.models, '/admin/accounts'],
+  [gatewayPaths.policy]: [gatewayPaths.models, gatewayPaths.upstream],
   // User routes
   '/dashboard': ['/keys', '/usage'],
   '/keys': ['/dashboard', '/usage'],

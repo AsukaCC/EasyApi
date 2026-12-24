@@ -6,7 +6,6 @@ const labels = {
   all: 'All',
   exclusive: 'Exclusive',
   public: 'Public',
-  subscription: 'Subscription',
   disabled: 'Disabled',
 }
 
@@ -27,7 +26,7 @@ function g(partial: Partial<AdminGroup>): AdminGroup {
 }
 
 describe('buildApiKeyGroupFilterOptions', () => {
-  it('partitions active groups into exclusive/public/subscription with headers', () => {
+  it('keeps retired subscription groups filterable under Disabled after active groups', () => {
     const groups = [
       g({ id: exclusiveId, name: 'Excl', is_exclusive: true, subscription_type: 'standard' }),
       g({ id: publicId, name: 'Pub', is_exclusive: false, subscription_type: 'standard' }),
@@ -39,16 +38,16 @@ describe('buildApiKeyGroupFilterOptions', () => {
       { value: exclusiveId, label: 'Excl' },
       { value: '__group_section_public__', label: 'Public', kind: 'group', disabled: true },
       { value: publicId, label: 'Pub' },
-      { value: '__group_section_subscription__', label: 'Subscription', kind: 'group', disabled: true },
+      { value: '__group_section_disabled__', label: 'Disabled', kind: 'group', disabled: true },
       { value: subscriptionId, label: 'Sub' },
     ])
   })
 
-  it('treats subscription_type=subscription as subscription even if is_exclusive', () => {
+  it('keeps an exclusive legacy subscription out of the active exclusive section', () => {
     const groups = [g({ id: subscriptionId, name: 'X', is_exclusive: true, subscription_type: 'subscription' })]
     const opts = buildApiKeyGroupFilterOptions(groups, labels)
     expect(opts).toContainEqual({ value: subscriptionId, label: 'X' })
-    expect(opts.find((o) => o.label === 'Subscription')).toBeDefined()
+    expect(opts.map(o => o.label)).toEqual(['All', 'Disabled', 'X'])
     expect(opts.find((o) => o.label === 'Exclusive')).toBeUndefined()
   })
 
@@ -56,7 +55,7 @@ describe('buildApiKeyGroupFilterOptions', () => {
     const groups = [g({ id: publicId, name: 'Pub', is_exclusive: false, subscription_type: 'standard' })]
     const opts = buildApiKeyGroupFilterOptions(groups, labels)
     expect(opts.find((o) => o.label === 'Exclusive')).toBeUndefined()
-    expect(opts.find((o) => o.label === 'Subscription')).toBeUndefined()
+    expect(opts.find((o) => o.label === 'Disabled')).toBeUndefined()
     expect(opts).toContainEqual({ value: '__group_section_public__', label: 'Public', kind: 'group', disabled: true })
   })
 
@@ -83,7 +82,8 @@ describe('buildApiKeyGroupFilterOptions', () => {
       g({ id: disabledId, name: 'D', status: 'inactive' }),
     ]
     const opts = buildApiKeyGroupFilterOptions(groups, labels)
-    expect(opts.filter((o) => o.kind === 'group')).toHaveLength(4)
+    expect(opts.filter(o => o.kind === 'group').map(o => o.label)).toEqual(['Exclusive', 'Public', 'Disabled'])
+    expect(opts.slice(-2).map(o => o.value)).toEqual([subscriptionId, disabledId])
     expect(new Set(opts.map((o) => o.value)).size).toBe(opts.length)
   })
 

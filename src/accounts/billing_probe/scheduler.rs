@@ -52,7 +52,7 @@ async fn due_accounts(store: &Store, now_us: i64) -> std::result::Result<Vec<Str
     sqlx::query_scalar("SELECT d.account_id FROM upstream_account_data d
         JOIN managed_upstream_accounts a ON a.id=d.account_id
         LEFT JOIN account_import_origins b ON b.account_id=d.account_id
-        WHERE d.probe_schedule_dirty=0 AND d.probe_due_us IS NOT NULL AND d.status='active' AND d.probe_due_us<=?
+        WHERE d.fingerprint_cooldown_until_us IS NULL AND d.probe_schedule_dirty=0 AND d.probe_due_us IS NOT NULL AND d.status='active' AND d.probe_due_us<=?
         AND a.deleted_at IS NULL AND a.account_type='apikey' AND a.platform='openai'
         ORDER BY d.probe_due_us,coalesce(b.source_account_id,d.account_id),d.account_id LIMIT 20")
         .bind(now_us).fetch_all(&store.0).await

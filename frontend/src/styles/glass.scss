@@ -93,12 +93,6 @@ html body :is(.card, .stat-card, .glass-card, .card-glass, .monitor-glass-card) 
 // ------------------------------------------------------------
 // 4. 导航:侧边栏 / 顶部悬浮导航条
 // ------------------------------------------------------------
-.sidebar {
-  @include glass-surface(shell);
-  border-right: 1px solid var(--glass-border);
-}
-
-.app-top-nav-shell,
 .floating-nav-shell {
   position: relative;
   @include glass-surface(shell);

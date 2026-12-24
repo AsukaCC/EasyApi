@@ -111,6 +111,14 @@ export function formatPointsFixed(
   return `${value} ${unit}`
 }
 
+/** Keep small usage charges visible in summary cards, charts and rankings. */
+export function formatUsagePoints(amount: number | null | undefined, locale?: string): string {
+  const value = finiteAmount(amount)
+  return value !== 0 && Math.abs(value) < 0.01
+    ? formatPointsFixed(value, 8, locale)
+    : formatPoints(value, locale)
+}
+
 function formatKnownCurrency(
   amount: number | null | undefined,
   currency: 'CNY' | 'USD',

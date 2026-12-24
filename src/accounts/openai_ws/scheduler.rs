@@ -67,7 +67,7 @@ pub(super) fn observe(
     transient: &Transient,
     obs: Observation<'_>,
 ) {
-    let p = &store.8.openai_gateway;
+    let p = &store.gateway_policy();
     let usage = store.2.accounts.occupancy_for(&candidate.id);
     let active = obs
         .occupied

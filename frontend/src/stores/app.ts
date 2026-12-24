@@ -9,6 +9,7 @@ import type { Toast, ToastType, PublicSettings } from '@/types'
 import { i18n } from '@/i18n'
 import {
   checkUpdates as checkUpdatesAPI,
+  getVersion as getRunningVersion,
   type VersionInfo,
   type ReleaseInfo
 } from '@/api/admin/system'
@@ -22,6 +23,7 @@ export const useAppStore = defineStore('app', () => {
   const sidebarCollapsed = ref<boolean>(false)
   const mobileOpen = ref<boolean>(false)
   const sidebarScrollTop = ref<number>(0)
+  const personalSidebarScrollTop = ref<number>(0)
   const loading = ref<boolean>(false)
   const toasts = ref<Toast[]>([])
 
@@ -46,6 +48,7 @@ export const useAppStore = defineStore('app', () => {
   const hasUpdate = ref<boolean>(false)
   const buildType = ref<string>('source')
   const releaseInfo = ref<ReleaseInfo | null>(null)
+  const pendingRestart = ref<'update' | 'rollback' | null>(null)
 
   // Auto-incrementing ID for toasts
   let toastIdCounter = 0
@@ -232,12 +235,29 @@ export const useAppStore = defineStore('app', () => {
    */
   function reset(): void {
     sidebarCollapsed.value = false
+    mobileOpen.value = false
+    sidebarScrollTop.value = 0
+    personalSidebarScrollTop.value = 0
+    pendingRestart.value = null
     loading.value = false
     loadingCount.value = 0
     toasts.value = []
   }
 
   // ==================== Version Management ====================
+
+  // The running build is independent of the remote release metadata. A
+  // sidebar remount should reuse it without suppressing a later update check.
+  let runningVersionRequest: Promise<void> | undefined
+  function loadRunningVersion() {
+    if (currentVersion.value || siteVersion.value) return
+    runningVersionRequest ??= getRunningVersion().then(({ version }) => {
+      currentVersion.value ||= version.trim()
+    }).catch(() => {
+      // Keep the update link available and retry on the next sidebar mount.
+    }).finally(() => { runningVersionRequest = undefined })
+    return runningVersionRequest
+  }
 
   /**
    * Fetch version info (uses cache unless force=true)
@@ -256,27 +276,32 @@ export const useAppStore = defineStore('app', () => {
       }
     }
 
-    // Prevent duplicate requests
-    if (versionLoading.value) {
+    try {
+      return await checkVersion(force)
+    } catch {
       return null
     }
+  }
 
+  // Share one request between the dialog and other version consumers. A
+  // manual refresh bypasses the server cache, not a check already in flight.
+  let versionRequest: Promise<VersionInfo> | undefined
+  function checkVersion(force = false): Promise<VersionInfo> {
+    if (versionRequest) return versionRequest
     versionLoading.value = true
-    try {
-      const data = await checkUpdatesAPI(force)
+    versionRequest = checkUpdatesAPI(force).then(data => {
       currentVersion.value = data.current_version
       latestVersion.value = data.latest_version
       hasUpdate.value = data.has_update
       buildType.value = data.build_type || 'source'
       releaseInfo.value = data.release_info || null
-      versionLoaded.value = true
+      versionLoaded.value = !data.warning
       return data
-    } catch (error) {
-      console.error('Failed to fetch version:', error)
-      return null
-    } finally {
+    }).finally(() => {
+      versionRequest = undefined
       versionLoading.value = false
-    }
+    })
+    return versionRequest
   }
 
   /**
@@ -285,6 +310,7 @@ export const useAppStore = defineStore('app', () => {
   function clearVersionCache(): void {
     versionLoaded.value = false
     hasUpdate.value = false
+    currentVersion.value = ''
   }
 
   // ==================== Public Settings Management ====================
@@ -446,6 +472,7 @@ export const useAppStore = defineStore('app', () => {
     sidebarCollapsed,
     mobileOpen,
     sidebarScrollTop,
+    personalSidebarScrollTop,
     loading,
     toasts,
 
@@ -467,6 +494,7 @@ export const useAppStore = defineStore('app', () => {
     hasUpdate,
     buildType,
     releaseInfo,
+    pendingRestart,
 
     // Computed
     hasActiveToasts,
@@ -490,6 +518,8 @@ export const useAppStore = defineStore('app', () => {
     reset,
 
     // Version actions
+    loadRunningVersion,
+    checkVersion,
     fetchVersion,
     clearVersionCache,
 

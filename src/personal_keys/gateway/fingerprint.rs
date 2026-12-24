@@ -1,11 +1,9 @@
-//! Price the selected account directly. Fingerprint sampling must never schedule a substitute.
-use super::{
-    Error, HaikuCache, Result, Tariff, eligibility, messages, profit, response_model::Observation,
-    settlement, usage,
+//! The system test principal meters upstream usage without a personal key or wallet.
+use super::{Tariff, TextTokens};
+use crate::{
+    Store,
+    system_tests::{Meter, Outcome, Purpose, Request, Ticket, Usage},
 };
-use crate::Store;
-use chrono::{DateTime, Utc};
-use serde_json::{Map, Value};
 use sqlx::{Sqlite, Transaction};
 
 #[derive(Clone)]
@@ -22,25 +20,12 @@ impl NativeModel {
             Self::Anthropic(id) | Self::Bedrock(id) | Self::Vertex(id) | Self::Codex(id) => id,
         }
     }
-
-    fn price_id(&self) -> Option<&str> {
-        match self {
-            Self::Anthropic(id) => messages::catalog_price_id(id),
-            Self::Bedrock(id) => bedrock_meter(id),
-            Self::Vertex(id) => messages::catalog_price_id(id),
-            Self::Codex(id) => {
-                Tariff::responses_price_id(crate::accounts::model_names::codex_model(id))
-            }
-        }
-    }
 }
 
 pub(crate) struct Sample {
     pub account: String,
-    pub owner: String,
-    pub key: String,
-    pub group: String,
-    pub platform: &'static str,
+    pub group: Option<String>,
+    pub stream: bool,
     pub model: String,
     pub effort: String,
     pub request_id: String,
@@ -50,187 +35,73 @@ pub(crate) struct Sample {
 }
 
 pub(crate) struct Receipt {
-    claim: messages::Claim,
-    model: String,
-    upstream_model: String,
+    ticket: Ticket,
+    tariff: Option<Tariff>,
+    meter_account: bool,
 }
 
-// Bedrock region and API revision identify the transport. Apply native token limits
-// only when the Claude model family is explicitly supported by the meter.
-fn bedrock_meter(model: &str) -> Option<&str> {
-    if messages::priced_v1(model) {
-        return Some(model);
-    }
-    let id = crate::accounts::model_names::bedrock_claude_id(model)?;
-    [
-        id,
-        crate::accounts::model_names::without_bedrock_revision(id),
-    ]
-    .into_iter()
-    .find(|candidate| messages::priced_v1(candidate))
+fn text_tariff(model: &str) -> Option<Tariff> {
+    let target = crate::accounts::model_names::codex_model(model);
+    Tariff::responses_price_id(target)
+        .and_then(Tariff::responses)
+        .map(|t| {
+            t.with_long_context(true).at_request_time(
+                chrono::DateTime::<chrono::Utc>::from(std::time::SystemTime::now()).timestamp(),
+                None,
+            )
+        })
 }
 
 impl Sample {
-    pub(crate) async fn admit(
-        &self,
-        store: &Store,
-        tx: Transaction<'static, Sqlite>,
-        zone: chrono_tz::Tz,
-        body: &Map<String, Value>,
-        max: Option<u64>,
-    ) -> Option<Receipt> {
-        self.prepare(store, tx, zone, body, max).await.ok()
-    }
-    async fn prepare(
-        &self,
-        store: &Store,
-        tx: Transaction<'static, Sqlite>,
-        zone: chrono_tz::Tz,
-        body: &Map<String, Value>,
-        max: Option<u64>,
-    ) -> Result<Receipt> {
-        let now: DateTime<Utc> = std::time::SystemTime::now().into();
-        let mut auth =
-            usage::fingerprint_key(tx, &self.owner, &self.key, &self.group, now, zone).await?;
-
-        let mut pricing = profit::MessagesPricing::now(zone);
-        pricing.requested_model = self.model.clone();
-        let at = pricing.at.timestamp();
-        let plan = pricing.user(&mut auth.tx, &auth.row).await?;
-        let channel = messages::price_channel(&mut auth.tx, Some(&self.group), None).await?;
-        eligibility::recheck(&mut auth, 1, self.platform, zone).await?;
-        let native_id = self.native_model.as_ref().map(NativeModel::id);
-        let wire_model = match &self.native_model {
-            Some(model) => model.price_id().ok_or_else(Error::storage)?,
-            None => self.model.as_str(),
-        };
-        let tariff = if messages::priced_v1(wire_model) {
-            Tariff::Messages
-        } else {
-            Tariff::responses(wire_model)
-                .ok_or_else(Error::storage)?
-                .with_long_context(true)
-                .at_request_time(at, None)
-        };
-        let max = match max {
-            Some(limit) => limit,
-            None => tariff
-                .limits()
-                .and_then(|limits| limits.output_cap(None))
-                .ok_or_else(Error::storage)?,
-        };
-        let effort = (!self.effort.is_empty()).then_some(self.effort.as_str());
-        if super::billing_keys::recorded(
-            &mut auth.tx,
-            &self.key,
-            &store.billing_request_tag(&self.request_id),
-        )
-        .await?
-        {
-            return Err(Error::storage());
+    pub(crate) async fn admit(&self, mut tx: Transaction<'static, Sqlite>) -> Option<Receipt> {
+        let native = self.native_model.as_ref().map(NativeModel::id);
+        let tariff = text_tariff(native.unwrap_or(&self.model));
+        // A custom deployment may serve a model without a published tariff.
+        // Never bypass a configured upstream spending limit in that case.
+        if self.meter_account && tariff.is_none() {
+            return None;
         }
-        let token = uuid::Uuid::new_v4().to_string();
-        let claim = messages::admit_request(
-            store,
-            zone,
-            &mut auth,
-            messages::MeterMode::Fingerprint {
-                platform: self.platform,
-                upstream: native_id,
-            },
-            messages::Admission {
-                frozen_price: Some(plan),
-                price_catalog: messages::Claim::catalog(store, None),
-                search_query: None,
-                grok_search_endpoint: None,
-                image_input: false,
-                group_long_context: true,
-                pricing_at: at,
-                account_long_context: true,
-                allow_response_price: true,
-                channel,
-                group_rules: &[],
-                tariff,
-                tier: None,
-                requested_effort: effort,
-                effective_effort: effort,
-                free_openai_fast: false,
-                channel_model: None,
-                billing_model: Some(&self.model),
-                missing_price: false,
-                quote_model: None,
-                chat_platform: None,
-                chat_upstream: None,
-                responses_http: (tariff != Tariff::Messages).then_some(self.native_model.is_some()),
-                responses_upstream: None,
-                provider_messages: false,
-                native_compaction_v2: false,
-                compact: None,
-                previous: None,
-                token: Some(&token),
-                payload: body,
-                requested: &self.model,
-                target: wire_model,
-                account: &self.account,
-                meter_account: self.meter_account,
-                estimated_input: (serde_json::to_vec(body)?.len() / 4) as u64,
-                max,
-            },
-        )
-        .await?;
-        sqlx::query(
-            "UPDATE message_calls SET fingerprint_request_id=?,fingerprint_endpoint=?,fingerprint_upstream_model=?,fingerprint_platform=? WHERE id=?",
-        )
-        .bind(&self.request_id)
-        .bind(self.endpoint)
-        .bind(native_id)
-        .bind(self.platform)
-        .bind(&claim.id)
-        .execute(&mut *auth.tx)
-        .await?;
-        auth.tx.commit().await?;
-        Ok(Receipt {
-            claim,
-            model: wire_model.to_owned(),
-            upstream_model: native_id.unwrap_or(&self.model).to_owned(),
+        let mut request = Request::new(Purpose::Fingerprint);
+        request.request_id = Some(&self.request_id);
+        request.account = Some(&self.account);
+        request.group = self.group.as_deref();
+        request.model = Some(&self.model);
+        request.upstream_model = native;
+        request.effort = (!self.effort.is_empty()).then_some(self.effort.as_str());
+        request.upstream_path = Some(self.endpoint.unwrap_or("/v1/responses"));
+        request.stream = self.stream;
+        let ticket = request.start_on(&mut tx).await.ok()?;
+        tx.commit().await.ok()?;
+        Some(Receipt {
+            ticket,
+            tariff,
+            meter_account: self.meter_account,
         })
     }
 }
 
-#[derive(Default)]
-pub(crate) struct Meter {
-    pub input: u64,
-    pub output: u64,
-    pub read: u32,
-    pub write: u32,
-    pub model: Option<String>,
-}
 impl Receipt {
+    pub(crate) fn connection(
+        ticket: Ticket,
+        text_model: Option<&str>,
+        meter_account: bool,
+    ) -> Self {
+        Self {
+            ticket,
+            tariff: text_model.and_then(text_tariff),
+            meter_account,
+        }
+    }
+
     pub(crate) async fn record(
         self,
         store: &Store,
         meter: Meter,
         duration: std::time::Duration,
         first_ms: Option<i64>,
+        outcome: Outcome,
     ) -> bool {
-        self.finish(store, meter, duration, first_ms).await.is_ok()
-    }
-    async fn finish(
-        self,
-        store: &Store,
-        meter: Meter,
-        duration: std::time::Duration,
-        first_ms: Option<i64>,
-    ) -> Result<()> {
-        let claim = self.claim;
-        let claude = claim.tariff == Tariff::Messages;
-        let limits = if claude {
-            messages::WireModel::parse(&self.model).map(|m| m.limits())
-        } else {
-            claim.tariff.limits()
-        }
-        .ok_or_else(Error::storage)?;
-        let mut t = super::TextTokens {
+        let tokens = TextTokens {
             input: meter.input,
             output: meter.output,
             cached: u64::from(meter.read),
@@ -240,42 +111,49 @@ impl Receipt {
             },
             ..Default::default()
         };
-        let input = t
-            .input
-            .checked_add(t.cached)
-            .and_then(|n| n.checked_add(u64::from(t.writes.total)))
-            .ok_or_else(Error::storage)?;
-        if !limits.contains(input, t.output) {
-            return Err(Error::storage());
+        let invalid = || async {
+            // A malformed meter is a completed failed test, not a pending job.
+            let _ = self
+                .ticket
+                .record(store, Outcome::Failed, duration, Usage::default())
+                .await;
+            false
+        };
+        if meter.input > i64::MAX as u64 || meter.output > i64::MAX as u64 {
+            return invalid().await;
         }
-        if claude {
-            t = HaikuCache {
-                haiku_read: meter.read.into(),
-                haiku_create: meter.write.into(),
-                ..Default::default()
+        let base = match self.tariff {
+            Some(tariff) => {
+                if !tariff
+                    .limits()
+                    .is_some_and(|limits| limits.contains(tokens.full_input(), tokens.output))
+                {
+                    return invalid().await;
+                }
+                let Ok((amount, _)) = tokens.cost(tariff, 0, None, false) else {
+                    return invalid().await;
+                };
+                amount
             }
-            .text_tokens(t.input, t.output);
-        }
-        let mut observed = Observation::default();
-        observed.openai(&serde_json::json!({"model":meter.model}), |_| false);
-        let adopted = claim.response_quote(&observed, t, None);
-        let (base, actual) = claim.receipt_cost(adopted.as_ref().unwrap_or(&claim.quote), t, 0)?;
-        let now: DateTime<Utc> = std::time::SystemTime::now().into();
-        let done=sqlx::query("UPDATE message_calls SET state='metered',measured_us=?,duration_ms=?,first_token_ms=?,input_tokens=?,output_tokens=?,
-            cached_input=?,responses_write=?,haiku_read=?,haiku_create=?,base_cost=?,actual_cost=?,
-            response_price_quote=?,response_model=?,response_model_mismatch=?,response_model_conflict=0
-            WHERE id=? AND state='sending' AND fingerprint_request_id IS NOT NULL")
-            .bind(now.timestamp_micros()).bind(duration.as_millis() as i64).bind(first_ms).bind(t.input as i64).bind(t.output as i64)
-            .bind(if claude{0}else{meter.read}).bind(if claude{0}else{meter.write})
-            .bind(if claude{meter.read}else{0}).bind(if claude{meter.write}else{0}).bind(base).bind(actual)
-            .bind(adopted.as_ref().map(serde_json::to_string).transpose()?).bind(observed.model()).bind(observed.mismatch(&self.upstream_model))
-            .bind(&claim.id).execute(&store.0).await?;
-        if done.rows_affected() != 1 {
-            return Err(Error::storage());
-        }
-        settlement::settle(store, &claim.id)
+            None => Default::default(),
+        };
+        self.ticket
+            .record(
+                store,
+                outcome,
+                duration,
+                Usage {
+                    input: meter.input,
+                    output: meter.output,
+                    read: meter.read,
+                    write: meter.write,
+                    first_ms,
+                    response_model: meter.model,
+                    base,
+                    meter_account: self.meter_account,
+                },
+            )
             .await
-            .map_err(|_| Error::storage())?;
-        Ok(())
+            .is_ok()
     }
 }

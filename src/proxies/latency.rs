@@ -120,7 +120,16 @@ async fn observe_current(store: &Store, id: &str, expected: Option<&[u8]>) -> Re
 }
 
 async fn observe(store: &Store, id: &str, row: &Proxy) {
+    use crate::system_tests::{Outcome, ProxyTest};
+    let ticket = ProxyTest::begin();
     let result = probe::measure(row).await;
+    if ticket
+        .finish(store, Outcome::from_success(result.ms.is_some()))
+        .await
+        .is_err()
+    {
+        store.log_warning("system.tests", "Could not persist proxy test");
+    }
     if persist(store, id, row, result.observation(), &result.timezone, None)
         .await
         .is_err()
@@ -145,6 +154,8 @@ pub(super) async fn manual(store: &Store, who: &Subject, id: &str, check: Check)
     };
     let checked_at =
         chrono::DateTime::<chrono::Utc>::from(std::time::SystemTime::now()).timestamp();
+    use crate::system_tests::{Outcome, ProxyTest};
+    let ticket = ProxyTest::begin();
     let result = probe::measure(&row).await;
     let (reply, observation) = match check {
         Check::Connection => (result.reply(), result.observation()),
@@ -153,6 +164,9 @@ pub(super) async fn manual(store: &Store, who: &Subject, id: &str, check: Check)
             (serde_json::json!(report), report.observation(&result))
         }
     };
+    ticket
+        .finish(store, Outcome::from_success(result.ms.is_some()))
+        .await?;
     persist(store, id, &row, observation, &result.timezone, Some(who)).await?;
     Ok(reply)
 }

@@ -68,6 +68,7 @@ pub use subscriptions::{
 mod mcp_config;
 mod mcp_discovery;
 mod usage_history;
+mod system_tests;
 mod user_directory;
 pub use mcp_config::FrontendUrl;
 pub use mcp_config::McpResource;
@@ -162,7 +163,7 @@ pub fn router_with_paid_gateway(
 pub fn router_with_transports(
     store: Store,
     timezone: chrono_tz::Tz,
-    origin: Option<&str>,
+    _legacy_origin: Option<&str>,
     reserve: &str,
     paid: bool,
     openai_ws: OpenAiWsConfig,
@@ -184,7 +185,6 @@ pub fn router_with_transports(
         .merge(personal_keys::gateway::router(
             store.clone(),
             timezone,
-            origin,
             reserve,
             paid,
             openai_ws,

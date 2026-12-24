@@ -82,7 +82,7 @@ fn timestamp(us: i64) -> Result<String, Error> {
 impl Row {
     fn response(self) -> Result<Value, Error> {
         Ok(
-            json!({"id":self.id,"code":self.code,"bonus_amount":Amount::canonical(&self.bonus_amount).ok_or(Error::Store)?.number(),
+            json!({"id":self.id,"code":self.code,"bonus_amount":Amount::from_decimal_text(&self.bonus_amount).ok_or(Error::Store)?.number(),
             "bonus_validity_days":self.bonus_validity_days,"max_uses":self.max_uses,"used_count":self.used_count,"status":self.status,
             "expires_at":self.expires_us.map(timestamp).transpose()?,"notes":self.notes.unwrap_or_default(),
             "created_at":timestamp(self.created_us)?,"updated_at":timestamp(self.updated_us)?}),

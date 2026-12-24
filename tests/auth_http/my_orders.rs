@@ -166,7 +166,7 @@ async fn user_orders_scope_fields_and_racing_admin_member_archives() {
 }
 
 #[tokio::test]
-async fn my_orders_gate_precedes_id_checks_and_uses_live_role() {
+async fn order_history_uses_live_role_and_survives_unconfigured_checkout() {
     let (_dir, app, db) = fixture().await;
     let a = login_only(&app, "a").await;
     let b = login(&app, "b").await;
@@ -184,10 +184,20 @@ async fn my_orders_gate_precedes_id_checks_and_uses_live_role() {
     ] {
         assert_eq!(api(&app, method, path, None, None).await.0, 401);
         let (status, body) = api(&app, method, path, None, user).await;
-        assert_eq!(
-            (status, body["message"].as_str()),
-            (404, Some("Feature is disabled"))
-        );
+        match path {
+            LIST => {
+                assert_eq!(status, 200);
+                assert_eq!(body["data"]["total"], 0);
+            }
+            PROVIDERS => {
+                assert_eq!(status, 200);
+                assert_eq!(body["data"]["provider_instance_ids"], json!([]));
+            }
+            _ => {
+                assert_eq!(status, 400);
+                assert_eq!(body["message"], "Invalid order ID");
+            }
+        }
     }
     assert_eq!(
         api(&app, "GET", LIST, None, admin).await.1["data"]["total"],

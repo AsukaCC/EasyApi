@@ -22,6 +22,15 @@ pub(crate) struct Policy {
     pub days: i64,
     pub cap: Amount,
 }
+impl Policy {
+    pub(crate) fn effective_rate(&self, custom: Option<&str>) -> Amount {
+        custom
+            .and_then(|s| s.trim().parse().ok())
+            .and_then(|n| fixed(&n, true))
+            .unwrap_or(self.rate)
+    }
+}
+
 pub(crate) async fn read(db: &mut SqliteConnection) -> Result<Policy, sqlx::Error> {
     let [rate, days, cap] = Store::AFFILIATE_POLICY_SETTINGS;
     let (rate,days,cap):(Option<String>,Option<String>,Option<String>)=sqlx::query_as(
@@ -34,8 +43,8 @@ pub(crate) async fn read(db: &mut SqliteConnection) -> Result<Policy, sqlx::Erro
             .and_then(|v| fixed(&v, percent))
     };
     Ok(Policy {
-        rate: amount(rate, true)
-            .unwrap_or_else(|| Amount::from_units(2_000_000_000).expect("20 percent fits")),
+        // No implicit commission on a site without a saved rebate policy.
+        rate: amount(rate, true).unwrap_or_default(),
         days: days
             .and_then(|s| s.trim().parse::<i64>().ok())
             .unwrap_or(0)

@@ -185,7 +185,7 @@ describe('platform-point display boundaries', () => {
       'components/charts/UserBreakdownSubTable.tsx',
     ]) {
       const source = sourceFiles.find((file) => file.path === path)?.source ?? ''
-      expect(source).toMatch(/formatPoints\([^)]*actual_cost\)/)
+      expect(source).toMatch(/formatUsagePoints\([^)]*actual_cost\)/)
       expect(source).not.toMatch(/account_cost\s*\?\?\s*[^\n]*actual_cost/)
       expect(source).not.toMatch(/\$\{\{[^}]*actual_cost/)
     }

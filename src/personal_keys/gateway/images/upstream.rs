@@ -8,28 +8,15 @@ pub(super) async fn prepare(
     call: &Call,
     observer: &Attempt,
     bridge: bool,
+    receipt: &dispatch::Admission,
     requested_format: &mut String,
 ) -> Result<(super::super::count::Transport, reqwest::Request)> {
     let request = &call.request;
     let client_headers = &call.headers;
     let oauth = account.oauth.is_some() && !request.grok;
-    let wire = if request.grok {
-        request.grok_wire(&account.model).map_err(invalid)?
-    } else if oauth {
-        let body = if bridge {
-            request.responses_body(&account.model)
-        } else {
-            request.codex_body(&account.model)
-        }
-        .map_err(invalid)?;
-        *requested_format = body["output_format"].as_str().unwrap_or("").to_owned();
-        crate::image_request::WireBody {
-            content_type: "application/json".into(),
-            bytes: serde_json::to_vec(&body)?.into(),
-        }
-    } else {
-        request.wire(&account.model).map_err(invalid)?
-    };
+    if account.token.is_none() {
+        return Err(unavailable());
+    }
     let dest = &account.destination;
     let mut url = dest.url.clone();
     if bridge {
@@ -46,6 +33,42 @@ pub(super) async fn prepare(
         addresses,
         (!request.grok).then_some(&g.store.8.openai_http2),
     )?;
+    if oauth && bridge {
+        let dispatch::Admission::Image(receipt) = receipt else {
+            return Err(upstream_error());
+        };
+        let body = request.responses_body(&account.model).map_err(invalid)?;
+        *requested_format = body["output_format"].as_str().unwrap_or("").to_owned();
+        let (headers, bytes) = super::super::responses_ws::http::codex_image_request(
+            account,
+            client_headers,
+            &call.key,
+            &receipt.id,
+            &url,
+            body,
+        )
+        .await?;
+        return client
+            .client
+            .post(url)
+            .headers(headers)
+            .body(bytes)
+            .build()
+            .map(|r| (client, r))
+            .map_err(|_| upstream_error());
+    }
+    let wire = if request.grok {
+        request.grok_wire(&account.model).map_err(invalid)?
+    } else if oauth {
+        let body = request.codex_body(&account.model).map_err(invalid)?;
+        *requested_format = body["output_format"].as_str().unwrap_or("").to_owned();
+        crate::image_request::WireBody {
+            content_type: "application/json".into(),
+            bytes: serde_json::to_vec(&body)?.into(),
+        }
+    } else {
+        request.wire(&account.model).map_err(invalid)?
+    };
     let mut headers = axum::http::HeaderMap::new();
     if request.grok {
         headers.insert(
@@ -83,17 +106,10 @@ pub(super) async fn prepare(
     );
     headers.extend(account.overrides.clone());
     if oauth {
-        if bridge {
-            headers.insert(
-                "openai-beta",
-                header::HeaderValue::from_static("responses=experimental"),
-            );
-        } else {
-            headers.remove("openai-beta");
-        }
+        headers.remove("openai-beta");
         headers.insert(
             header::ACCEPT,
-            header::HeaderValue::from_static(if bridge || request.stream {
+            header::HeaderValue::from_static(if request.stream {
                 "text/event-stream"
             } else {
                 "application/json"

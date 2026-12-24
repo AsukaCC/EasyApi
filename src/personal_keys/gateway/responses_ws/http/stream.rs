@@ -12,6 +12,20 @@ use axum::http::{HeaderMap, StatusCode};
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
+enum ChatOutput {
+    Codex(Box<super::super::codex_adapter::ChatStream>),
+    Standard(super::chat_bridge::Chunks),
+}
+
+impl ChatOutput {
+    fn encode(&mut self, event: &Value, terminal: bool) -> Result<Vec<u8>> {
+        match self {
+            Self::Codex(encoder) => encoder.encode(event, terminal).ok_or_else(upstream),
+            Self::Standard(encoder) => Ok(encoder.encode(event, terminal)),
+        }
+    }
+}
+
 enum Frame {
     Prelude,
     Output,
@@ -32,7 +46,7 @@ pub(super) fn has_usage(value: &Value) -> bool {
 
 pub(super) struct Events<'a> {
     tools: Option<client_tools::Restorer<'a>>,
-    chat: Option<super::chat_bridge::Chunks>,
+    chat: Option<ChatOutput>,
     messages: Option<responses_reply::Stream>,
     observed: crate::personal_keys::gateway::response_model::Observation,
     gateway: &'a Gateway,
@@ -67,17 +81,26 @@ impl<'a> Events<'a> {
                 .active()
                 .then(|| client_tools::Restorer::new(names, gateway.store.8.sse_limits.event())),
             chat: (call.inbound == Inbound::Chat).then(|| {
-                let mut chunks = super::chat_bridge::Chunks::new(
-                    call.reply_model(claim),
-                    account.platform == "grok"
-                        || call
-                            .original
-                            .get("stream_options")
-                            .and_then(|o| o["include_usage"].as_bool())
-                            == Some(true),
-                );
-                chunks.xai = account.platform == "grok";
-                chunks
+                let include_usage = call
+                    .original
+                    .get("stream_options")
+                    .and_then(|o| o["include_usage"].as_bool())
+                    == Some(true);
+                if super::super::codex_adapter::uses_adapter(account) {
+                    ChatOutput::Codex(Box::new(super::super::codex_adapter::ChatStream::new(
+                        &claim.id,
+                        start,
+                        call.reply_model(claim),
+                        include_usage,
+                    )))
+                } else {
+                    let mut chunks = super::chat_bridge::Chunks::new(
+                        call.reply_model(claim),
+                        account.platform == "grok" || include_usage,
+                    );
+                    chunks.xai = account.platform == "grok";
+                    ChatOutput::Standard(chunks)
+                }
             }),
             messages: (call.inbound == Inbound::Messages).then(|| {
                 responses_reply::Stream::new(
@@ -381,7 +404,15 @@ impl<'a> Events<'a> {
                     self.id.as_deref(),
                     self.terminal,
                 )?,
-                (_, Some(chat)) => chat.encode(&event, self.terminal),
+                (_, Some(chat)) => {
+                    if let Some(tools) = &self.tools {
+                        let mut restored = event.clone();
+                        tools.names.restore_payload(&mut restored);
+                        chat.encode(&restored, self.terminal)?
+                    } else {
+                        chat.encode(&event, self.terminal)?
+                    }
+                }
                 _ => unreachable!("converted client protocol"),
             };
             if self.terminal

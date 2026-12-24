@@ -181,6 +181,7 @@ export default ui.view(
         pageSize.value = 10
         resetFilters()
       },
+      { immediate: true },
     )
 
     watch(

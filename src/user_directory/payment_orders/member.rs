@@ -16,15 +16,20 @@ pub(crate) async fn payment_owner_role(
 ) -> Result<(String, String)> {
     let (id, role) = store.panel_owner_role_on(db, h).await?;
     if role != "admin" {
-        // Old candidates know the site visibility flag but not the upstream backend-mode guard.
-        match sqlx::query_as::<_, (bool, Option<bool>)>("SELECT f.public_enabled,CASE WHEN i.native_dispatch=1 THEN 0 ELSE p.admin_only END FROM payment_feature_flags f JOIN installation i ON i.singleton=1 LEFT JOIN certified_payment_config c ON c.singleton=i.singleton LEFT JOIN legacy_payment_access_policy p USING(singleton,source_id)")
-            .fetch_optional(&mut *db)
-            .await?
-        {
-            Some((_,Some(true))) => return Err(crate::auth::Error::BackendSelfService.into()),
-            Some((false,_)) => return Err(Error::PaymentFeatureDisabled),
-            Some((true,Some(false))) => (),
-            _ => return Err(Error::PaymentConfigUnproven),
+        // Keep installation and legacy access checks independent of the current
+        // checkout methods. Existing orders remain accessible to their owners.
+        let access = sqlx::query_scalar::<_, Option<bool>>(
+            "SELECT CASE WHEN i.native_dispatch=1 THEN 0 ELSE p.admin_only END
+             FROM payment_feature_flags f JOIN installation i ON i.singleton=1
+             LEFT JOIN certified_payment_config c ON c.singleton=i.singleton
+             LEFT JOIN legacy_payment_access_policy p USING(singleton,source_id)",
+        )
+        .fetch_optional(&mut *db)
+        .await?;
+        match access.flatten() {
+            Some(true) => return Err(crate::auth::Error::BackendSelfService.into()),
+            Some(false) => (),
+            None => return Err(Error::PaymentConfigUnproven),
         }
     }
     Ok((id, role))

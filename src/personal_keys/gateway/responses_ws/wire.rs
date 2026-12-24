@@ -379,6 +379,10 @@ pub(super) async fn dial(
         HeaderValue::from_static("responses_websockets=2026-02-06"),
     );
     headers.extend(account.overrides.clone());
+    if account.platform == "openai" && account.oauth.is_some() {
+        account.upstream_settings.apply_headers(&mut headers, None);
+        super::codex_adapter::websocket_headers(account, &mut headers);
+    }
     let expected = ws_handshake::offer(&mut headers).map_err(|_| upstream())?;
     let mut response = if let (Some(proxy), Some(address)) = (&account.proxy, addresses.first()) {
         // The proxy connects to the checked address. Host and TLS still identify the origin.
@@ -1042,7 +1046,7 @@ impl SessionControl<'_> {
 
 pub(super) async fn serve(
     ws: WebSocket,
-    g: Gateway,
+    mut g: Gateway,
     key: String,
     peer: Option<IpAddr>,
     ingress: Ingress,
@@ -1108,6 +1112,7 @@ pub(super) async fn serve(
                 else {
                     break;
                 };
+                g.store.pin_gateway_policy();
                 execution = Execution::default();
                 session.admission.route_snapshot = None;
                 session.admission.retry_account = None;
@@ -1609,7 +1614,7 @@ pub(super) async fn serve(
                             fresh.account.platform == "grok",
                         )
                     });
-                    if let Some(known) = g.openai.ws.history.known(session, g.store.8.session_ttl())
+                    if let Some(known) = g.openai.ws.history.known(session, g.store.gateway_session_ttl())
                     {
                         conn.replay.strip_encrypted(&mut turn, &known)?;
                     }
@@ -1656,7 +1661,7 @@ pub(super) async fn serve(
                 if fresh.account.platform == "grok" && conn.grok_seed.is_none() {
                     conn.grok_seed = Some(super::http::grok::ws_seed(
                         &body,
-                        &ingress.turn_headers.grok_headers,
+                        &ingress.turn_headers.protocol_headers,
                     )?);
                 }
                 let seed = conn
@@ -1667,11 +1672,16 @@ pub(super) async fn serve(
                     &fresh.account,
                     conn.native.is_none(),
                     seed,
-                    &ingress.turn_headers.grok_headers,
+                    &ingress.turn_headers.protocol_headers,
                     &ingress.key,
+                    !execution.excluded().is_empty(),
                 )?;
                 if fresh.account.ws_mode == WsMode::Passthrough {
-                    turn.keep_client_fields(&body, binary && !conn.first);
+                    turn.keep_client_fields(
+                        &body,
+                        binary && !conn.first,
+                        super::codex_adapter::uses_adapter(&fresh.account),
+                    );
                 }
                 let claim = turn
                     .claim(
@@ -1697,7 +1707,7 @@ pub(super) async fn serve(
                         &conn.route,
                         &body,
                         &key,
-                        g.store.8.session_ttl(),
+                        g.store.gateway_session_ttl(),
                         execution.excluded().is_empty(),
                     );
                 }
@@ -1733,7 +1743,7 @@ pub(super) async fn serve(
                         }
                         let id = conn.route.account.id.clone();
                         let action = execution.recover(
-                            &g.store.8.openai_gateway,
+                            &g.store.gateway_policy(),
                             &Failure {
                                 account: id.clone(),
                                 status: Some(status),

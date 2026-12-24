@@ -23,7 +23,7 @@ export default ui.view('RiskControlSystemSettings', [], [], [], (_ctx) => {
       form.enabled = Boolean(settings.cyber_session_block_enabled)
       form.ttl = settings.cyber_session_block_ttl_seconds || 3600
     } catch {
-      appStore.showError(t('admin.settings.featureManagement.loadFailed'))
+      appStore.showError(t('admin.settings.moduleSettings.loadFailed'))
     } finally {
       loading.value = false
     }
@@ -32,7 +32,7 @@ export default ui.view('RiskControlSystemSettings', [], [], [], (_ctx) => {
   async function save() {
     const ttl = Math.floor(Number(form.ttl))
     if (form.enabled && (!Number.isInteger(ttl) || ttl < 1 || ttl > 604800)) {
-      appStore.showError(t('admin.settings.featureManagement.riskSettings.ttlError'))
+      appStore.showError(t('admin.settings.moduleSettings.riskSettings.ttlError'))
       return
     }
     saving.value = true
@@ -44,7 +44,7 @@ export default ui.view('RiskControlSystemSettings', [], [], [], (_ctx) => {
       await adminSettingsStore.fetch(true)
       appStore.showSuccess(t('common.saved'))
     } catch {
-      appStore.showError(t('admin.settings.featureManagement.saveFailed'))
+      appStore.showError(t('admin.settings.moduleSettings.saveFailed'))
     } finally {
       saving.value = false
     }

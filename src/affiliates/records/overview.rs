@@ -26,14 +26,9 @@ pub(super) async fn user_overview(
         FROM user_affiliates a JOIN users u ON u.id=a.user_id WHERE a.user_id=?")
         .bind(id).fetch_optional(&mut *db).await?;
     let Some(row) = row else { return Ok(None) };
-    let rate = match row.aff_rebate_rate_percent {
-        Some(raw) => raw
-            .parse()
-            .ok()
-            .and_then(|n| policy::fixed(&n, true))
-            .ok_or(Error::Unavailable)?,
-        None => policy::read(db).await?.rate,
-    };
+    let rate = policy::read(db)
+        .await?
+        .effective_rate(row.aff_rebate_rate_percent.as_deref());
     let mut available = amount(&row.aff_quota)?;
     let mut entries = sqlx::query_as::<_, (bool, String, String, String)>(
         "SELECT coalesce(frozen_until_us<=?2,0),amount,reversed_amount,reserved_reversal_amount

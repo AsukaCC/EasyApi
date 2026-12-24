@@ -32,19 +32,11 @@ pub(super) async fn post_ticket(
             "ticket message is required and must be at most 4000 characters",
         ));
     }
-    let (enabled, payment) = creation_flags(&mut tx, false).await?;
     let category = input.category.trim().to_ascii_uppercase();
     let mut auto_quote = None;
     let mut ticket = match category.as_str() {
-        "ACCOUNT" if enabled => account_fields(&mut tx, &owner, &input).await?,
-        "ACCOUNT" => {
-            return Err(Error::OrderCreate(
-                StatusCode::FORBIDDEN,
-                "SUPPORT_TICKET_ACCOUNT_DISABLED",
-                "account support tickets are disabled",
-            ));
-        }
-        "REFUND" if !enabled || !payment => {
+        "ACCOUNT" => account_fields(&mut tx, &owner, &input).await?,
+        "REFUND" if !crate::user_directory::payment_configured(&mut tx).await? => {
             return Err(Error::OrderCreate(
                 StatusCode::FORBIDDEN,
                 "SUPPORT_TICKET_REFUND_DISABLED",

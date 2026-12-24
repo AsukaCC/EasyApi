@@ -822,6 +822,32 @@ async fn scoped_key_inventory_hides_removed_rows_and_never_serializes_hashes() {
 }
 
 #[tokio::test]
+async fn running_version_requires_admin_and_leaves_the_release_cache_empty() {
+    let (_dir, app, db) = fixture().await;
+    let route = "admin/system/version";
+    assert_eq!(api(&app, "GET", route, None, None).await.0, 401);
+    let member = login(&app, "b").await;
+    assert_eq!(
+        api(&app, "GET", route, None, member["access_token"].as_str())
+            .await
+            .0,
+        403
+    );
+    let admin = login(&app, "a").await;
+    let (status, response) = api(&app, "GET", route, None, admin["access_token"].as_str()).await;
+    assert_eq!(status, 200);
+    assert_eq!(
+        response["data"],
+        json!({"version":env!("CARGO_PKG_VERSION")})
+    );
+    let cached: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM system_release_cache")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert_eq!(cached, 0);
+}
+
+#[tokio::test]
 async fn system_reader_sees_cached_release_without_other_administrative_access() {
     let (_dir, app, db) = fixture().await;
     let admin = login(&app, "a").await;

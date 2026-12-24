@@ -445,7 +445,8 @@ export interface OpsRealtimeTrafficSummaryResponse {
 export async function getRealtimeTrafficSummary(
   window: string,
   platform?: string,
-  groupId?: string | null
+  groupId?: string | null,
+  options: OpsRequestOptions = {}
 ): Promise<OpsRealtimeTrafficSummaryResponse> {
   const params: Record<string, any> = { window }
   if (platform) {
@@ -455,7 +456,7 @@ export async function getRealtimeTrafficSummary(
     params.group_id = groupId
   }
 
-  const { data } = await apiClient.get<OpsRealtimeTrafficSummaryResponse>('/admin/ops/realtime-traffic', { params })
+  const { data } = await apiClient.get<OpsRealtimeTrafficSummaryResponse>('/admin/ops/realtime-traffic', { params, signal: options.signal })
   return data
 }
 
@@ -1294,8 +1295,8 @@ export async function getSystemLogSinkHealth(): Promise<OpsSystemLogSinkHealth> 
 }
 
 // Advanced settings (DB-backed)
-export async function getAdvancedSettings(): Promise<OpsAdvancedSettings> {
-  const { data } = await apiClient.get<OpsAdvancedSettings>('/admin/ops/advanced-settings')
+export async function getAdvancedSettings(options: OpsRequestOptions = {}): Promise<OpsAdvancedSettings> {
+  const { data } = await apiClient.get<OpsAdvancedSettings>('/admin/ops/advanced-settings', { signal: options.signal })
   return data
 }
 

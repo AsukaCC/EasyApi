@@ -1,3 +1,4 @@
+import { gatewayPaths, requestRecordQuery } from '@/router/gateway'
 import { LiquidButton, LiquidCheckboxField } from '@/components/liquid'
 import { computed, onUnmounted, ref, watch } from '@/ui/state'
 import { RouterLink } from '@/router/navigation'
@@ -11,13 +12,11 @@ import {
   cancelModelFingerprint,
   fingerprintDailyLimit,
   isModelFingerprintPending,
-  getFingerprintKeys,
   getFingerprintModels,
   getFingerprintHistory,
   getFingerprintSchedule,
   setFingerprintSchedule,
   startModelFingerprint,
-  type FingerprintKey,
   type FingerprintOptions,
   type FingerprintProtocol,
   type FingerprintModel,
@@ -45,15 +44,11 @@ export default ui.view(
       update: [accountId: string, snapshot: ModelFingerprintSnapshot | null]
     }>()
     const { t } = useI18n()
-    const selectedKeyId = ref('')
     const accountId = computed(() => (props.show ? props.account?.id || null : null))
     const { snapshot, pollingError, track, refresh } = useModelFingerprint(accountId, (value) => {
       if (accountId.value) emit('update', accountId.value, value)
     })
     const models = ref<FingerprintModel[]>([])
-    const keys = ref<FingerprintKey[]>([])
-    const keyError = ref(false)
-    const loadingKeys = ref(false)
     const savedOptions = ref<FingerprintOptions | null>(null)
     // API key / upstream accounts choose the JSON probe format; every other credential
     // type (OAuth, setup token, Bedrock, Vertex) is sampled through its native transport.
@@ -155,12 +150,7 @@ export default ui.view(
       if (
         !id ||
         savingSchedule.value ||
-        (scheduleEnabled.value &&
-          (!selectedKeyId.value ||
-            !selectedModel.value ||
-            loadingModels.value ||
-            loadError.value ||
-            keyError.value))
+        (scheduleEnabled.value && (!selectedModel.value || loadingModels.value || loadError.value))
       )
         return
       if (
@@ -186,7 +176,6 @@ export default ui.view(
             timezone: scheduleTimezone.value,
           },
           options: {
-            api_key_id: selectedKeyId.value,
             model_id: selectedModel.value,
             protocol: protocol.value,
             reasoning_effort: effort.value,
@@ -213,10 +202,7 @@ export default ui.view(
           stale = true
         })
         models.value = []
-        keys.value = []
-        selectedKeyId.value = ''
         savedOptions.value = null
-        keyError.value = false
         viewedSnapshot.value = null
         selectedModel.value = ''
         loadError.value = ''
@@ -233,11 +219,10 @@ export default ui.view(
         historyGeneration++
         scheduleFailed.value = false
         history.value = { items: [], total: 0, page: 1, page_size: 10 }
-        loadingKeys.value = Boolean(id)
         loadingSchedule.value = Boolean(id)
         if (!id) return
-        loadingSchedule.value = true
-        const schedulePromise = getFingerprintSchedule(id)
+        void loadHistory()
+        await getFingerprintSchedule(id)
           .then((value) => {
             if (stale) return
             scheduleEnabled.value = value.enabled
@@ -247,7 +232,6 @@ export default ui.view(
             scheduleTimezone.value = value.time_window?.timezone || 'Asia/Shanghai'
             nextRunAt.value = value.enabled ? value.next_run_at || '' : ''
             savedOptions.value = value.options
-            return value
           })
           .catch(() => {
             if (!stale) {
@@ -258,48 +242,30 @@ export default ui.view(
           .finally(() => {
             if (!stale) loadingSchedule.value = false
           })
-        void loadHistory()
-        try {
-          const [items, schedule] = await Promise.all([getFingerprintKeys(id), schedulePromise])
-          if (stale) return
-          keys.value = items
-          const savedKey = schedule?.options?.api_key_id
-          selectedKeyId.value = savedKey ? items.find((item) => item.id === savedKey)?.id || '' : ''
-          if (schedule?.enabled && !selectedKeyId.value) {
-            scheduleFailed.value = true
-            scheduleMessage.value = t('admin.accounts.fingerprint.scheduleKeyRequired')
-          }
-        } catch {
-          if (!stale) keyError.value = true
-        } finally {
-          if (!stale) loadingKeys.value = false
-        }
       },
       { immediate: true },
     )
 
     watch(
-      [accountId, selectedKeyId, modelRetry],
-      async ([id, keyID], _, onCleanup) => {
-        let stale = false
-        onCleanup(() => {
-          stale = true
-        })
+      [accountId, loadingSchedule, modelRetry],
+      async ([id, waiting], _, onCleanup) => {
+        const controller = new AbortController()
+        onCleanup(() => controller.abort())
         models.value = []
         selectedModel.value = ''
         loadError.value = ''
-        loadingModels.value = Boolean(id && keyID)
-        if (!id || !keyID) return
+        loadingModels.value = Boolean(id)
+        if (!id || waiting) return
         try {
-          const items = await getFingerprintModels(id, keyID)
-          if (stale) return
+          const items = await getFingerprintModels(id, controller.signal)
+          if (controller.signal.aborted) return
           models.value = items
           const previous = (props.account?.extra?.model_fingerprint as ModelFingerprintSnapshot | undefined)
             ?.model
           selectedModel.value =
             models.value.find((item) => item.id === previous)?.id || models.value[0]?.id || ''
           const options = savedOptions.value
-          if (options && (!options.api_key_id || options.api_key_id === keyID) && options.model_id) {
+          if (options?.model_id) {
             selectedModel.value =
               models.value.find((item) => item.id === options.model_id)?.id || selectedModel.value
             protocol.value = nativeAccount.value
@@ -312,14 +278,14 @@ export default ui.view(
               : ''
           }
         } catch (error) {
-          if (!stale)
+          if (!controller.signal.aborted)
             loadError.value = extractApiErrorMessage(
               error,
               t('admin.accounts.fingerprint.loadFailed'),
               modelErrorMessages.value,
             )
         } finally {
-          if (!stale) loadingModels.value = false
+          if (!controller.signal.aborted) loadingModels.value = false
         }
       },
       { immediate: true },
@@ -329,8 +295,7 @@ export default ui.view(
       const id = accountId.value
       if (
         !id ||
-        !selectedKeyId.value ||
-        keyError.value ||
+        !!props.account?.fingerprint_cooldown ||
         loadError.value ||
         loadingModels.value ||
         busy.value ||
@@ -343,7 +308,6 @@ export default ui.view(
       submitError.value = ''
       try {
         const value = await startModelFingerprint(id, selectedModel.value, {
-          api_key_id: selectedKeyId.value,
           protocol: protocol.value,
           reasoning_effort: effort.value,
         })
@@ -400,8 +364,6 @@ export default ui.view(
       cancelling,
       cancelTest,
       busy,
-      selectedKeyId,
-      keyError,
       loadError,
       selectedModel,
       loadingModels,
@@ -409,9 +371,7 @@ export default ui.view(
       pollingError,
       start,
       snapshot,
-      keys,
       savingSchedule,
-      loadingKeys,
       protocolOptions,
       nativeAccount,
       protocol,
@@ -482,14 +442,12 @@ export default ui.view(
                     {ui.text($.t('admin.accounts.fingerprint.cancelTest'))}
                   </LiquidButton>
                 ) : null}
-                {ctx.props.mode !== 'schedule' && (
+                {ctx.props.mode !== 'schedule' && !ctx.props.account?.fingerprint_cooldown && (
                   <LiquidButton
                     {...ui.props({
                       'data-s-3191ab599': '',
                       className: '',
                       disabled:
-                        !$.selectedKeyId ||
-                        $.keyError ||
                         !!$.loadError ||
                         !$.selectedModel ||
                         $.loadingModels ||
@@ -533,36 +491,6 @@ export default ui.view(
             }
             {
               <label data-s-3191ab599="" className="fingerprint-label">
-                {ui.text($.t('admin.accounts.fingerprint.apiKey'))}
-              </label>
-            }
-            {
-              <Select
-                {...ui.props({
-                  'data-s-3191ab599': '',
-                  options: $.keys,
-                  valueKey: 'id',
-                  labelKey: 'name',
-                  searchable: true,
-                  disabled: $.busy || $.starting || $.savingSchedule || $.loadingKeys,
-                  modelValue: $.selectedKeyId,
-                  onUpdateModelValue: ($next: any) => {
-                    $.selectedKeyId = $next
-                  },
-                })}
-              />
-            }
-            {$.keyError ? (
-              <p data-s-3191ab599="" className="fingerprint-error" role="alert">
-                {ui.text($.t('admin.accounts.fingerprint.keysFailed'))}
-              </p>
-            ) : !$.loadingKeys && !$.keys.length ? (
-              <p data-s-3191ab599="" className="fingerprint-note">
-                {ui.text($.t('admin.accounts.fingerprint.noKeys'))}
-              </p>
-            ) : null}
-            {
-              <label data-s-3191ab599="" className="fingerprint-label">
                 {ui.text($.t('admin.accounts.fingerprint.protocol'))}
               </label>
             }
@@ -597,7 +525,7 @@ export default ui.view(
                   valueKey: 'id',
                   labelKey: 'display_name',
                   searchable: true,
-                  disabled: !$.selectedKeyId || $.loadingModels || $.busy || $.starting,
+                  disabled: $.loadingModels || $.busy || $.starting,
                   placeholder: $.loadingModels
                     ? $.t('common.loading')
                     : $.t('admin.accounts.selectTestModel'),
@@ -635,7 +563,7 @@ export default ui.view(
                   </LiquidButton>
                 }
               </div>
-            ) : $.selectedKeyId && !$.loadingModels && !$.models.length ? (
+            ) : !$.loadingModels && !$.models.length ? (
               <p data-s-3191ab599="" className="fingerprint-note">
                 {ui.text($.t('admin.accounts.fingerprint.noModels'))}
               </p>
@@ -698,12 +626,7 @@ export default ui.view(
                         $.savingSchedule ||
                         $.loadingSchedule ||
                         !$.accountId ||
-                        ($.scheduleEnabled &&
-                          (!$.selectedKeyId ||
-                            !$.selectedModel ||
-                            !!$.loadError ||
-                            $.loadingModels ||
-                            $.keyError)),
+                        ($.scheduleEnabled && (!$.selectedModel || !!$.loadError || $.loadingModels)),
                       onClick: $.saveSchedule,
                     })}
                   >
@@ -795,8 +718,9 @@ export default ui.view(
                     {...ui.props({
                       'data-s-3191ab599': '',
                       to: {
-                        path: '/admin/usage/admin',
+                        path: gatewayPaths.traffic,
                         query: {
+                          ...requestRecordQuery('system'),
                           account_id: $.accountId,
                           request_type: 'test',
                         },
@@ -829,7 +753,7 @@ export default ui.view(
                     'cell-source': ({ row }: any) =>
                       ui.text(
                         $.t(
-                          `admin.accounts.fingerprint.${row.source === 'scheduled' ? 'scheduled' : 'manual'}`,
+                          `admin.accounts.fingerprint.${row.source === 'cooldown' ? 'cooldown' : row.source === 'scheduled' ? 'scheduled' : 'manual'}`,
                         ),
                       ),
                     'cell-protocol': ({ row }: any) => (

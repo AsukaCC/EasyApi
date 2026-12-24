@@ -1661,19 +1661,18 @@ export default ui.view('ProxiesView', [], [], [], (ctx) => {
                   }
                 </div>
               ),
-              pagination: () =>
-                $.pagination.total > 0 ? (
-                  <Pagination
-                    {...ui.props({
-                      'data-s-351e75741': '',
-                      page: $.pagination.page,
-                      total: $.pagination.total,
-                      pageSize: $.pagination.page_size,
-                      onUpdatePage: $.handlePageChange,
-                      onUpdatePageSize: $.handlePageSizeChange,
-                    })}
-                  />
-                ) : null,
+              pagination: () => (
+                <Pagination
+                  {...ui.props({
+                    'data-s-351e75741': '',
+                    page: $.pagination.page,
+                    total: $.pagination.total,
+                    pageSize: $.pagination.page_size,
+                    onUpdatePage: $.handlePageChange,
+                    onUpdatePageSize: $.handlePageSizeChange,
+                  })}
+                />
+              ),
             },
           })}
         />

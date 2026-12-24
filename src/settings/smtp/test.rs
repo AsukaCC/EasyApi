@@ -252,7 +252,19 @@ async fn run(store: Store, input: Input, mail: Option<Mail>) -> Result<Response,
     } else {
         "SMTP connection test failed"
     };
-    Ok(match perform(&store, input, mail).await? {
+    use crate::system_tests::{Outcome, Purpose, Request};
+    let ticket = Request::new(if mail.is_some() {
+        Purpose::Email
+    } else {
+        Purpose::Smtp
+    })
+    .start(&store)
+    .await?;
+    let result = perform(&store, input, mail).await;
+    ticket
+        .finish(&store, Outcome::from_success(matches!(&result, Ok(Ok(_)))))
+        .await?;
+    Ok(match result? {
         Ok(success) => {
             Json(json!({"code":0,"message":"success","data":{"message":success}})).into_response()
         }

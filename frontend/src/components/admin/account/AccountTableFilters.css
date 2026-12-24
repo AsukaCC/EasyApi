@@ -1,21 +1,35 @@
+@layer components {
+  .account-filters {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    min-width: 0;
+    width: 100%;
+  }
 
-.account-filters[data-s-1ad5edd21] {
-  width: 100%;
-}
-.account-filters__search-row[data-s-1ad5edd21] {
-  display: flex;
-  align-items: center;
-}
-.account-filters__search[data-s-1ad5edd21] {
-  width: min(100%, 26rem);
-}
-.account-filters__grid[data-s-1ad5edd21] {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(9rem, 100%), 1fr));
-  gap: 0.5rem;
-  width: 100%;
-}
-.account-filters__field[data-s-1ad5edd21] {
-  min-width: 0;
-  width: 100%;
+  .account-filters .account-filters__search {
+    flex: 1 1 11rem;
+    min-width: 0;
+    max-width: 20rem;
+  }
+
+  .account-filters > .app-select {
+    flex: 1 1 7rem;
+    max-width: 10rem;
+    min-width: 0;
+  }
+
+  .account-filters__extra {
+    display: grid;
+    flex: 1 0 100%;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+    gap: 0.5rem;
+  }
+
+  @media (max-width: 767px) {
+    .account-filters > .app-select {
+      max-width: none;
+    }
+  }
 }

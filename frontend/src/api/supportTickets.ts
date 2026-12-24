@@ -28,7 +28,7 @@ export interface CreateSupportTicketRequest {
 const userBase = '/tickets'
 const adminBase = '/admin/tickets'
 
-// The top nav and admin sidebar both show the badge and remount on every page.
+// Keep personal and admin counts separate across sidebar and ticket page remounts.
 const userSummaryCache = createSettingsMemoryCache<SupportTicketSummary>()
 const adminSummaryCache = createSettingsMemoryCache<SupportTicketSummary>()
 

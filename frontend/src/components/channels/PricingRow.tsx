@@ -1,34 +1,19 @@
-import { computed } from '@/ui/state'
 import { formatScaled } from '@/utils/pricing'
-import './PricingRow.css'
 
-import * as ui from '@/ui/view'
+interface Props {
+  label: string
+  value: number | null
+  unit: string
+  scale: number
+}
 
-export default ui.view('PricingRow', ['label', 'value', 'unit', 'scale'], [], [], (ctx) => {
-  const props = ctx.defaults<{
-    label: string
-    value: number | null
-    unit: string
-    scale: number
-  }>({ value: null })
-
-  const display = computed(() =>
-    props.value == null ? '-' : `${formatScaled(props.value, props.scale)} ${props.unit}`,
-  )
-
-  const $ = ui.bindings({ display })
-  return () => (
-    <div data-s-3f5adfbe7="" className="pricing-row">
-      {
-        <span data-s-3f5adfbe7="" className="pricing-row__label">
-          {ui.text(ctx.props.label)}
-        </span>
-      }
-      {
-        <span data-s-3f5adfbe7="" className="pricing-row__value">
-          {ui.text($.display)}
-        </span>
-      }
+export default function PricingRow({ label, value, unit, scale }: Props) {
+  return (
+    <div className="flex items-baseline justify-between gap-3">
+      <dt className="text-muted-foreground">{label}</dt>
+      <dd className="min-w-0 text-right font-mono tabular-nums wrap-anywhere">
+        {value == null ? '—' : `${formatScaled(value, scale)} ${unit}`}
+      </dd>
     </div>
   )
-})
+}

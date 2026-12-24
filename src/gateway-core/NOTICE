@@ -2,3 +2,11 @@ Portions adapted from Codex Proxy RS, contributors to zyycn/codex-proxy-rs
 https://github.com/zyycn/codex-proxy-rs/tree/63955e6d0a7fa2a8338129ca1200618ff9acf50c/backend/crates/gateway-core
 Apache License 2.0. Modified for EasyApi: Tokio waiting, single OpenAI provider,
 SQLite admission and receipts, EasyApi policy, scheduling and retry contracts.
+
+Additional portions adapted from the same revision of Codex Proxy RS:
+backend/crates/providers/openai/src/compat, transport/protocol/responses.rs,
+transport/client/stream.rs, transport/protocol/websocket.rs, transport/request.rs,
+profile/identity.rs, providers/openai/tests/compat/request.rs and
+backend/crates/gateway-protocol/src/{http.rs,openai/events.rs,chat_completions/}.
+Modified for EasyApi's owned JSON, HTTP/WebSocket transport, account policy,
+credential filtering, tool aliases and metering. See responses_ws/codex_adapter.

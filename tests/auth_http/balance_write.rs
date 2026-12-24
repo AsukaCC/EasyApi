@@ -121,7 +121,7 @@ async fn tier_reward_uses_highest_eligible_rounded_principal_and_fails_closed_on
     let settings = "admin/settings";
     let set = |body| api(&app, "PUT", settings, Some(body), Some(jwt));
     let saved = set(
-        json!({"affiliate_enabled":true,"affiliate_admin_recharge_enabled":true,
+        json!({"affiliate_rebate_rate":20,"affiliate_admin_recharge_enabled":true,
         "bonus_balance_default_validity_days":120}),
     )
     .await;

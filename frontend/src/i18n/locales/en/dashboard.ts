@@ -354,6 +354,7 @@ export default {
 
   // Usage
   usage: {
+    statistics: 'Usage statistics',
     title: 'Usage Records',
     roleScope: 'User Type',
     roleAll: 'All',
@@ -440,6 +441,14 @@ export default {
     allCompactionTypes: 'All Requests',
     compactionOnly: 'Native Compaction Only',
     cyber: 'Cyber',
+    systemTest: 'System test',
+    testPurpose: {
+      fingerprint: 'Model attribution', connection: 'Account connection', quota: 'Quota check', billing: 'Billing check',
+      proxy: 'Proxy check', moderation: 'Content moderation', smtp: 'SMTP connection', email: 'Test email',
+      storage: 'Backup storage', image_storage: 'Image storage',
+    },
+    testOutcome: { success: 'Succeeded', failed: 'Failed', timeout: 'Timed out', cancelled: 'Cancelled', interrupted: 'Interrupted' },
+    testPurposeLabel: 'Test', testOutcomeLabel: 'Test status',
     testRequest: 'Test request',
     live: 'Live',
     unknown: 'Unknown',
@@ -649,6 +658,8 @@ export default {
     empty: 'No available channels',
     noModels: 'No models configured',
     noPricing: 'Pricing not configured',
+    viewAllModels: 'View all models ({count})',
+    viewAllGroups: 'View all groups ({count})',
     exclusive: 'Exclusive',
     public: 'Public',
     exclusiveTooltip: 'Exclusive groups granted to you by an admin',
@@ -1020,6 +1031,8 @@ export default {
 
   // Pagination
   pagination: {
+    totalCount: '{count} result | {count} results',
+    pageSize: '{size} / page',
     showing: 'Showing',
     to: 'to',
     of: 'of',

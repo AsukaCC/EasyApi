@@ -101,6 +101,17 @@ async fn manual_test_checks_access_and_returns_failure_as_a_measurement() {
         .execute(&db)
         .await
         .unwrap();
+    let recorded = async || {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM system_test_requests
+        WHERE actor_id='system-test' AND purpose='proxy' AND outcome='failed'",
+        )
+        .fetch_one(&db)
+        .await
+        .unwrap()
+    };
+    let count = recorded().await;
+    assert!(count >= 2);
     let writer = db.begin_with("BEGIN IMMEDIATE").await.unwrap();
     let (status, busy) = api(&app, "POST", &path, None, jwt).await;
     writer.rollback().await.unwrap();
@@ -109,6 +120,14 @@ async fn manual_test_checks_access_and_returns_failure_as_a_measurement() {
         "a busy observation cache still allows WAL readers to authorize the measurement"
     );
     assert_eq!(busy["data"], *reply);
+    tokio::time::timeout(std::time::Duration::from_secs(6), async {
+        while recorded().await == count {
+            tokio::time::sleep(std::time::Duration::from_millis(40)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(recorded().await, count + 1);
     assert_eq!(api(&app, "DELETE", &raw, None, jwt).await.0, 200);
     assert_eq!(
         api(&app, "POST", &path, None, jwt).await.1["reason"],

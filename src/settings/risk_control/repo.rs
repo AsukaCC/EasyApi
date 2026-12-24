@@ -5,7 +5,7 @@ use zeroize::Zeroizing;
 const PURPOSE: &[u8] = b"content_moderation_config";
 
 pub(in crate::settings) async fn enabled(db: &mut SqliteConnection) -> Result<bool, sqlx::Error> {
-    sqlx::query_scalar("SELECT risk_control_enabled FROM panel_settings WHERE singleton=1")
+    sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM content_moderation_config WHERE singleton=1)")
         .fetch_one(db)
         .await
 }
@@ -20,15 +20,12 @@ pub(super) async fn load(store: &Store, db: &mut SqliteConnection) -> Result<Con
     decode(store, &blob)
 }
 
-// The flag and profile must describe the same snapshot. A disabled deployment
-// avoids both a second query and the cost of decrypting the engine credentials.
+// A stored profile supplies the moderation mode, engine and rule scope.
 pub(super) async fn runtime(store: &Store) -> Result<Option<Config>, Fault> {
-    let blob: Option<Vec<u8>> = sqlx::query_scalar(
-        "SELECT c.envelope FROM panel_settings s JOIN content_moderation_config c USING(singleton)
-         WHERE s.singleton=1 AND s.risk_control_enabled=1",
-    )
-    .fetch_optional(&store.0)
-    .await?;
+    let blob: Option<Vec<u8>> =
+        sqlx::query_scalar("SELECT envelope FROM content_moderation_config WHERE singleton=1")
+            .fetch_optional(&store.0)
+            .await?;
     blob.as_deref()
         .map(|value| decode(store, value))
         .transpose()

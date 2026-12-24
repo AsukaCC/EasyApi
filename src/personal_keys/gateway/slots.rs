@@ -32,7 +32,7 @@ impl UserSlot {
 }
 
 pub(super) fn key(g: &Gateway, id: &str) -> Result<Lease> {
-    let policy = &g.store.8.openai_gateway;
+    let policy = &g.store.gateway_policy();
     let cap = policy.key_concurrency;
     let slot = g
         .store

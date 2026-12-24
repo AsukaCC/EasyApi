@@ -1,11 +1,9 @@
-
-.ops-log-hint[data-s-9874f9f58] {
-  margin-top: 0.5rem;
-  font-size: var(--font-size-xs);
-  line-height: 1rem;
-  color: var(--color-text-secondary);
-}
-.ops-log-hint--inline[data-s-9874f9f58] {
-  display: block;
-  margin-top: 0.25rem;
+@layer components {
+  .log-filters {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+    gap: 0.75rem;
+    width: 100%;
+    min-width: 0;
+  }
 }

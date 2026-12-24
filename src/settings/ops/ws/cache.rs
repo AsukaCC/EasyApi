@@ -116,7 +116,7 @@ impl Hub {
 }
 async fn snapshot(store: &Store) -> Result<Option<Utf8Bytes>, crate::auth::Error> {
     let mut tx = store.0.begin().await?;
-    if !super::super::monitoring(&mut tx).await? {
+    if store.8.ops.enabled == Some(false) {
         return Ok(None);
     }
     let end = chrono::DateTime::<chrono::Utc>::from(std::time::SystemTime::now());

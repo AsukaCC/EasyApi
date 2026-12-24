@@ -10,7 +10,6 @@ mod image_tasks;
 pub(crate) use gateway_core::policy as openai_gateway;
 mod openai_http2;
 mod openai_ws;
-pub(crate) mod scheduler_weights;
 pub(crate) use image_concurrency::ImageConcurrency;
 use image_tasks::ImageTaskQueue;
 pub(crate) use openai_http2::{OpenAiHttp2, Protocol, ProxyKey, Transport};
@@ -238,7 +237,6 @@ struct Gateway {
     log_upstream_error_body: Option<bool>,
     log_upstream_error_body_max_bytes: Option<i64>,
     scheduling: Scheduling,
-    openai_scheduler: scheduler_weights::StickyEscape,
     openai_gateway: openai_gateway::Policy,
     openai_ws: OpenAiWs,
     #[serde(flatten)]
@@ -494,8 +492,7 @@ pub(crate) struct Deployment {
     pub pricing: crate::model_channels::PricingConfig,
     pub price_catalog: crate::model_channels::PricingRuntime,
     pub url_allowlist: UpstreamPolicy,
-    pub openai_scheduler: scheduler_weights::StickyEscape,
-    pub openai_gateway: openai_gateway::Policy,
+    pub openai_gateway: std::sync::Arc<openai_gateway::Policy>,
     pub openai_ws: OpenAiWs,
     pub max_body_size: Option<usize>,
     pub text_max_body_size: Option<usize>,
@@ -566,11 +563,14 @@ impl Deployment {
                 .unwrap_or(3600),
         )
     }
-    pub(crate) fn session_ttl(&self) -> std::time::Duration {
+    pub(crate) fn fixed_session_seconds(&self) -> Option<u64> {
+        self.openai_ws.sticky_session_ttl_seconds
+    }
+    pub(crate) fn session_ttl(&self, policy: &openai_gateway::Policy) -> std::time::Duration {
         std::time::Duration::from_secs(
             self.openai_ws
                 .sticky_session_ttl_seconds
-                .unwrap_or(self.openai_gateway.session_hours * 3600),
+                .unwrap_or(policy.session_hours * 3600),
         )
     }
     pub(crate) fn antigravity_cooldown_seconds(&self) -> i64 {
@@ -708,8 +708,7 @@ fn parse(file: Option<File>, policy: Option<String>) -> Result<Deployment> {
         log: document.log,
         api_key_auth_cache: document.api_key_auth_cache,
         url_allowlist: document.security.url_allowlist,
-        openai_scheduler: document.gateway.openai_scheduler,
-        openai_gateway: document.gateway.openai_gateway,
+        openai_gateway: document.gateway.openai_gateway.into(),
         openai_ws: document.gateway.openai_ws,
         cn_providers: document.gateway.cn_providers,
         min_output_tokens: document.gateway.min_output_tokens,
@@ -924,7 +923,6 @@ impl Store {
         config.image_task_queue.configure(env_text)?;
         config.openai_http2.configure(env_text)?;
         config.openai_ws.configure(env_text)?;
-        config.openai_scheduler.configure(env_text)?;
         config.image_storage.apply_env(env_text)?;
         config.pricing.apply_env()?;
         config.url_allowlist.apply_env()?;

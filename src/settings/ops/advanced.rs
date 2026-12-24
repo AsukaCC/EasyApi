@@ -171,9 +171,6 @@ pub(crate) async fn records_error(
     count_tokens: bool,
     client_body: &[u8],
 ) -> Result<bool, sqlx::Error> {
-    if !super::monitoring(db).await? {
-        return Ok(false);
-    }
     let raw = super::read_raw(db, super::Section::Advanced.key()).await?;
     let cfg = Advanced::stored(super::parse(raw.as_deref()), true);
     Ok(!cfg.ignore_error(count_tokens, client_body))

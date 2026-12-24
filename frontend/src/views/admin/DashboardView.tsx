@@ -1,3 +1,4 @@
+import { gatewayPaths, requestRecordQuery } from '@/router/gateway'
 import { LiquidButton } from '@/components/liquid'
 import { formatDateValue } from '@/utils/datetime'
 import { ref, computed, onMounted } from '@/ui/state'
@@ -252,8 +253,9 @@ export default ui.view('DashboardView', [], [], [], (_ctx) => {
 
   const goToUserUsage = (item: UserSpendingRankingItem) => {
     void router.push({
-      path: '/admin/usage/users',
+      path: gatewayPaths.traffic,
       query: {
+        ...requestRecordQuery('regular'),
         user_id: String(item.user_id),
         start_date: startDate.value,
         end_date: endDate.value,

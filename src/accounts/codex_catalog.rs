@@ -153,7 +153,7 @@ async fn read_members(
          FROM upstream_account_groups ag JOIN managed_upstream_accounts a ON a.id=ag.account_id
          LEFT JOIN upstream_account_data d ON d.account_id=a.id
          WHERE ag.group_id=?1 AND a.platform=?2 AND a.deleted_at IS NULL
-         AND (d.account_id IS NULL OR (d.status='active' AND d.schedulable=1))
+         AND (d.account_id IS NULL OR (d.status='active' AND d.schedulable=1 AND d.fingerprint_cooldown_until_us IS NULL))
          AND (NOT ?3 OR a.parent_account_id IS NULL OR EXISTS(
             SELECT 1 FROM managed_upstream_accounts p JOIN upstream_account_data pd ON pd.account_id=p.id
             WHERE p.id=a.parent_account_id AND p.platform='openai' AND p.account_type='oauth'

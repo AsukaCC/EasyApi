@@ -95,7 +95,7 @@ pub(super) async fn list(
         LEFT JOIN upstream_account_data d ON a.id=d.account_id
         WHERE ag.group_id=?1 AND a.deleted_at IS NULL
           AND a.platform=?2
-          AND (d.account_id IS NULL OR (d.status='active' AND d.schedulable=1
+          AND (d.account_id IS NULL OR (d.status='active' AND d.schedulable=1 AND d.fingerprint_cooldown_until_us IS NULL
                AND coalesce(d.rate_limit_reset_at,0)<=unixepoch() AND coalesce(d.overload_until,0)<=unixepoch()
                AND coalesce(d.temp_unschedulable_until,0)<=unixepoch() AND (d.auto_pause=0 OR d.expires_at IS NULL OR d.expires_at>unixepoch())))
         ORDER BY d.priority,a.id").bind(&id).bind(platform).fetch(db);

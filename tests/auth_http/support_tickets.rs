@@ -408,13 +408,14 @@ async fn account_ticket_creation_snapshots_owned_key_and_initial_read() {
         SELECT id,id,'00000000-0000-7000-8000-000000000001','Synthetic key',randomblob(32),zeroblob(64),'{}','then','then' FROM users;").execute(&db).await.unwrap();
     let mut input =
         json!({"category":" account ","title":"  Help  ","message":" question ","api_key_id":"b"});
+    // The legacy switches are all off in this installation. Ownership is still required.
     assert_eq!(
-        api(&app, "POST", "tickets", Some(input.clone()), jwt)
+        api(&app, "POST", "tickets", Some(input.clone()), None)
             .await
             .0,
-        403
+        401
     );
-    sqlx::query("UPDATE panel_settings SET support_tickets_enabled=1,support_tickets_user_visible=1,support_ticket_account_enabled=0").execute(&db).await.unwrap();
+    sqlx::query("UPDATE panel_settings SET support_tickets_enabled=0,support_tickets_user_visible=0,support_ticket_account_enabled=0").execute(&db).await.unwrap();
     input["api_key_id"] = "a".into();
     assert_eq!(
         api(&app, "POST", "tickets", Some(input.clone()), jwt)
@@ -477,7 +478,7 @@ async fn account_ticket_creation_snapshots_owned_key_and_initial_read() {
 }
 
 #[tokio::test]
-async fn ticket_reads_are_private_and_history_survives_disabled_creation() {
+async fn ticket_reads_are_private_and_legacy_switches_do_not_hide_history() {
     let (_dir, app, db) = fixture().await;
     sqlx::query("INSERT INTO installation(singleton,native_dispatch) VALUES(1,1)")
         .execute(&db)
@@ -498,7 +499,7 @@ async fn ticket_reads_are_private_and_history_survives_disabled_creation() {
     let (_, s) = api(&app, "GET", "tickets/summary", None, jwt).await;
     assert_eq!(
         s["data"],
-        json!({"total":1,"unread":1,"feature_enabled":false,"can_create_account":false,"can_create_refund":false})
+        json!({"total":1,"unread":1,"feature_enabled":true,"can_create_account":true,"can_create_refund":false})
     );
     assert_eq!(
         api(&app, "POST", "tickets/two/read", None, jwt).await.0,

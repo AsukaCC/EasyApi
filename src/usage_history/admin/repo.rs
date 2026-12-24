@@ -197,11 +197,14 @@ pub(super) fn scoped<'a>(
     missing: bool,
     filter_mismatch: bool,
 ) -> QueryBuilder<'a, Sqlite> {
-    b.push(" FROM usage_report_rows m JOIN users u ON u.id=m.user_id ")
+    b.push(" FROM admin_request_rows m LEFT JOIN users u ON m.system_test=0 AND u.id=m.user_id ")
         .push(joins)
-        .push(" WHERE m.archived<=")
+        .push(" WHERE (m.system_test=1 OR u.id IS NOT NULL) AND m.archived<=")
         .push_bind(q.f.archive);
     match q.role {
+        "system" => {
+            b.push(" AND m.system_test=1");
+        }
         "regular" => {
             b.push(" AND u.role<>'admin'");
         }
@@ -375,6 +378,9 @@ fn scoped_record(record: &mut Value) -> Result<()> {
     let mut flat = serde_json::Map::new();
     for key in [
         "id",
+        "system_test",
+        "test_purpose",
+        "test_outcome",
         "user_id",
         "api_key_id",
         "account_id",
@@ -482,9 +488,9 @@ pub(super) async fn list(
     };
     let offset = (f.page - 1) * f.size;
     let dir = if f.ascending { " ASC" } else { " DESC" };
-    let mut page: Vec<(String, bool)> = visible(
+    let mut page: Vec<(String, bool, bool)> = visible(
         scoped(
-            QueryBuilder::new("SELECT m.id,m.archived"),
+            QueryBuilder::new("SELECT m.id,m.archived,m.system_test"),
             "",
             q,
             false,
@@ -508,11 +514,17 @@ pub(super) async fn list(
     let total = counted.unwrap_or_else(|| offset.saturating_add(page.len() as i64));
     page.truncate(f.size as usize);
     let mut records = HashMap::with_capacity(page.len());
+    let tests: Vec<_> = page
+        .iter()
+        .filter(|(_, _, system)| *system)
+        .map(|(id, _, _)| id.as_str())
+        .collect();
+    super::system::append(db, &tests, restricted, &mut records).await?;
     for archive in sources(f.archive) {
         let ids: Vec<_> = page
             .iter()
-            .filter(|(_, a)| *a == archive)
-            .map(|(id, _)| id)
+            .filter(|(_, a, system)| !*system && *a == archive)
+            .map(|(id, _, _)| id)
             .collect();
         if ids.is_empty() {
             continue;
@@ -560,7 +572,7 @@ pub(super) async fn list(
     }
     let mut items = page
         .into_iter()
-        .map(|(id, _)| records.remove(&id).ok_or(Error::Storage))
+        .map(|(id, _, _)| records.remove(&id).ok_or(Error::Storage))
         .collect::<Result<Vec<_>>>()?;
     let mut groups = HashMap::new();
     for v in &mut items {

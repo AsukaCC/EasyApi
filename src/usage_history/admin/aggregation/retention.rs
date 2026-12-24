@@ -41,7 +41,7 @@ pub(super) async fn step(store: &Store, zone: Tz) -> Result<bool> {
     };
     cleanup::prepare_targets(&mut tx).await?;
     let mut victims = QueryBuilder::new(
-        "INSERT INTO temp.usage_cleanup_targets SELECT id,measured_us,archived FROM usage_report_rows WHERE archived<=",
+        "INSERT INTO temp.usage_cleanup_targets SELECT id,measured_us,CASE WHEN system_test THEN 2 ELSE archived END FROM admin_request_rows WHERE archived<=",
     );
     victims
         .push_bind(archive)

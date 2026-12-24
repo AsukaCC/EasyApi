@@ -1,4 +1,4 @@
-import { getConfiguredTableDefaultPageSize, normalizeTablePageSize } from '@/utils/tablePreferences'
+import { getConfiguredTableDefaultPageSize, getConfiguredTablePageSizeOptions, normalizeTablePageSize } from '@/utils/tablePreferences'
 
 const STORAGE_KEY = 'table-page-size'
 
@@ -21,6 +21,14 @@ export function getPersistedPageSize(fallback = getConfiguredTableDefaultPageSiz
     }
   }
   return normalizeTablePageSize(getConfiguredTableDefaultPageSize() || fallback)
+}
+
+// Bound both values so a large site preset cannot skip records on a capped endpoint.
+export function getPageSizePreferences(limit: number) {
+  return {
+    pageSize: Math.min(getPersistedPageSize(), limit),
+    pageSizes: [...new Set(getConfiguredTablePageSizeOptions().map(size => Math.min(size, limit)))],
+  }
 }
 
 export function setPersistedPageSize(size: number): void {

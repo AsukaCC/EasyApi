@@ -19,6 +19,7 @@ mod quotas;
 mod repo;
 mod stats;
 mod stats_cache;
+mod system;
 mod today;
 pub(crate) use today::account_window_tokens;
 mod users;
@@ -151,7 +152,12 @@ impl Query {
         })
     }
     fn parse(p: &Params<'_>, zone: Tz, forced: bool, stats: bool) -> Result<Self> {
-        let role = Self::role(p, forced)?;
+        // This is a record source, never a role for user or key rankings.
+        let role = if !forced && p.raw("scope").trim().eq_ignore_ascii_case("system") {
+            "system"
+        } else {
+            Self::role(p, forced)?
+        };
         let id = |k, msg| {
             (!p.raw(k).is_empty())
                 .then(|| uuid(p.raw(k), msg))

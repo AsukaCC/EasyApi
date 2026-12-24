@@ -109,7 +109,11 @@ impl Observation {
             _ => &self.message,
         }
     }
-    pub async fn read(mut res: reqwest::Response) -> Self {
+    pub async fn read(
+        mut res: reqwest::Response,
+        meter: &mut crate::system_tests::Meter,
+        echoes_secret: &(impl Fn(&str) -> bool + Sync),
+    ) -> Self {
         let mut bytes = Vec::new();
         let complete = loop {
             match res.chunk().await {
@@ -124,6 +128,11 @@ impl Observation {
                 Err(_) => break false,
             }
         };
+        if res.status().is_success()
+            && let Ok(body) = serde_json::from_slice(&bytes)
+        {
+            meter.observe(&body, |model| !echoes_secret(model));
+        }
         Self::classify(res.status().as_u16(), res.headers(), &bytes, complete)
     }
     fn classify(status: u16, headers: &HeaderMap, raw: &[u8], complete: bool) -> Self {

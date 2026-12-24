@@ -168,6 +168,8 @@ fn parse_counters(
             "attribution" if v.is_object() => (),
             // DeepSeek includes misses in prompt_tokens. This detail never adds a second charge.
             "prompt_cache_miss_tokens" if integer(v).is_some_and(|n| n <= input) => (),
+            // Codex Proxy RS also accepts this top-level subset of output tokens.
+            "reasoning_tokens" if integer(v).is_some_and(|n| n <= output) => (),
             key if READ.contains(&key) || WRITE.contains(&key) => {
                 if !v.is_null() {
                     integer(v)?;
@@ -445,6 +447,20 @@ pub(super) fn public_usage(src: &Value, tokens: TextTokens) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn codex_reasoning_tokens_are_already_in_output() {
+        let limits = Limits {
+            input: 100,
+            output: 10,
+            context: None,
+        };
+        let mut usage = json!({"prompt_tokens":12,"completion_tokens":5,"cached_tokens":3,"reasoning_tokens":4});
+        let tokens = parse(&usage, limits, 5).unwrap();
+        assert_eq!((tokens.input, tokens.cached, tokens.output), (9, 3, 5));
+        usage["reasoning_tokens"] = json!(6);
+        assert!(parse(&usage, limits, 5).is_none());
+    }
 
     #[test]
     fn responses_attribution_does_not_change_or_replace_metered_counters() {

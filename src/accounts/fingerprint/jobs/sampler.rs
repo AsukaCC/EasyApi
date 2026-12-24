@@ -8,10 +8,10 @@ use crate::{
     Store,
     accounts::{Error, Result},
     modeltrace,
-    personal_keys::{fingerprint::selected, gateway::fingerprint::Sample},
+    personal_keys::gateway::fingerprint::Sample,
+    system_tests::Outcome,
 };
 use chrono::{DateTime, Duration, Utc};
-use chrono_tz::Tz;
 use serde_json::{Value, json};
 use std::{sync::Arc, time::Duration as Wait};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
@@ -29,14 +29,8 @@ pub(super) struct Job {
     options: Options,
     legacy: bool,
     expires: DateTime<Utc>,
-    zone: Tz,
 }
-pub(super) async fn claim(
-    store: &Store,
-    account_id: &str,
-    job_id: &str,
-    zone: Tz,
-) -> Result<Option<Job>> {
+pub(super) async fn claim(store: &Store, account_id: &str, job_id: &str) -> Result<Option<Job>> {
     let mut tx = store.0.begin_with("BEGIN IMMEDIATE").await?;
     let at = now();
     let account = Account::load(&mut tx, store, account_id, at).await?;
@@ -54,9 +48,20 @@ pub(super) async fn claim(
     {
         return Ok(None);
     }
+    let operator = super::super::operator(&snapshot).to_owned();
+    if !super::super::authorized(&mut tx, &operator).await? {
+        return Ok(None);
+    }
+    // Rebind an already queued, pre-upgrade task before its first upstream call.
+    snapshot["operator_id"] = operator.clone().into();
+    snapshot["user_id"] = crate::system_tests::ID.into();
+    snapshot["system_test"] = true.into();
+    snapshot
+        .as_object_mut()
+        .ok_or(Error::Storage)?
+        .remove("api_key_id");
     let options = Options {
         model_id: field(&snapshot, "model"),
-        api_key_id: field(&snapshot, "api_key_id"),
         protocol: field(&snapshot, "protocol"),
         reasoning_effort: field(&snapshot, "reasoning_effort"),
     };
@@ -65,7 +70,7 @@ pub(super) async fn claim(
         store: store.clone(),
         account: account_id.into(),
         id: job_id.into(),
-        owner: field(&snapshot, "user_id"),
+        owner: operator,
         credential_tag: account.credential_tag().to_vec(),
         parent: account.parent().map(str::to_owned),
         parent_tag: account.parent_tag().map(<[u8]>::to_vec),
@@ -74,7 +79,6 @@ pub(super) async fn claim(
         options,
         legacy,
         expires,
-        zone,
     };
     snapshot["status"] = "running".into();
     snapshot["queue_reason"] = "".into();
@@ -109,8 +113,8 @@ impl From<sqlx::Error> for Stop {
 impl Job {
     fn owns(&self, s: &Value) -> bool {
         s["id"] == self.id
-            && s["user_id"] == self.owner
-            && s["api_key_id"] == self.options.api_key_id
+            && s["user_id"] == crate::system_tests::ID
+            && super::super::operator(s) == self.owner
             && s["model"] == self.options.model_id
             && matches!(s["status"].as_str(), Some("running" | "waiting"))
     }
@@ -236,13 +240,11 @@ impl Job {
                 store: &self.store,
                 job: &self.id,
                 owner: &self.owner,
-                key: &self.options.api_key_id,
             };
             let catalog = picker::catalog(
                 &self.store,
                 actor,
                 &self.account,
-                &self.options.api_key_id,
                 Some((&self.options.model_id, &self.options.protocol)),
             )
             .await
@@ -315,15 +317,10 @@ impl Job {
                     tokio::time::sleep(Wait::from_secs(5)).await;
                     continue;
                 }
-                let group = selected(
-                    &mut tx,
-                    &self.owner,
-                    &self.account,
-                    &self.options.api_key_id,
-                    at,
-                )
-                .await
-                .map_err(|_| Stop::Failed("preparation_failed"))?;
+                if !super::super::authorized(&mut tx, &self.owner).await? {
+                    return Err(Stop::Failed("preparation_failed"));
+                }
+                let group = crate::system_tests::reporting_group(&mut tx, &self.account).await?;
                 let target = Target::load(
                     &self.store,
                     &mut tx,
@@ -348,7 +345,7 @@ impl Job {
                 } else {
                     &self.options.model_id
                 };
-                let (mut body, max) = protocol
+                let (mut body, _) = protocol
                     .payload(model, &challenge.prompt, effort, metadata.as_ref())
                     .ok_or(Stop::Failed("preparation_failed"))?;
                 if self.legacy {
@@ -377,10 +374,8 @@ impl Job {
                 };
                 let sample = Sample {
                     account: self.account.clone(),
-                    owner: self.owner.clone(),
-                    key: self.options.api_key_id.clone(),
                     group: group.clone(),
-                    platform: account.platform(),
+                    stream: body.get("stream").and_then(Value::as_bool).unwrap_or(false),
                     model: self.options.model_id.clone(),
                     effort: billed_effort.into(),
                     request_id: format!("fingerprint:{}:{}", self.id, turn + 1),
@@ -389,7 +384,7 @@ impl Job {
                     meter_account: target.meter_account,
                 };
                 if waiting.take().is_some()
-                    || snapshot["group_id"] != group
+                    || snapshot["group_id"].as_str() != group.as_deref()
                     || snapshot["protocol"] != self.options.protocol
                 {
                     snapshot["group_id"] = group.into();
@@ -402,10 +397,7 @@ impl Job {
                 }
                 let bytes =
                     serde_json::to_string(&body).map_err(|_| Stop::Failed("internal_error"))?;
-                let receipt = sample
-                    .admit(&self.store, tx, self.zone, &body, max)
-                    .await
-                    .ok_or(Stop::Failed("billing_failed"))?;
+                let receipt = sample.admit(tx).await.ok_or(Stop::Failed("save_failed"))?;
                 break (receipt, target, bytes);
             };
             let start = std::time::Instant::now();
@@ -421,12 +413,24 @@ impl Job {
             };
             let elapsed = start.elapsed();
             let result = progress.finish(result);
+            let outcome = match &result {
+                Ok(_) => Outcome::Success,
+                Err(Failure::Timeout) => Outcome::Timeout,
+                Err(Failure::Cancelled) => Outcome::Cancelled,
+                Err(_) => Outcome::Failed,
+            };
             if !receipt
-                .record(&self.store, progress.meter, elapsed, progress.first_ms)
+                .record(
+                    &self.store,
+                    progress.meter,
+                    elapsed,
+                    progress.first_ms,
+                    outcome,
+                )
                 .await
             {
                 self.update(|s| s["completed"] = json!(turn + 1)).await?;
-                return Err(Stop::Failed("billing_failed"));
+                return Err(Stop::Failed("save_failed"));
             }
             self.health(progress.health).await?;
             // The receipt has been settled. A depleted account must not retry this probe.

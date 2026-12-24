@@ -42,6 +42,9 @@ pub(super) fn valid_input(
                 {
                     return true;
                 }
+                if item["type"] == "web_search_call" {
+                    return true;
+                }
                 if client_tools && item["type"] == "item_reference" {
                     return true;
                 }

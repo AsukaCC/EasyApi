@@ -1,6 +1,4 @@
 import { LiquidButton, LiquidInput } from '@/components/liquid'
-import FeatureClosed from '@/components/common/FeatureClosed'
-import { useAdminSettingsStore } from '@/stores/adminSettings'
 import LoadingState from '@/components/common/LoadingState'
 import { computed, onMounted, ref } from '@/ui/state'
 import { useI18n } from '@/i18n'
@@ -24,8 +22,6 @@ export default ui.view('AffiliateView', [], [], [], (_ctx) => {
   const authStore = useAuthStore()
   const { copyToClipboard } = useClipboard()
 
-  const adminSettings = useAdminSettingsStore()
-  const closed = ref(false)
   const loading = ref(true)
   const transferring = ref(false)
   const regenerating = ref(false)
@@ -160,22 +156,10 @@ export default ui.view('AffiliateView', [], [], [], (_ctx) => {
   }
 
   onMounted(async () => {
-    if (authStore.isAdmin) {
-      await adminSettings.fetch()
-      closed.value = adminSettings.loaded && !adminSettings.affiliateEnabled
-    } else {
-      const settings = await appStore.fetchPublicSettings()
-      closed.value = settings?.affiliate_enabled === false
-    }
-    if (closed.value) {
-      loading.value = false
-      return
-    }
     await loadAffiliateDetail()
   })
 
   const $ = ui.bindings({
-    closed,
     loading,
     t,
     binding,
@@ -203,9 +187,7 @@ export default ui.view('AffiliateView', [], [], [], (_ctx) => {
     <AppLayout {...ui.props({ 'data-s-e66f84f34': '' })}>
       {
         <div data-s-e66f84f34="" className="page-stack">
-          {$.closed ? (
-            <FeatureClosed />
-          ) : $.loading ? (
+          {$.loading ? (
             <LoadingState {...ui.props({ 'data-s-e66f84f34': '', variant: 'page' })} />
           ) : $.detail ? (
             <>

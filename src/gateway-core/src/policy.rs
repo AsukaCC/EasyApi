@@ -21,19 +21,19 @@ pub enum Affinity {
     Strict,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Shift {
     #[serde(default)]
-    accounts: Vec<String>,
+    pub accounts: Vec<String>,
     #[serde(default)]
-    groups: Vec<String>,
+    pub groups: Vec<String>,
     days: Vec<u32>,
     start_minute: u32,
     end_minute: u32,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, serde::Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Policy {
     pub strategy: Strategy,
@@ -49,7 +49,7 @@ pub struct Policy {
     pub key_rpm: u32,
     pub diagnostics: bool,
     pub keep_off_shift_sessions: bool,
-    #[serde(deserialize_with = "zone")]
+    #[serde(deserialize_with = "zone", serialize_with = "serialize_zone")]
     pub timezone: chrono_tz::Tz,
     pub shifts: Vec<Shift>,
 }
@@ -133,6 +133,13 @@ impl Policy {
         }
         !scheduled
     }
+}
+
+fn serialize_zone<S: serde::Serializer>(
+    value: &chrono_tz::Tz,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    serializer.serialize_str(value.name())
 }
 
 fn zone<'de, D: serde::Deserializer<'de>>(d: D) -> Result<chrono_tz::Tz, D::Error> {

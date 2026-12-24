@@ -6,8 +6,8 @@ mod tests;
 
 use super::system_logs::access::UpgradeLifetime;
 use super::{
-    AdminCredential, Error, Extension, Json, Response, Router, State, Store, get, json, monitoring,
-    panel, read_raw,
+    AdminCredential, Error, Extension, Json, Response, Router, State, Store, get, json, panel,
+    read_raw,
 };
 use axum::{
     extract::{
@@ -70,7 +70,6 @@ async fn handle(
         .actor_on(&mut tx, crate::auth::scoped::ScopedPermission::FullAccess)
         .await?;
     let enabled = store.8.ops.enabled != Some(false)
-        && monitoring(&mut tx).await?
         && panel::enabled(
             read_raw(&mut tx, panel::REALTIME)
                 .await?

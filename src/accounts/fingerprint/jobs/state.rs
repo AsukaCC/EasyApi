@@ -13,6 +13,8 @@ struct Row {
     envelope: Vec<u8>,
     credential_tag: Vec<u8>,
     available: bool,
+    cooling: bool,
+    fingerprint_retest_id: Option<String>,
     parent_id: Option<String>,
     parent_tag: Option<Vec<u8>>,
     platform: String,
@@ -35,6 +37,7 @@ impl Account {
     ) -> Result<Self> {
         let row: Row = sqlx::query_as(
             "SELECT d.envelope,d.credential_tag,a.parent_account_id AS parent_id,sc.owner_tag AS parent_tag,a.platform,a.proxy_id,a.account_type AS kind,w.end_us,w.status,
+             d.fingerprint_cooldown_until_us IS NOT NULL AS cooling,d.fingerprint_retest_id,
              (d.status='active' AND d.schedulable AND
               (NOT d.auto_pause OR d.expires_at IS NULL OR d.expires_at>?2) AND
               coalesce(d.overload_until,0)<=?2 AND coalesce(d.temp_unschedulable_until,0)<=?2
@@ -100,12 +103,27 @@ impl Account {
             .cloned()
             .unwrap_or(Value::Null)
     }
+    pub(super) fn cooling(&self) -> bool {
+        self.row.cooling
+    }
     pub(super) fn reason(
         &self,
         store: &Store,
         id: &str,
         now: DateTime<Utc>,
     ) -> Option<&'static str> {
+        if self.cooling()
+            && !self
+                .row
+                .fingerprint_retest_id
+                .as_deref()
+                .is_some_and(|job| {
+                    let current = self.current();
+                    current["id"] == job && current["source"] == "cooldown"
+                })
+        {
+            return Some("fingerprint_cooldown");
+        }
         if self.exhausted(now) {
             return Some("quota_exhausted");
         }
@@ -213,13 +231,24 @@ impl Account {
         raw: &Value,
         update: bool,
     ) -> Result<()> {
+        if update && self.row.platform == "openai" {
+            super::cooldown::transition(
+                db,
+                store,
+                account,
+                raw,
+                self.row.fingerprint_retest_id.as_deref(),
+            )
+            .await?;
+        }
         if repo::is_test_result(raw) {
             let id = raw["id"].as_str().ok_or(Error::Storage)?;
             let started = raw["started_at"]
                 .as_str()
                 .and_then(|v| v.parse::<DateTime<Utc>>().ok())
                 .ok_or(Error::Storage)?;
-            let bytes = zeroize::Zeroizing::new(serde_json::to_vec(raw).map_err(|_| Error::Storage)?);
+            let bytes =
+                zeroize::Zeroizing::new(serde_json::to_vec(raw).map_err(|_| Error::Storage)?);
             let blob = crypto::seal_bytes(&store.1, &repo::context(id), &bytes)?;
             let changed = sqlx::query(
                 "INSERT INTO model_fingerprint_runs(id,account_id,started_us,snapshot)

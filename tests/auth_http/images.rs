@@ -1028,7 +1028,11 @@ async fn api_key_image_stream_drains_and_settles_completed_images_once() {
     let admin = login(&app, "a").await;
     let user = login(&app, "b").await;
     let group = "00000000-0000-7000-8000-000000000001";
-    sqlx::query("UPDATE groups SET platform='openai',rate_units=10000,config=json_set(config,'$.allow_image_generation',json('true'),'$.image_price_2k',0.25) WHERE id=?").bind(group).execute(&db).await.unwrap();
+    // No active group or channel price. The default 2K price is 0.134 * 1.5.
+    // image_price_2k was retired, so this fixture must not depend on it.
+    const ONE_IMAGE: &str = "0.20100000";
+    const TWO_IMAGES: &str = "0.40200000";
+    sqlx::query("UPDATE groups SET platform='openai',rate_units=10000,config=json_set(config,'$.allow_image_generation',json('true')) WHERE id=?").bind(group).execute(&db).await.unwrap();
     sqlx::query("UPDATE wallet_balances SET recharge_balance='5.00000000' WHERE user_id='b'")
         .execute(&db)
         .await
@@ -1075,7 +1079,7 @@ async fn api_key_image_stream_drains_and_settles_completed_images_once() {
         loop {
             let row:Option<(String,i64,i64,String)>=sqlx::query_as("SELECT kind,json_extract(image_output,'$.count'),first_token_ms,actual_cost FROM native_usage_history WHERE id=?").bind(&id).fetch_optional(&db).await.unwrap();
             if let Some((kind,count,first,cost))=row {
-                assert_eq!((kind.as_str(),count,cost.as_str()),("stream",1,"0.25000000"));
+                assert_eq!((kind.as_str(),count,cost.as_str()),("stream",1,ONE_IMAGE));
                 assert!(first>=0);
                 break;
             }
@@ -1113,11 +1117,11 @@ async fn api_key_image_stream_drains_and_settles_completed_images_once() {
             ),
             "partial" => assert_eq!(
                 (row.0.as_str(), row.1, row.2.as_deref()),
-                ("settled", Some(1), Some("0.25000000"))
+                ("settled", Some(1), Some(ONE_IMAGE))
             ),
             _ => assert_eq!(
                 (row.0.as_str(), row.1, row.2.as_deref()),
-                ("settled", Some(2), Some("0.50000000"))
+                ("settled", Some(2), Some(TWO_IMAGES))
             ),
         }
         assert_eq!(send(scenario).await.unwrap().status(), 409);

@@ -6,7 +6,7 @@ import D3DonutChart from '@/components/charts/d3/D3DonutChart'
 import UserBreakdownSubTable from './UserBreakdownSubTable'
 import type { EndpointStat, UserBreakdownItem } from '@/types'
 import { getUserBreakdown } from '@/api/admin/dashboard'
-import { formatPoints } from '@/utils/format'
+import { formatUsagePoints } from '@/utils/format'
 import './EndpointDistributionChart.css'
 
 import * as ui from '@/ui/view'
@@ -154,7 +154,7 @@ export default ui.view(
               const total = context.dataset.data.reduce((a: number, b: number) => a + b, 0)
               const percentage = total > 0 ? ((value / total) * 100).toFixed(1) : '0.0'
               const formattedValue =
-                props.metric === 'actual_cost' ? formatPoints(value) : formatTokens(value)
+                props.metric === 'actual_cost' ? formatUsagePoints(value) : formatTokens(value)
               return `${context.label}: ${formattedValue} (${percentage}%)`
             },
           },
@@ -198,7 +198,7 @@ export default ui.view(
       expandedKey,
       formatNumber,
       formatTokens,
-      formatPoints,
+      formatUsagePoints,
       formatCost,
       breakdownItems,
       breakdownLoading,
@@ -506,7 +506,7 @@ export default ui.view(
                                         data-s-755d39bb7=""
                                         className="components-charts-endpoint-distribution-chart__cell-3"
                                       >
-                                        {ui.text($.formatPoints(item.actual_cost))}
+                                        {ui.text($.formatUsagePoints(item.actual_cost))}
                                       </td>
                                     }
                                     {

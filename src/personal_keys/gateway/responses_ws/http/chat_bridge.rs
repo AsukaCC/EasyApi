@@ -77,6 +77,12 @@ pub(super) fn meter(
     account: &crate::accounts::openai_ws::Account,
     observed: crate::personal_keys::gateway::response_model::Observation,
 ) -> super::Result<super::paid::Meter> {
+    if super::super::codex_adapter::uses_adapter(account)
+        && (completed || !usage.is_null())
+        && !super::super::codex_adapter::complete_usage(usage)
+    {
+        return Err(super::upstream());
+    }
     let tokens = if usage.is_null() {
         if saw_usage {
             return Err(super::upstream());

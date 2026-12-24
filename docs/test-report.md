@@ -1,5 +1,495 @@
 # 测试记录（阶段性，非最终验收）
 
+## 2026-12-24 分组颜色快捷编辑
+
+管理员可在 `/admin/groups` 直接改色，减少列表中的重复信息和打开整份编辑表单的操作。对照固定上游 `895bbb145` 和本地[分组更新逻辑](../src/groups/update.rs)，复用 `PUT /api/v1/admin/groups/:id`，请求体只传 `color`。浏览器加载本地 Docker 页面资源，API 写入隔离容器的临时库。测试使用合成账号和 6 个演示分组，未改动现有分组。
+
+- 中文桌面 1440 和手机 390 像素宽度下，名称后的「颜色」只显示色块。点按预设色立即保存，选回当前颜色不发请求。自定义颜色支持取色器和十六进制输入，非法值无法提交。按 Esc 或点关闭按钮丢弃未提交的改动。模拟一次 503 后，列表保留原色，草稿可重试，成功刷新后颜色一致。
+- 英文桌面 1536 和手机 320 像素宽度下，首次发现弹窗关闭按钮的点击范围造成 1 像素横向溢出。将按钮内移后，四种宽度均无横向溢出。用键盘打开弹窗、修改颜色并连续按回车，在请求延迟 850 毫秒时只发出一次更新。除颜色和更新时间外，返回的 47 个字段保持不变。
+- 普通用户在桌面和手机均无法直达管理页，直接改色返回 403。管理员提交无效颜色返回 400。匿名访问分组列表接口返回 401。
+- 首次类型检查发现账号列表仍需只读色块，恢复 `GroupSwatch` 后复测通过。在 `frontend` 运行 `pnpm test:run`，覆盖[选色器](../frontend/src/components/admin/group/__tests__/GroupColor.spec.tsx)、分组复制、排序、用量汇总与模型展示，6 个文件共 23 项通过。`pnpm typecheck`、`pnpm build`、`pnpm style:check`、`pnpm icons:check` 和 `pnpm loading:check` 通过。`bash scripts/check-ui-scope.sh <固定上游目录> v0.0.103` 仍报告与改动前相同的 34 项历史缺失，本次未新增缺失。
+- 运行 `docker compose build easyapi` 和 `docker compose up -d --no-build --no-deps --force-recreate easyapi`，确认运行镜像 `ea5ef99b18ee`。端口、环境和两个挂载卷保持不变。`/health` 和浏览器访问 `/admin/groups`（Accept 为 `text/html`）返回 200。无数据库迁移。保留回退镜像 `easyapi-easyapi:before-group-color-a3fe9d965e11`，回退后原编辑表单仍可修改已保存的颜色。
+
+| 检查位置 | 修改前 | 修改后 | 预设色保存后再次打开 |
+| --- | --- | --- | --- |
+| 桌面深色 | [原列表](screenshots/group-color-before-list-1440.png) | [仅显示色块](screenshots/group-color-after-list-1440.png) | [已选中绿色](screenshots/group-color-after-selected-1440.png) |
+| 手机浅色 | [原卡片](screenshots/group-color-before-list-390.png) | [仅显示色块](screenshots/group-color-after-list-390.png) | [已选中绿色](screenshots/group-color-after-selected-390.png) |
+
+## 2026-12-24 移除账户菜单的 GitHub 入口
+
+移除侧栏账户菜单中管理员专属的固定仓库链接和中英文 `nav.github`。对照固定版本 `895bbb145` 的 `AppNavUserModule.vue`，该项为直达外链，没有独立后端请求。用本地 Docker 页面资源、隔离临时库和合成用户进行下列检查，未访问外部仓库。
+
+- 修改前，在 `/admin/affiliates/settings` 打开账户菜单，桌面、折叠侧栏和手机抽屉各有一个 GitHub 外链。修改后这三个位置及平板图标栏和抽屉均无该外链。桌面和手机菜单各缩短 40 像素。管理员仍能看到新手引导，普通用户在 `/keys` 使用的菜单没有该管理员操作。两种角色均可从菜单跳到 `/profile`。
+- 复测 1440、900 和 390 像素宽度。在英文环境中额外提供合成文档地址和联系信息，确认文档地址未被误删，支持信息和语言设置可见。未改动第三方登录和系统更新。
+- 首次测试在管理员界面等待普通用户工单菜单，定位失败。改为直接定位账户菜单按钮后复测通过。在 `frontend` 运行 `pnpm test:run`，选择 [UnifiedNavigation](../frontend/src/components/layout/__tests__/UnifiedNavigation.spec.tsx)、[AppSidebar](../frontend/src/components/layout/__tests__/AppSidebar.spec.ts) 和 [feature-access](../frontend/src/router/__tests__/feature-access.spec.ts)，共 52 项通过。`pnpm typecheck`、`pnpm build`、`pnpm style:check`、`pnpm icons:check` 和 `pnpm loading:check` 通过。`bash scripts/check-ui-scope.sh <固定上游目录> v0.0.103` 仍报告 34 个历史缺失项，输出与改动前相同。
+- 本地执行 `docker compose build easyapi` 和 `docker compose up -d --no-build --no-deps --force-recreate easyapi`。容器使用镜像 `a3fe9d965e11`，原端口、环境、数据卷和运行时卷不变。`/health`、`/admin/affiliates/settings`、`/keys`、`/profile` 返回 200，匿名访问 `/api/v1/auth/me` 返回 401。无数据库迁移。可用保留镜像 `easyapi-easyapi:before-account-menu-6030f2bbde87` 回退。
+
+| 检查位置 | 修改前 | 修改后 |
+| --- | --- | --- |
+| 桌面管理员菜单 | [深色](screenshots/account-menu-before-admin-1440.png) | [深色](screenshots/account-menu-after-admin-1440.png) · [英文及配置文档](screenshots/account-menu-en-admin-1440.png) |
+| 手机账户菜单 | [管理员](screenshots/account-menu-before-admin-390.png) | [管理员](screenshots/account-menu-after-admin-390.png) · [普通用户](screenshots/account-menu-after-user-390.png) |
+
+## 2026-12-24 可用渠道的模型展示
+
+在 `/available-channels` 使用临时用户、独立的临时数据库和合成渠道复现截图问题。浏览器加载本地 Docker 的实际页面资源，登录与设置走隔离实例，渠道列表返回可复现的合成样本。未使用真实用户的登录信息或配置。
+
+- **背景**　原模型浮层在深色和浅色下的背景不透明度分别为 22% 和 18%，表格字样和分隔线穿透浮层。改用 `glass={false}` 的 Liquid Popover，独立实底、边框和阴影。浏览器读取浮层的计算背景并用 Canvas 检查透明通道，明暗主题均为 255，元素不透明度为 1。
+- **等高与折叠**　用 3、4、19、8、1、0 个模型的六个渠道对照。1440 像素宽时桌面行高原为 51 至 282 像素，现均为 72 像素。390 像素宽时手机卡片原为 217 至 433 像素，现均为 217 像素。初测时超长名称可能独占第二行，导致只剩省略按钮，手机末项还少一条分隔线的高度。为按钮预留宽度，收窄末个长标签，最后一项保留透明边框后复测通过。
+- **交互**　普通用户中文 1440×900 深色、390×844 浅色，管理员英文 1536×900 浅色、430×900 深色均通过。支持悬停、触摸、键盘 Tab 切换和 Esc 关闭。点「…」可查看 19 个模型，最后一个模型仍可打开价格。搜索其名称时命中项排到首位，清空后顺序恢复，未命中时显示空态。
+- **响应式**　增加超长名称、长描述、多分组和连续超长模型样本，在 320 至 2400 像素间做 20 次宽度检查，各宽度内行高一致，模型最多两行，无半截标签、按钮覆盖或页面横向滚动。根字号放大至 125% 后，在 390、1152、1366、1920 像素宽度复核通过。
+- **定向测试**　在 `frontend` 运行 `pnpm typecheck`、`pnpm build`、`pnpm style:check`、`pnpm icons:check`、`pnpm loading:check` 均通过。`pnpm test:run` 选择 [AvailableChannelsTable](../frontend/src/components/channels/__tests__/AvailableChannelsTable.spec.tsx)、[feature-access](../frontend/src/router/__tests__/feature-access.spec.ts)、[UnifiedNavigation](../frontend/src/components/layout/__tests__/UnifiedNavigation.spec.tsx)、[featureFlags](../frontend/src/utils/__tests__/featureFlags.spec.ts)，共 44 项通过。首次导航测试出现异步渲染和 MobX 写入警告，改为等待数据及在 action 内修改测试配置，复测未再出现。运行 `bash scripts/check-ui-scope.sh <固定上游目录> v0.0.103` 仍有 34 个历史缺失项，与本次改动前输出相同。
+- **部署与回退**　执行 `docker compose build easyapi` 和 `docker compose up -d --no-build --no-deps --force-recreate easyapi`。本机镜像 `6030f2bbde87`，端口 `127.0.0.1:18080`、环境与两个原卷保持不变。`/health`、`/available-channels` 返回 200，匿名访问 `/api/v1/channels/available` 返回 401。无数据库升级。可用保留的 `easyapi-easyapi:before-channel-layout-56e7f3558d59` 重建应用回退。
+
+| 验证场景 | 修改前 | 修改后 |
+| --- | --- | --- |
+| 桌面深色 | [浮层透底与行高不齐](screenshots/channel-models-before-1440.png) | [列表](screenshots/channel-models-after-list-1440.png) · [模型价格](screenshots/channel-models-after-price-1440.png) · [完整列表](screenshots/channel-models-after-all-1440.png) |
+| 手机浅色 | [浮层透底与卡片高度不齐](screenshots/channel-models-before-390.png) | [列表](screenshots/channel-models-after-list-390.png) · [模型价格](screenshots/channel-models-after-price-390.png) · [完整列表](screenshots/channel-models-after-all-390.png) |
+
+## 2026-12-24 系统测试专用账号
+
+本轮仅检查管理员测试、系统记录和相关账务。功能测试使用隔离的临时数据库、合成凭据和模拟上游。没有在运行中的业务账号上发起测试。
+
+- **授权和归属**　管理员零余额、无个人密钥时可以从账号监控选择目标模型。普通用户、全局管理密钥和全权限管理密钥不能发起测试。系统测试身份没有用户行和个人密钥。旧客户端的密钥列表只返回一个不含凭据的兼容项。提交旧密钥引用不改变测试归属。流量监控可按系统测试筛选，个人记录和管理员个人请求均不含这些记录。
+- **升级和后台任务**　使用 `node scripts/check-system-test-account.cjs easyapi-easyapi:before-system-tests-43554e7346a9 easyapi-easyapi:latest e9f565d32859`。从空库安装旧版，创建一份旧归因计划，将个人密钥设为过期。复用临时卷升级后，连接测试上游报告 11 个输入 Token（含 3 个缓存）及 4 个输出，明细显示 8 个新输入、3 个缓存和 4 个输出。旧计划准时执行，模拟超时触发冷却。发起人改为普通用户后，直接调用、到期复测和下一次定时扫描均未再发送采样。余额与扣款流水不变，完整性、外键检查通过。
+- **调度和计量**　运行 `node scripts/check-fingerprint-cooldown.cjs easyapi-easyapi:latest e9f565d32859`，另以 `--stall` 模拟长时间未结束的响应。归因明确不符、超时续期、无法归因恢复均通过。每轮 7 次独立采样对应 7 条系统记录，合计 600 输入、1800 输出，个人余额、密钥额度和扣费笔数未变。常规请求携带系统身份元数据仍按原密钥扣款。并发提交同一结果只更新一次上游配额，中断的测试不会自动重放。
+- **前端**　`pnpm typecheck`、`pnpm build`、`style:check`、`icons:check`、`loading:check` 和 8 个文件的 40 项定向测试通过。浏览器用 1440×900 深色和 390×844 浅色各检查管理员单次、批量测试、排除冷却账号、筛选请求和打开详情，以及普通用户直接访问拦截。两种宽度没有页面级横向溢出。对照固定版本 `895bbb145` 运行 `scripts/check-ui-scope.sh` 仍报告 98 个视图、248 个组件中的 34 个历史缺失项，输出与改动前完全相同。
+- **首次失败与复测**　初次构建遇到未启用的时钟接口、依赖可选导入功能的测试辅助方法和两个未传用量对象的图片单测。分别改用系统时钟、在合成库通过管理接口轮换旧密钥、为图片单测补充实际用量断言。前端首次使用了当前测试库不支持的断言，改为分别检查调用次数和参数后通过。统计测试初次因合成库没有安装标记返回 503，按正式安装方式补齐测试前置数据。连续测试时发现汇总沿用旧缓存，系统测试专用统计和图表已单独读取当前数据。
+- **后端复测**　在 Docker 构建环境运行 `cargo test --locked --lib -- accounts::fingerprint:: system_tests:: accounts::connection_test:: usage_history::admin::cleanup::`，共 38 项通过。`cargo test --locked --test auth_http` 按 `account_fingerprint::`、`account_connection::`、`admin_usage::`、`admin_usage_charts::`、`proxy_test::` 和 SMTP、内容审核、对象存储、三项计费探测用例筛选，36 项通过。另以 `usage_cleanup::` 核对清理，3 项通过。隔离库执行清理时仅清掉 7 条目标测试记录，3 条普通业务记录全部保留。
+- **接口复测**　首次代理测试遇到 SQLite 写锁，返回 503。改为在网络测试结束后记录结果，短时写锁按同一请求号有限次补写，避免重复向代理发送请求。更新了已退役账号选项和旧管理密钥权限的断言，覆盖废弃参数忽略、无效开关返回 400 和管理密钥发起测试返回 403。再次验证流式响应、图片预览和用量。浏览器连续两轮测试后，系统测试汇总从 3 条更新到 5 条。
+- **本机部署**　保留旧镜像 `easyapi-easyapi:before-system-tests-43554e7346a9`。用 SQLite 在线备份在 `easyapi_data` 卷生成 `/data/before-system-tests-0476.sqlite`，权限 0600。备份版本 0475，`PRAGMA quick_check` 通过。执行 `docker compose build easyapi` 和 `docker compose up -d --no-build --no-deps --force-recreate easyapi`，确认容器使用镜像 `56e7f3558d59`。环境、原数据卷、运行时卷和端口 `127.0.0.1:18080` 保持不变。升级后版本 0476，系统测试身份仅一条，在用户与个人密钥中均为零条。快速完整性检查和新增表外键检查通过。`/health`、账号列表、账号监控及系统测试页面返回 200，未登录读取测试记录、列举模型或提交连接与归因测试均返回 401。浏览器验证使用本机新构建的页面资源，API 指向同版本的临时隔离库。
+- **范围与回退**　未连接真实上游，未对真实用户发起测试。需要回退时先暂停任务，保留升级后数据并核对新增账务，再配对使用 0475 备份和旧镜像，避免覆盖升级后的业务记录。
+
+| 操作 | 改动前 | 改动后 |
+| --- | --- | --- |
+| 批量归因测试 | [桌面](screenshots/system-test-before-bulk-1440.png) · [手机](screenshots/system-test-before-bulk-390.png) | [桌面](screenshots/system-test-after-bulk-1440.png) · [手机](screenshots/system-test-after-bulk-390.png) |
+| 单次归因测试 | 原先需要个人密钥 | [桌面](screenshots/system-test-after-single-1440.png) · [手机](screenshots/system-test-after-single-390.png) |
+| 请求明细 | [桌面](screenshots/system-test-before-requests-1440.png) · [手机](screenshots/system-test-before-requests-390.png) | [桌面](screenshots/system-test-after-requests-1440.png) · [手机](screenshots/system-test-after-requests-390.png) |
+| 请求详情 | 原先归属个人用户 | [桌面](screenshots/system-test-after-detail-1440.png) · [手机](screenshots/system-test-after-detail-390.png) |
+
+## 2026-12-24 账号管理侧栏样式
+
+在 `/admin/accounts` 复现桌面名称出现独立边框、箭头出现小块底色且比相邻菜单右偏 12 像素。旧链接悬停规则与按钮的展开样式分别生效。调整后由[整行](../frontend/src/components/layout/AppSidebar.css)显示背景，[链接和展开按钮](../frontend/src/components/layout/SidebarMenu.tsx)分别保留交互及键盘焦点。
+
+Chrome 加载本地 Docker 静态资源，登录和业务接口使用无外网临时容器与合成用户。中文深色 1440×900 和英文浅色 1280×800 下，名称与箭头高度均为 38 像素，箭头可点击区域宽 42 像素，与“用户管理”的箭头横坐标相同。两处悬停截图在各自尺寸下的哈希一致。验证 Tab 和 Shift+Tab 焦点、空格及 Enter 展开收起、名称直达列表、当前页高亮、收窄侧栏后从浮层选择监控页。平板 768×920 与手机 390×844 点击整行展开收起，选择账号列表才关闭抽屉。普通用户桌面和手机无管理入口，均可进入个人密钥页。六组验证均通过。
+
+[修复前](screenshots/account-menu-before-label-1440.png) · [修复后](screenshots/account-menu-after-label-1440.png) · [收起状态](screenshots/account-menu-after-closed-1440.png) · [手机抽屉](screenshots/account-menu-after-drawer-390.png)
+
+在 `frontend` 执行 `pnpm style:check`、`pnpm icons:check`、`pnpm loading:check`、`pnpm typecheck`、`pnpm build` 和 `pnpm test:run src/components/layout/__tests__ src/router` 均通过，11 个测试文件共 116 项。固定上游 `bash scripts/check-ui-scope.sh <固定仓库> v0.0.103` 报告 34 个既有缺失或空文件，与修复前结果一致。人工核对了固定版侧栏、现有导航、路由和角色入口。
+
+重建本地 Compose 镜像并重建 `easyapi` 应用。运行镜像 `43554e7346a9` 与构建结果一致，仅前端资源层变化。原环境、端口与两个卷均保留，无数据库升级。健康检查、账号列表及监控页均返回 200，未登录管理接口返回 401。可用 `easyapi-easyapi:before-account-menu-1b6f96d619cb` 回退。
+
+## 2026-12-24 账号监控的模型归因冷却
+
+账号监控需要区分“明确识别到其他模型”和“无法确认模型”，并且在复测完成前保持停调。入口、状态与访问条件见[页面清单](page-inventory.md#2026-12-24-账号监控的模型归因冷却)，数据和回退边界见[迁移计划](rewrite-plan.md#2026-12-24-账号监控的模型归因冷却)。
+
+测试只使用合成账号、随机生成的测试密钥和本地回环服务。数据库升级在临时卷中先用上一版镜像初始化 0474，创建手动停调的账号，再以新镜像升级到 0475。新字段均为空，原调度值保持关闭，`PRAGMA quick_check` 返回 `ok`。另用空卷验证全新初始化。升级本机应用前已保留 0474 一致性备份和旧镜像。
+
+首次在隔离 Docker 中提交归因任务时，普通请求能到达回环服务，归因在第一条采样前返回 `billing_failed`，未进入冷却。定位到未映射目标重复写入 `billing_model`，违反 0245 的差异字段约束。现仅在计费模型和请求目标不同时写入覆盖值，价格、余额校验及幂等结算流程不变。
+
+复测中，三次任务依次产生接受其他模型、超时、未能归因的结果，7 个采样请求均完成独立结算。此时账号已解除冷却，网关却仍返回 503。OpenAI 调度器原先将持久化的 `model_fingerprint` 当成未知配置，先允许此观察字段并保持其他未知传输配置不可用。单测通过后端到端复测仍返回 503。在隔离库中只交替使用归因前后的账号加密记录，同一请求分别返回 200 和 503，排除余额及限流时间因素。
+
+继续将复现步骤缩短为读取一次归因模型列表，不提交测试。读取前 HTTP 200，读取后 503。定位到选择器还保存了 `upstream_model_catalog`，OpenAI 传输配置检查将这份目录缓存拒绝。现在模型目录缓存和最新归因结果均按观察数据处理，仅允许对象或空值，其他未知配置仍然拒绝。冷却以数据库中的独立状态为准。
+
+在 Docker 的 Rust 1.91 构建环境中，`cargo test --locked --lib -- accounts::fingerprint:: accounts::pool_monitor:: accounts::openai_ws::shadow_tests modeltrace::` 通过 22 项。覆盖目标 `gpt-6.2-sol` 与明确归因 `gpt-5.6-luna`、同一模型的别名、候选排名、样本不足、请求超时和计算超时。模拟重启、并发到期扫描和错过常规计划时段，验证只入队一次，复测完成前 HTTP 和 WebSocket 均不可选，复测后保留人工停调及过载限制。单独模拟 429 和连续无有效样本的响应，两者均未进入冷却。
+
+扩展后重跑 6 项冷却及选号测试，全部通过，含 WebSocket 已占槽续接。首次单独筛选新增 HTTP 用例未匹配，重新编译 `auth_http` 后，`account_fingerprint::` 的 6 项与 `responses_account_state::`、`responses_ws::ws_receipt_recovery_splits_cache` 各 1 项均通过。验证了普通用户 403、筛选和统计互斥、两种测试返回 409、调度开关不能绕过冷却，以及历史可读。
+
+额外选跑 `responses_http::codex_text_limit_retry_and_concurrent_recovery_use_one_versioned_debit`。中断重开、并发恢复与单次扣款断言均通过，后续旧分组定价断言在 `tests/auth_http/responses_http.rs:3369` 报 `RowNotFound`。该断言依赖 [已退役的 model_pricing 字段](../src/groups/mod.rs)，未恢复旧功能。另在临时卷中给 `wallet_usage_debits` 添加仅测试用的中断触发器，确认首个采样已计量、未扣款、未误冷却。撤销触发器后以同一临时卷连续启动两次，两次均只有一张已结算回执、一笔扣款及一条幂等记录。
+
+前端在 `frontend` 目录执行样式、图标、加载动画审计、`pnpm typecheck`、`pnpm build` 和定向 `pnpm test:run`，均通过。46 个测试文件共 393 项，包含两项冷却状态展示用例。固定上游 `bash scripts/check-ui-scope.sh <固定仓库> v0.0.103` 仍未通过，98 个视图和 248 个组件中有 34 个既有缺失或空文件，与改动前检查结果逐行一致。
+
+Chrome 预览用隔离后端及合成管理员、普通用户。模拟上游真实返回 408，管理员可按“冷却中”筛选，账号监控和账号列表均禁用调度开关，历史与计划设置可打开，详情不显示开始测试。普通用户直达管理页面跳转，管理接口返回 403。另用合成列表响应覆盖同时显示模型不符、测试超时、复测中和正常账号的场景，验证仅勾选冷却账号时禁用批量测试，混选时只提交其余目标。中文检查 1440 和 390 像素，英文检查 320、768 和 1440 像素，页面无横向溢出。
+
+最终版本在 Docker 内运行以下两组测试，分别通过 23 项和 8 项。前端复跑审计、类型检查、构建和上述 393 项测试均通过。
+
+```sh
+cargo test --locked --lib -- accounts::fingerprint:: accounts::pool_monitor:: accounts::openai_ws::shadow_tests modeltrace:: --test-threads=3
+cargo test --locked --test auth_http -- account_fingerprint:: account_monitor:: responses_account_state:: ws_receipt_recovery_splits_cache --test-threads=3
+node scripts/check-fingerprint-cooldown.cjs easyapi-easyapi:latest e9f565d32859
+node scripts/check-fingerprint-cooldown.cjs easyapi-easyapi:latest e9f565d32859 --stall
+```
+
+[隔离脚本](../scripts/check-fingerprint-cooldown.cjs) 使用本地 Node 22 镜像（可将 `e9f565d32859` 换成本机的 Node 22 镜像名）、无外网容器和一次性数据卷。两轮均通过。读取模型列表前后，同一会话请求均为 200。以 `gpt-6.2-sol` 为目标，使用仓库中的合成样本使分类器判定为 `gpt-5.4`。冷却截止时间精确为任务结束后 86,400,000 毫秒，手动归因和连接测试返回 409，只有该账号的网关返回 503，回环服务未收到新的业务请求。
+
+仅提前临时库的到期时间，未调整系统时钟或本机业务数据。后台自动复测时仍禁止调度和手动测试。一轮返回 HTTP 504，另一轮返回 HTTP 200 后中断响应体传输并等待 90 秒，两轮都重新冷却 24 小时。再次模拟到期，复测未能归因，冷却字段全部清空，同一会话恢复 200。每轮 3 条归因历史、7 个不同采样请求、7 张已结算回执。未调用真实外部模型，未等待自然经过 24 小时。
+
+联调还发现弹窗的下拉选项被遮罩挡住。将层级修正限定在对话框内打开的选择器。重建后使用实际 Docker 静态资源和隔离后端复测 1440×900 深色桌面及 390×844 浅色手机。合成管理员混选正常与冷却账号，用鼠标和触控选择密钥、模型并提交，两端都只有正常账号发出一次请求并返回 200。冷却筛选、历史查看及普通用户访问限制复测通过。
+
+[桌面调整前](screenshots/fingerprint-cooldown-before-1440.png) · [桌面调整后](screenshots/fingerprint-cooldown-after-1440.png) · [手机调整前](screenshots/fingerprint-cooldown-before-390.png) · [手机调整后](screenshots/fingerprint-cooldown-after-390.png) · [手机冷却状态](screenshots/fingerprint-cooldown-status-390.png) · [手机筛选结果](screenshots/fingerprint-cooldown-filter-390.png)
+
+本机 Compose 使用 `docker compose up -d --no-build --no-deps --force-recreate easyapi` 切换至重建镜像 `1b6f96d619cb`，运行镜像一致。保留原环境、密钥、端口 `127.0.0.1:18080`、数据卷 `easyapi_data` 和运行时卷 `easyapi_runtime`。升级后版本为 0475，账号表完整性检查通过，到期扫描索引存在，未按历史记录触发冷却。健康检查及两个管理页面以浏览器请求头访问均返回 200，未登录访问监控及冷却筛选接口均返回 401。启动后未发现归因任务警告或进程崩溃。
+
+回退材料为本机镜像 `easyapi-easyapi:before-fingerprint-cooldown-b383320be06d` 及原卷内权限为 0600 的 `/data/before-fingerprint-cooldown-0475.sqlite`。备份完整性检查通过。恢复前须核对升级后的账务和冷却状态，不能直接覆盖新增业务数据。
+
+## 2026-12-24 统一列表页布局
+
+目标是让筛选、操作和分页在相同位置出现，减少首屏中表格上方的常驻内容。入口和条件见[页面树](page-tree.md)，布局契约见[页面清单](page-inventory.md#2026-12-24-统一列表页布局)。
+
+Chrome 加载本地 Docker 静态资源。登录后的 API 使用网络隔离、临时存储的同版本容器，创建合成管理员、普通用户、工单、普通分组和 OpenAI 账号，回环服务模拟成功和错误响应。未使用真实账号及上游凭据。订单列表仅在测试浏览器中模拟支付可用。内容审核记录和已配置渠道的展示使用合成响应。未执行真实支付、外部 IP 地区查询、日志删除或解封。
+
+| 操作与预期 | 实际结果 |
+| --- | --- |
+| 1440 × 900 和 390 × 844 下检查 21 个管理端与 5 个个人端列表视图 | 52 次检查均无页面横向溢出或未翻译的字段。另在 320、820 像素宽度验证换行和表格内部滚动，360、1366 像素下抽查英文。 |
+| 2274 × 1033 宽屏上使用 10 条账号检查对齐和隔行底色 | 首次发现管理端宽度限制在 1440 像素，可展开记录按分组重复使用首行底色。取消列表宽度上限，按数据行索引着色。复测搜索框与总数的左缘重合，功能区与翻页区的右缘重合，10 行交替使用两种底色。 |
+| 账号、用户与分组。筛选靠左，操作靠右，选择后显示批量工具栏 | 展开和收起附加筛选、选择全部结果、从用户搜索框选择 API Key 分组均通过。33 条分组记录每页 20 条可前后翻页，切换 50 条后只剩一页。 |
+| 短列表与空结果。左下显示总数，只有一页时禁用前后翻页 | 积分变动查无结果时仍显示 0 条，重置恢复。空工单、单行账号、审计日志筛选均验证。 |
+| 个人使用记录与管理端请求明细。首屏直接展示明细，计数在各页一致 | 首测 22 条请求时，管理端按旧参数仅显示 21 条。改为使用已有的精确计数参数后，桌面和手机两端均显示 22 条，第二页和返回第一页通过。桌面表体独立滚动，页脚不随表体移动。 |
+| 个人统计、请求详情和导出。普通用户不能访问管理接口 | 个人统计弹窗、列设置、错误请求切换和 CSV 下载通过。管理员旧地址跳转、请求详情、按请求号查找、清除条件、Excel 下载通过。按请求号筛选隐藏清理操作。普通用户直达管理端时未发出管理端明细请求。 |
+| 工单、系统日志与内容审核。弹窗关闭后可继续操作原列表 | 管理端仅未读、清除筛选、两端打开会话均通过。日志按关键词和客户端请求 ID 检索，取消编辑不保存，临时库中改保留天数再打开可读回，取消清理未发送删除请求。审核记录详情、搜索、运行状态、引擎与会话、内容审计设置均可打开。 |
+| 有条件的列表。未配置时沿用原访问限制 | 无支付配置的订单入口和未配置的渠道入口按权限跳转。初次仅模拟渠道入口时，真实接口按配置返回 404。补齐合成响应后检查到手机搜索图标与文字重叠，改用共享搜索框，桌面和手机刷新、无结果、按模型搜索均通过。 |
+
+前端在 `frontend` 目录执行 `pnpm typecheck`、`pnpm build`、`node scripts/style-audit.mjs`、`node scripts/icon-audit.mjs` 和 `node scripts/loading-audit.mjs`，均通过。首次扩展测试有三个旧断言仍预期订阅分组单列。按现有分组契约验证历史订阅归入已停用且可筛选，未修改业务逻辑。精确计数补测后一共 45 个文件 391 个用例通过。导航测试仍有测试环境 MobX 与 React act 警告。
+
+~~~sh
+pnpm test:run src/router src/views/admin/gateway/__tests__ src/components/layout/__tests__ src/api/__tests__/requestRecords.spec.ts src/utils/__tests__/pointsDisplayBoundaries.spec.ts src/utils/__tests__/formatMoneyUnits.spec.ts src/i18n/__tests__ src/views/admin/ops/utils/__tests__ src/composables/__tests__/useRoutePrefetch.spec.ts src/stores/__tests__/adminSettings.retry.spec.ts src/components/common/__tests__/Pagination.spec.tsx src/composables/__tests__/usePersistedPageSize.spec.ts src/components/support/ticketMessages.spec.ts src/components/account/__tests__ src/utils/__tests__/accountSelection.spec.ts src/views/admin/__tests__/AdminPageTitles.spec.ts src/views/admin/__tests__/apiKeyGroupFilterOptions.spec.ts src/api/__tests__/admin.groups src/components/payment/__tests__/orderUtils.points.spec.ts
+~~~
+
+从仓库根目录运行 `bash scripts/check-ui-scope.sh <固定上游仓库> v0.0.103`，基线为 `895bbb145330b837e5bee817749dda7a13326dac`。98 个视图和 248 个组件中有 34 个历史路径缺失或为空，脚本退出 1。与上一次清单逐项比对，路径集合相同。
+
+本地执行 `docker compose build easyapi` 和 `docker compose up -d --no-build --no-deps --force-recreate easyapi`。运行镜像 `b383320be06d` 与构建一致，绑定 `127.0.0.1:18080`，挂载 `easyapi_data:/data` 和 `easyapi_runtime:/var/lib/easyapi-runtime`，环境配置未变。`/health` 和页面直达返回 200，匿名访问个人用量、管理账号和系统日志接口均返回 401。无数据库迁移。需要回退时，将 `easyapi-easyapi:before-list-layout-7a1328358977` 恢复为本地应用镜像标签并以原 Compose 配置重建应用。
+
+图例补充　[宽屏账号列表，10 条合成账号](screenshots/list-admin-accounts-after-2274.png) · [请求明细，22 条合成记录](screenshots/list-traffic-paging-1440.png)
+
+| 合成数据截图 | 调整前 | 调整后 |
+| --- | --- | --- |
+| 账号列表 | [桌面](screenshots/list-admin-accounts-before-1440.png) · [手机](screenshots/list-admin-accounts-before-390.png) | [桌面](screenshots/list-admin-accounts-after-1440.png) · [手机](screenshots/list-admin-accounts-after-390.png) |
+| 个人使用记录 | [桌面](screenshots/list-user-usage-before-1440.png) · [手机](screenshots/list-user-usage-before-390.png) | [桌面](screenshots/list-user-usage-after-1440.png) · [手机](screenshots/list-user-usage-after-390.png) |
+
+## 2026-12-24 流量监控整合管理端请求记录
+
+目标是让管理员在一个入口完成请求排查和消费核对，保留个人中心与历史数据。见[页面清单](page-inventory.md#2026-12-24-流量监控整合管理端请求记录)和[回退方案](rewrite-plan.md#2026-12-24-流量监控整合管理端请求记录)。
+
+Chrome 加载本地 Docker 的前端。已登录场景将 API 转发到同镜像、禁用外部网络且使用临时存储的测试容器。仅设置合成管理员、普通用户、分组、密钥和账号，使用回环模拟上游产生一次成功和一次 400 响应。未使用现有账号或调用真实 OpenAI。清理只查任务列表，未提交删除。
+
+| 操作与条件 | 预期 | 实际 |
+| --- | --- | --- |
+| 访问[五个旧地址](page-tree.md#兼容跳转)，切换明细、统计和排行 | 统一进入流量监控，筛选和权限不变 | 全部、普通用户、管理员分别落到对应角色。用户、日期、账号和测试请求筛选保留，重置后恢复全部。打开明细时不请求性能快照 |
+| 从明细行、详情图标或概览的时段请求列表打开同一条成功请求 | 能核对本次请求的路由、用量、时延和扣费 | 请求号与模拟记录一致。按完整请求号或本地 UUID 均能查到同一记录，消费核对显示已结算，关闭弹窗后保留查询条件 |
+| 对时段请求的详情查询注入重复匹配、零匹配、503 | 不误选第一条，失败后可以重试 | 分别提示多条记录、未命中、加载失败，均不显示账单。恢复成功响应后点击重试可查看详情和回执 |
+| 切换用量统计、用户排行、错误请求和性能分析，测试导出和清理入口 | 各区按需取数，费用与明细一致 | 统计和图表均显示 0.00055200 积分。用户排行沿用筛选。错误列表和时延分布返回 200。Excel 下载成功，按请求号或单一角色筛选时不显示清理 |
+| 普通用户、匿名访问 | 管理明细与个人用量隔离 | 普通用户打开五个旧地址和两个新入口均回到个人仪表盘，个人 `/usage` 正常加载。管理用量、回执、时段请求接口对普通用户返回 403，对未登录请求返回 401 |
+| 关闭历史监控或向前端提供简易模式身份 | 继续提供请求明细与用量统计，无历史运维请求 | 临时容器 `OPS_ENABLED=false` 时成功。模拟简易模式身份也通过。直接使用 `RUN_MODE=simple` 未通过界面模式断言，[现有身份接口](../src/auth/mod.rs#L1010)固定返回 `standard`。本次未更改全站身份与菜单策略 |
+
+验证与复现
+
+- 中文桌面 1440×900、触屏 390×844，另测英文深色 320、360、820、1280 像素宽度。首次窄屏英文标签相邻过紧，改按标签内容分配宽度。初版小额用量在图表中显示为零，统一积分展示精度，并按卡片宽度安排图表。原性能页用例在数据返回前读取结果，改为等待直方图请求完成后复测。
+- 前端执行 `pnpm typecheck`、`pnpm build`、`pnpm style:check`、`pnpm icons:check`、`pnpm loading:check` 通过。首次类型检查缺少计费分支收窄，样式检查发现旧别名，修正后复测通过。扩测中英文命名空间时有 2 项缺少 `getLocaleMessage`，补齐读取方法和新路由断言后通过。定向 Vitest 共 32 个文件、216 项通过，侧栏用例仍有 React `act` 提示。
+- 复现命令为 `pnpm test:run src/router src/views/admin/gateway/__tests__ src/components/layout/__tests__ src/api/__tests__/requestRecords.spec.ts src/utils/__tests__/pointsDisplayBoundaries.spec.ts src/utils/__tests__/formatMoneyUnits.spec.ts src/i18n/__tests__ src/views/admin/ops/utils/__tests__ src/composables/__tests__/useRoutePrefetch.spec.ts src/stores/__tests__/adminSettings.retry.spec.ts`。主要新增用例覆盖[筛选与模式](../frontend/src/views/admin/gateway/__tests__/recordFilters.spec.ts)、[请求号回查](../frontend/src/api/__tests__/requestRecords.spec.ts)、[旧地址](../frontend/src/router/__tests__/feature-access.spec.ts)与[积分显示](../frontend/src/utils/__tests__/formatMoneyUnits.spec.ts)。
+- `bash scripts/check-ui-scope.sh <固定上游仓库> v0.0.103` 对照 `895bbb145330b837e5bee817749dda7a13326dac`，退出码 1。98 个视图和 248 个组件中 34 个缺失或为空。对照[前次记录](#2026-12-24-以流量监控为主整合运维)增加 1 个，即本次按要求移除的管理端 `UsageView.tsx`。其余 31 个在当前 HEAD 已缺失，另 2 个是此前移除的分组模型重定向字段和功能管理页。未修改检查规则。
+- `docker compose build easyapi` 后执行 `docker compose up -d --no-build --no-deps --force-recreate easyapi`。运行镜像 `7a1328358977`，服务 `127.0.0.1:18080`，`/health` 返回 200。环境配置与两个卷 `easyapi_data`、`easyapi_runtime` 均保持原样。无数据库迁移。
+
+截图均为合成数据
+
+| 设备 | 原管理端 | 整合后 |
+| --- | --- | --- |
+| 桌面 | [使用记录](screenshots/traffic-records-before-1440.png) · [请求分析](screenshots/traffic-analysis-before-1440.png) | [请求明细](screenshots/traffic-records-after-1440.png) · [详情](screenshots/traffic-detail-with-check-1440.png) · [用量统计](screenshots/traffic-billing-after-1440.png) |
+| 手机 | [使用记录](screenshots/traffic-records-before-390.png) · [请求分析](screenshots/traffic-analysis-before-390.png) | [请求明细](screenshots/traffic-records-after-390.png) · [详情](screenshots/traffic-detail-with-check-390.png) · [用量统计](screenshots/traffic-billing-after-390.png) |
+
+## 2026-12-24 单次 Responses 请求的转发与结算
+
+按[请求流程](request-architecture.md)核对普通 OpenAI 分组、平台 Key、上游 API Key 与钱包计费。在 Docker 构建容器内用临时 SQLite 和回环模拟上游验证，测试阶段使用 `--network=none`。未挂载应用数据卷，未联测真实上游或 OAuth 账号。
+
+首次运行 `cargo test --locked --offline --test auth_http -- responses_http::responses_http_accounts_for_unary_and_stream_without_enabling_ws responses_http::codex_text_limit_retry_and_concurrent_recovery_use_one_versioned_debit --test-threads=1`，两条综合测试均失败。[第 619 行](../tests/auth_http/responses_http.rs#L619)仍要求旧的 `POST /api/v1/admin/channels` 返回 200，实际为 404。[第 3369 行](../tests/auth_http/responses_http.rs#L3369)依赖已退役的[分组 model_pricing 字段](../src/groups/mod.rs#L28)，查询自定义报价记录返回 `RowNotFound`。
+
+复测在容器内临时新增独立用例，沿用[同一模拟上游、账号和请求构造](../tests/auth_http/responses_http.rs#L9)，不创建旧渠道或设置旧分组报价。下列结果只覆盖所列场景，原综合用例仍失败。
+
+| 场景与复现条件 | 预期 | 实测 |
+| --- | --- | --- |
+| 按[备用账号配置](../tests/auth_http/responses_http.rs#L576)创建两账号，主账号优先级 1，备用 90。向 `POST /v1/responses` 发送 `gpt-4.1-mini`、`stream=true`、`max_output_tokens=16`、`input=stream-switch` | 主账号仅有空事件后明确失败，允许换号。只展示成功结果，结算一次 | 模拟上游调用 2 次，实时 RPM 为 2，活动数归零。客户端收到 `response.completed`，未见主账号失败事件。用响应 `x-client-request-id` 关联到备用账号的 `settled` 记录。普通输入 80、缓存输入 20、输出 10，使用记录和钱包扣款各 1 条 |
+| 使用同一 Key 和相同 `Idempotency-Key` 重发上例 | 阻止重复发送 | 返回 409，上游调用数仍为 2 |
+| 同一接口使用新幂等键，改用[stream-late](../tests/auth_http/responses_http.rs#L149) | 已输出文字后停止重试，按可信用量结算 | HTTP 200 后先收到文字，再收到 `response.failed`。上游仅尝试 1 次，输入 10、输出 1，扣款 1 条 |
+| 复用[模型映射、参数重试与并发恢复场景](../tests/auth_http/responses_http.rs#L3252)至第 3353 行，首次结算通过临时触发器中断，移除触发器后并发调用两次恢复 | 只补结算，不重发推理或重复扣款 | 映射后上游共收到 2 次请求，恢复后次数不变，扣款与使用记录各 1 条。原幂等键重发返回 409 |
+
+## 2026-12-24 以流量监控为主整合运维
+
+依据固定版 `895bbb145` 的监控面板、管理 API、运维路由与测试，对照整合前镜像 `1999d20a0a9a` 和[现有入口](page-tree.md#兼容跳转)。目标是在一个入口查看流量与排障，复用相同筛选条件下的历史数据，保留运维独有能力。
+
+### 页面、权限与数据
+
+Chrome 从本地应用加载页面。管理员和普通用户的 API 请求均发往断网、使用临时存储的同版测试容器。只使用合成账号与分组。另对图表非零值、简易模式及故障响应使用合成数据。
+
+- 在 1440×900 桌面和 390×844 触屏进入 `/admin/ops?tr=1h`，跳到 `/admin/gateway/traffic` 并保留时间。侧栏只保留网关下的流量监控。概览各读取一次实时指标和历史快照。依次打开请求分析、运行状态、告警中心、系统日志和监控设置，共享时间不变，未重复请求快照。运行状态展开后才请求实时 QPS 和 TPS。原运维页首次进入会同时发出 9 个运维监控请求，本项计数不含账号、分组和全局设置。
+- 选择近 5 分钟、1 小时、6 小时、24 小时和 30 分钟，核对快照、时长分布、错误分布以及手动刷新时的请求参数。新建合成 OpenAI 分组，选择分组与平台，切换分析、请求明细和运行状态后仍携带对应条件，取消分组后请求移除分组 ID。自定义时间提交后，快照与请求明细的起止时间一致。
+- 点击请求总数和错误请求的数值区域，分别打开请求与错误明细。请求明细用起止时间，错误请求用 `request-errors` 查询。旧上游错误、告警规则和设置书签能打开对应内容。全屏可通过 Esc 返回。告警规则可创建草稿和打开编辑。采集间隔清空不会发送更新，填写合法值后保存并重新打开可读回。通知与策略弹窗及运行配置可打开。
+- 普通用户访问新旧管理地址返回用户仪表盘，访问实时和历史管理接口返回 403。简易模式仅显示概览。模拟监控禁用或快照失败时实时指标仍可读，不发出多条替代查询，服务恢复后刷新可重试。未发送真实告警、执行日志清理或调用外部模型。
+
+### 问题及复测
+
+首次测试仍要求旧监控组件提供全屏标题，现改为检查新流量页仅在全屏提供标题。浏览器首次打开告警页时空草稿导致渲染异常，现按编辑状态加载。修复页签被长内容挤压、窄屏错误趋势操作溢出及触屏整卡点击区域缩小。320、390、768、1024、1440 像素宽度检查未发现页面横向溢出，覆盖中英文和明暗两种主题。
+
+在 Docker 的第一次筛选复测中，地址变化后历史查询仍使用初次进入时的条件。等待后仍可复现。改为按当前条件执行请求，并补充时间与分组回归用例。重新构建后连续切换和手动刷新均发出正确参数，桌面、手机及自定义时间复测通过。
+
+### 构建和回退
+
+- 前端 `pnpm typecheck`、`pnpm build`、style-audit、icon-audit、loading-audit 通过。Vitest 定向运行布局、路由、网关、运维、管理设置重试、国际化键、管理页标题和路由预加载相关测试，21 个文件共 235 项通过。新增[筛选及刷新测试](../frontend/src/views/admin/gateway/__tests__/traffic.spec.ts)。
+- `bash scripts/check-ui-scope.sh <固定上游仓库> v0.0.103` 返回 1。346 个视图及组件中有 33 项缺失或为空，其中 31 项在当前 HEAD 已缺失，其余为此前明确移除的分组模型重定向字段和功能管理页。本次整合没有新增缺失文件。
+- `docker compose build easyapi` 后用 `docker compose up -d --no-build --no-deps --force-recreate easyapi` 重建。运行镜像 `4c5c4ad730ab`，容器进程二进制一致。保留 127.0.0.1:18080、`easyapi_data` 和 `easyapi_runtime`。健康检查及新旧页面入口返回 200，匿名查询实时、快照和阈值接口均返回 401。无数据库迁移。[回退方式](rewrite-plan.md#2026-12-24-以流量监控为主整合运维)。
+
+截图中的非零流量为模拟数据。桌面 [原流量页](screenshots/gateway-traffic-before-1440.png) · [原运维页](screenshots/gateway-ops-before-1440.png) · [合并后概览](screenshots/gateway-traffic-after-1440.png) · [运行状态](screenshots/gateway-runtime-after-1440.png)。手机 [原流量页](screenshots/gateway-traffic-before-390.png) · [原运维页](screenshots/gateway-ops-before-390.png) · [合并后概览](screenshots/gateway-traffic-after-390.png) · [运行状态](screenshots/gateway-runtime-after-390.png)。
+
+## 2026-12-24 功能入口自动显示
+
+依据维护者要求和固定基线 `895bbb145` 的功能管理页、设置接口与业务入口，验证移除手动总开关后的行为。范围、入口和回退分别见[页面基线](page-inventory.md#2026-12-24-功能入口自动显示)、[显示条件](page-tree.md#显示条件)和[迁移计划](rewrite-plan.md#2026-12-24-功能入口自动显示)。
+
+### 管理和个人菜单
+
+Chrome 使用 1440×900 桌面和 390×844 触屏窗口。前端从本地应用加载，写操作只发往断网、临时存储的合成站点，分别使用管理员和普通用户。未使用现有账号、数据库或真实支付凭据。另用英文核对桌面管理端和手机个人中心的入口、配置页与未配置提示。
+
+- 管理员打开 `/admin/settings/features`、旧可用渠道配置地址，均转到 `/admin/settings`。展开系统设置只显示平台设置、访问与用户、邮件与运维。支付、返利、风控和运维书签转到各自的配置页。普通用户直达管理地址转到仪表盘，写管理设置返回 403。
+- 空站点保留内置账号工单。充值、我的订单、邀请返利和可用渠道在侧栏隐藏，直达显示功能暂不可用。使用合成配置依次验证仅返利、返利和支付同时可用、仅支付、全部清空。管理员在返利设置填入 8 再清零，无须重载即可看到管理记录与个人菜单同步变化。旧表单的启用与用户可见字段不改变状态。
+- 专属分组未授权时隐藏可用渠道，授权后可以进入且仅加载一次渠道详情，撤权后隐藏，停用最后一条渠道后公开状态为假。旧渠道写接口已退役，首次用它建数据得到 404。复测在临时库预置一条合成历史渠道，通过管理接口修改分组授权，采用实际应用二进制和真实读取接口。手机初测误选隐藏的桌面单元格，改用可见内容复测通过。
+
+| 对照范围 | 变更前或配置为空 | 变更后或已配置 |
+| --- | --- | --- |
+| 系统设置 · 桌面 | [原功能页](screenshots/features-before-1440.png) | [平台设置](screenshots/features-after-1440.png) |
+| 系统设置 · 手机 | [原功能页](screenshots/features-before-390.png) | [设置菜单](screenshots/features-after-390.png) |
+| 个人中心 · 手机 | [无支付及返利配置](screenshots/features-empty-390.png) | [可用支付方式与返利](screenshots/features-configured-390.png) |
+
+### 定向检查与基线差异
+
+- 前端执行 `pnpm typecheck`、`pnpm build` 和 style、icon、loading 三项审计，均通过。首次类型检查发现重复翻译键和未使用参数，首轮单测仍依赖旧的独立支付状态请求，修正后 [导航](../frontend/src/components/layout/__tests__/UnifiedNavigation.spec.tsx)、[路由](../frontend/src/router/__tests__/feature-access.spec.ts)、设置缓存、功能状态与支付配置等 19 个文件、236 个用例通过。
+- 扩展到支付组件、支付视图和设置 API 等 28 个文件时，293 个通过，6 个失败。用未修改的 `171bb0b` 单独复测，失败名称完全相同。包括 `settings.authSourceDefaults` 两项、`paymentFlow` 一项、`paymentUnitBoundaries` 两项、`paymentWechatResume` 一项。
+- `bash scripts/check-ui-scope.sh <固定上游目录> v0.0.103` 返回 1。346 个基线文件有 33 个已移除，31 个在 `171bb0b` 即缺失，另一个为前一轮移除的分组模型转发组件。本轮新增差异为按要求删除的功能管理视图。未补空壳文件。
+- Docker 内以 `RUST_MIN_STACK=33554432 cargo test --locked --test auth_http -- feature_availability::` 复现[自动显示检查](../tests/auth_http/feature_availability.rs)。首次测试使用了格式错误的合成支付字段，工单、OAuth 注册、支付历史和运维用例仍依赖旧开关。改用有效格式和当前配置条件，保留未登录 401、越权拒绝、凭据脱敏、旧库对账、订单归属与重复写入检查。
+- Rust 扩展复测覆盖注册、OAuth、邀请、工单、运维、内容审核、支付配置、订单与钱包并发重试。75 个用例中 69 个通过，新增的 4 个自动显示用例全部通过。第一次扩展检查有 14 个失败，调整旧开关预期并补足支付和奖励样本后，其中 9 个通过，另 5 个在 `171bb0b` 也失败。最终增加钱包并发与管理员充值两项，前者通过，后者未通过。对 `git archive 171bb0b` 导出的未修改基线使用相同筛选，70 个用例中 64 个通过，6 个失败。与工作区逐项比对，失败名称一致，管理员充值返利在相同断言处失败。
+- 已有失败涉及订阅商品页、含订阅的订单校验、订阅汇率字段、积分购买订阅、注册发放订阅和管理员充值返利。无可用支付方式时订单提交会提前返回 `PAYMENT_DISABLED`，同名旧用例的失败断言可能早于基线。没有恢复旧订阅或隐藏失败。
+- 返利比例缺省为零，绑定奖励可单独启用入口。个人明细与管理员概览均验证零比例、个人比例和清除覆盖。浏览器确认仅绑定奖励时显示 0%，设置后显示 7.25%。仅有美元支付方式时不显示人民币充值。
+- [在线充值完成逻辑](../src/user_directory/payment_orders/fulfillment.rs)对新返利仍取零，[管理员充值](../src/user_directory/balance_write.rs)也没有接入[返利入账函数](../src/affiliates/rebate.rs)。本轮不新增资金发放、不补发历史返利。未连接真实支付平台，未执行全量回归。
+
+### 本地部署
+
+`docker compose build easyapi` 后用 `docker compose up -d --no-build --no-deps --force-recreate easyapi` 重建应用。运行镜像为 `1999d20a0a9a`，进程可执行文件与镜像内二进制一致，保留 `127.0.0.1:18080`、`easyapi_data:/data` 和 `easyapi_runtime:/var/lib/easyapi-runtime`。未增加数据库迁移。健康检查、公开设置及前端入口返回 200。匿名读取管理设置、工单摘要和结账信息均返回 401。回退镜像为 `easyapi-easyapi:before-auto-features-1674e6be2cfe`，回退后恢复读取原发布开关。
+
+## 2026-12-23 分组模型转发入口合并
+
+「分组管理 → 模型重定向」与「模型管理 → 模型映射」都通过 `PUT /api/v1/admin/groups/:id` 写入 `model_forwarding`。合并后仅模型管理编辑转发规则。分组管理保留模型页快捷入口和独立的展示列表。见[页面树](page-tree.md#管理端)。
+
+- Chrome 在 1440×900 桌面和 390×844 触屏窗口加载本地 Docker 页面。API 请求发往断网、临时卷、合成账号的独立同版本容器。创建和编辑分组的请求均无转发规则及其快照，未改列表时编辑请求也没有 `models_list_config` 或 `expected_model_settings`。从分组行直达对应模型管理，候选提示、手输目标、重复校验、精确匹配和通配符预览均通过。保存后再次编辑分组，规则不变。手动清空后刷新，规则保持为空。
+- 打开分组弹窗后模拟另一管理员修改转发。分别保存分组说明和展示列表，两次均返回 200，回读保留最新规则。只改展示时，快照仅含原展示列表。并发修改同一展示列表返回 409，保留弹窗并提示刷新，旧说明与旧列表均未覆盖新数据。普通用户直达两个页面均跳转到仪表盘，读取和更新分组均返回 403。初次手机脚本只查找桌面表格行，补充移动端卡片选择器后通过。
+- 在 `frontend` 执行 `pnpm test:run src/views/admin/gateway/__tests__ src/views/admin/__tests__/groups src/components/admin/group/__tests__ src/components/layout/__tests__ src/router/__tests__ src/views/admin/__tests__/AdminPageTitles.spec.ts`，19 个文件共 199 项通过。类型检查、生产构建、style-audit、icon-audit、loading-audit 和 `git diff --check` 通过。
+- Docker 中执行 `cargo test --locked --test auth_http -- gateway_policy::group_form_saves_preserve_concurrent_forwarding_and_check_only_the_catalog gateway_policy::model_rules_and_visible_catalog_save_together_without_changing_access_or_price group_create::group_model_forwarding_create_replace_preserve_and_clear group_duplicate::duplicate_receipt_redacts_nested_keys_and_rechecks_actor gateway_admission::model_list_aliases_use_group_policy_and_codex_validators` 和 `cargo test --locked --lib -- group_forwarding_requires_a_name_and_rewrites_at_most_once`，共 6 项通过。改动的 Rust 文件通过 rustfmt 检查。
+- `bash scripts/check-ui-scope.sh <EasySub2api 仓库> v0.0.103` 返回 1。固定上游的 98 个视图、248 个组件中有 32 个文件缺失，31 个在 `171bb0b` 已缺失，本次新增差异是按要求移除的 `GroupModelForwardingFields.tsx`。
+- 额外运行 `embeddings::embeddings_aliases_select_an_embedding_key_and_settle_the_reported_image_subset` 未通过。原用例第 91 行要求返回已退役的 `web_search_price_per_call`，旧镜像 `8833aa5ed446` 也不返回该字段。仅在临时副本调整该断言后，模拟上游第 40 行的账号预期与实际选择不符，第 123 行得到 502。临时还原改动前的分组快照校验逻辑复测，结果相同。仓库内该用例与账号调度未改。未调用外部付费上游。
+- `docker compose build easyapi` 后执行 `docker compose up -d --no-build --no-deps --force-recreate easyapi`。运行镜像 `1674e6be2cfe` 与构建结果一致，进程使用镜像内二进制，保留 `127.0.0.1:18080`、`easyapi_data` 和 `easyapi_runtime`。`/health`、`/admin/groups`、`/admin/gateway/models` 返回 200，未登录访问两个分组列表接口返回 401。无数据库迁移。回退镜像见[迁移计划](rewrite-plan.md#2026-12-23-分组模型转发入口合并)。
+
+| 编辑分组（合成数据） | 调整前 | 调整后 |
+| --- | --- | --- |
+| 桌面 | [1440px](screenshots/group-forward-before-1440.png) | [1440px](screenshots/group-forward-after-1440.png) |
+| 手机 | [390px](screenshots/group-forward-before-390.png) | [390px](screenshots/group-forward-after-390.png) |
+
+## 2026-12-23 侧栏项目名称与版本
+
+原侧栏将 Rust build 和版本号放在同一按钮中，标签和空白也会打开弹窗。现按[页面树](page-tree.md#系统配置)将名称置于徽标上方，名称为静态文本，徽标是独立按钮。空值和原默认名称在侧栏显示为 EasyApi，自定义名称沿用站点配置。无数据迁移。
+
+- 在 `frontend` 执行 `pnpm test:run src/components/layout/__tests__ src/router/__tests__ src/stores/__tests__/app.spec.ts src/utils/__tests__/featureFlags src/views/admin/__tests__/SystemUpdatesDialog.spec.tsx src/views/admin/__tests__/AdminPageTitles.spec.ts`，15 个文件 205 项通过。`pnpm typecheck`、`pnpm build`、style-audit、icon-audit、loading-audit 和 `git diff --check` 通过。
+- Chrome 加载 Docker 页面，覆盖 320–1440px、桌面与抽屉、收起状态、中英文和深浅色。名称为 12px，版本为 10px。示例版本 v0.1.0 的可点击范围在桌面为 63×18px，在手机抽屉为 63×24px，均与可见徽标重合。长名称、长版本独立截断，读取失败仍保留箭头。名称无焦点，Tab 从 Logo 进入版本按钮，Enter 可打开弹窗，Escape、关闭按钮和遮罩可关闭。
+- 390px 手机初测发现浏览器将名称上的触点重定向至下方按钮。记录原始落点并过滤偏移点击后，在 320px 和 390px 复测名称、徽标右侧 6px 空白均无动作，直接点徽标只触发一次检查。另测名称左右边缘、抽屉关闭和 Logo 返回对应仪表盘通过。均使用浏览器触摸模拟，未测实体设备。
+- 同镜像、禁用外网的隔离服务以合成账号验证。管理员在 1440px 和 390px 点击名称、空白均无请求，点击版本徽标才打开弹窗，关闭保留原地址。普通用户在 820px 和 360px 无版本入口或系统管理请求。简易模式由前端模拟及单测覆盖。未执行安装、回退或应用内重启。
+- `docker compose build easyapi` 和 `docker compose up -d --no-build --no-deps easyapi` 后，运行镜像为 `8833aa5ed446`，保留 `127.0.0.1:18080`、`easyapi_data` 和 `easyapi_runtime`。健康检查返回 200，未登录读取版本和检查更新均返回 401。`bash scripts/check-ui-scope.sh <EasySub2api 仓库> v0.0.103` 仍返回 1，31 个缺失文件均已在 `171bb0b` 缺失，本轮新增 0 项。
+
+| 合成数据截图 | 调整前 | 调整后 |
+| --- | --- | --- |
+| 桌面默认名称 | [1440px](screenshots/site-header-before-expanded-1440.png) | [1440px](screenshots/site-header-after-expanded-1440.png) |
+| 深色自定义名称 | [1280px](screenshots/site-header-before-expanded-1280.png) | [1280px](screenshots/site-header-after-expanded-1280.png) |
+| 手机抽屉 | [390px](screenshots/site-header-before-expanded-390.png) | [390px](screenshots/site-header-after-expanded-390.png) |
+| 普通用户 | [1360px](screenshots/site-header-before-expanded-1360.png) | [1360px](screenshots/site-header-after-expanded-1360.png) |
+
+另见[长名称与预发布版本](screenshots/site-header-after-expanded-1180.png)和[平板图标栏](screenshots/site-header-after-rail-820.png)。
+
+## 2026-12-23 系统更新弹窗
+
+侧栏版本徽标在原页面打开 [系统更新弹窗](page-tree.md#系统配置)，避免跳转时丢失用户输入。独立页面和相关样式已移除。原视图文件改为 Liquid Dialog，保留接口和构建类型限制。
+
+- 在 `frontend` 运行 `pnpm test:run src/components/layout/__tests__ src/router/__tests__ src/stores/__tests__/app.spec.ts src/utils/__tests__/featureFlags src/views/admin/__tests__/SystemUpdatesDialog.spec.tsx src/views/admin/__tests__/AdminPageTitles.spec.ts`，15 个文件 203 项通过。`pnpm typecheck`、`pnpm build`、style-audit、icon-audit、loading-audit 和 `git diff --check` 通过。
+- Chrome 加载本地 Docker 资源，覆盖管理后台、管理员个人中心、桌面收起、平板图标栏、手机抽屉、中英文和深浅色。更新操作期间阻止重复提交，平时可用关闭按钮、Escape 或遮罩退出，焦点返回徽标或手机菜单按钮。实测弹窗关闭后保留手工修改的未保存数值、查询参数、锚点和菜单选择。手机横屏 568×320 首测正文可见高度 97px，改为按空间并排放置按钮后复测 145px。长版本号和超长发布说明未造成横向溢出。
+- 原页面首次检查发出两次请求，调整后打开弹窗仅一次，点击检查更新才带 `force=true`。使用合成响应复测首次检查 503 后重试、未联网时的失败提示、空结果与缓存区分、源码构建限制、选择回退目标、安装和回退仅提交一次、重开后仍提示重启、重启失败可重试。日志作为纯文本显示，非法外链不渲染。涉及写入的请求全部由浏览器模拟拦截。
+- [兼容跳转](page-tree.md#兼容跳转)覆盖未登录、普通用户、常规与简易模式管理员。常规管理员用旧书签打开仪表盘弹窗，关闭后刷新不再弹出。普通用户首次浏览器测试缺少仪表盘统计模拟数据，补齐后复测通过。普通用户和简易模式均无更新入口。原个人仪表盘开发模式下的属性警告与上一条记录一致。
+- 同一镜像另起禁用外网、临时存储的隔离服务。合成管理员在 1440px 和 390px 打开、手动检查、关闭及访问旧书签成功，系统更新相关请求均为 GET。普通用户在 820px 和 360px 不发出管理系统请求。未实际连接 GitHub、安装、回滚或执行应用内重启，未测实体设备。
+- `docker compose build easyapi` 和 `docker compose up -d --no-build --no-deps easyapi` 后运行镜像为 `fec886f93efd`，已比对运行程序。保留 `127.0.0.1:18080`、`easyapi_data` 和 `easyapi_runtime`。无数据库迁移。健康检查和旧地址的 SPA 入口返回 200，未登录的版本和检查更新接口返回 401。`bash scripts/check-ui-scope.sh <EasySub2api 仓库> v0.0.103` 返回 1，31 个缺失文件均在 `171bb0b` 已缺失，本轮新增 0 项。
+
+| 合成数据截图 | 原独立页面 | 当前弹窗 |
+| --- | --- | --- |
+| 桌面浅色 | [1440px](screenshots/system-updates-before-1440.png) | [1440px](screenshots/system-updates-after-1440.png) |
+| 桌面深色 | [1280px](screenshots/system-updates-before-1280.png) | [1280px](screenshots/system-updates-after-1280.png) |
+| 手机竖屏 | [390px](screenshots/system-updates-before-390.png) | [390px](screenshots/system-updates-after-390.png) |
+
+另见[平板](screenshots/system-updates-after-820.png)、[手机横屏](screenshots/system-updates-after-568.png)及[手机选择回退版本](screenshots/system-updates-rollback-390.png)。
+
+## 2026-12-23 侧栏构建版本
+
+根据版本徽标示例，在 Logo 后显示 Rust build、本机版本和圆形上箭头，不显示项目名。沿用[系统更新](page-tree.md#系统配置)的入口与权限，绿色箭头只表示入口。版本取自运行中的二进制，是否有新版本由更新页检查。
+
+- 在 `frontend` 运行 `pnpm test:run src/components/layout/__tests__ src/router/__tests__ src/stores/__tests__/app.spec.ts src/utils/__tests__/featureFlags`，13 个文件 135 项通过。并发读取合并、失败可重试，读取本机版本后仍可单独检查更新。`pnpm typecheck`、`pnpm build`、style-audit、icon-audit 和 loading-audit 通过。
+- Docker 中执行 `cargo test --locked --test auth_http -- scoped_keys::running_version_requires_admin_and_leaves_the_release_cache_empty scoped_keys::system_reader_sees_cached_release_without_other_administrative_access`，2 项通过。未登录 401、普通用户 403、管理员 200，版本查询不写发布缓存。两处 Rust 文件通过 rustfmt 检查。
+- 在 Chrome 中用合成数据验证 Docker 页面，覆盖 320–1440px、手机横竖屏、平板图标栏、中英文、深浅色和菜单悬浮与焦点。标准管理员首次只查询一次本机版本，简易模式隐藏入口。模拟版本接口返回 503 后，桌面键盘和手机点按仍可进入更新页，页面查询成功后恢复版本号。手机初测未启用触摸模拟，启用后复测通过。
+- 首测长版本号使侧栏横向溢出 187px。允许换行并截断后，[长版本示例](screenshots/sidebar-version-long.png)无横向溢出。更长的连续字符曾使提示内容达到 752px，允许断行后实测内容与提示框均为 320px。收起后的圆箭头从组件默认的 12px 调整至 18px。普通用户直达更新页被带回仪表盘时，开发环境仍有原仪表盘的 `apiKeys` 和 `selectedApiKeyId` 属性警告。
+- 同镜像、禁用外网的临时容器使用合成账号。1440px 和 390px 管理员均显示 `v0.1.0`，点击前只读取 `/api/v1/admin/system/version`，进入更新页才请求 `check-updates`，仅发起 GET。820px 和 360px 普通用户无入口，直达返回个人仪表盘，未请求系统管理接口。未连接外网检查最新版本，未实际升级、回滚或执行应用内重启，未测实体设备。
+- `docker compose build easyapi` 和 `docker compose up -d --no-build --no-deps easyapi` 后，镜像为 `82c2a798e112`，运行程序与镜像一致。原端口 18080、数据卷与运行时卷保留，无数据库迁移。健康检查与更新页 HTML 返回 200，未登录查询版本和检查更新均返回 401。`bash scripts/check-ui-scope.sh <EasySub2api 仓库> v0.0.103` 返回 1，31 个缺失文件在 `171bb0b` 已全部缺失，本轮新增 0 项。
+
+| 合成数据截图 | 调整前 | 调整后 |
+| --- | --- | --- |
+| 浅色桌面 | [1440px](screenshots/sidebar-version-before-1440.png) | [1440px](screenshots/sidebar-version-1440.png) |
+| 深色桌面 | [1280px](screenshots/sidebar-version-before-1280.png) | [1280px](screenshots/sidebar-version-1280.png) |
+| 平板图标栏 | [820px](screenshots/header-after-admin-rail-820.png) | [820px](screenshots/sidebar-version-820.png) |
+| 手机抽屉 | [390px](screenshots/header-after-admin-default-390.png) | [390px](screenshots/sidebar-version-390.png) |
+
+## 2026-12-23 侧栏顶部与菜单切换
+
+按[页面树](page-tree.md#系统配置)将系统更新移到 Logo 后方，腾出项目名称占用的空间。原悬浮底色与切换区底色相同，浅色和深色下难以看清指向的入口。
+
+- 在 `frontend` 执行 `pnpm test:run src/components/layout/__tests__ src/router/__tests__ src/stores/__tests__/app.spec.ts src/utils/__tests__/featureFlags`，13 个文件 133 项通过。`pnpm typecheck`、`pnpm build`、样式、图标与加载检查通过。新增用例覆盖图标顺序、唯一选中项、抽屉关闭、简易模式及普通用户权限。
+- Chrome 加载 Docker 资源，覆盖 320–1440px、展开与收起、抽屉、横竖屏、键盘和中英文。鼠标移到另一项时，文字和背景颜色均有变化，已选项保持高亮。Tab 聚焦显示描边。图标提示初测按 ARIA 角色查找失败，改为核对 Liquid 的可见提示内容与链接的无障碍名称后通过。补齐模拟仪表盘统计，复测普通用户直达更新地址返回个人仪表盘。
+- 同镜像、禁用外网的临时容器用合成账号复测。管理员在 1440px 和 390px 点击图标进入更新页，只发出版本查询，系统设置不重复选中。普通用户在 820px 和 360px 无图标，无管理系统请求。首次定位仪表盘时同时命中 Logo 和菜单链接，限定导航区后复测通过。未执行升级、回滚或重启，未连接外网验证最新版本，未测实体设备。
+- `bash scripts/check-ui-scope.sh <EasySub2api 仓库> v0.0.103` 仍报 31 个缺失文件，均已在 `171bb0b` 中缺失，本轮新增 0 项。本地 `docker compose build easyapi` 后重新创建应用容器，镜像 `35b4ba08dbca`、两处原挂载与端口 18080 已核对。健康检查和更新页 HTML 返回 200，未登录查询版本返回 401。无数据库变更。
+
+| 合成数据截图 | 调整前 | 调整后 |
+| --- | --- | --- |
+| 浅色 · 悬浮个人中心 | [原布局](screenshots/header-before-admin-hover-1440.png) | [悬浮态](screenshots/header-after-admin-hover-1440.png) |
+| 深色 · 悬浮管理后台 | [原布局](screenshots/header-before-admin-other-1280.png) | [悬浮态](screenshots/header-after-admin-other-1280.png) |
+| 平板图标栏 | [原布局](screenshots/header-before-admin-rail-820.png) | [更新图标](screenshots/header-after-admin-rail-820.png) |
+| 手机抽屉 | [原布局](screenshots/header-before-admin-default-390.png) | [更新图标](screenshots/header-after-admin-default-390.png) |
+| 普通用户 | [原布局](screenshots/header-before-user-default-1440.png) | [仅站点标志与收起按钮](screenshots/header-after-user-default-1440.png) |
+
+## 2026-12-23 登录后统一侧栏
+
+原顶部个人菜单在窄屏截断，还与管理员侧栏占用两块导航区域。按[页面功能树](page-tree.md#用户端)合并后，切换菜单应保留当前页面，选择具体链接才触发路由和未保存修改确认。账户操作应在各尺寸均可访问。
+
+| 检查 | 实测结果与复现方式 |
+| --- | --- |
+| 前端 | 在 `frontend` 运行 `pnpm test:run src/components/layout/__tests__ src/router/__tests__ src/stores/__tests__/app.spec.ts src/utils/__tests__/featureFlags`，13 文件 130 项通过。覆盖个人与管理菜单、权限、历史工单、未读刷新、开关、自定义排序、折叠与引导。初测旧模板字符串和已退役开关断言失败，改为验证 React 交互、当前支付开关与订阅开关已移除。新增整页用例补全模拟站点文档配置后通过。 |
+| 样式与构建 | `pnpm typecheck`、`pnpm build`、`node scripts/style-audit.mjs`、`node scripts/icon-audit.mjs`、`node scripts/loading-audit.mjs` 均通过。移除旧导航生成的 43 个样式别名及基线对应项，无新增豁免。 |
+| 实际页面 | Chrome 加载本地 Docker 静态资源，合成工单和日志数据。检查 320–1440px、767/768 与 1099/1100 边界、横竖屏、中英文、触控和键盘。抽屉选页、Esc、遮罩关闭和焦点归还通过。已修复窄屏箭头溢出、平板重复引导目标及两个账户菜单之间外观不同步，重测明暗模式、主题色、上传和重置背景通过。 |
+| 引导 | 从账户菜单重播引导。初测横屏弹层遮挡链接、切换桌面后仍指向旧节点。调整说明区滚动和链接重新绑定后，在 390×844、740×360、844×390、390×844、1440×900、390×844 间两轮切换，目标均可点击。另在 320×568、568×320、820×920 和 1440×900 点击分组管理，均进入实际分组页并高亮创建入口。 |
+| 身份与数据 | 同镜像临时容器使用隔离网络、内存卷和合成账号。管理员在调度策略编辑后切到个人中心，取消离开保留输入，确认放弃后进入密钥页，再切回管理进入操作日志。普通用户直达管理网关转回个人仪表盘，无管理接口请求。工单摘要、个人资料与手机退出验证通过。未使用本机业务账号，未测实体移动设备或 Safari。 |
+| 上游范围 | `bash scripts/check-ui-scope.sh <EasySub2api 仓库> v0.0.103` 对照 `895bbb145` 的 98 个视图与 248 个组件，仍报 31 个缺失文件。与 `git ls-tree -r --name-only 171bb0b -- frontend/src` 对照，31 项均在改动前已缺失，本轮新增 0 项。未为通过检查恢复退役功能。 |
+| 本地部署 | `docker compose build easyapi` 后执行 `docker compose up -d --no-build --no-deps easyapi`。容器运行镜像 `1c71265e8a18`，进程与镜像二进制一致。127.0.0.1:18080 的 `/health`、操作日志、网关、密钥、个人资料和个人仪表盘 HTML 均为 200。个人和管理工单摘要未登录均为 401。未迁移数据库，保留数据和运行时卷。 |
+
+以下截图使用合成数据。
+
+| 场景 | 调整前 | 调整后 |
+| --- | --- | --- |
+| 管理员 · 桌面 | [双导航](screenshots/nav-before-admin-1440.png) | [管理后台](screenshots/nav-after-admin-1440.png) |
+| 管理员 · 平板 | [原布局](screenshots/nav-before-admin-820.png) | [图标栏](screenshots/nav-after-admin-820.png) |
+| 管理员 · 手机 | [原页面](screenshots/nav-before-admin-390.png) · [原菜单](screenshots/nav-before-drawer-admin-390.png) | [标题栏](screenshots/nav-after-admin-390.png) · [侧栏](screenshots/nav-after-drawer-admin-390.png) · [账户菜单](screenshots/nav-account-admin-390.png) |
+| 普通用户 · 桌面 | [原顶部菜单](screenshots/nav-before-user-1440.png) | [个人中心](screenshots/nav-after-user-1440.png) |
+| 普通用户 · 手机 | [原顶部菜单](screenshots/nav-before-user-390.png) | [标题栏](screenshots/nav-after-user-390.png) · [个人侧栏](screenshots/nav-after-drawer-user-390.png) |
+
+## 2026-12-23 网关管理与导航
+
+**范围与预期**　以 EasySub2api `895bbb145` 相关页面、接口和 Codex Proxy RS `63955e6d` 的调度机制为对照，限普通 OpenAI 分组。验证管理员能从[五个网关入口](page-tree.md#概览网关与账号资源)完成配置、冲突时保留草稿、新请求使用已提交的调度策略。普通用户不得进入，简易模式不得直达分组模型。旧业务下线不清理历史数据，旧收藏按[兼容表](page-tree.md#兼容跳转)跳转。
+
+**后端**　在 Dockerfile 的 Rust 1.91 构建阶段复制测试目录，设置 `RUST_MIN_STACK=33554432`。以下均使用合成数据，模拟上游仅监听回环地址。
+
+| 检查 | 结果与复现依据 |
+| --- | --- |
+| 调度与协议 | 165 个库测试通过。运行 `cargo test --locked --lib -- gateway_policy:: gateway_rules:: responses_ws:: gateway::count:: gateway::messages:: gateway::images:: image_request::codex`，覆盖策略快照、重新打开、HTTP、WebSocket 和图片处理。 |
+| 旧库升级 | `cargo test --locked --test session_upgrade -- gateway_policy_v473` 通过。从 0473 升级后策略为空、修订号 0，旧上游配置和历史开关值不变，再次打开只保留一行。隔离容器另从空库完成安装。 |
+| 访问与并发 | [接口用例](../tests/auth_http/gateway_policy.rs)覆盖未登录 401、普通用户 403、无效排班 400、策略与模型并发更新 409、不同规则字段独立提交、恢复到部署默认、旧接口 404 和旧字段 400。 |
+| 调度与计费 | `auth_http` 定向运行共 17 项通过。普通组、账号出口、映射后计价、计数不扣费、会话和长历史重试、断线与恢复均核对实际响应和数据库记录。修改亲和策略后，下一次计数从绑定账号的 13 切换为优先账号的 17。重试保持每轮一次扣款。 |
+| 离线导入 | `cargo test --locked --features legacy-postgres --test auth_http -- web_search::imported_provider_waits_for_matching_proxy_and_rejects_conflicting_rerun` 通过。未找到对应代理时保留导入依赖，冲突重跑被拒绝。没有启用在线搜索模拟。 |
+
+接口复现命令使用下列过滤项。进程恢复用例会在子进程内再次运行，未重复计数。
+
+```sh
+cargo test --locked --test auth_http -- \
+  gateway_policy:: group_model_forwarding_create_replace_preserve_or_clear \
+  retired_group_policies_are_ignored_on_create_read_and_update \
+  codex_adapter_reserves_by_mapped_model gateway_ttft_mode_normalizes \
+  fast_policy_settings_preserve stream_timeout_settings_validate \
+  image_tool_cooldown_rejects overload_cooldown_settings fallback_cooldown_settings \
+  openai_group_messages_dispatch_uses_group_for_selection_and_account_for_egress \
+  openai_count_messages_chat_and_responses_share_affinity_and_paid_calls_use_token_cost \
+  simple_openai_messages_embeddings_and_search_recovery \
+  chat_completions::messages_session_recovers chat_completions::messages_digest_recovers \
+  --test-threads=3
+```
+
+**前端与导航**　在 `frontend` 内运行 `pnpm typecheck`、`pnpm build`、`node scripts/style-audit.mjs`、`node scripts/icon-audit.mjs`、`node scripts/loading-audit.mjs` 均通过。`pnpm test:run src/views/admin/gateway src/router src/views/admin/__tests__/groupsModelsList src/utils/__tests__/modelForwarding` 通过 9 个文件、78 条用例。新增的调度与请求规则后端文件通过定向 rustfmt 检查，`git diff --check` 无输出。项目仍有 Rust 编译警告。
+
+- 使用 Chromium 在 1440 × 900 和 390 × 844 复测发布版。通过合成接口覆盖管理员编辑、普通用户跳转、简易模式直达、冲突后保留草稿、表单校验、离开确认、失败重试、Fast/Flex、运维监控关闭时显示实时数据。分组行内入口保留选中分组。11 个旧地址全部按表跳转，旧平台参数移除，其他查询条件保留。英文深色在 1440 和 360 宽度检查五页，无横向溢出。
+- 另以发布版静态页面连接同镜像的断网临时容器，API 请求通过容器内回环地址交给真实后端。使用临时管理员安装、登录和新建普通组，实测排班与限流保存、刷新、恢复部署配置、模型转发和展示同时保存、请求阈值和上游空闲超时保存并读回。读取流量页和平台设置，未出现浏览器运行错误。合成截图没有使用本地用户、凭据或账务。
+- `bash scripts/check-ui-scope.sh <固定上游目录> v0.0.103` **未通过**。扫描 98 个视图、248 个组件，31 个旧入口或组件缺失，涉及订阅、旧渠道、固定 Manifest 账号和推理强度等。逐路径对照 `git ls-tree -r --name-only 171bb0b -- frontend/src`，31 个文件在改动前均已缺失。本次新增缺项为 0。另核对侧栏、路由与开关文件以及实际跳转，不恢复已退役功能。
+
+**初测与复测**　初次扩展协议测试使用已退役的订阅分组、强制 Chat、高级调度权重、旧利润与隐私条件。按当前普通分组重新设置用例，保留合成请求、重放与账务断言，复跑通过。离线导入编译首次缺少旧登录协议和模型广场的键名，按已有约束仅在离线特性中补齐，再测通过。前端初测引用旧充值名称和订阅模式，校正现行路由后通过。浏览器第一次快捷入口检查误选侧栏链接，改按带 `group` 的行内地址定位。冷启动时简易模式曾在用户信息返回前放行模型页，现先等用户刷新完成，新增延迟和失败用例，桌面及手机复测均跳转到仪表盘。
+
+**本地发布**　保留旧镜像 `easyapi-easyapi:before-gateway-admin-65c39f07156f`。在线 SQLite 一致性备份校验为 0473 且 `quick_check=ok`，更新前最后一份位于本机独立 Docker 卷。执行 `docker compose build easyapi` 和 `docker compose up -d --no-build --no-deps easyapi`，Compose 已重建应用容器，运行镜像 `a0c5926fe68f`，进程可执行文件与镜像一致。沿用 `127.0.0.1:18080`、`easyapi_data`、`easyapi_runtime` 和原密钥。只读检查 0474、`quick_check=ok`，策略仍跟随部署，未写入测试设置。
+
+`GET /health` 返回 200。初次用通用请求头访问页面得到 404，按浏览器 `Accept: text/html` 复测新入口和旧链接返回 200。无凭据的策略、规则、排班对象及 Responses、Chat、计数请求返回 401。旧整流、Beta 和搜索模拟接口返回 404。当前实例付费 Messages 与付费文本 WebSocket 保持关闭，`/v1/messages` 为 404。隔离容器启用后，Messages 无凭据返回 401，WebSocket 三个入口分别验证无凭据 401、合成有效 Key 升级 101，空钱包在主入口返回 403。真实外部上游、用户计费、设备证明未测（跳过），避免动用真实账号与额度。回退需先核对备份后的写入，再配套恢复旧镜像、0473 备份与原密钥，见[回退说明](openai-gateway.md#使用与配置)。
+
+**页面对照**　从混合设置中独立调度与请求规则，去掉单一平台的中间选择页。分组模型在专页预览和调整顺序。实时流量独立于历史统计。
+
+| 页面 | 桌面 | 手机 |
+| --- | --- | --- |
+| 原网关设置与调度策略 | [改前](screenshots/gateway-1440-before.png) · [改后](screenshots/gateway-1440-after.png) | [改前](screenshots/gateway-390-before.png) · [改后](screenshots/gateway-390-after.png) |
+| 平台选择与上游配置 | [改前](screenshots/upstream-1440-before.png) · [改后](screenshots/upstream-1440-after.png) | [改前](screenshots/upstream-390-before.png) · [改后](screenshots/upstream-390-after.png) |
+| 账号排班 | [桌面](screenshots/gateway-shifts-1440.png) | [手机](screenshots/gateway-shifts-390.png) |
+| 模型管理 | [映射](screenshots/gateway-models-1440.png) · [展示](screenshots/gateway-catalog-1440.png) | [映射](screenshots/gateway-models-390.png) · [展示](screenshots/gateway-catalog-390.png) |
+| 请求规则 | [桌面](screenshots/gateway-rules-1440.png) | [手机](screenshots/gateway-rules-390.png) |
+| 流量监控 | [桌面](screenshots/gateway-traffic-1440.png) | [手机](screenshots/gateway-traffic-390.png) |
+
+## 2026-12-23 Codex 请求适配
+
+**范围与预期**　以 [Codex Proxy RS 固定版本](openai-gateway.md#2026-12-23-codex-请求适配) 为准。验证 OAuth、官方 Responses API Key、Chat、HTTP 桥接与 WebSocket 的出站副本。确认会话和凭据隔离，工具名可还原，未交付终态时不能误报成功，普通输入、缓存和推理用量不重复累计。所有网络测试使用合成账号、本机回环服务或拒绝 CONNECT 的测试代理。
+
+**协议与传输**　移入上游 7 个编码用例，核对字符串、空白、显式 store、系统角色、Lite 历史和未知业务字段。回环服务解压级别 3 的 zstd 报文，返回 created、文本增量和 completed 事件。首次断言把 10 个总输入误当成普通输入，复测确认普通输入 7、缓存输入 3、输出 4、总量 14，其中推理 2 已含在输出中。另测缺失计数、总量冲突、输出上限、工具别名冲突和重复终态。
+
+**对照与复现**　在项目 Dockerfile 的 Rust 1.91 构建阶段额外复制 tests，设置 `RUST_MIN_STACK=33554432`，用 `cargo test --locked --test auth_http -- responses_http:: responses_ws:: responses_account_state:: --test-threads=4` 对比。基线用 Git `171bb0b` 的 responses_ws 网关源码，其他模块保持当前工作区。基线 12 通过、16 失败。修改后增加一条合成代理拒绝测试，13 通过、16 失败，失败名称和断言逐项一致。首轮旧 OAuth 用例提前停在 max_tokens 的小额预留断言，改为按实际出站模型预留后与基线一样停在原管理接口的 404。新用例独立验证三种输出上限和 Chat 的映射模型、费用预留、代理拒绝以及零钱包扣款。
+
+**定向复测**　同一构建环境执行 `cargo test --locked --lib -- responses_ws:: gateway::images:: image_request::codex`，149 项通过。使用 `cargo test --locked --test auth_http --` 加下列名称片段和 `--test-threads=4`，9 项通过。其中 7 项也在上述 29 项对照测试内，两组结果不累加。
+
+| 验证内容 | 用例名称片段 |
+| --- | --- |
+| 预留、压缩和代理 | `codex_adapter_reserves_by_mapped_model`、`streaming_compaction_uses_responses_and_marks_only_triggered_calls`、`responses_http_uses_the_saved_proxy_after_password_rotation` |
+| 过期、拒绝和重新选择 | `responses_oauth_expiry_and_fast_policy_precede_forwarding_and_billing`、`responses_rejections_update_the_account_and_admin_recovery_controls`、`oauth_bridge_reselects_after_expiry_and_applies_policy_before_spending` |
+| 收据恢复、图片切换和断流结算 | `ws_receipt_recovery_splits_cache_and_preserves_the_protocol_in_history`、`definitive_image_failover_settles_once_and_ambiguous_success_blocks_replay`、`api_key_image_stream_drains_and_settles_completed_images_once` |
+
+图片流用例首次期望单张 0.25000000，实测 0.20100000。在 `171bb0b` 的图片和 Responses 网关代码上复现。测试数据依赖已退役的 `image_price_2k`，移除该字段后按当前默认 2K 单价 0.134 × 1.5 校验，单张 0.20100000、两张 0.40200000。复测同时验证断流、部分完成和重复请求 409。生产定价逻辑未修改。最后重跑 29 项对照测试，仍为 13 项通过、16 项失败，逐项比对失败用例和源码断言，均与基线一致。失败用例中断后的行为未验证。
+
+**部署复核**　执行 `docker compose build easyapi` 和 `docker compose up -d --no-build --no-deps --force-recreate easyapi`。运行镜像 `65c39f07156f`，容器进程与镜像内程序一致，重启计数 0。保留 `127.0.0.1:18080`、`easyapi_data:/data` 和 `easyapi_runtime:/var/lib/easyapi-runtime`。健康检查 `GET /health` 返回 200 和 `{"status":"ok"}`。无凭据 POST 到 `/v1/responses`、`/v1/responses/compact`、`/responses`、`/backend-api/codex/responses`、`/v1/chat/completions`、`/chat/completions` 和 `/v1/images/generations` 均返回 401。没有数据库迁移，可使用保留镜像 `easyapi-easyapi:before-adapter-efa806b9c74f` 和原挂载回退。
+
+**WebSocket**　当前 Compose 沿用关闭状态，升级请求返回 405。另以同一镜像、禁用外网和两个临时内存挂载启动隔离实例，开启 `EASYAPI_OPENAI_WS_PAID_TEXT=1`。通过安装与管理接口创建合成用户、普通 OpenAI 分组和密钥。绑定分组但余额为零时 `/v1/responses` 返回 403。仅向临时钱包加入测试余额后，`/v1/responses`、`/responses`、`/backend-api/codex/responses` 的无凭据握手均为 401，带有效密钥均为 101。测试仅到握手，隔离实例已清理。真实 OpenAI 端到端调用未测（跳过），避免使用真实账号和产生费用。
+
+## 2026-12-23 请求架构图
+
+核对[请求架构文档](request-architecture.md)与 HTTP Responses 入口、调度引擎、发送适配器及结算代码。预期能追踪正常请求、排队重选、失败终止及重启补结算。使用 Mermaid 11.12.2 在 Chrome 逐一渲染 5 个图块，全部成功，23 个相对链接目标均存在。对话中的时序图在 320 和 736 像素宽度切换 4 个场景，均无横向溢出。仅验证文档与示意图，未发起真实上游请求。
+
+## 2026-12-23 优惠码金额读取
+
+管理员打开 `/admin/promo-codes` 时，列表请求连续返回 503。只读核对发现 6 条优惠码和 6 条使用记录的奖励金额均为整数字符串，原读取逻辑要求固定八位小数。预期能精确读取这些记录，拒绝超出精度的非零尾数，不改写历史数据。
+
+- Docker 构建环境运行 `RUST_MIN_STACK=33554432 cargo test --locked --test auth_http -- promo_validation:: signup_promo`，8 项通过。合成数据覆盖列表、详情、历史使用记录、权限、预检、增删改、兑换写入、并发最后一个名额及写入失败回滚。新增用例验证原值保留、新流水固定八位和超精度拒绝。未使用真实优惠码兑换。
+- 本地 Compose 重建应用容器，运行镜像 `efa806b9c74f`，健康检查 200。重新打开管理页后，访问日志显示 `GET /api/v1/admin/promo-codes` 返回 200，耗时 2 ms。内置浏览器未提供页面读取工具，未目视核对表格。
+- 沿用原数据卷和运行时卷，无数据库迁移。可用 `easyapi-easyapi:before-promo-353e9d50798c` 重建应用回退，旧版读取整数字符串会再次报错。
+
+## 2026-12-22 工单会话
+
+对照 v0.0.103 的 SupportTicketWorkspace.vue、supportTickets.ts、管理端路由与处理器、support_ticket.go 和本地 support_tickets.rs。旧界面在缺少翻译时直接显示事件名。本次将系统事件和人工对话分开，缩短列表并为窄屏提供独立会话区。
+
+- 运行 pnpm typecheck、Docker Vite 构建、style/icon/loading 审计，均通过。Vitest 的 ticketMessages 和 AdminPageLayout 共 8 项通过，含中英文事件、状态、未知字段、异常载荷和人工消息。
+- Chrome 合成数据验证管理员和用户在 1440×900、390×844 下查看工单、切换会话、模拟回复及退款按钮权限。首次检查发现列表行受通用按钮样式挤压，窄屏详情仍显示筛选。修正选择器后重新构建并复查通过。未向真实用户发送消息，未执行真实退款或修改工单状态。
+- 本地镜像 353e9d50798c 运行中，健康检查 200。登录后的实际工单详情显示「工单已关闭」，未再出现 TICKET_CLOSED。保留数据卷、运行时卷，无数据库升级。可用 easyapi-easyapi:before-tickets-20c01b6d5805 回退。
+- check-ui-scope.sh 对照 v0.0.103 仍报告既有 31 个缺项。本次没有删除页面或组件。
+
+[桌面修改前](screenshots/tickets-1440-before.png) · [桌面修改后](screenshots/tickets-1440-after.png) · [手机修改前](screenshots/tickets-390-before.png) · [手机修改后](screenshots/tickets-390-after.png)
+
+## 2026-12-22 积分变动来源
+
+**本地实库复测。** 上次浏览器使用模拟数据，未覆盖本地短小数。管理员默认查询返回 503，原因是后端要求流水金额和快照固定带 8 位小数，SQL 也只排除了固定格式的零。改用定点金额解析，分页和统计前排除各种零值。Docker 内运行 `cargo test --locked --test auth_http -- point_changes:: mixed_history::`，9 项通过，覆盖短小数、零值、分页、快照和超精度拒绝。重建后运行镜像 `20c01b6d5805`，健康检查 200，原登录页面点击搜索后正常展示第 1 至 20 条，加载失败提示消失。未改写流水或余额，无数据库迁移。回退镜像 `easyapi-easyapi:before-point-fix-b41555537164` 会恢复原格式限制。
+
+对照 v0.0.103 的 PointChangesView.vue、pointChanges.ts、admin.go 和 point_changes.go 及其测试。原来源栏只能识别充值和赠送，现将业务来源与积分类型分开查询，保留原来的用户定位、时间和增减筛选。
+
+| 检查 | 预期与实际 |
+| --- | --- |
+| Docker Rust，`cargo test --locked --test auth_http point_changes::` | 2 项通过。未登录和普通用户分别返回 401、403。合成订阅来源拆成 2 条，叠加赠送与扣除条件后为 1 条。未知来源查询为 0，分页保留正确总数。 |
+| 前端 | 首次类型检查发现当前 TS 目标不支持 Object.hasOwn，改用 Map 后 pnpm typecheck 通过。Docker Vite 构建、style/icon/loading 审计、AdminPageLayout 的 2 项 Vitest 测试通过。 |
+| Chrome 合成数据，1440×900 及 390×844 | 管理员查看同订单的充值与赠送、筛选 API 调用、重置恢复全部记录均通过。普通用户直达跳转仪表盘。浏览器使用模拟 API，未查询真实用户流水。 |
+| 本地 Docker | 重建后运行镜像 b41555537164，原 easyapi_data 和 easyapi_runtime 保留。健康检查与 HTML 页面均返回 200，未登录访问来源查询返回 401。 |
+| bash scripts/check-ui-scope.sh 上游目录 v0.0.103 | 未通过，仍有上次记录的 31 个缺项，本次未移除页面或组件。 |
+
+[桌面修改前](screenshots/points-1440-before.png) · [桌面修改后](screenshots/points-1440-after.png) · [手机修改前](screenshots/points-390-before.png) · [手机修改后](screenshots/points-390-after.png)
+
+无需数据库升级。回退可用提交 171bb0b 重新构建应用并沿用原卷。
+
 ## 2026-12-21 分组颜色与策略精简
 
 为便于查看颜色并按维护者要求移除四项分组设置，调整列表、表单、管理 API 及网关。对照 v0.0.103（895bbb145）的 GroupsView.vue、groups.ts、admin.go、group_handler.go 及对应测试。页面、路由、角色权限与分组模型展示入口保留。

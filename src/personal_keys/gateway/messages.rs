@@ -1,15 +1,8 @@
-use super::count::Plan;
 use super::tariff::group::{self, Quote, Rule};
-pub(super) mod antigravity;
-mod keepalive;
 pub(super) mod stream;
-pub(super) mod web_search;
-use super::{Error, Gateway, HaikuCache, Result, ServiceTier, Tariff, settlement, usage};
+use super::{Error, Gateway, HaikuCache, Result, ServiceTier, Tariff, usage};
 use crate::{groups, personal_keys::crypto, wallet::Amount};
-use axum::{
-    http::{HeaderMap, header},
-    response::Response,
-};
+use axum::http::HeaderMap;
 use serde_json::{Map, Value};
 use sqlx::SqliteConnection;
 
@@ -20,7 +13,6 @@ const FABLE: &str = "claude-fable-5-1";
 const FABLE_52: &str = "claude-fable-5-2";
 const MYTHOS_52: &str = "claude-mythos-5-2";
 
-mod bedrock;
 pub(super) mod cache_ttl;
 mod models;
 pub(super) use models::{WireModel, catalog_price_id};
@@ -204,11 +196,7 @@ fn message_content(role: &str, content: &Value, policy: PayloadPolicy) -> bool {
                         (_, Some("text")) => text_block(block),
                         ("assistant", Some("thinking")) => {
                             block["thinking"].is_string()
-                                && block.get("signature").is_none_or(|v| {
-                                    v.is_string()
-                                        || (matches!(policy, PayloadPolicy::AntigravityOAuth)
-                                            && v.is_null())
-                                })
+                                && block.get("signature").is_none_or(|v| v.is_string())
                         }
                         ("assistant", Some("redacted_thinking")) => {
                             block["data"].is_string()
@@ -240,14 +228,7 @@ fn message_content(role: &str, content: &Value, policy: PayloadPolicy) -> bool {
                                 && block.get("content").is_none_or(|v| {
                                     v.is_string()
                                         || v.as_array().is_some_and(|a| {
-                                            a.iter().all(|b| {
-                                                text_block(b)
-                                                    || image_block(b)
-                                                    || (matches!(
-                                                        policy,
-                                                        PayloadPolicy::AntigravityOAuth
-                                                    ) && antigravity::tool_attachment(b))
-                                            })
+                                            a.iter().all(|b| text_block(b) || image_block(b))
                                         })
                                 })
                         }
@@ -271,74 +252,24 @@ pub(super) fn output_effort(body: &Map<String, Value>) -> Option<&'static str> {
         .find(|level| effort.eq_ignore_ascii_case(level))
 }
 
-fn validate(
-    body: &Map<String, Value>,
-    headers: &HeaderMap,
-    model: WireModel,
-    bedrock_cc: bool,
-    route: &crate::accounts::dispatch::Route,
-) -> Result<u64> {
-    validate_payload(
-        body,
-        headers,
-        model.limits(),
-        PayloadPolicy::Messages {
-            between_tools: model.signed_history_by_default(),
-            direct_oauth: route.direct_oauth.is_some(),
-            vertex: route.is_vertex(),
-        },
-        bedrock_cc,
-    )
-}
-
 #[derive(Clone, Copy)]
 pub(super) enum PayloadPolicy {
-    Messages {
-        between_tools: bool,
-        direct_oauth: bool,
-        vertex: bool,
-    },
+    Messages,
     Responses,
     GrokResponses,
-    AntigravityOAuth,
 }
 pub(super) fn validate_payload(
     body: &Map<String, Value>,
     headers: &HeaderMap,
     limits: super::tariff::Limits,
     policy: PayloadPolicy,
-    bedrock_cc: bool,
 ) -> Result<u64> {
-    let vertex = matches!(policy, PayloadPolicy::Messages { vertex: true, .. });
     let unpriced_beta = headers
         .get_all("anthropic-beta")
         .iter()
         .flat_map(|value| value.as_bytes().split(|byte| *byte == b','))
         .map(<[u8]>::trim_ascii)
         .any(|token| {
-            if vertex
-                && matches!(
-                    token,
-                    b"context-management-2025-06-27" | b"context-1m-2025-08-07"
-                )
-            {
-                return false;
-            }
-            if matches!(
-                policy,
-                PayloadPolicy::Messages {
-                    direct_oauth: true,
-                    ..
-                }
-            ) && token == crate::accounts::dispatch::anthropic_oauth::BETA.as_bytes()
-            {
-                return false;
-            }
-            if bedrock_cc
-                && std::str::from_utf8(token).is_ok_and(super::count::bedrock_cc::supported)
-            {
-                return false;
-            }
             if matches!(
                 policy,
                 PayloadPolicy::Responses | PayloadPolicy::GrokResponses
@@ -366,24 +297,10 @@ pub(super) fn validate_payload(
         || body.get("tools").is_some_and(|v| {
             !v.as_array().is_some_and(|a| {
                 a.iter().all(|tool| match policy {
-                    PayloadPolicy::AntigravityOAuth => antigravity::supports_tool(tool),
                     PayloadPolicy::GrokResponses => {
                         super::grok_search::messages_tool(tool) || client_tool(tool)
                     }
-                    _ => {
-                        client_tool(tool)
-                            || (bedrock_cc
-                                && matches!(
-                                    tool["type"].as_str(),
-                                    Some(
-                                        "computer_20241022"
-                                            | "computer_20250124"
-                                            | "computer_20251124"
-                                            | "tool_search_tool_regex_20251119"
-                                            | "tool_search_tool_bm25_20251119"
-                                    )
-                                ))
-                    }
+                    _ => client_tool(tool),
                 })
             })
         })
@@ -391,14 +308,6 @@ pub(super) fn validate_payload(
             .get("anthropic-version")
             .is_some_and(|h| h != "2023-06-01")
         || body.keys().any(|k| {
-            if (vertex || bedrock_cc)
-                && matches!(k.as_str(), "context_management" | "anthropic_version")
-            {
-                return false;
-            }
-            if bedrock_cc && matches!(k.as_str(), "anthropic_beta" | "anthropic_version") {
-                return false;
-            }
             !matches!(
                 k.as_str(),
                 "model"
@@ -431,13 +340,6 @@ pub(super) fn validate_payload(
             .get("thinking")
             .is_some_and(|v| match v["type"].as_str() {
                 Some("enabled" | "disabled" | "adaptive") => false,
-                Some("between_tools") => !matches!(
-                    policy,
-                    PayloadPolicy::Messages {
-                        between_tools: true,
-                        ..
-                    }
-                ),
                 _ => true,
             })
         || body.get("system").is_some_and(|s| !text(s))
@@ -457,9 +359,7 @@ pub(super) fn validate_payload(
                                     Some("system")
                                         if matches!(
                                             policy,
-                                            PayloadPolicy::Responses
-                                                | PayloadPolicy::GrokResponses
-                                                | PayloadPolicy::AntigravityOAuth
+                                            PayloadPolicy::Responses | PayloadPolicy::GrokResponses
                                         ) =>
                                     {
                                         message_content("user", &v["content"], policy)
@@ -792,159 +692,6 @@ pub(super) fn request_identity(headers: &HeaderMap) -> Result<Option<&str>> {
     }
     Ok(token)
 }
-pub(super) async fn prepare(
-    g: &Gateway,
-    auth: &mut usage::Authorized,
-    plan: &Plan,
-    headers: &HeaderMap,
-    outbound: &super::count::Outbound,
-    size: usize,
-    pricing: &mut super::profit::MessagesPricing,
-    previous: Option<&Claim>,
-) -> Result<Claim> {
-    let payload = &outbound.payload;
-    let route = &plan.route;
-    let max = if outbound.web_search {
-        0
-    } else {
-        let wire = WireModel::parse(route_meter_name(route)).ok_or_else(unsupported)?;
-        if let Some(oauth) = &route.oauth_messages {
-            let requested = validate_payload(
-                payload,
-                &outbound.headers,
-                wire.limits(),
-                PayloadPolicy::AntigravityOAuth,
-                outbound.bedrock_cc,
-            )?;
-            wire.limits()
-                .output_cap(Some(antigravity::output_limit(
-                    payload,
-                    oauth.envelope["model"].as_str().ok_or_else(invalid)?,
-                    requested,
-                )))
-                .ok_or_else(invalid)?
-        } else {
-            validate(payload, &outbound.headers, wire, outbound.bedrock_cc, route)?
-        }
-    };
-    let requested = payload["model"].as_str().ok_or_else(invalid)?;
-    let model = if plan.forwarded.is_some() {
-        requested.trim()
-    } else {
-        requested
-    };
-    let prior_price = previous.filter(|c| c.billing_group == auth.row.group_id);
-    let channel = price_channel(&mut auth.tx, auth.row.group_id.as_deref(), prior_price).await?;
-    use crate::model_channels::BillingSource;
-    let quote_model = match channel.as_ref().map(|c| c.source) {
-        Some(BillingSource::Requested) => Some(model),
-        Some(BillingSource::Upstream | BillingSource::ResponseModel) => Some(
-            plan.channel_model
-                .as_deref()
-                .unwrap_or_else(|| plan.policy_model(requested)),
-        ),
-        _ => None,
-    };
-    // The actual upstream model governs wire limits. The billing name can be
-    // an account or channel alias, resolved under the admission snapshot.
-    let mut config: Map<String, Value> =
-        serde_json::from_str(auth.row.group_config.as_deref().unwrap_or("{}"))?;
-    // The scheduling plan has already resolved the Claude Code restriction.
-    config.remove("claude_code_only");
-    config.remove("fallback_group_id");
-    // The pinned Messages handler stores this setting but never uses it for dispatch.
-    config.remove("fallback_group_id_on_invalid_request");
-    if !crate::groups::basic_text_config(&config) {
-        return Err(unsupported());
-    }
-    let token = request_identity(headers)?;
-    let effort = output_effort(payload);
-    let pricing_at = pricing.at.timestamp();
-    let user_price = match &plan.ranked_price {
-        Some(price) => price,
-        None => pricing.user(&mut auth.tx, &auth.row).await?,
-    };
-    if prior_price.is_none() && auth.row.group_id.is_some() {
-        auth.row.dispatch_tiers(true)?.ok_or_else(unsupported)?;
-    }
-    let claim = admit_request(
-        &g.store,
-        g.zone,
-        auth,
-        if route.antigravity_model.is_some() {
-            MeterMode::AntigravityMessages
-        } else if outbound.web_search {
-            MeterMode::WebSearch
-        } else {
-            MeterMode::Messages {
-                bedrock: route.is_bedrock(),
-                profile_meter: route.profile_meter,
-                vertex: route.is_vertex(),
-            }
-        },
-        Admission {
-            grok_search_endpoint: None,
-            search_query: None,
-            frozen_price: Some(user_price),
-            image_input: route.oauth_messages.is_some(),
-            pricing_at,
-            tariff: Tariff::Messages,
-            price_catalog: Claim::catalog(&g.store, previous),
-            account_long_context: true,
-            allow_response_price: !outbound.web_search,
-            requested_effort: effort,
-            effective_effort: effort,
-            group_rules: &[],
-            group_long_context: true,
-            channel,
-            missing_price: false,
-            quote_model,
-            billing_model: Some(
-                plan.channel_model
-                    .as_deref()
-                    .or(plan.forwarded.as_deref())
-                    .unwrap_or(model),
-            ),
-            channel_model: plan.channel_model.as_deref(),
-            tier: None,
-            free_openai_fast: false,
-            chat_platform: None,
-            chat_upstream: None,
-            provider_messages: false,
-            responses_upstream: None,
-            responses_http: None,
-            native_compaction_v2: false,
-            compact: None,
-            previous,
-            token,
-            payload,
-            requested: model,
-            target: if outbound.web_search {
-                plan.channel_model
-                    .as_deref()
-                    .unwrap_or_else(|| plan.policy_model(requested))
-            } else {
-                &route.model
-            },
-            account: &route.account_id,
-            meter_account: route.meter_quota,
-            estimated_input: if outbound.web_search {
-                0
-            } else {
-                (size / 4) as u64
-            },
-            max,
-        },
-    )
-    .await?;
-    if let Some(binding) = &route.session_binding {
-        binding
-            .admit(&mut auth.tx, &route.account_id, &claim.id)
-            .await?;
-    }
-    Ok(claim)
-}
-
 pub(super) struct Admission<'a> {
     pub grok_search_endpoint: Option<&'a str>,
     pub search_query: Option<&'a str>,
@@ -1007,10 +754,7 @@ pub(super) enum MeterMode<'a> {
         action: crate::accounts::dispatch::gemini::Action,
         regional_vertex: bool,
     },
-    Fingerprint {
-        platform: &'static str,
-        upstream: Option<&'a str>,
-    },
+
 }
 pub(super) async fn admit_request(
     store: &crate::Store,
@@ -1345,18 +1089,13 @@ pub(super) async fn admit_request(
     let group_long_context = previous_price.map_or(group_long_context, |p| p.group_long_context);
     let platform = if antigravity_messages {
         "antigravity"
-    } else if let MeterMode::Fingerprint { platform, .. } = mode {
-        platform
+
     } else {
         chat_platform.unwrap_or(if tariff == Tariff::Messages {
             "anthropic"
         } else {
             "openai"
         })
-    };
-    let native_model = match mode {
-        MeterMode::Fingerprint { upstream, .. } => upstream,
-        _ => None,
     };
     let channel_price = |model| channel.as_ref().and_then(|ch| ch.price(platform, model));
     // System One always sends jev-latest. Its channel mapping only selects the
@@ -1405,7 +1144,7 @@ pub(super) async fn admit_request(
             || platform == "openai" && matches!(tariff, Tariff::Responses { .. }));
     let model_price = group::TextModel {
         image_rates: platform == "grok" || vision_input || tariff == Tariff::Embeddings,
-        declared: native_model.is_some() || profile_meter.is_some() && billed == target,
+        declared: profile_meter.is_some() && billed == target,
         anthropic_ttl: chat_upstream.or(responses_upstream) == Some("/v1/messages"),
         name: if billed == target {
             profile_catalog_name.unwrap_or(billed)
@@ -1566,10 +1305,7 @@ pub(super) async fn admit_request(
             Quote::unmetered_tokens()?
         } else {
             group::TextModel {
-                name: native_model
-                    .filter(|name| price_catalog.lookup(name).is_some())
-                    .or(profile_catalog_name)
-                    .unwrap_or(target),
+                name: profile_catalog_name.unwrap_or(target),
                 tariff: account_tariff,
                 long_context: true,
                 ..model_price
@@ -1604,13 +1340,13 @@ pub(super) async fn admit_request(
     };
     let stats_quote = channel
         .as_ref()
-        .and_then(|c| c.account_price(account, group, native_model.unwrap_or(target)))
+        .and_then(|c| c.account_price(account, group, target))
         .map(|rule| {
             super::tariff::account_stats::StatsQuote::resolve(
                 rule,
                 tariff,
                 model_price.anthropic_ttl,
-                profile_meter.or(native_model).unwrap_or(target),
+                profile_meter.unwrap_or(target),
                 if tariff == Tariff::Messages {
                     output_limit
                 } else {
@@ -1777,7 +1513,7 @@ pub(super) async fn admit_request(
     .into_iter()
     .any(|v| v > 0);
     let streaming = tariff == Tariff::Messages
-        && (native_model.is_some() || payload.get("stream").and_then(Value::as_bool) == Some(true));
+        && payload.get("stream").and_then(Value::as_bool) == Some(true);
     let (group_quote, haiku_quote, catalog_quote) = match (tariff, configured_price) {
         (Tariff::Messages, _) => (None, Some(&stored_quote), None),
         (_, true) => (Some(&stored_quote), None, None),
@@ -1973,6 +1709,7 @@ pub(super) async fn reserve_retry(g: &Gateway, claim: &mut Claim, max: u64) -> R
 
 // The normal Go forwarder decodes a struct of signed counters before it commits
 // HTTP success. The passthrough forwarder only checks JSON syntax at this point.
+#[cfg(test)]
 fn typed_usage_response(value: &Value) -> bool {
     if value.is_null() {
         return true;
@@ -2005,607 +1742,7 @@ fn typed_usage_response(value: &Value) -> bool {
         })
 }
 
-#[allow(clippy::too_many_arguments)]
-pub(super) async fn forward(
-    g: &Gateway,
-    plan: &Plan,
-    mut outbound: HeaderMap,
-    mut payload: Map<String, Value>,
-    claim: &mut Claim,
-    head: &mut Option<tokio::sync::oneshot::Sender<Response>>,
-    original_request: &super::count::Original,
-    queue_lease: Option<&crate::load::message_queue::Lease>,
-) -> Result<(Response, Option<u16>)> {
-    let Plan {
-        route, forwarded, ..
-    } = plan;
-    if !route.passthrough && !route.is_bedrock() {
-        filter_signed_history(&mut payload, claim.wire_meter(route)?.model);
-    }
-    if route.antigravity_model.is_none() && !route.is_bedrock() {
-        super::count::strip_empty_text_blocks(&mut payload);
-    }
-    let streaming = payload.get("stream").and_then(Value::as_bool) == Some(true);
-    let original = if route.is_vertex() || route.is_bedrock() {
-        payload.remove("model")
-    } else {
-        payload.insert("model".into(), Value::String(route.model.clone()))
-    };
-    if route.is_bedrock() {
-        payload.remove("stream");
-        payload.remove("output_config");
-    }
-    if route.is_vertex() {
-        payload.insert(
-            "anthropic_version".into(),
-            Value::String("vertex-2023-10-16".into()),
-        );
-    }
-    let requested = plan
-        .channel_model
-        .as_deref()
-        .or(forwarded.as_deref())
-        .or_else(|| original.as_ref().and_then(Value::as_str));
-    let adapter_reply_model = plan
-        .channel_model
-        .as_deref()
-        .or_else(|| original.as_ref().and_then(Value::as_str))
-        .unwrap_or(&route.model);
-    let started = std::time::Instant::now();
-    let timing = g.store.8.stream_timing;
-    let activity = || {
-        g.store
-            .2
-            .ollama_activity
-            .record(&route.account_id, &route.ollama_usage_group)
-    };
-    let sender = head.as_mut().ok_or_else(Error::storage)?;
-    let transport = tokio::select! {
-        biased;
-        _ = sender.closed() => Err(Error::new(499,"api_error","Client disconnected")),
-        transport = async {
-            let client = g.openai.dispatch.anthropic_client(route).await?;
-            let url = route.messages_destination(&g.store, streaming, &mut outbound).await.map_err(|_| upstream())?;
-            Ok((client, url))
-        } => transport,
-    };
-    let (client, url) = match transport {
-        Ok(client) => client,
-        Err(error) => {
-            claim.discard_rejected(&g.store).await?;
-            return Err(error);
-        }
-    };
-    if sender.is_closed() {
-        claim.discard_rejected(&g.store).await?;
-        return Err(Error::new(499, "api_error", "Client disconnected"));
-    }
-    let receipt_id = claim.id.clone();
-    let send = async |bytes: Vec<u8>, head: Option<&tokio::sync::oneshot::Sender<Response>>| {
-        let headers = if route.is_bedrock() {
-            match route.sign_bedrock(&url, &bytes) {
-                Ok(headers) => headers,
-                Err(_) => {
-                    Claim::release_reservation(&g.store, &receipt_id).await?;
-                    return Err(upstream());
-                }
-            }
-        } else {
-            route
-                .oauth_messages
-                .as_ref()
-                .map_or(&outbound, |o| &o.headers)
-                .clone()
-        };
-        let mut request = client.post(url.clone()).headers(headers).body(bytes);
-        let upstream_stream = streaming || route.oauth_messages.is_some();
-        if !upstream_stream {
-            request = request.timeout(std::time::Duration::from_secs(30));
-        }
-        let request = request.build().map_err(|_| upstream())?;
-        let exchange = client.execute(request);
-        let result = if upstream_stream && timing.response_header_timeout != 0 {
-            tokio::time::timeout(
-                std::time::Duration::from_secs(timing.response_header_timeout),
-                exchange,
-            )
-            .await
-            .ok()
-            .and_then(|r| r.ok())
-        } else {
-            exchange.await.ok()
-        };
-        result.ok_or_else(|| {
-            if head.is_some_and(|sender| !sender.is_closed()) {
-                activity();
-            }
-            upstream()
-        })
-    };
-    let (mut resp, mut buffered, paid) = if let Some(oauth) = &route.oauth_messages {
-        let wire =
-            match antigravity::request(oauth, &payload, super::count::REQUEST_LIMIT, claim.max) {
-                Ok(wire) => wire,
-                Err(error) => {
-                    claim.discard_rejected(&g.store).await?;
-                    return Err(error);
-                }
-            };
-        antigravity::dispatch(
-            g,
-            route,
-            claim,
-            original_request,
-            wire,
-            head.as_ref(),
-            |bytes| send(bytes, head.as_ref()),
-        )
-        .await?
-    } else {
-        (
-            send(serde_json::to_vec(&payload)?, head.as_ref()).await?,
-            None,
-            false,
-        )
-    };
-    let mut last_rejection = None;
-    let mut retry_delays = [300, 600, 1200, 2400].into_iter();
-    loop {
-        let code = resp.status().as_u16();
-        if route.is_bedrock() && matches!(code, 500 | 502 | 503 | 504) && buffered.is_none() {
-            buffered = Some(
-                super::error_events::Provider::read_body(
-                    &mut resp,
-                    512 * 1024,
-                    std::time::Duration::from_secs(30),
-                )
-                .await,
-            );
-            if let Some((bytes, true)) = &buffered
-                && let Some(message) = bedrock::content_filter(bytes)
-            {
-                claim.discard_rejected(&g.store).await?;
-                let public = if route.can_return_error_body(message.as_bytes()) {
-                    &message
-                } else {
-                    "Blocked by content filtering policy"
-                };
-                return Err(
-                    Error::new(400, "invalid_request_error", public).with_upstream_status(code)
-                );
-            }
-        }
-        let Some(delay_ms) = retry_delays.next() else {
-            break;
-        };
-        let delay = std::time::Duration::from_millis(delay_ms);
-        if route.antigravity_model.is_some()
-            || code <= 400
-            || route.handles_error(code)
-            || started.elapsed() + delay >= std::time::Duration::from_secs(10)
-        {
-            break;
-        }
-        if let Some(sender) = head.as_mut() {
-            tokio::select! {
-                biased;
-                _ = sender.closed() => break,
-                _ = tokio::time::sleep(delay) => {}
-            }
-        } else {
-            break;
-        }
-        if started.elapsed() >= std::time::Duration::from_secs(10) {
-            break;
-        }
-        last_rejection = Some(code);
-        buffered = None;
-        resp = send(serde_json::to_vec(&payload)?, head.as_ref()).await?;
-    }
-    for tool_retry in [false, true] {
-        if route.is_bedrock() || route.passthrough || resp.status().as_u16() != 400 {
-            break;
-        }
-        let (bytes, complete) = super::error_events::Provider::read_body(
-            &mut resp,
-            512 * 1024,
-            std::time::Duration::from_secs(30),
-        )
-        .await;
-        if complete
-            && (if tool_retry {
-                super::count::rectify::tool_signature(&g.store, &bytes).await
-            } else {
-                super::count::rectify::applies(&g.store, &route.model, &bytes).await
-            })
-            && started.elapsed() < std::time::Duration::from_secs(10)
-        {
-            let mut retry = payload.clone();
-            super::count::rectify::filter_history(&mut retry, tool_retry);
-            last_rejection = Some(400);
-            resp = send(serde_json::to_vec(&retry)?, head.as_ref()).await?;
-        } else if !tool_retry
-            && complete
-            && let Some(max) =
-                super::count::rectify::budget(&g.store, &bytes, &mut payload, claim.max).await
-            && started.elapsed() < std::time::Duration::from_secs(10)
-            && reserve_retry(g, claim, max).await?
-            && started.elapsed() < std::time::Duration::from_secs(10)
-        {
-            last_rejection = Some(400);
-            resp = send(serde_json::to_vec(&payload)?, head.as_ref()).await?;
-            break;
-        } else {
-            buffered = Some((bytes, complete));
-            break;
-        }
-    }
-    if route.is_bedrock()
-        && let Some(id) = resp.headers().get("x-amzn-requestid").cloned()
-    {
-        resp.headers_mut().entry("x-request-id").or_insert(id);
-    }
-    let status = resp.status();
-    if !status.is_success() {
-        activity();
-        let error = super::error_events::Provider::observe(
-            &g.store,
-            route,
-            &mut resp,
-            status.as_u16(),
-            buffered,
-        )
-        .await?;
-        if route.oauth_messages.is_some() && !paid && status.is_server_error() {
-            // The free provider request returned an explicit rejection before client output.
-            // Keep the reservation for the next account. Paid transport failures stay pending.
-            return Err(error.retryable_rejection());
-        }
-        if !error.retry_before_output()
-            && (route.antigravity_model.is_some()
-                || matches!(status.as_u16(), 400 | 401 | 403 | 404 | 413 | 422 | 429))
-        {
-            claim.discard_rejected(&g.store).await?;
-        }
-        return Err(error);
-    }
-    if let Some(lease) = queue_lease {
-        lease.release();
-    }
-    let weekly = crate::accounts::weekly::headers(resp.headers());
-    if crate::accounts::session_window::observe(
-        &g.store,
-        &route.account_id,
-        &route.credential_tag,
-        resp.headers(),
-        g.zone,
-    )
-    .await
-    .is_err()
-    {
-        eprintln!("Failed to persist account session window");
-    }
-    let upstream_id = route.upstream_request_id(resp.headers());
-    let mut completed = None;
-    let mut native_observation = None;
-    let (body, mut res) = if route.oauth_messages.is_some() && streaming {
-        let mut terminal = antigravity::stream(
-            &mut resp,
-            head,
-            route,
-            adapter_reply_model,
-            claim.wire_meter(route)?,
-            &g.store,
-            started,
-        )
-        .await
-        .map_err(|e| {
-            if paid && e.retry_before_output() {
-                upstream()
-            } else {
-                e
-            }
-        })?;
-        let message = terminal.message.take();
-        completed = Some(terminal);
-        (Vec::new(), message)
-    } else if route.oauth_messages.is_some() {
-        let (message, observation) = antigravity::response(
-            &mut resp,
-            route,
-            g.store.8.sse_limits.line(),
-            g.store.8.response_read_limit(),
-            timing.stream_data_interval_timeout,
-            started,
-        )
-        .await
-        .map_err(|e| {
-            if paid && e.retry_before_output() {
-                upstream()
-            } else {
-                e
-            }
-        })?;
-        native_observation = Some(observation);
-        (Vec::new(), message)
-    } else if streaming {
-        let mut headers = if route.is_bedrock() {
-            bedrock::response_headers(resp.headers(), true)
-        } else {
-            crate::accounts::dispatch::passthrough::filtered_response_headers(
-                resp.headers(),
-                &g.store.8.response_headers,
-            )
-        };
-        crate::accounts::dispatch::passthrough::remove_private_headers(&mut headers, |s| {
-            route.echoes_transport_secret(s)
-                || ((route.antigravity_model.is_some()
-                    || route.direct_oauth.is_some()
-                    || route.is_vertex()
-                    || route.is_bedrock())
-                    && route.echoes_secret(s))
-        });
-        let models = stream::Models {
-            meter: claim.wire_meter(route)?,
-            keepalive: keepalive::Keepalive::new(
-                original_request
-                    .headers
-                    .get(header::USER_AGENT)
-                    .and_then(|v| v.to_str().ok())
-                    .unwrap_or(""),
-                route.passthrough,
-            ),
-            requested,
-            route,
-            store: &g.store,
-        };
-        let mut terminal =
-            match stream::read(&mut resp, headers, head, models, started, timing).await {
-                Ok(terminal) => terminal,
-                Err(error) => {
-                    // A named provider rejection is non-billable even when usage preceded it.
-                    // A transport failure without verifiable usage still requires reconciliation.
-                    if !error.retry_before_output()
-                        && matches!(error.upstream_status(), Some(403 | 529))
-                        && claim.discard_rejected(&g.store).await.is_err()
-                    {
-                        eprintln!("Failed to release rejected Messages receipt");
-                    }
-                    return Err(error.after_retry(last_rejection));
-                }
-            };
-        let message = terminal.message.take();
-        completed = Some(terminal);
-        (Vec::new(), message)
-    } else {
-        let body = super::count::response::read(&mut resp, g.store.8.response_read_limit()).await?;
-        let res = match serde_json::from_slice::<Value>(&body) {
-            Ok(mut value) if route.is_bedrock() => {
-                bedrock::invocation_usage(&mut value);
-                if !typed_usage_response(&value) {
-                    return Err(upstream());
-                }
-                value
-            }
-            Ok(value) if route.passthrough || typed_usage_response(&value) => value,
-            // A syntactically valid response that exceeds the local JSON tree
-            // decoder's depth limit is ambiguous and must go to reconciliation.
-            Err(_) if serde_json::from_slice::<&serde_json::value::RawValue>(&body).is_ok() => {
-                return Err(upstream());
-            }
-            _ => {
-                return Err(super::error_events::Provider::observe(
-                    &g.store,
-                    route,
-                    &mut resp,
-                    502,
-                    Some((body, true)),
-                )
-                .await?);
-            }
-        };
-        (body, res)
-    };
-    if let Err(error) = settle_observed(
-        &g.store,
-        claim,
-        &res,
-        route,
-        started,
-        upstream_id,
-        completed.as_ref(),
-        native_observation.as_ref(),
-    )
-    .await
-    {
-        return Err(match completed {
-            Some(terminal) => terminal
-                .settlement_failed()
-                .await
-                .after_retry(last_rejection),
-            None => error,
-        });
-    }
-    let now =
-        chrono::DateTime::<chrono::Utc>::from(std::time::SystemTime::now()).timestamp_micros();
-    if let Some(sample) = weekly
-        && crate::accounts::weekly::observe(&g.store.0, &route.account_id, now, sample)
-            .await
-            .is_err()
-    {
-        eprintln!("Failed to persist weekly account observation");
-    }
-    // Capture the provider's actual model before restoring the client-facing alias.
-    if let Some(terminal) = completed {
-        terminal
-            .finish()
-            .await
-            .map_err(|e| e.after_retry(last_rejection))?;
-        let mut reply = Response::default();
-        *reply.status_mut() = status;
-        return Ok((reply, last_rejection));
-    }
-    if (route.direct_oauth.is_some() || route.is_vertex() || route.is_bedrock())
-        && !route.can_return_error_body(&body)
-    {
-        return Err(upstream());
-    }
-    let ttl_rewritten = route
-        .direct_oauth
-        .as_ref()
-        .and_then(|o| o.usage_ttl)
-        .is_some_and(|ttl| {
-            res.get_mut("usage")
-                .is_some_and(|usage| ttl.rewrite(usage, true))
-        });
-    let rewritten = !route.is_bedrock()
-        && restore_response(&mut res, requested, &route.model, route.passthrough);
-    use crate::accounts::dispatch::passthrough::{filtered_response_headers, response_headers};
-    let mut headers = if route.is_bedrock() {
-        bedrock::response_headers(resp.headers(), false)
-    } else if route.oauth_messages.is_some() {
-        HeaderMap::new()
-    } else if route.passthrough {
-        response_headers(resp.headers(), &g.store.8.response_headers)
-    } else {
-        let mut headers = filtered_response_headers(resp.headers(), &g.store.8.response_headers);
-        headers
-            .entry(header::CONTENT_TYPE)
-            .or_insert(axum::http::HeaderValue::from_static("application/json"));
-        headers
-    };
-    crate::accounts::dispatch::passthrough::remove_private_headers(&mut headers, |s| {
-        route.echoes_transport_secret(s)
-            || ((route.antigravity_model.is_some()
-                || route.direct_oauth.is_some()
-                || route.is_vertex()
-                || route.is_bedrock())
-                && route.echoes_secret(s))
-    });
-    if route.oauth_messages.is_some() {
-        res["model"] = adapter_reply_model.into();
-        headers.insert(
-            header::CONTENT_TYPE,
-            axum::http::HeaderValue::from_static("application/json"),
-        );
-    }
-    let bytes =
-        if route.is_bedrock() || rewritten || ttl_rewritten || route.oauth_messages.is_some() {
-            for name in [
-                "etag",
-                "content-md5",
-                "digest",
-                "content-digest",
-                "repr-digest",
-            ] {
-                headers.remove(name);
-            }
-            serde_json::to_vec(&res)?
-        } else {
-            body
-        };
-    let mut reply = Response::new(bytes.into());
-    *reply.status_mut() = status;
-    *reply.headers_mut() = headers;
-    Ok((reply, last_rejection))
-}
-
-#[allow(clippy::too_many_arguments)]
-async fn settle_observed(
-    store: &crate::Store,
-    claim: &Claim,
-    res: &Value,
-    route: &crate::accounts::dispatch::Route,
-    started: std::time::Instant,
-    upstream_id: Option<String>,
-    stream: Option<&stream::Completed<'_>>,
-    native_observation: Option<&antigravity::Observed>,
-) -> Result<()> {
-    let now =
-        chrono::DateTime::<chrono::Utc>::from(std::time::SystemTime::now()).timestamp_micros();
-    let mut unary = super::response_model::Observation::default();
-    let observed = if let Some(s) = stream {
-        &s.observed
-    } else if let Some(observed) = native_observation {
-        &observed.model
-    } else {
-        unary.anthropic(res, |name| route.echoes_secret(name));
-        &unary
-    };
-    let first_ms = stream
-        .and_then(|s| s.first_ms)
-        .or_else(|| native_observation.and_then(|o| o.first_ms));
-    let meter = claim.wire_meter(route)?;
-    let (input, output, mut cache) = if stream.is_some() {
-        stream_counters(res, meter)?
-    } else {
-        counters(res, meter)?
-    };
-    let ttl_overridden = route
-        .direct_oauth
-        .as_ref()
-        .and_then(|account| account.usage_ttl)
-        .is_some_and(|ttl| ttl.classify(&mut cache));
-    let mut tokens = cache.text_tokens(input, output);
-    tokens.images.generated = res["usage"]["image_output_tokens"]
-        .as_u64()
-        .unwrap_or(0)
-        .try_into()
-        .map_err(|_| upstream())?;
-    let adopted = claim.response_quote(observed, tokens, None);
-    let (base, actual) = claim.receipt_cost(adopted.as_ref().unwrap_or(&claim.quote), tokens, 0)?;
-    let snapshot = adopted.as_ref().map(serde_json::to_string).transpose()?;
-    let duration = i64::try_from(started.elapsed().as_millis()).map_err(|_| Error::storage())?;
-    let mut tx = store.0.begin().await?;
-    let written = sqlx::query(
-        "UPDATE message_calls SET state='metered',measured_us=?,input_tokens=?,output_tokens=?,antigravity_image_output=?,
-         haiku_read=?,haiku_create=?,haiku_5m=?,haiku_1h=?,cache_ttl_overridden=?,base_cost=?,actual_cost=?,duration_ms=?,
-         response_price_quote=?,metered_response_model=?,response_model=?,response_model_conflict=?,response_model_mismatch=?,upstream_request_id=?,first_token_ms=? WHERE id=? AND state='sending' AND haiku_cache_version=1"
-    )
-        .bind(now).bind(input as i64).bind(output as i64).bind(tokens.images.generated)
-        .bind(cache.haiku_read).bind(cache.haiku_create).bind(cache.haiku_5m).bind(cache.haiku_1h).bind(ttl_overridden)
-        .bind(base).bind(actual).bind(duration)
-        .bind(snapshot).bind(res["model"].as_str().filter(|s| meter.verified_name(s)).map(|s| meter.native_name(s))).bind(observed.model()).bind(observed.conflict).bind(observed.mismatch(&route.model)).bind(upstream_id).bind(first_ms).bind(&claim.id)
-        .execute(&mut *tx).await?;
-    if written.rows_affected() != 1 {
-        return Err(Error::storage());
-    }
-    if stream.is_none_or(|s| s.failure.is_none()) {
-        route.record_success(&mut tx).await?;
-    }
-    tx.commit().await?;
-    settlement::settle(store, &claim.id)
-        .await
-        .map_err(|_| Error::storage())
-}
-
-fn filter_signed_history(payload: &mut Map<String, Value>, model: WireModel) {
-    let signed_by_default = model.signed_history_by_default();
-    let enabled = signed_by_default
-        || payload
-            .get("thinking")
-            .is_some_and(|v| matches!(v["type"].as_str(), Some("enabled" | "adaptive")));
-    if let Some(messages) = payload.get_mut("messages").and_then(Value::as_array_mut) {
-        for message in messages {
-            let keep_signed = enabled && message["role"] == "assistant";
-            if let Some(blocks) = message.get_mut("content").and_then(Value::as_array_mut) {
-                blocks.retain(|b| match b["type"].as_str() {
-                    Some("redacted_thinking")
-                        if signed_by_default
-                            && b["data"].as_str().is_some_and(|s| !s.is_empty()) =>
-                    {
-                        keep_signed
-                    }
-                    Some("thinking" | "redacted_thinking") => {
-                        keep_signed && b["signature"].as_str().is_some_and(|s| !s.is_empty())
-                    }
-                    _ => true,
-                });
-            }
-        }
-    }
-}
-
+#[cfg(test)]
 fn restore_response(
     res: &mut Value,
     requested: Option<&str>,
@@ -2630,6 +1767,7 @@ fn restore_response(
     }
     changed
 }
+#[cfg(test)]
 fn counters(v: &Value, meter: WireMeter) -> Result<(u64, u64, HaikuCache)> {
     if v["type"] != "message"
         || v["role"] != "assistant"
@@ -2644,6 +1782,7 @@ fn counters(v: &Value, meter: WireMeter) -> Result<(u64, u64, HaikuCache)> {
 
 // A message_start can contain only message.usage. The selected route already
 // establishes the usage limits. A response-priced channel evaluates the model separately.
+#[cfg(test)]
 fn stream_counters(v: &Value, meter: WireMeter) -> Result<(u64, u64, HaikuCache)> {
     if !meter.response_pricing
         && v.get("model")

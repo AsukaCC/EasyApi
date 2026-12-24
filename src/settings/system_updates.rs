@@ -154,13 +154,9 @@ async fn lookup(store: &Store, lock: &RefreshLock, force: bool) -> Update {
     }
 }
 
-async fn version(
-    State(store): State<Store>,
-    _: AdminReader,
-    Extension(lock): Extension<RefreshLock>,
-) -> Json<Value> {
-    let info = lookup(&store, &lock, false).await;
-    super::ok(json!({"version":info.current_version}))
+async fn version(_: AdminReader) -> Json<Value> {
+    // Reading the running build must not fetch or refresh remote releases.
+    super::ok(json!({"version":CURRENT}))
 }
 
 async fn check(

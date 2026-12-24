@@ -425,25 +425,6 @@ fn transform(
     if let Some(choice) = &choice {
         wire.insert("tool_choice", choice);
     }
-    let reasoning = wire
-        .get("reasoning")
-        .filter(|v| v["effort"].as_str().is_some_and(|s| s.trim() == "minimal"))
-        .map(|v| {
-            let mut reasoning = (*v).clone();
-            reasoning["effort"] = json!(if wire
-                .get("model")
-                .and_then(|v| v.as_str())
-                .is_some_and(crate::accounts::model_names::astra)
-            {
-                "low"
-            } else {
-                "none"
-            });
-            reasoning
-        });
-    if let Some(reasoning) = &reasoning {
-        wire.insert("reasoning", reasoning);
-    }
     let include = if !compact
         && wire
             .get("reasoning")
@@ -469,11 +450,7 @@ fn transform(
     }
     let max = wire.get("max_output_tokens").and_then(|v| v.as_u64());
     let effective = super::super::effort::http(&wire, effort_models);
-    Ok((
-        parameters::codex_wire(wire, compact, false)?,
-        max,
-        effective,
-    ))
+    Ok((serde_json::to_vec(&wire)?, max, effective))
 }
 
 #[cfg(test)]
@@ -539,18 +516,17 @@ mod tests {
             wire["tool_choice"],
             json!({"type":"function","name":"lookup"})
         );
-        assert_eq!(wire["reasoning"]["effort"], "none");
+        assert_eq!(wire["reasoning"]["effort"], "minimal");
         assert_eq!(effort, None);
         assert_eq!(wire["include"], json!(["reasoning.encrypted_content"]));
-        assert_eq!(wire["store"], false);
-        assert_eq!(wire["stream"], true);
+        assert!(wire.get("store").is_none() && wire.get("stream").is_none());
         assert!(wire.get("temperature").is_none() && wire.get("max_output_tokens").is_none());
         assert_eq!(original["input"][0]["role"], "system");
         assert_eq!(original["input"][1]["call_id"], call_id);
     }
 
     #[test]
-    fn astra_usage_uses_the_rewritten_minimal_effort() {
+    fn legacy_conversion_preserves_explicit_effort() {
         let raw = json!({"model":"gpt-6-astra","input":"text","reasoning":{"effort":"minimal"}});
         let fields = raw
             .as_object()
@@ -567,8 +543,11 @@ mod tests {
         )
         .unwrap();
         let sent: Value = serde_json::from_slice(&bytes).unwrap();
-        assert_eq!(sent["reasoning"]["effort"], "low");
-        assert_eq!(effective, Some("low"));
+        assert_eq!(sent["reasoning"]["effort"], "minimal");
+        assert_eq!(
+            effective,
+            super::super::super::effort::effective(Some("minimal"), &["gpt-6-astra"])
+        );
         assert_eq!(raw["reasoning"]["effort"], "minimal");
     }
 
@@ -629,18 +608,20 @@ mod tests {
             let (bytes, max, _) =
                 body(borrowed, "gpt-4.1-mini", true, normalize, &["gpt-4.1-mini"]).unwrap();
             assert_eq!(max, cap);
-            let wire: Value = serde_json::from_slice(&bytes).unwrap();
-            assert_eq!(wire["max_output_tokens"].as_u64(), cap);
-            assert_eq!(
-                wire.get("max_tokens").is_some(),
-                legacy.is_some() && !normalize
+            let mut wire: Value = serde_json::from_slice(&bytes).unwrap();
+            super::super::super::codex_adapter::http_body(
+                wire.as_object_mut().unwrap(),
+                false,
+                true,
+                false,
             );
+            assert!(wire.get("max_tokens").is_none() && wire.get("max_output_tokens").is_none());
             assert!(
                 wire.get("stream").is_none()
                     && wire.get("store").is_none()
                     && wire.get("include").is_none()
             );
-            assert_eq!(wire["input"][0]["content"], "hello");
+            assert_eq!(wire["input"][0]["content"][0]["text"], "hello");
             assert_eq!(
                 wire["instructions"],
                 codex_instructions("gpt-4.1-mini").trim()

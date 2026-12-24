@@ -4,7 +4,7 @@ import type { AdminUsageStatsResponse } from '@/api/admin/usage'
 import type { UsageStatsResponse } from '@/types'
 import Icon from '@/components/icons/Icon'
 import HelpTooltip from '@/components/common/HelpTooltip'
-import { formatPoints } from '@/utils/format'
+import { formatUsagePoints } from '@/utils/format'
 import './UsageStatsCards.css'
 
 import * as ui from '@/ui/view'
@@ -58,7 +58,7 @@ export default ui.view('UsageStatsCards', ['stats', 'showAverageDuration', 'admi
     cacheLabel,
     cacheDetailLabel,
     cacheReadRatio,
-    formatPoints,
+    formatPoints: formatUsagePoints,
     totalAccountCost,
     showAccountCost,
     strikeStandardCost,

@@ -531,7 +531,7 @@ struct CountedGroup {
 }
 // Live inventory only: archived accounts and unrelated bindings don't contribute.
 const MEMBERSHIPS:&str="SELECT b.group_id,d.account_id IS NULL AS missing,
-  (d.status='active' AND d.schedulable AND (d.expires_at IS NULL OR d.expires_at>unixepoch() OR NOT d.auto_pause)) AS eligible,
+  (d.status='active' AND d.schedulable AND d.fingerprint_cooldown_until_us IS NULL AND (d.expires_at IS NULL OR d.expires_at>unixepoch() OR NOT d.auto_pause)) AS eligible,
   (coalesce(d.rate_limit_reset_at,0)>unixepoch() OR coalesce(d.overload_until,0)>unixepoch() OR coalesce(d.temp_unschedulable_until,0)>unixepoch()) AS cooling
   FROM upstream_account_groups b JOIN upstream_accounts a ON a.id=b.account_id LEFT JOIN upstream_account_data d ON d.account_id=a.id WHERE a.deleted_at IS NULL";
 const GROUP_FIELDS: &str = "g.*,NULL AS daily_usage,NULL AS weekly_usage,NULL AS monthly_usage";

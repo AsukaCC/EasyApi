@@ -1,3 +1,4 @@
+import Icon from '@/components/icons/Icon'
 import { LiquidButton } from '@/components/liquid'
 import { computed, ref } from '@/ui/state'
 import { useI18n } from '@/i18n'
@@ -6,11 +7,12 @@ import './IpGeoBatchToolbar.css'
 
 import * as ui from '@/ui/view'
 
-export default ui.view('IpGeoBatchToolbar', ['ips'], ['onFailed'], [], (ctx) => {
+export default ui.view('IpGeoBatchToolbar', ['ips', 'compact'], ['onFailed'], ['compact'], (ctx) => {
   // 当前页 IP 批量地理查询工具条:传入原始 IP 列表(可含空值),内部去重;
   // 无 IP 时自身不渲染。批量失败 emit failed,由使用方弹提示。
   const props = ctx.inputs<{
     ips: Array<string | null | undefined>
+    compact?: boolean
   }>()
 
   const emit = ctx.events<{
@@ -41,33 +43,25 @@ export default ui.view('IpGeoBatchToolbar', ['ips'], ['onFailed'], [], (ctx) => 
     }
   }
 
-  const $ = ui.bindings({ t, pendingCount, loading, run, uniqueIps })
-  return () =>
-    $.uniqueIps.length > 0 ? (
-      <div data-s-52b24f0d4="" className="ip-geo-batch-toolbar">
-        {$.pendingCount > 0 ? (
-          <span data-s-52b24f0d4="" className="ip-geo-batch-toolbar__status">
-            {ui.text(
-              $.t('usage.ipGeo.pending', {
-                count: $.pendingCount,
-              }),
-            )}
-          </span>
-        ) : null}
-        {
-          <LiquidButton
-            {...ui.props({
-              'data-s-52b24f0d4': '',
-              variant: 'ghost',
-              type: 'button',
-              className: 'ip-geo-batch-toolbar__fetch',
-              disabled: $.loading || $.pendingCount === 0,
-              onClick: $.run,
-            })}
-          >
-            {ui.text($.loading ? $.t('usage.ipGeo.batchFetching') : $.t('usage.ipGeo.batchFetch'))}
-          </LiquidButton>
-        }
+  return () => {
+    if (!uniqueIps.value.length) return null
+    const label = t(loading.value ? 'usage.ipGeo.batchFetching' : 'usage.ipGeo.batchFetch')
+    const pending = pendingCount.value ? t('usage.ipGeo.pending', { count: pendingCount.value }) : ''
+    if (props.compact) {
+      return (
+        <LiquidButton type="button" variant="outline" size="icon-sm" title={[label, pending].filter(Boolean).join(' · ')}
+          aria-label={label} aria-description={pending || undefined} disabled={loading.value || !pendingCount.value} onClick={run}>
+          <Icon name="globe" size="sm" />
+        </LiquidButton>
+      )
+    }
+    return (
+      <div className="ip-geo-batch-toolbar">
+        {pending && <span>{pending}</span>}
+        <LiquidButton type="button" size="sm" variant="ghost" disabled={loading.value || !pendingCount.value} onClick={run}>
+          {label}
+        </LiquidButton>
       </div>
-    ) : null
+    )
+  }
 })

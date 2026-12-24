@@ -7,6 +7,7 @@ import { apiClient } from '../client'
 import { createTtlCache } from '@/utils/ttlCache'
 import type {
   AdminGroup,
+  GroupModelSettings,
   GroupPlatform,
   CreateGroupRequest,
   UpdateGroupRequest,
@@ -247,13 +248,19 @@ export async function duplicate(id: string): Promise<AdminGroup> {
   return data
 }
 
-/**
- * Update group
- * @param id - Group ID
- * @param updates - Fields to update
- * @returns Updated group
- */
-export async function update(id: string, updates: UpdateGroupRequest): Promise<AdminGroup> {
+export function expectedModelSettings(group: GroupModelSettings) {
+  return {
+    model_forwarding: group.model_forwarding ?? null,
+    models_list_config: group.models_list_config ?? null,
+  }
+}
+
+type ModelSnapshot = ReturnType<typeof expectedModelSettings>
+type GroupUpdate =
+  | (UpdateGroupRequest & { expected_model_settings?: Pick<ModelSnapshot, 'models_list_config'> })
+  | (GroupModelSettings & { expected_model_settings: ModelSnapshot })
+
+export async function update(id: string, updates: GroupUpdate): Promise<AdminGroup> {
   const { data } = await apiClient.put<AdminGroup>(`/admin/groups/${id}`, updates)
   invalidateGroupListCache()
   return data

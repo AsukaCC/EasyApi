@@ -74,7 +74,7 @@ async fn reader(
     } else {
         store.panel_owner_on(db, h).await?
     };
-    let ready:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM installation i WHERE native_dispatch=1 OR EXISTS(SELECT 1 FROM support_ticket_import t JOIN legacy_usage_manifest u USING(source_id) WHERE t.singleton=i.singleton))").fetch_one(db).await?;
+    let ready = tickets_ready(db).await?;
     if !ready {
         return Err(Error::OrderCreate(
             StatusCode::SERVICE_UNAVAILABLE,
@@ -91,15 +91,16 @@ async fn summary(State(store): State<Store>, h: HeaderMap, admin: bool) -> Resul
     let (total,unread):(i64,i64)=sqlx::query_as("SELECT count(*),count(*) FILTER (WHERE activity IS NOT NULL AND (read_us IS NULL OR activity>read_us)) FROM (
         SELECT CASE WHEN ?1 THEN t.user_activity_us ELSE t.admin_activity_us END activity,r.read_us FROM support_tickets t
         LEFT JOIN support_ticket_reads r ON r.ticket_id=t.id AND r.reader_id=?2 WHERE ?1 OR t.user_id=?2)").bind(admin).bind(&id).fetch_one(&mut *tx).await?;
-    let (enabled, payment) = creation_flags(&mut tx, admin).await?;
+    let payment = super::payment_configured(&mut tx).await?;
     Ok(success(
-        json!({"total":total,"unread":unread,"feature_enabled":enabled,"can_create_account":enabled,"can_create_refund":enabled&&payment}),
+        json!({"total":total,"unread":unread,"feature_enabled":true,"can_create_account":true,"can_create_refund":payment}),
     ))
 }
 
-async fn creation_flags(db: &mut SqliteConnection, admin: bool) -> Result<(bool, bool)> {
-    Ok(sqlx::query_as("SELECT support_tickets_enabled AND (? OR support_tickets_user_visible),coalesce((SELECT public_enabled FROM payment_feature_flags),0) FROM panel_settings WHERE singleton=1")
-        .bind(admin).fetch_one(db).await?)
+pub(crate) async fn tickets_ready(
+    db: &mut SqliteConnection,
+) -> std::result::Result<bool, sqlx::Error> {
+    sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM installation i WHERE native_dispatch=1 OR EXISTS(SELECT 1 FROM support_ticket_import t JOIN legacy_usage_manifest u USING(source_id) WHERE t.singleton=i.singleton))").fetch_one(db).await
 }
 
 async fn mark_read(

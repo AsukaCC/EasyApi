@@ -70,9 +70,10 @@ impl Image {
     }
 }
 
-fn direct(body: &[u8]) -> Result<Vec<Image>, String> {
+fn direct(body: &[u8], meter: &mut crate::system_tests::Meter) -> Result<Vec<Image>, String> {
     let root: Value =
         serde_json::from_slice(body).map_err(|_| "Invalid Images API JSON response")?;
+    meter.observe(&root, |_| false);
     if !root["error"].is_null() {
         return Err(message(&root["error"], "Image upstream returned an error"));
     }
@@ -96,7 +97,10 @@ fn message(node: &Value, default: &str) -> String {
     }
 }
 
-fn responses(body: &[u8]) -> Result<Vec<Image>, String> {
+fn response_images(
+    body: &[u8],
+    meter: &mut crate::system_tests::Meter,
+) -> Result<Vec<Image>, String> {
     use sha2::{Digest, Sha256};
     let raw = std::str::from_utf8(body).map_err(|_| "Invalid Codex Responses stream")?;
     let mut format = String::new();
@@ -109,6 +113,7 @@ fn responses(body: &[u8]) -> Result<Vec<Image>, String> {
         if error.is_some() {
             return;
         }
+        meter.observe(&event, |_| false);
         let response = &event["response"];
         let meta = string(&response["tools"][0], "output_format");
         if !meta.is_empty() {
@@ -213,6 +218,7 @@ impl Transport {
         limit: usize,
         sender: &Sender<Value>,
         echoes_secret: impl Fn(&str) -> bool,
+        meter: &mut crate::system_tests::Meter,
     ) -> Observation {
         let status = response.status();
         let limit = if status.is_success() {
@@ -232,8 +238,8 @@ impl Transport {
             ))
         } else {
             match self {
-                Self::Direct => direct(&body),
-                Self::Responses => responses(&body),
+                Self::Direct => direct(&body, meter),
+                Self::Responses => response_images(&body, meter),
             }
         };
         let images = match parsed {
@@ -268,6 +274,9 @@ impl Transport {
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn responses(body: &[u8]) -> Result<Vec<Image>, String> {
+        response_images(body, &mut crate::system_tests::Meter::default())
+    }
 
     #[test]
     fn mapped_models_select_endpoint_and_keep_test_size() {
@@ -318,9 +327,16 @@ mod tests {
             responses(format!("{event}\n\ndata: {{\"type\":\"response.failed\"}}\n\n").as_bytes())
                 .is_err()
         );
-        let direct_image =
-            direct(br#"{"data":[{"b64_json":"AQ=="}],"output_format":"gif"}"#).unwrap();
+        let mut meter = crate::system_tests::Meter::default();
+        let direct_image = direct(br#"{"data":[{"b64_json":"AQ=="}],"output_format":"gif","usage":{"input_tokens":3,"output_tokens":7}}"#, &mut meter).unwrap();
+        assert_eq!((meter.input, meter.output), (3, 7));
         assert_eq!(direct_image[0].mime(), "image/gif");
-        assert!(direct(br#"{"data":[{"url":"https://fixture.invalid"}]}"#).is_err());
+        assert!(
+            direct(
+                br#"{"data":[{"url":"https://fixture.invalid"}]}"#,
+                &mut meter
+            )
+            .is_err()
+        );
     }
 }

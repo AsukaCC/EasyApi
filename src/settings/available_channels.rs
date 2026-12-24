@@ -1,4 +1,3 @@
-use super::{Changes, Error};
 use crate::Store;
 use serde::Serialize;
 use sqlx::SqliteConnection;
@@ -14,58 +13,30 @@ pub(crate) struct Settings {
     pub(crate) available_channels_enabled: bool,
     pub(crate) available_channels_user_visible: bool,
 }
-pub(crate) async fn read(db: &mut SqliteConnection) -> Result<Settings, sqlx::Error> {
-    let (enabled, visible): (Option<String>, Option<String>) = sqlx::query_as(
-        "SELECT (SELECT value FROM available_channel_settings WHERE name=?),
-                (SELECT value FROM available_channel_settings WHERE name=?)",
+// Public settings describe the site. A signed-in profile must also have
+// access to at least one of the groups listed by available_channel_groups.
+pub(crate) async fn configured_for(
+    db: &mut SqliteConnection,
+    owner: Option<&str>,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM model_channels c
+         JOIN model_channel_groups cg ON cg.channel_id=c.id
+         JOIN managed_groups g ON g.id=cg.group_id
+         WHERE c.status='active' AND g.status='active' AND g.platform='openai'
+         AND g.subscription_type='standard' AND g.deleted_at IS NULL
+         AND (?1 IS NULL OR g.is_exclusive=0 OR EXISTS (
+             SELECT 1 FROM user_allowed_groups a WHERE a.user_id=?1 AND a.group_id=g.id)))",
     )
-    .bind(ENABLED)
-    .bind(VISIBLE)
+    .bind(owner)
     .fetch_one(db)
-    .await?;
-    let enabled = enabled.as_deref() == Some("true");
-    Ok(Settings {
-        available_channels_enabled: enabled,
-        available_channels_user_visible: enabled
-            && visible
-                .as_deref()
-                .filter(|v| !v.trim().is_empty())
-                .is_none_or(|v| v == "true"),
-    })
+    .await
 }
 
-pub(super) async fn save(
-    db: &mut SqliteConnection,
-    before: &Settings,
-    patch: &Changes,
-) -> Result<Vec<&'static str>, Error> {
-    if patch.available_channels_enabled.is_none() && patch.available_channels_user_visible.is_none()
-    {
-        return Ok(Vec::new());
-    }
-    let enabled = patch
-        .available_channels_enabled
-        .unwrap_or(before.available_channels_enabled);
-    if !enabled && patch.available_channels_user_visible == Some(true) {
-        return Err(Error::Visibility);
-    }
-    let visible = enabled
-        && patch
-            .available_channels_user_visible
-            .unwrap_or(before.available_channels_user_visible);
-    let mut changed = Vec::new();
-    for (key, value, old) in [
-        (ENABLED, enabled, before.available_channels_enabled),
-        (VISIBLE, visible, before.available_channels_user_visible),
-    ] {
-        sqlx::query("INSERT INTO available_channel_settings VALUES(?,?) ON CONFLICT(name) DO UPDATE SET value=excluded.value")
-            .bind(key)
-            .bind(value.to_string())
-            .execute(&mut *db)
-            .await?;
-        if old != value {
-            changed.push(key);
-        }
-    }
-    Ok(changed)
+pub(crate) async fn read(db: &mut SqliteConnection) -> Result<Settings, sqlx::Error> {
+    let configured = configured_for(db, None).await?;
+    Ok(Settings {
+        available_channels_enabled: configured,
+        available_channels_user_visible: configured,
+    })
 }

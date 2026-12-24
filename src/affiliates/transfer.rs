@@ -1,4 +1,4 @@
-use super::{code, detail, worker};
+use super::{detail, worker};
 use crate::{Store, auth::Error, proxies::success, wallet::Amount};
 use axum::{
     Json,
@@ -81,10 +81,9 @@ pub(super) async fn post(
     headers: HeaderMap,
 ) -> Result<Response, Error> {
     let mut tx = store.0.begin_with("BEGIN IMMEDIATE").await?;
-    let user = match code::owner(&store, &mut tx, &headers).await {
-        Ok(user) => user,
-        Err(response) => return Ok(response),
-    };
+    // Previously earned points still belong to the authenticated user when
+    // referral incentives are cleared. New bindings remain policy-gated.
+    let user = store.panel_owner_on(&mut tx, &headers).await?;
     let now =
         chrono::DateTime::<chrono::Utc>::from(std::time::SystemTime::now()).timestamp_micros();
     let Some((transferred, balance)) = transfer(&mut tx, &user, now).await? else {

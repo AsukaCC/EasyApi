@@ -179,7 +179,12 @@ impl<'a> ChartRequest<'a> {
             forced,
             false,
         )?;
-        let opt = Options::parse(p, view)?;
+        let mut opt = Options::parse(p, view)?;
+        if q.role == "system" {
+            // The test principal does not participate in user rankings or personal billing.
+            opt.users_limit = None;
+            opt.stats = false;
+        }
         let (start, end) = dashboard_range(p, q.f.zone);
         q.f.start = Some(start);
         q.f.end = Some(end);
@@ -221,7 +226,9 @@ async fn read(
     let mut guards = Vec::new();
     let mut components = Vec::new();
     let mut cached = None;
-    if let Ok(request) = &parsed {
+    if let Ok(request) = &parsed
+        && request.query.role != "system"
+    {
         cached = cache.results.get(request.key, Instant::now());
         if cached.is_none() {
             guards.push(cache.load_lock(request.key).lock_owned().await);
@@ -287,7 +294,7 @@ async fn read(
         data,
         users: users.filter(|s| !s.is_empty()),
     };
-    let bytes = snapshot.save(&cache, key)?;
+    let bytes = snapshot.save((q.role != "system").then_some((cache.as_ref(), key)))?;
     snapshot::response(&bytes, Some(snapshot), conditional)
 }
 

@@ -14,14 +14,13 @@ pub(super) struct Provider {
 impl Provider {
     pub(super) fn new(
         store: &Store,
-        origin: Option<&str>,
         reserve: &str,
         config: OpenAiWsConfig,
     ) -> anyhow::Result<Self> {
         Ok(Self {
             live_origins: live::Origins::new(&store.8.mcp_origins),
             manifests: Default::default(),
-            dispatch: count::Dispatch::new(origin, reserve)?,
+            dispatch: count::Dispatch::new(reserve)?,
             ws: responses_ws::Pool::new(config),
         })
     }

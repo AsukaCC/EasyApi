@@ -3031,24 +3031,29 @@ pub(super) async fn reject_codex_tunnel() -> (
     (port, stop, proxy)
 }
 
-#[tokio::test]
-async fn ordinary_oauth_reserves_for_mapped_text_and_never_sends_a_bearer_to_the_proxy() {
-    let (_dir, app, db) = native_fixture().await;
-    let admin = login(&app, "a").await;
-    let user = login(&app, "b").await;
-    let jwt = admin["access_token"].as_str();
+async fn mapped_codex_fixture(
+    app: &Router,
+    db: &sqlx::SqlitePool,
+    jwt: Option<&str>,
+) -> (
+    Value,
+    Value,
+    tokio::sync::oneshot::Sender<()>,
+    tokio::task::JoinHandle<usize>,
+) {
+    let user = login(app, "b").await;
     let group = "00000000-0000-7000-8000-000000000001";
     sqlx::raw_sql(
         "UPDATE groups SET platform='openai',config=json_set(config,'$.long_context_pricing_enabled',json('true')); UPDATE users SET concurrency=5 WHERE id='b';
         UPDATE wallet_balances SET recharge_balance='20.00000000' WHERE user_id='b'",
     )
-    .execute(&db)
+    .execute(db)
     .await
     .unwrap();
 
     let (port, stop, proxy) = reject_codex_tunnel().await;
     let (status, data) = api(
-        &app,
+        app,
         "POST",
         "admin/proxies",
         Some(json!({
@@ -3058,7 +3063,7 @@ async fn ordinary_oauth_reserves_for_mapped_text_and_never_sends_a_bearer_to_the
     )
     .await;
     assert_eq!(status, 200);
-    let (status, account) = api(&app,"POST","admin/accounts",Some(json!({
+    let (status, account) = api(app,"POST","admin/accounts",Some(json!({
         "name":"native","type":"oauth","platform":"openai","concurrency":5,"group_ids":[group],
         "extra":{"openai_long_context_billing_enabled":true,"request_integrity_mode":"enforce","codex_fingerprint_mode":"session"},"proxy_id":data["data"]["id"],"credentials":{"access_token":"offline-fixture","base_url":"https://unused.invalid",
             "model_mapping":{"local-*":"gpt-4.1-nano","subscription-text":"gpt-6.1-sol","other-text":"gpt-6.2-sol"}}
@@ -3066,7 +3071,7 @@ async fn ordinary_oauth_reserves_for_mapped_text_and_never_sends_a_bearer_to_the
     assert_eq!(status, 200);
     assert_eq!(account["data"]["proxy_id"], data["data"]["id"]);
     let (_, key) = api(
-        &app,
+        app,
         "POST",
         "keys",
         Some(json!({"name":"mapped","group_id":group})),
@@ -3074,6 +3079,77 @@ async fn ordinary_oauth_reserves_for_mapped_text_and_never_sends_a_bearer_to_the
     )
     .await;
 
+    (account, key, stop, proxy)
+}
+
+#[tokio::test]
+async fn codex_adapter_reserves_by_mapped_model_for_http_and_chat_and_never_debits_a_tunnel_failure()
+ {
+    let (_dir, app, db) = native_fixture().await;
+    let admin = login(&app, "a").await;
+    let (account, key, stop, proxy) =
+        mapped_codex_fixture(&app, &db, admin["access_token"].as_str()).await;
+
+    for (route, cap) in [
+        ("responses", "max_tokens"),
+        ("responses", "max_completion_tokens"),
+        ("responses", "max_output_tokens"),
+        ("chat/completions", "max_completion_tokens"),
+    ] {
+        let mut body = json!({"model":"local-text", cap:1, "stream":false});
+        if route == "responses" {
+            body["input"] = json!("hello");
+        } else {
+            body["messages"] = json!([{"role":"user","content":"hello"}]);
+            body["tools"] = json!([{"type":"function","function":{"name":"file/read","parameters":{"type":"object"}}}]);
+        }
+        let request = Request::post(format!("/v1/{route}"))
+            .header("x-api-key", key["data"]["key"].as_str().unwrap())
+            .header(
+                "idempotency-key",
+                format!("test-{}-{cap}", route.replace('/', "-")),
+            )
+            .body(Body::from(body.to_string()))
+            .unwrap();
+        let response = tokio::time::timeout(
+            std::time::Duration::from_secs(15),
+            app.clone().oneshot(request),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert_eq!(response.status(), 502, "{route} {cap}");
+        let row: (String, String, String) =
+            sqlx::query_as("SELECT account_id,model,estimate FROM message_calls WHERE id=?")
+                .bind(response.headers()["x-client-request-id"].to_str().unwrap())
+                .fetch_one(&db)
+                .await
+                .unwrap();
+        assert_eq!(row.0, account["data"]["id"].as_str().unwrap());
+        assert_eq!(row.1, "gpt-4.1-nano");
+        let estimate: bigdecimal::BigDecimal = row.2.parse().unwrap();
+        assert!(
+            estimate > "0.01".parse::<bigdecimal::BigDecimal>().unwrap(),
+            "{route} {cap}"
+        );
+    }
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM wallet_usage_debits")
+            .fetch_one(&db)
+            .await
+            .unwrap(),
+        0
+    );
+    stop.send(()).unwrap();
+    assert!(proxy.await.unwrap() >= 4);
+}
+
+#[tokio::test]
+async fn ordinary_oauth_reserves_for_mapped_text_and_never_sends_a_bearer_to_the_proxy() {
+    let (_dir, app, db) = native_fixture().await;
+    let admin = login(&app, "a").await;
+    let jwt = admin["access_token"].as_str();
+    let (account, key, stop, proxy) = mapped_codex_fixture(&app, &db, jwt).await;
     for (name, target, version, cap) in [
         (
             "local-text",
@@ -3119,9 +3195,10 @@ async fn ordinary_oauth_reserves_for_mapped_text_and_never_sends_a_bearer_to_the
         assert_eq!((&*row.1, &*row.2, &*row.3), (name, target, version));
         if name == "local-text" {
             let estimate: bigdecimal::BigDecimal = row.4.parse().unwrap();
-            assert_eq!(
+            // The Codex wire omits both caps. Reserve against the mapped model for either spelling.
+            assert!(
                 estimate > "0.01".parse::<bigdecimal::BigDecimal>().unwrap(),
-                cap == "max_output_tokens"
+                "{cap}"
             );
         }
     }

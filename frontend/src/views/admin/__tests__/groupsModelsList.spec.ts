@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   buildModelsListConfig,
+  buildModelsListPatch,
   createModelsListState,
   hydrateModelsListState,
   invertModelsListSelection,
@@ -12,6 +13,33 @@ import {
 } from "../groupsModelsList";
 
 describe("groupsModelsList", () => {
+  it("omits unchanged model settings before and after candidate discovery", () => {
+    const candidates = ["first", "second"];
+    const state = createModelsListState();
+    expect(buildModelsListPatch(state, undefined, [])).toStrictEqual({});
+    setModelsListCandidates(state, candidates);
+    expect(buildModelsListPatch(state, undefined, candidates)).toStrictEqual({});
+    state.enabled = true;
+    expect(buildModelsListPatch(state, undefined, candidates)).toStrictEqual({
+      models_list_config: { enabled: true, models: candidates },
+      expected_model_settings: { models_list_config: null },
+    });
+  });
+
+  it("sends only the catalog and its previous value when editing a group", () => {
+    const saved = { enabled: true, models: ["saved", "available"] };
+    const candidates = ["available", "new"];
+    const state = hydrateModelsListState(saved, candidates);
+    expect(buildModelsListPatch(state, saved, candidates)).toStrictEqual({});
+    moveModelsListItem(state, 1, 0);
+    expect(buildModelsListPatch(state, saved, candidates)).toStrictEqual({
+      models_list_config: { enabled: true, models: ["available", "saved"] },
+      expected_model_settings: { models_list_config: saved },
+    });
+    moveModelsListItem(state, 0, 1);
+    expect(buildModelsListPatch(state, saved, candidates)).toStrictEqual({});
+  });
+
   it("selects all default candidates for a new disabled config", () => {
     const state = createModelsListState();
 

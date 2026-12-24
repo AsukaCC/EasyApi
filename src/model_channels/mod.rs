@@ -94,5 +94,3 @@ async fn model_pricing(
     }
     Ok(success(json!({"found":false})).into_response())
 }
-
-pub(crate) use repo::messages_features;

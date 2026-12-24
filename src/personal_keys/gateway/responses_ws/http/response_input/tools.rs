@@ -5,6 +5,7 @@ use std::collections::{HashSet, hash_map::Entry};
 
 #[derive(Default)]
 pub(in crate::personal_keys::gateway::responses_ws) struct ToolNames {
+    pub(in super::super) aliases: HashMap<String, String>,
     pub(in super::super) native_oauth_namespaces: bool,
     pub(in super::super) search: bool,
     pub(in super::super) custom: HashSet<String>,
@@ -174,6 +175,12 @@ impl ToolNames {
     }
 
     pub(in super::super) fn restore(&self, item: &mut Value) {
+        if let Some(original) = item["name"]
+            .as_str()
+            .and_then(|name| self.aliases.get(name))
+        {
+            item["name"] = original.as_str().into();
+        }
         if let Some((ns, name)) = item["name"]
             .as_str()
             .and_then(|s| self.namespaces.get(s.trim()))

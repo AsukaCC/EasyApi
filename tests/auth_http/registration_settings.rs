@@ -108,6 +108,10 @@ async fn invitation_preview_preserves_code_and_never_consumes_it() {
         "INVITATION_CODE_DISABLED"
     );
     sqlx::query("INSERT INTO wallet_recharge_policy(singleton,affiliate_enabled) VALUES(1,1) ON CONFLICT(singleton) DO UPDATE SET affiliate_enabled=1").execute(&db).await.unwrap();
+    sqlx::query("INSERT INTO affiliate_reward_settings VALUES('affiliate_rebate_rate','10')")
+        .execute(&db)
+        .await
+        .unwrap();
     sqlx::query("INSERT INTO registration_settings VALUES('invitation_code_enabled','true')")
         .execute(&db)
         .await
@@ -344,6 +348,33 @@ async fn signup_subscriptions_keep_order_source_and_receipts() {
             )
         ]
     );
+}
+
+#[tokio::test]
+async fn signup_promo_normalizes_legacy_amount_in_new_records() {
+    let (_dir, app, db) = fixture().await;
+    sqlx::raw_sql(
+        "INSERT INTO installation(singleton,native_dispatch) VALUES(1,1);
+        INSERT INTO promo_codes VALUES('promo','WELCOME','1.25',5,1,0,'active',NULL,NULL,0,0);",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    let (status, _) = request(
+        &app,
+        "register",
+        Some(json!({"email":"legacy@example.test","password":"fixture signup password","promo_code":"WELCOME"})),
+        None,
+    ).await;
+    assert_eq!(status, 200);
+    let amounts: Vec<String> = sqlx::query_scalar(
+        "SELECT original_amount FROM wallet_bonus_grants WHERE source_type='promo_code'
+         UNION ALL SELECT remaining_amount FROM wallet_bonus_grants WHERE source_type='promo_code'
+         UNION ALL SELECT amount FROM promo_wallet_credits
+         UNION ALL SELECT bonus_amount FROM promo_code_usages
+         UNION ALL SELECT bonus_balance FROM wallet_balances WHERE user_id IN (SELECT user_id FROM promo_code_usages)"
+    ).fetch_all(&db).await.unwrap();
+    assert_eq!(amounts, ["1.25000000"; 5]);
 }
 
 #[tokio::test]
@@ -877,7 +908,11 @@ async fn starting_reward_backfill_requires_current_preview_and_single_active_run
     let (status, err) = api(&app, "POST", root, Some(payload.clone()), token).await;
     assert_eq!(status, 409);
     assert_eq!(err["reason"], "FEATURE_DISABLED");
-    sqlx::query("INSERT INTO wallet_recharge_policy(singleton,affiliate_enabled) VALUES(1,1) ON CONFLICT(singleton) DO UPDATE SET affiliate_enabled=1")
+    sqlx::query("INSERT OR IGNORE INTO wallet_recharge_policy(singleton) VALUES(1)")
+        .execute(&db)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO affiliate_reward_settings VALUES('affiliate_rebate_rate','8')")
         .execute(&db)
         .await
         .unwrap();
@@ -1013,42 +1048,37 @@ async fn backfill_preview_matches_eligible_pairs_and_creates_no_run() {
 }
 
 #[tokio::test]
-async fn affiliate_visibility_controls_the_registration_invitation_field() {
+async fn configured_rewards_control_invitation_visibility_without_losing_registration_policy() {
     let (_dir, app, _db) = native_fixture().await;
     let admin = login(&app, "a").await;
     let token = admin["access_token"].as_str();
-    for (patch, enabled, visible, required) in [
+    for (patch, configured) in [
         (
             json!({"affiliate_enabled":true,"affiliate_user_visible":true,"invitation_code_enabled":true}),
-            true,
-            true,
+            false,
+        ),
+        (
+            json!({"affiliate_rebate_rate":12.5,"affiliate_enabled":false}),
             true,
         ),
-        (json!({"affiliate_user_visible":false}), true, false, false),
-        (json!({"affiliate_user_visible":true}), true, true, false),
-        (json!({"affiliate_enabled":false}), false, false, false),
-        (json!({"affiliate_enabled":true}), true, false, false),
+        (json!({"affiliate_user_visible":false}), true),
+        (json!({"affiliate_rebate_rate":0}), false),
+        (json!({"affiliate_inviter_binding_reward_points":1}), true),
+        (
+            json!({"affiliate_inviter_binding_reward_points":0,"affiliate_invitee_binding_reward_points":3}),
+            true,
+        ),
+        (json!({"affiliate_invitee_binding_reward_points":0}), false),
     ] {
         let (status, saved) = api(&app, "PUT", "admin/settings", Some(patch), token).await;
         assert_eq!(status, 200);
-        assert_eq!(saved["data"]["affiliate_enabled"], enabled);
-        assert_eq!(saved["data"]["affiliate_user_visible"], visible);
+        assert_eq!(saved["data"]["affiliate_enabled"], configured);
+        assert_eq!(saved["data"]["affiliate_user_visible"], configured);
         let (status, page) = api(&app, "GET", "settings/public", None, None).await;
         assert_eq!(status, 200);
-        assert_eq!(page["data"]["affiliate_enabled"], visible);
-        assert_eq!(page["data"]["invitation_code_enabled"], required);
+        assert_eq!(page["data"]["affiliate_enabled"], configured);
+        assert_eq!(page["data"]["invitation_code_enabled"], configured);
     }
-    let (status, _) = api(
-        &app,
-        "PUT",
-        "admin/settings",
-        Some(json!({"affiliate_enabled":false,"affiliate_user_visible":true})),
-        token,
-    )
-    .await;
-    assert_eq!(status, 400);
-    let (_, saved) = api(&app, "GET", "admin/settings", None, token).await;
-    assert_eq!(saved["data"]["affiliate_enabled"], true);
 }
 
 #[tokio::test]

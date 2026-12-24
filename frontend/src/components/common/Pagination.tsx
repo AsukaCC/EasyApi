@@ -3,7 +3,7 @@ import { Pagination as LiquidPagination } from '@asukacc/liquid-sc/pagination'
 import { computed, ref } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import Icon from '@/components/icons/Icon'
-import { getConfiguredTablePageSizeOptions, normalizeTablePageSize } from '@/utils/tablePreferences'
+import { getConfiguredTablePageSizeOptions } from '@/utils/tablePreferences'
 import { setPersistedPageSize } from '@/composables/usePersistedPageSize'
 import './Pagination.css'
 
@@ -39,26 +39,16 @@ export default ui.view(
 
     const emit = ctx.events<Emits>()
 
-    const totalPages = computed(() => Math.ceil(props.total / props.pageSize))
-
-    const fromItem = computed(() => {
-      if (props.total === 0) return 0
-      return (props.page - 1) * props.pageSize + 1
-    })
-
-    const toItem = computed(() => {
-      const to = props.page * props.pageSize
-      return to > props.total ? props.total : to
-    })
+    const totalPages = computed(() => Math.max(1, Math.ceil(props.total / Math.max(1, props.pageSize))))
 
     const pageSizeSelectOptions = computed(() => {
       const options = Array.from(
-        new Set([...getConfiguredTablePageSizeOptions(), normalizeTablePageSize(props.pageSize)]),
+        new Set([...props.pageSizeOptions, props.pageSize].filter(size => Number.isSafeInteger(size) && size > 0)),
       ).sort((a, b) => a - b)
 
       return options.map((size) => ({
         value: String(size),
-        label: String(size),
+        label: t('pagination.pageSize', { size }),
       }))
     })
 
@@ -111,7 +101,8 @@ export default ui.view(
 
     const handlePageSizeChange = (value: string | number | boolean | null) => {
       if (value === null || typeof value === 'boolean') return
-      const newPageSize = normalizeTablePageSize(typeof value === 'string' ? parseInt(value, 10) : value)
+      const newPageSize = Number(value)
+      if (!pageSizeSelectOptions.value.some(option => Number(option.value) === newPageSize)) return
       setPersistedPageSize(newPageSize)
       emit('update:pageSize', newPageSize)
     }
@@ -119,246 +110,61 @@ export default ui.view(
     const submitJump = () => {
       const value = jumpPage.value.trim()
       if (!value) return
-      const pageNum = Number.parseInt(value, 10)
-      if (Number.isNaN(pageNum)) return
+      const pageNum = Number(value)
+      if (!Number.isSafeInteger(pageNum)) return
       const nextPage = Math.min(Math.max(pageNum, 1), totalPages.value)
       jumpPage.value = ''
       goToPage(nextPage)
     }
 
-    const $ = ui.bindings({
-      goToPage,
-      t,
-      totalPages,
-      fromItem,
-      toItem,
-      pageSizeSelectOptions,
-      handlePageSizeChange,
-      submitJump,
-      jumpPage,
-      visiblePages,
-    })
     return () => (
-      <div data-s-362b4cd6a="" className="components-common-pagination__panel">
-        {
-          <div data-s-362b4cd6a="" className="components-common-pagination__panel-2">
-            {
-              <LiquidButton
-                {...ui.props({
-                  'data-s-362b4cd6a': '',
-                  variant: 'ghost',
-                  onClick: () => {
-                    $.goToPage(ctx.props.page - 1)
-                  },
-                  disabled: ctx.props.page === 1,
-                  className: 'components-common-pagination__action',
-                })}
-              >
-                {ui.text($.t('pagination.previous'))}
+      <div className="list-pagination">
+        <span className="list-pagination__total" aria-live="polite">
+          {t('pagination.totalCount', { count: props.total })}
+        </span>
+        <div className="list-pagination__controls">
+          {props.showPageSizeSelector && (
+            <LiquidSelect label={t('pagination.perPage')} value={String(props.pageSize)}
+              options={pageSizeSelectOptions.value} onChange={handlePageSizeChange} className="w-auto" />
+          )}
+          <LiquidPagination className="list-pagination__pages mx-0 w-auto" aria-label={t('common.pagination')}>
+            <LiquidButton variant="ghost" size="icon-sm" type="button" aria-label={t('pagination.previous')}
+              disabled={props.page <= 1} onClick={() => goToPage(props.page - 1)}>
+              <Icon name="chevronLeft" size="sm" />
+            </LiquidButton>
+            {visiblePages.value.map((page, i) => typeof page === 'string'
+              ? <span aria-hidden="true" key={`gap-${i}`} className="list-pagination__gap">…</span>
+              : <LiquidButton key={page} type="button" size="icon-sm"
+                  variant={props.page === page ? 'default' : 'ghost'}
+                  aria-current={props.page === page ? 'page' : undefined}
+                  aria-label={t('pagination.goToPage', { page })} className="list-pagination__number"
+                  onClick={() => goToPage(page)}>{page}</LiquidButton>)}
+            <span className="list-pagination__position" aria-current="page"
+              aria-label={t('pagination.pageOf', { page: props.page, total: totalPages.value })}>
+              {props.page} / {totalPages.value}
+            </span>
+            <LiquidButton variant="ghost" size="icon-sm" type="button" aria-label={t('pagination.next')}
+              disabled={props.page >= totalPages.value} onClick={() => goToPage(props.page + 1)}>
+              <Icon name="chevronRight" size="sm" />
+            </LiquidButton>
+          </LiquidPagination>
+          {props.showJump && (
+            <div className="list-pagination__jump">
+              <LiquidInput type="number" className="w-20" min={1} max={totalPages.value}
+                aria-label={t('pagination.jumpTo')} placeholder={t('pagination.jumpPlaceholder')}
+                value={jumpPage.value} onChange={event => { jumpPage.value = event.currentTarget.value }}
+                onKeyDown={event => {
+                  if (event.key === 'Enter') {
+                    event.preventDefault()
+                    submitJump()
+                  }
+                }} />
+              <LiquidButton type="button" size="sm" variant="outline" onClick={submitJump}>
+                {t('pagination.jumpAction')}
               </LiquidButton>
-            }
-            {
-              <span data-s-362b4cd6a="" className="components-common-pagination__text">
-                {ui.text(
-                  $.t('pagination.pageOf', {
-                    page: ctx.props.page,
-                    total: $.totalPages,
-                  }),
-                )}
-              </span>
-            }
-            {
-              <LiquidButton
-                {...ui.props({
-                  'data-s-362b4cd6a': '',
-                  variant: 'ghost',
-                  onClick: () => {
-                    $.goToPage(ctx.props.page + 1)
-                  },
-                  disabled: ctx.props.page === $.totalPages,
-                  className: 'components-common-pagination__action-2',
-                })}
-              >
-                {ui.text($.t('pagination.next'))}
-              </LiquidButton>
-            }
-          </div>
-        }
-        {
-          <div data-s-362b4cd6a="" className="components-common-pagination__panel-3">
-            {
-              <div data-s-362b4cd6a="" className="components-common-pagination__panel-4">
-                {
-                  <p data-s-362b4cd6a="" className="components-common-pagination__text">
-                    {ui.text($.t('pagination.showing'))}{' '}
-                    {
-                      <span data-s-362b4cd6a="" className="components-common-pagination__text-2">
-                        {ui.text($.fromItem)}
-                      </span>
-                    }{' '}
-                    {ui.text($.t('pagination.to'))}{' '}
-                    {
-                      <span data-s-362b4cd6a="" className="components-common-pagination__text-2">
-                        {ui.text($.toItem)}
-                      </span>
-                    }{' '}
-                    {ui.text($.t('pagination.of'))}{' '}
-                    {
-                      <span data-s-362b4cd6a="" className="components-common-pagination__text-2">
-                        {ui.text(ctx.props.total)}
-                      </span>
-                    }{' '}
-                    {ui.text($.t('pagination.results'))}
-                  </p>
-                }
-                {ctx.props.showPageSizeSelector ? (
-                  <div data-s-362b4cd6a="" className="components-common-pagination__panel-5">
-                    {
-                      <span data-s-362b4cd6a="" className="components-common-pagination__text">
-                        {ui.text($.t('pagination.perPage'))}
-                        {':'}
-                      </span>
-                    }
-                    {
-                      <div
-                        data-s-362b4cd6a=""
-                        className="components-common-pagination__panel-6 page-size-select"
-                      >
-                        {
-                          <LiquidSelect
-                            label={$.t('pagination.perPage')}
-                            value={String(ctx.props.pageSize)}
-                            options={$.pageSizeSelectOptions}
-                            onChange={$.handlePageSizeChange}
-                          />
-                        }
-                      </div>
-                    }
-                  </div>
-                ) : null}
-                {ctx.props.showJump ? (
-                  <div data-s-362b4cd6a="" className="components-common-pagination__panel-5">
-                    {
-                      <span data-s-362b4cd6a="" className="components-common-pagination__text">
-                        {ui.text($.t('pagination.jumpTo'))}
-                      </span>
-                    }
-                    {
-                      <LiquidInput
-                        {...ui.dom(
-                          {
-                            'data-s-362b4cd6a': '',
-                            type: 'number',
-                            min: '1',
-                            max: $.totalPages,
-                            className: 'components-common-pagination__field input',
-                            placeholder: $.t('pagination.jumpPlaceholder'),
-                            onKeyUp: ui.event(['enter'], $.submitJump),
-                          },
-                          ui.control(
-                            'input',
-                            'number',
-                            $.jumpPage,
-                            ($next: any) => {
-                              $.jumpPage = $next
-                            },
-                            [],
-                            undefined,
-                          ),
-                        )}
-                      />
-                    }
-                    {
-                      <LiquidButton
-                        {...ui.props({
-                          'data-s-362b4cd6a': '',
-                          variant: 'ghost',
-                          size: 'sm',
-                          type: 'button',
-                          className: '',
-                          onClick: $.submitJump,
-                        })}
-                      >
-                        {ui.text($.t('pagination.jumpAction'))}
-                      </LiquidButton>
-                    }
-                  </div>
-                ) : null}
-              </div>
-            }
-            {
-              <LiquidPagination
-                {...ui.dom({
-                  'data-s-362b4cd6a': '',
-                  className: 'components-common-pagination__navigation mx-0 w-auto',
-                  'aria-label': $.t('common.pagination'),
-                })}
-              >
-                {
-                  <LiquidButton
-                    {...ui.props({
-                      'data-s-362b4cd6a': '',
-                      variant: 'ghost',
-                      onClick: () => {
-                        $.goToPage(ctx.props.page - 1)
-                      },
-                      disabled: ctx.props.page === 1,
-                      className: 'components-common-pagination__action-3',
-                      'aria-label': $.t('pagination.previous'),
-                    })}
-                  >
-                    {<Icon {...ui.props({ 'data-s-362b4cd6a': '', name: 'chevronLeft', size: 'md' })} />}
-                  </LiquidButton>
-                }
-                {ui.list($.visiblePages, (pageNum, index) => (
-                  <LiquidButton
-                    variant="ghost"
-                    key={`${pageNum}-${index}`}
-                    {...ui.dom({
-                      'data-s-362b4cd6a': '',
-                      onClick: () => {
-                        typeof pageNum === 'number' && $.goToPage(pageNum)
-                      },
-                      disabled: typeof pageNum !== 'number',
-                      className: [
-                        'components-common-pagination__action-5',
-                        pageNum === ctx.props.page
-                          ? 'components-common-pagination__action-6'
-                          : 'components-common-pagination__action-7',
-                        typeof pageNum !== 'number' && 'components-common-pagination__action-8',
-                      ],
-                      'aria-label':
-                        typeof pageNum === 'number'
-                          ? $.t('pagination.goToPage', {
-                              page: pageNum,
-                            })
-                          : undefined,
-                      'aria-current': pageNum === ctx.props.page ? 'page' : undefined,
-                    })}
-                  >
-                    {ui.text(pageNum)}
-                  </LiquidButton>
-                ))}
-                {
-                  <LiquidButton
-                    {...ui.props({
-                      'data-s-362b4cd6a': '',
-                      variant: 'ghost',
-                      onClick: () => {
-                        $.goToPage(ctx.props.page + 1)
-                      },
-                      disabled: ctx.props.page === $.totalPages,
-                      className: 'components-common-pagination__action-4',
-                      'aria-label': $.t('pagination.next'),
-                    })}
-                  >
-                    {<Icon {...ui.props({ 'data-s-362b4cd6a': '', name: 'chevronRight', size: 'md' })} />}
-                  </LiquidButton>
-                }
-              </LiquidPagination>
-            }
-          </div>
-        }
+            </div>
+          )}
+        </div>
       </div>
     )
   },

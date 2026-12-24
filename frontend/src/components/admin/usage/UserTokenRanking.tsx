@@ -1,7 +1,7 @@
 import { ref, watch } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import { getUserBreakdown, type UserBreakdownParams } from '@/api/admin/dashboard'
-import { formatCompactNumber, formatPoints } from '@/utils/format'
+import { formatCompactNumber, formatUsagePoints } from '@/utils/format'
 import type { UserBreakdownItem } from '@/types'
 import Select from '@/components/common/Select'
 import LoadingSpinner from '@/components/common/LoadingSpinner'
@@ -106,7 +106,7 @@ export default ui.view(
       setSort,
       RANK_BADGE_CLASSES,
       fmtTokens,
-      formatPoints,
+      formatUsagePoints,
     })
     return Object.assign(
       () => (
@@ -289,7 +289,7 @@ export default ui.view(
                             }
                             {
                               <td className="components-admin-usage-user-token-ranking__cell-7">
-                                {ui.text($.formatPoints(item.actual_cost))}
+                                {ui.text($.formatUsagePoints(item.actual_cost))}
                               </td>
                             }
                           </tr>

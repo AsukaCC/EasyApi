@@ -147,7 +147,7 @@ impl Draft {
             return Err(upstream_error());
         }
         let tag = crypto::digest(&g.store.1, b"grok-video/task/v1", task_id.as_bytes());
-        let ttl = i64::try_from(g.store.8.session_ttl().as_secs().max(86400))
+        let ttl = i64::try_from(g.store.gateway_session_ttl().as_secs().max(86400))
             .map_err(|_| Error::storage())?;
         let n=sqlx::query("UPDATE grok_video_jobs SET task_tag=?,expires_at=unixepoch()+? WHERE id=? AND task_tag IS NULL")
             .bind(tag).bind(ttl).bind(&self.id).execute(&g.store.0).await?.rows_affected();

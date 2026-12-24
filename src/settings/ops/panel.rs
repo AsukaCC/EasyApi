@@ -28,20 +28,18 @@ pub(super) fn query_mode(raw: &str) -> &'static str {
 }
 impl Panel {
     pub(crate) async fn read(db: &mut SqliteConnection) -> Result<Self, sqlx::Error> {
-        let (monitor, realtime, mode, interval): (String, String, String, String) = sqlx::query_as(
+        let (realtime, mode, interval): (String, String, String) = sqlx::query_as(
             "SELECT coalesce((SELECT value FROM ops_settings WHERE name=?),''),
-                    coalesce((SELECT value FROM ops_settings WHERE name=?),''),
                     coalesce((SELECT value FROM ops_settings WHERE name=?),''),
                     coalesce((SELECT value FROM ops_settings WHERE name=?),'')",
         )
-        .bind(super::MONITORING)
         .bind(REALTIME)
         .bind(QUERY_MODE)
         .bind(INTERVAL)
         .fetch_one(db)
         .await?;
         Ok(Self {
-            ops_monitoring_enabled: enabled(&monitor),
+            ops_monitoring_enabled: true,
             ops_realtime_monitoring_enabled: enabled(&realtime),
             ops_query_mode_default: query_mode(&mode),
             ops_metrics_interval_seconds: interval
@@ -58,11 +56,6 @@ impl Panel {
     ) -> Result<Vec<&'static str>, sqlx::Error> {
         let mut fields = Vec::new();
         for (name, value, previous) in [
-            (
-                super::MONITORING,
-                changes.ops_monitoring_enabled.map(|v| v.to_string()),
-                self.ops_monitoring_enabled.to_string(),
-            ),
             (
                 REALTIME,
                 changes

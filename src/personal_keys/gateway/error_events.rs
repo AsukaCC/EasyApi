@@ -702,26 +702,24 @@ impl Attempt {
             let mut tx = store.0.begin_with("BEGIN IMMEDIATE").await?;
             // A successful retry has no client error body to match. The fixed gateway
             // records the last upstream failure once, under the actual success status.
-            if crate::settings::ops::monitoring(&mut tx).await? {
-                self.insert(
-                    store,
-                    &mut tx,
-                    Event {
-                        upstream_detail: None,
-                        business_limited: false,
-                        routing_capacity: false,
-                        sample: "",
-                        diagnostic: "",
-                        phase: "upstream",
-                        kind: "upstream_error",
-                        message: &format!("Recovered upstream error {upstream_status}"),
-                        status,
-                        upstream_status: Some(upstream_status),
-                        body: "",
-                    },
-                )
-                .await?;
-            }
+            self.insert(
+                store,
+                &mut tx,
+                Event {
+                    upstream_detail: None,
+                    business_limited: false,
+                    routing_capacity: false,
+                    sample: "",
+                    diagnostic: "",
+                    phase: "upstream",
+                    kind: "upstream_error",
+                    message: &format!("Recovered upstream error {upstream_status}"),
+                    status,
+                    upstream_status: Some(upstream_status),
+                    body: "",
+                },
+            )
+            .await?;
             tx.commit().await
         }
         .await;

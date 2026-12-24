@@ -2,9 +2,6 @@ use super::{Config, Provider};
 use crate::{Store, auth::Error};
 use sqlx::SqliteConnection;
 
-pub(crate) async fn active(db: &mut SqliteConnection) -> Result<bool, sqlx::Error> {
-    sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM web_search_settings WHERE enabled=1) AND EXISTS(SELECT 1 FROM web_search_providers)").fetch_one(db).await
-}
 #[derive(sqlx::FromRow)]
 struct Row {
     kind: String,
@@ -47,9 +44,6 @@ async fn rows(store: &Store, db: &mut SqliteConnection) -> Result<Vec<Row>, Erro
         }
     }
     Ok(rows)
-}
-pub(super) async fn config(store: &Store, db: &mut SqliteConnection) -> Result<Config, Error> {
-    stored_config(store, db, true).await
 }
 pub(super) async fn stored_config(
     store: &Store,
@@ -112,69 +106,4 @@ pub(super) async fn replace(
     sqlx::query("INSERT INTO web_search_settings VALUES(1,?) ON CONFLICT(singleton) DO UPDATE SET enabled=excluded.enabled")
         .bind(cfg.enabled).execute(db).await?;
     Ok(None)
-}
-pub(super) async fn reset(db: &mut SqliteConnection, kind: &str) -> Result<bool, Error> {
-    if !active(db).await? {
-        return Ok(false);
-    }
-    sqlx::query("DELETE FROM web_search_quota WHERE kind=?")
-        .bind(kind)
-        .execute(db)
-        .await?;
-    Ok(true)
-}
-pub(super) struct Candidate {
-    pub kind: String,
-    pub api_key: String,
-    pub proxy: Option<reqwest::Proxy>,
-    pub proxy_id: Option<String>,
-    pub limit: i64,
-    pub remaining: i64,
-    pub subscribed_at: Option<i64>,
-}
-pub(super) async fn candidates(
-    store: &Store,
-    db: &mut SqliteConnection,
-    account_proxy: Option<&crate::proxies::ForwardProxy>,
-) -> Result<Vec<Candidate>, Error> {
-    if !active(db).await? {
-        return Ok(Vec::new());
-    }
-    let now = chrono::DateTime::<chrono::Utc>::from(std::time::SystemTime::now()).timestamp();
-    let mut out = Vec::new();
-    for row in rows(store, db).await? {
-        if row.key_envelope.is_none()
-            || row.expires_at.is_some_and(|t| t < now)
-            || (account_proxy.is_none() && row.imported_proxy && row.local_proxy.is_none())
-        {
-            continue;
-        }
-        let proxy = if let Some(account) = account_proxy {
-            Some(account.route.clone())
-        } else if let Some(id) = &row.local_proxy {
-            let Some(local) = crate::proxies::database_uuid(id) else {
-                continue;
-            };
-            let Ok(proxy) =
-                crate::proxies::ForwardProxy::load(db, &store.1, &local.to_string()).await
-            else {
-                continue;
-            };
-            Some(proxy.route)
-        } else {
-            None
-        };
-        let api_key = row.key(store)?;
-        let limit = row.quota_limit.unwrap_or(0);
-        out.push(Candidate {
-            remaining: limit.saturating_sub(row.used.unwrap_or(0)).max(0),
-            limit,
-            subscribed_at: row.subscribed_at,
-            proxy_id: row.local_proxy.filter(|_| account_proxy.is_none()),
-            kind: row.kind,
-            api_key,
-            proxy,
-        });
-    }
-    Ok(out)
 }

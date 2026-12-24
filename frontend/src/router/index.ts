@@ -1,3 +1,4 @@
+import { gatewayAliases, gatewayPaths, requestRecordAliases, requestRecordQuery } from './gateway'
 import { inGatewayScope } from './scope'
 /**
  * React Router configuration for EasySub2api frontend
@@ -220,7 +221,8 @@ const routes: RouteRecordRaw[] = [
       requiresAdmin: false,
       title: 'Affiliate',
       titleKey: 'affiliate.title',
-      descriptionKey: 'affiliate.description'
+      descriptionKey: 'affiliate.description',
+      userFeature: 'affiliate'
     }
   },
   {
@@ -280,7 +282,8 @@ const routes: RouteRecordRaw[] = [
       requiresAdmin: false,
       title: 'Recharge Points',
       titleKey: 'nav.recharge',
-      descriptionKey: 'purchase.rechargeDescription'
+      descriptionKey: 'purchase.rechargeDescription',
+      userFeature: 'payment'
     }
   },
   {
@@ -396,30 +399,10 @@ const routes: RouteRecordRaw[] = [
       descriptionKey: 'admin.dashboard.description'
     }
   },
-  {
-    path: '/admin/ops',
-    name: 'AdminOps',
-    component: () => import('@/views/admin/ops/OpsDashboard'),
-    meta: {
-      requiresAuth: true,
-      requiresAdmin: true,
-      title: 'Ops Monitoring',
-      titleKey: 'admin.ops.title',
-      descriptionKey: 'admin.ops.description'
-    }
-  },
-  {
-    path: '/admin/ops/settings',
-    name: 'AdminOpsSettings',
-    component: () => import('@/views/admin/OpsFeatureSettingsView'),
-    meta: {
-      requiresAuth: true,
-      requiresAdmin: true,
-      title: 'Operations Monitoring Settings',
-      titleKey: 'admin.settings.featureManagement.modules.opsMonitoring',
-      descriptionKey: 'admin.settings.featureManagement.moduleDescriptions.opsMonitoring',
-    },
-  },
+  ...['/admin/ops/settings', '/admin/settings/features/ops-monitoring'].map(path => ({
+    path, redirect: gatewayPaths.traffic, redirectQuery: { tab: 'settings' },
+    omitQueryOnRedirect: ['open_error_details', 'error_type', 'open_alert_rules', 'alert_rule_id', 'fullscreen'],
+  })),
   {
     path: '/admin/audit-logs',
     name: 'AdminAuditLogs',
@@ -462,35 +445,40 @@ const routes: RouteRecordRaw[] = [
       descriptionKey: 'admin.groups.description'
     }
   },
-  { path: '/settings/upstream', redirect: '/admin/platform-gateway' },
+  ...gatewayAliases.map(([path, redirect]) => ({
+    path, redirect,
+    omitQueryOnRedirect: redirect === gatewayPaths.upstream ? ['provider'] : undefined,
+  })),
   {
-    path: '/admin/platform-gateway',
-    name: 'AdminPlatformGateway',
-    component: () => import('@/views/admin/PlatformGatewayView'),
-    meta: {
-      requiresAuth: true,
-      requiresAdmin: true,
-      title: 'Platform Gateway',
-      titleKey: 'nav.platformGateway',
-    },
+    path: gatewayPaths.policy,
+    name: 'AdminGateway',
+    component: () => import('@/views/admin/gateway/PolicyView'),
+    meta: { requiresAuth: true, requiresAdmin: true, title: 'Gateway scheduling', titleKey: 'nav.gatewayPolicy' },
   },
   {
-    path: '/admin/gateway-traffic',
+    path: gatewayPaths.models,
+    name: 'AdminGatewayModels',
+    component: () => import('@/views/admin/gateway/ModelsView'),
+    meta: { requiresAuth: true, requiresAdmin: true, title: 'Model routing', titleKey: 'nav.gatewayModels' },
+  },
+  {
+    path: gatewayPaths.upstream,
+    name: 'AdminGatewayUpstream',
+    component: () => import('@/views/admin/gateway/UpstreamView'),
+    meta: { requiresAuth: true, requiresAdmin: true, title: 'OpenAI upstream', titleKey: 'nav.gatewayUpstream' },
+  },
+  {
+    path: gatewayPaths.rules,
+    name: 'AdminGatewayRules',
+    component: () => import('@/views/admin/gateway/RulesView'),
+    meta: { requiresAuth: true, requiresAdmin: true, title: 'Request rules', titleKey: 'nav.gatewayRules' },
+  },
+  {
+    path: gatewayPaths.traffic,
     name: 'AdminGatewayTraffic',
-    component: () => import('@/views/admin/GatewayTrafficView'),
-    meta: {
-      requiresAuth: true,
-      requiresAdmin: true,
-      title: 'Gateway Traffic',
-      titleKey: 'nav.gatewayTraffic',
-      descriptionKey: 'gatewayTraffic.description',
-    },
+    component: () => import('@/views/admin/gateway/TrafficView'),
+    meta: { requiresAuth: true, requiresAdmin: true, title: 'Gateway traffic', titleKey: 'nav.gatewayTraffic' },
   },
-  { path: '/admin/channel', redirect: '/admin/gateway-traffic' },
-  { path: '/admin/channels', redirect: '/admin/gateway-traffic' },
-  { path: '/admin/channels/pricing', redirect: '/admin/gateway-traffic' },
-  { path: '/admin/channels/monitor', redirect: '/admin/gateway-traffic' },
-  { path: '/admin/channels/monitor/settings', redirect: '/admin/gateway-traffic' },
   {
     path: '/admin/accounts/monitor',
     name: 'AdminAccountMonitor',
@@ -535,14 +523,6 @@ const routes: RouteRecordRaw[] = [
       title: 'Account Profit',
       titleKey: 'admin.accounts.profit.pageTitle',
     }
-  },
-  {
-    path: '/admin/accounts/admin-usage',
-    redirect: '/admin/usage/admin'
-  },
-  {
-    path: '/admin/accounts/usage',
-    redirect: '/admin/usage/users'
   },
   {
     path: '/admin/announcements',
@@ -593,40 +573,21 @@ const routes: RouteRecordRaw[] = [
     }
   },
   {
-    path: '/admin/settings',
-    redirect: '/admin/settings/gateway',
+    path: '/admin/settings/platform',
+    redirect: '/admin/settings',
   },
   {
     path: '/admin/settings/features',
-    name: 'AdminFeatureManagement',
-    component: () => import('@/views/admin/FeatureManagementView'),
-    meta: {
-      requiresAuth: true,
-      requiresAdmin: true,
-      title: 'Feature Management',
-      titleKey: 'admin.settings.featureManagement.title',
-      descriptionKey: 'admin.settings.featureManagement.description',
-    },
+    redirect: '/admin/settings',
   },
   {
     path: '/admin/settings/updates',
-    name: 'AdminSystemUpdates',
-    component: () => import('@/views/admin/SystemUpdatesView'),
-    meta: {
-      requiresAuth: true,
-      requiresAdmin: true,
-      title: 'System Updates',
-      titleKey: 'admin.settings.systemUpdates.title',
-      descriptionKey: 'admin.settings.systemUpdates.description',
-    },
-  },
-  {
-    path: '/admin/settings/features/channel-monitor',
-    redirect: '/admin/gateway-traffic',
+    // Resolve old bookmarks after authentication and run-mode checks.
+    meta: { requiresAuth: true, requiresAdmin: true, openSystemUpdates: true },
   },
   {
     path: '/admin/settings/features/available-channels',
-    redirect: '/admin/settings/features',
+    redirect: '/admin/settings',
   },
   {
     path: '/admin/settings/features/payment',
@@ -641,11 +602,7 @@ const routes: RouteRecordRaw[] = [
     redirect: '/admin/affiliates/settings',
   },
   {
-    path: '/admin/settings/features/ops-monitoring',
-    redirect: '/admin/ops/settings',
-  },
-  {
-    path: '/admin/settings/platform',
+    path: '/admin/settings',
     name: 'AdminSettingsPlatform',
     component: () => import('@/views/admin/SettingsView'),
     meta: {
@@ -670,20 +627,6 @@ const routes: RouteRecordRaw[] = [
       descriptionKey: 'admin.settings.description',
       settingsTabs: ['security', 'users'],
       settingsSection: 'access',
-    },
-  },
-  {
-    path: '/admin/settings/gateway',
-    name: 'AdminSettingsGateway',
-    component: () => import('@/views/admin/SettingsView'),
-    meta: {
-      requiresAuth: true,
-      requiresAdmin: true,
-      title: 'Gateway & Scheduling Settings',
-      titleKey: 'admin.settings.title',
-      descriptionKey: 'admin.settings.description',
-      settingsTabs: ['gateway'],
-      settingsSection: 'gateway',
     },
   },
   {
@@ -716,41 +659,10 @@ const routes: RouteRecordRaw[] = [
       descriptionKey: 'admin.riskControl.description'
     }
   },
-  {
-    path: '/admin/usage',
-    name: 'AdminUsageCombined',
-    component: () => import('@/views/admin/UsageView'),
-    meta: {
-      requiresAuth: true,
-      requiresAdmin: true,
-      title: 'Usage Records',
-      titleKey: 'nav.usage',
-      descriptionKey: 'admin.usage.description'
-    }
-  },
-  {
-    path: '/admin/usage/users',
-    name: 'AdminUserUsage',
-    component: () => import('@/views/admin/UsageView'),
-    meta: {
-      requiresAuth: true,
-      requiresAdmin: true,
-      title: 'User Usage Records',
-      titleKey: 'nav.userUsage',
-      descriptionKey: 'admin.usage.description'
-    }
-  },
-  {
-    path: '/admin/usage/admin',
-    name: 'AdminUsage',
-    component: () => import('@/views/admin/UsageView'),
-    meta: {
-      requiresAuth: true,
-      requiresAdmin: true,
-      title: 'Administrator Usage',
-      titleKey: 'nav.adminUsage'
-    }
-  },
+  ...requestRecordAliases.map(([path, scope]) => ({
+    path, redirect: gatewayPaths.traffic, redirectQuery: requestRecordQuery(scope),
+    omitQueryOnRedirect: ['open_alert_rules', 'alert_rule_id', 'open_error_details', 'error_type'],
+  })),
   {
     path: '/admin/affiliates',
     redirect: '/admin/affiliates/invites'
@@ -911,9 +823,10 @@ function publicUserFeatureEnabled(settings: ReturnType<typeof useAppStore>['cach
   if (!settings) return undefined
   const values: Record<UserFeature, boolean | undefined> = {
     'available-channels': settings.available_channels_enabled,
+    affiliate: settings.affiliate_enabled,
     payment: settings.payment_enabled,
   }
-  return values[feature]
+  return values[feature] === true
 }
 
 function isBackendModePublicRouteAllowed(path: string, hasPendingAuthSession: boolean): boolean {
@@ -932,7 +845,7 @@ function isBackendModePublicRouteAllowed(path: string, hasPendingAuthSession: bo
   return false
 }
 
-router.beforeEach(async (to, _from, next) => {
+router.beforeEach(async (to, from, next) => {
   // 开始导航加载状态
   navigationIDs.set(to, navigationLoading.startNavigation())
 
@@ -985,7 +898,7 @@ router.beforeEach(async (to, _from, next) => {
       next(authStore.isAdmin ? '/admin/dashboard' : '/dashboard')
       return
     }
-    // Public feature pages still follow the published user-visibility switch.
+    // Resolve availability before entering a public feature page.
     if (to.meta.userFeature) {
       if (!appStore.publicSettingsLoaded) {
         try {
@@ -1040,7 +953,7 @@ router.beforeEach(async (to, _from, next) => {
     }
   }
 
-  if (to.meta.userFeature && !authStore.isAdmin) {
+  if (to.meta.userFeature) {
     const feature = to.meta.userFeature
     if (appStore.publicSettingsLoaded && publicUserFeatureEnabled(appStore.cachedPublicSettings, feature) === false) {
       next({ path: '/feature-unavailable', query: { feature } })
@@ -1059,7 +972,7 @@ router.beforeEach(async (to, _from, next) => {
     return
   }
 
-  if (to.meta.requiresPayment && authStore.isAdmin) {
+  if (to.meta.requiresPayment && authStore.isAdmin && !to.meta.userFeature) {
     await adminSettingsStore.fetch()
     if (!adminSettingsStore.paymentEnabled) {
       next('/admin/dashboard')
@@ -1067,17 +980,27 @@ router.beforeEach(async (to, _from, next) => {
     }
   }
 
-  // 简易模式下限制访问某些页面
-  if (authStore.isSimpleMode) {
-    const restrictedPaths = [
-      '/admin/groups',
-      '/admin/redeem',
-      '/redeem'
-    ]
-
-    if (restrictedPaths.some((path) => to.path.startsWith(path))) {
-      // 简易模式下访问受限页面,重定向到仪表板
+  // Join the initial profile refresh before relying on the mode or group access.
+  const restrictedPaths = ['/admin/groups', gatewayPaths.models, '/admin/redeem', '/redeem']
+  const channels = to.meta.userFeature === 'available-channels'
+  const enteringTraffic = to.path === gatewayPaths.traffic && from.path !== to.path
+  if (enteringTraffic || channels || to.meta.openSystemUpdates || restrictedPaths.some((path) => to.path === path || to.path.startsWith(path + '/'))) {
+    try {
+      const profile = await authStore.refreshUser()
+      if (channels && profile.has_available_channels !== true) {
+        next({ path: '/feature-unavailable', query: { feature: 'available-channels' } })
+        return
+      }
+    } catch {
+      next(authStore.isAuthenticated ? (authStore.isAdmin ? '/admin/dashboard' : '/dashboard') : '/login')
+      return
+    }
+    if ((!enteringTraffic && authStore.isSimpleMode) || (requiresAdmin && !authStore.isAdmin)) {
       next(authStore.isAdmin ? '/admin/dashboard' : '/dashboard')
+      return
+    }
+    if (to.meta.openSystemUpdates) {
+      next('/admin/dashboard#system-updates')
       return
     }
   }

@@ -55,6 +55,9 @@ async fn compact_probe_updates_the_original_editor_and_discards_stale_results() 
             async move {
                 assert_eq!(headers["authorization"], "Bearer synthetic-key");
                 if body["input"].as_array().is_some_and(|v| v.len() == 1) {
+                    if body["input"][0]["content"][0]["text"] == "truncated" {
+                        return "data: {\"type\":\"response.output_text.delta\",\"delta\":\"partial\"}\n\n".into_response();
+                    }
                     assert_eq!(body["input"][0]["content"][0]["text"], "plain");
                     assert_eq!(body["model"], "gpt-4.1-mini");
                     assert!(headers.get("x-codex-beta-features").is_none());
@@ -64,7 +67,9 @@ async fn compact_probe_updates_the_original_editor_and_discards_stale_results() 
                     )]);
                     let last = stream::once(async move {
                         release.notified().await;
-                        Ok("data: {\"type\":\"response.completed\"}\n\n")
+                        Ok(
+                            "data: {\"type\":\"response.completed\",\"response\":{\"model\":\"gpt-4.1-mini\",\"usage\":{\"input_tokens\":9,\"output_tokens\":2}}}\n\n",
+                        )
                     });
                     return Body::from_stream(first.chain(last)).into_response();
                 }
@@ -89,16 +94,7 @@ async fn compact_probe_updates_the_original_editor_and_discards_stale_results() 
     let server = tokio::spawn(async move {
         axum::serve(
             listener,
-            Router::new().route("/prefix/v1/responses", axum::routing::post(upstream))
-                .route("/prefix/v1/chat/completions", axum::routing::post(|headers:HeaderMap, axum::Json(body):axum::Json<Value>| async move {
-                    assert_eq!(headers["authorization"],"Bearer synthetic-key");
-                    assert_eq!(body["stream"],true);
-                    assert_eq!(body["model"],"gpt-4.1-mini");
-                    match body["messages"][0]["content"].as_str().unwrap() {
-                        "plain" => "data: {\"choices\":[{\"delta\":{\"content\":\"hello\"},\"finish_reason\":\"stop\"}]}\n\n",
-                        _ => "data: {\"choices\":[{\"delta\":{\"content\":\"partial\"}}]}\n\n",
-                    }
-                })),
+            Router::new().route("/prefix/v1/responses", axum::routing::post(upstream)),
         )
         .await
         .unwrap()
@@ -145,16 +141,22 @@ async fn compact_probe_updates_the_original_editor_and_discards_stale_results() 
             .filter_map(|l| l.strip_prefix("data: "))
             .map(|l| serde_json::from_str(l).unwrap())
             .collect();
+        assert!(
+            events[0]["request_id"]
+                .as_str()
+                .unwrap()
+                .starts_with("test:")
+        );
         assert_eq!(
             events[0],
-            json!({"type":"test_start","model":"gpt-4.1-mini"})
+            json!({"type":"test_start","model":"gpt-4.1-mini","system_test":true,"request_id":events[0]["request_id"]})
         );
         assert_eq!(events.last().unwrap()["type"], expected);
         let (_, detail) = api(&app, "GET", &path, None, jwt).await;
         let row = &detail["data"];
         assert_eq!(row["extra"]["openai_compact_supported"], supported);
         assert!(row["extra"]["openai_compact_checked_at"].is_string());
-        assert_eq!(row["extra"]["openai_compact_mode"], "force_off");
+        assert!(row["extra"].get("openai_compact_mode").is_none());
         if prompt == "limited" {
             assert!(row["rate_limit_reset_at"].is_string());
             assert_eq!(row["credentials"]["plan_type"], "team");
@@ -211,10 +213,7 @@ async fn compact_probe_updates_the_original_editor_and_discards_stale_results() 
         {
             bytes.extend_from_slice(&frame.unwrap());
             assert!(bytes.len() < 8192);
-            if mode == "force_responses"
-                && !released
-                && String::from_utf8_lossy(&bytes).contains("hello")
-            {
+            if prompt == "plain" && !released && String::from_utf8_lossy(&bytes).contains("hello") {
                 release.notify_one();
                 released = true;
             }
@@ -234,14 +233,14 @@ async fn compact_probe_updates_the_original_editor_and_discards_stale_results() 
                     "partial"
                 }));
         assert_eq!(events.last().unwrap()["type"], terminal);
-        assert_eq!(
-            events.iter().any(|v| v["type"] == "status"),
-            mode == "force_chat_completions"
-        );
+        // API key editors ignore old endpoint overrides. Both values use Responses.
+        assert!(!events.iter().any(|v| v["type"] == "status"));
+        assert_eq!(events[0]["system_test"], true);
         let (_, row) = api(&app, "GET", &path, None, jwt).await;
         assert_eq!(row["data"]["extra"]["openai_compact_checked_at"], previous);
     }
-    // A response can be admitted before the HTTP server starts polling its body.
+    // Management keys are denied before the server creates a test stream.
+    let before = calls.load(std::sync::atomic::Ordering::SeqCst);
     let management = issue_admin_key(&app, jwt, json!({"full_access":true})).await;
     let key_id = management
         .strip_prefix("adm_sc_")
@@ -261,7 +260,7 @@ async fn compact_probe_updates_the_original_editor_and_discards_stale_results() 
         )
         .await
         .unwrap();
-    assert_eq!(pending.status(), 200);
+    assert_eq!(pending.status(), 403);
     assert_eq!(
         api(
             &app,
@@ -273,13 +272,6 @@ async fn compact_probe_updates_the_original_editor_and_discards_stale_results() 
         .await
         .0,
         200
-    );
-    let before = calls.load(std::sync::atomic::Ordering::SeqCst);
-    let denied = to_bytes(pending.into_body(), 8192).await.unwrap();
-    assert!(
-        std::str::from_utf8(&denied)
-            .unwrap()
-            .contains("Unable to authorize account test")
     );
     assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), before);
     let res = send(jwt.unwrap(), "race").await.unwrap();
@@ -306,7 +298,18 @@ async fn compact_probe_updates_the_original_editor_and_discards_stale_results() 
     assert!(std::str::from_utf8(&bytes).unwrap().contains("changed"));
     let (_, detail) = api(&app, "GET", &path, None, jwt).await;
     assert_ne!(detail["data"]["extra"]["openai_compact_supported"], false);
-    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 8);
+    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 10);
+    let completed: i64=sqlx::query_scalar("SELECT count(*) FROM system_test_requests WHERE actor_id='system-test' AND purpose='connection' AND measured_us IS NOT NULL AND account_id=?").bind(id).fetch_one(&db).await.unwrap();
+    assert_eq!(completed, 10);
+    let totals: (i64, i64) = sqlx::query_as(
+        "SELECT sum(input_tokens),sum(output_tokens) FROM system_test_requests
+        WHERE actor_id='system-test' AND account_id=?",
+    )
+    .bind(id)
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert_eq!(totals, (18, 4));
     assert_eq!(
         sqlx::query_scalar::<_, i64>("SELECT count(*) FROM message_calls")
             .fetch_one(&db)
@@ -318,9 +321,9 @@ async fn compact_probe_updates_the_original_editor_and_discards_stale_results() 
 }
 
 #[tokio::test]
-async fn image_probe_uses_edited_tiers_and_returns_original_preview_events() {
+async fn image_probe_ignores_retired_tiers_and_returns_original_preview_events() {
     if isolated(
-        "account_connection::image_probe_uses_edited_tiers_and_returns_original_preview_events",
+        "account_connection::image_probe_ignores_retired_tiers_and_returns_original_preview_events",
         "1024",
     ) {
         return;
@@ -348,8 +351,8 @@ async fn image_probe_uses_edited_tiers_and_returns_original_preview_events() {
         assert_eq!(body["n"], 1);
         assert!(body.get("stream").is_none() && body.get("response_format").is_none());
         match body["prompt"].as_str().unwrap() {
-            "Generate a cute orange cat astronaut sticker on a clean pastel background." => assert_eq!(body["size"],"1536x1024"),
-            "custom" => assert_eq!(body["size"],"3840x2160"),
+            "Generate a cute orange cat astronaut sticker on a clean pastel background." => assert!(body.get("size").is_none()),
+            "custom" => assert!(body.get("size").is_none()),
             "unrestricted" => assert!(body.get("size").is_none()),
             "empty" => return axum::Json(json!({"data":[]})).into_response(),
             "invalid" => return axum::Json(json!({"data":[{"b64_json":false}]})).into_response(),
@@ -392,9 +395,10 @@ async fn image_probe_uses_edited_tiers_and_returns_original_preview_events() {
         if prompt == "custom" {
             let (status, result) = api(&app,"PUT",&path,Some(json!({"extra":{"openai_image_size_tiers":["4K"],"openai_responses_mode":"force_chat_completions"}})),jwt).await;
             assert_eq!(status, 200);
-            assert_eq!(
-                result["data"]["extra"]["openai_image_size_tiers"],
-                json!(["4K"])
+            assert!(
+                result["data"]["extra"]
+                    .get("openai_image_size_tiers")
+                    .is_none()
             );
         }
         if prompt == "unrestricted" {
@@ -428,9 +432,15 @@ async fn image_probe_uses_edited_tiers_and_returns_original_preview_events() {
             .filter_map(|l| l.strip_prefix("data: "))
             .map(|l| serde_json::from_str(l).unwrap())
             .collect();
+        assert!(
+            events[0]["request_id"]
+                .as_str()
+                .unwrap()
+                .starts_with("test:")
+        );
         assert_eq!(
             events[0],
-            json!({"type":"test_start","model":"gpt-image-2"})
+            json!({"type":"test_start","model":"gpt-image-2","system_test":true,"request_id":events[0]["request_id"]})
         );
         if matches!(prompt, "" | "custom" | "unrestricted") {
             assert_eq!(

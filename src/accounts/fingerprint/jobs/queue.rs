@@ -3,7 +3,6 @@ use super::state::{self, Account};
 use crate::{
     Store,
     accounts::{Error, Result},
-    personal_keys::{self, fingerprint::selected},
 };
 use chrono::{DateTime, Duration, Utc};
 use serde_json::{Value, json};
@@ -53,28 +52,11 @@ async fn decision(
         match account.reason(store, &entry.account_id, now) {
             Some("account_busy") => return Ok(None),
             Some(reason) => ("skipped", reason),
-            None if snapshot["sampling_mode"] == "single_conversation"
-                && snapshot["protocol"].as_str().unwrap_or_default().is_empty()
-                && snapshot["api_key_id"]
-                    .as_str()
-                    .unwrap_or_default()
-                    .is_empty() =>
-            {
-                ("failed", "billing_failed")
-            }
             None => {
-                if snapshot["protocol"].as_str().unwrap_or_default().is_empty() {
+                if super::super::authorized(db, super::super::operator(snapshot)).await? {
                     return Ok(None);
                 }
-                let owner = snapshot["user_id"].as_str().unwrap_or_default();
-                let key = snapshot["api_key_id"].as_str().unwrap_or_default();
-                match selected(db, owner, &entry.account_id, key, now).await {
-                    Ok(_) => return Ok(None),
-                    Err(personal_keys::Error::Contract(400 | 403 | 404, _, _)) => {
-                        ("failed", "preparation_failed")
-                    }
-                    Err(_) => return Err(Error::Storage),
-                }
+                ("failed", "preparation_failed")
             }
         }
     };
@@ -99,8 +81,7 @@ async fn process(store: &Store, entry: &Entry, workers: &mut Workers) -> Result<
             && account.reason(store, &entry.account_id, now).is_none()
             && let Some(id) = snapshot["id"].as_str()
             && let Ok(slot) = workers.slots.clone().try_acquire_owned()
-            && let Some(job) =
-                super::sampler::claim(store, &entry.account_id, id, workers.zone).await?
+            && let Some(job) = super::sampler::claim(store, &entry.account_id, id).await?
         {
             let slots = workers.slots.clone();
             workers.tasks.spawn(job.run(slots, slot));
@@ -139,14 +120,12 @@ async fn finish_if_current(store: &Store, entry: &Entry, observed_job: &str) -> 
 struct Workers {
     tasks: tokio::task::JoinSet<Result<()>>,
     slots: std::sync::Arc<tokio::sync::Semaphore>,
-    zone: chrono_tz::Tz,
 }
 impl Workers {
-    fn new(zone: chrono_tz::Tz) -> Self {
+    fn new() -> Self {
         Self {
             tasks: Default::default(),
             slots: std::sync::Arc::new(tokio::sync::Semaphore::new(4)),
-            zone,
         }
     }
 }
@@ -182,13 +161,19 @@ async fn scan(store: &Store, cursor: &mut (i64, String), workers: &mut Workers) 
     Ok(())
 }
 
-pub(in crate::accounts) async fn run(store: &Store, zone: chrono_tz::Tz) {
-    let mut workers = Workers::new(zone);
+pub(in crate::accounts) async fn run(store: &Store) {
+    let mut workers = Workers::new();
     let mut cursor = (i64::MIN, String::new());
     let mut tick = tokio::time::interval(StdDuration::from_secs(5));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
         tick.tick().await;
+        if super::cooldown::scan(store, super::now()).await.is_err() {
+            store.log_warning(
+                "account.model_fingerprint",
+                "Fingerprint retest scan deferred",
+            );
+        }
         while let Some(result) = workers.tasks.try_join_next() {
             if !matches!(result, Ok(Ok(()))) {
                 store.log_warning(
@@ -272,7 +257,7 @@ mod tests {
         assert_eq!(before, 0);
         let mut c1 = (i64::MIN, String::new());
         let mut c2 = c1.clone();
-        let (mut w1, mut w2) = (Workers::new(chrono_tz::UTC), Workers::new(chrono_tz::UTC));
+        let (mut w1, mut w2) = (Workers::new(), Workers::new());
         let (a, b) = tokio::join!(
             scan(&store, &mut c1, &mut w1),
             scan(&store, &mut c2, &mut w2)
@@ -313,7 +298,7 @@ mod tests {
         for (i, status, error) in [
             (2, "skipped", "account_unavailable"),
             (3, "failed", "preparation_failed"),
-            (4, "failed", "billing_failed"),
+            (4, "failed", "preparation_failed"),
         ] {
             let latest = repo::latest(&mut db, &store, &ids[i], now)
                 .await

@@ -1,7 +1,9 @@
-
-.account-table-actions[data-s-83e9cb8d5] {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.75rem;
+@layer components {
+  .account-table-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 0.5rem;
+  }
 }

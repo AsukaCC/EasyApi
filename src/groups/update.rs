@@ -110,10 +110,26 @@ struct Stored {
     admin_config: Option<String>,
 }
 
-pub(super) async fn apply(db: &mut SqliteConnection, id: &str, req: Fields) -> Result<Value> {
+pub(super) async fn apply(db: &mut SqliteConnection, id: &str, mut req: Fields) -> Result<Value> {
     let row=sqlx::query_as::<_,Stored>("SELECT name,description,platform,status,subscription_type,is_exclusive,rate_units,config,admin_config FROM managed_groups WHERE id=? AND deleted_at IS NULL").bind(id).fetch_optional(&mut *db).await?.ok_or(Error::GroupNotFound)?;
     // Validate the complete stored record before editing; retain unknown stored JSON keys.
-    admin::by_id(db, id).await?;
+    let current = admin::by_id(db, id).await?;
+    // The group form edits only the visible catalog. Never accept a catalog-only
+    // snapshot for a write that also changes the gateway's forwarding rules.
+    if let Some(expected) = req.remove("expected_model_settings") {
+        let catalog_only = req.contains_key("models_list_config")
+            && !req.contains_key("model_forwarding")
+            && expected == json!({"models_list_config": current["models_list_config"]});
+        if !catalog_only
+            && expected
+                != json!({
+                    "model_forwarding": current["model_forwarding"],
+                    "models_list_config": current["models_list_config"],
+                })
+        {
+            return Err(Error::ModelSettingsChanged);
+        }
+    }
     write(db, id, req, row, Mode::Update).await
 }
 

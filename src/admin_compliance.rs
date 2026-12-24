@@ -58,6 +58,7 @@ pub(crate) async fn guard(
 ) -> Result<Response, auth::Error> {
     // Use the router's canonical pattern, including the prefix of nested routes.
     if path.as_str().starts_with("/api/v1/admin/") || path.as_str() == "/api/v1/pages" {
+        let test_session = crate::system_tests::requires_session(req.method(), path.as_str());
         // The pinned payment router has its own admin group. It shares auth,
         // audit and compliance checks, but not the main admin panel RPM bucket.
         let charge_panel = path.as_str().starts_with("/api/v1/admin/")
@@ -102,6 +103,9 @@ pub(crate) async fn guard(
                 if !active {
                     return Err(auth::Error::InvalidAdminKey);
                 }
+                if test_session {
+                    return Err(auth::Error::KeyPermission);
+                }
                 let reader = permission?.authorize(&policy)?;
                 Ok((accepted, owner, reader, credential))
             }
@@ -133,6 +137,9 @@ pub(crate) async fn guard(
             return Ok(response);
         }
         let claims = store.admin_claims(req.headers())?;
+        if test_session && !matches!(claims, auth::AdminProof::Session(_)) {
+            return Err(auth::Error::KeyPermission);
+        }
         let event = crate::audit::key_lifecycle::Event::new(&req, path.as_str());
         let (owner, accepted, audit) = {
             let mut db = store.0.acquire().await?;

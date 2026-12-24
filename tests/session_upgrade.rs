@@ -4065,3 +4065,25 @@ async fn v454_membership_times_distinguish_old_links_from_new_bindings() {
         stamp
     );
 }
+
+#[tokio::test]
+async fn gateway_policy_v473_starts_on_deployment_and_preserves_upstream_and_history() {
+    let (_dir, path, pool) = previous_database(473).await;
+    sqlx::query("UPDATE panel_settings SET openai_upstream=?,openai_advanced_scheduler_enabled='true' WHERE singleton=1")
+        .bind(r#"{"revision":3,"min_cli":"1.2.3"}"#)
+        .execute(&pool).await.unwrap();
+    drop(Store::open(&path).await.unwrap());
+    let (revision, policy): (i64, Option<String>) =
+        sqlx::query_as("SELECT revision,policy FROM openai_gateway_policy WHERE singleton=1")
+            .fetch_one(&pool).await.unwrap();
+    assert_eq!((revision, policy), (0, None));
+    let existing: (String,String) = sqlx::query_as(
+        "SELECT openai_upstream,openai_advanced_scheduler_enabled FROM panel_settings WHERE singleton=1"
+    ).fetch_one(&pool).await.unwrap();
+    assert_eq!(existing.0, r#"{"revision":3,"min_cli":"1.2.3"}"#);
+    assert_eq!(existing.1, "true");
+    drop(Store::open(&path).await.unwrap());
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM openai_gateway_policy")
+        .fetch_one(&pool).await.unwrap();
+    assert_eq!(count,1);
+}

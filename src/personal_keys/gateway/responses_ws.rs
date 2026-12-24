@@ -1,5 +1,6 @@
 //! A session owns its upstream socket; warming and metered text turns have separate gates.
 mod astra;
+mod codex_adapter;
 mod effort;
 pub(super) mod http;
 pub(super) mod http_bridge;

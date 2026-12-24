@@ -1,136 +1,191 @@
-
-/* 桌面端：Flexbox 布局 */
-.table-page-layout[data-s-374752b29] {
-  position: relative;
-  isolation: isolate;
-  flex: 1 1 auto;
-  min-height: 0;
-}
-
-/* The nested menus need to stack above sticky headers. */
-.table-toolbar,
-.layout-section-pagination[data-s-374752b29] {
-  position: relative;
-  z-index: 2;
-  flex: none;
-  min-width: 0;
-}
-.table-toolbar {
+/* Table views share one opaque surface. Only the middle pane scrolls on desktop. */
+.list-page {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.75rem 1rem;
-  padding: 0.75rem;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  width: 100%;
+  gap: var(--page-gap);
+  padding: clamp(0.875rem, 1.2vw, 1.25rem);
   border: 1px solid var(--border);
   border-radius: var(--panel-radius);
   background: var(--card);
-  z-index: 3;
+  box-shadow: var(--shadow-xs);
 }
-.table-toolbar__filters {
-  flex: 1 1 max-content;
+
+.list-page > * {
+  min-width: 0;
+  flex-shrink: 0;
+}
+
+.list-toolbar {
+  position: relative;
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1rem;
+  width: 100%;
+  min-width: 0;
+}
+
+.list-toolbar:focus-within {
+  z-index: var(--z-filter);
+}
+
+.list-toolbar__filters,
+.list-toolbar__actions,
+.list-toolbar__more,
+.list-toolbar .admin-row,
+.list-page > .admin-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
+  gap: 0.5rem;
+}
+
+.list-toolbar__filters {
+  flex: 1 1 20rem;
+}
+
+.list-toolbar__actions {
+  flex: 0 1 auto;
+  margin-inline-start: auto;
+  justify-content: flex-end;
+}
+
+.list-toolbar__more,
+.list-toolbar .admin-row {
+  flex: 1 0 100%;
+}
+
+.list-page > .admin-row {
+  justify-content: space-between;
+}
+
+.list-toolbar .admin-row.items-end {
+  align-items: end;
+}
+
+.list-toolbar :is(.list-toolbar__filters, .list-toolbar__actions, .list-toolbar__more, .admin-row) > * {
   min-width: 0;
   max-width: 100%;
 }
-.table-toolbar__filters > .toolbar-surface {
+
+.list-toolbar__filters > :is(.toolbar-surface, .filter-grid) {
+  width: 100%;
+  margin: 0;
   padding: 0;
   border: 0;
   background: transparent;
   box-shadow: none;
 }
-.table-toolbar__actions {
-  margin-inline-start: auto;
-}
-.table-toolbar :is(.toolbar-group, .keys-toolbar__filters) > * {
+
+.list-toolbar :is(.toolbar-group, .keys-toolbar__filters) > * {
   max-width: 100%;
 }
-.layout-section-scrollable[data-s-374752b29] {
+
+.list-toolbar__actions > .toolbar-group--end {
+  margin-inline-start: 0;
+}
+
+.list-toolbar > :empty,
+.list-toolbar:not(:has(> :not(:empty))),
+.list-page__footer:empty {
+  display: none;
+}
+
+.list-page__body {
   position: relative;
-  z-index: 1;
+  isolation: isolate;
   display: flex;
-  flex: 0 1 auto;
-  min-height: min(8rem, 30dvh);
+  flex: 1 1 auto;
   flex-direction: column;
+  overflow: auto;
+  min-height: min(10rem, 30dvh);
+  border-radius: var(--radius-md);
+  font-variant-numeric: tabular-nums;
 }
-.layout-section-scrollable[data-s-374752b29] .table-scroll-container {
-  display: flex;
-  min-width: 0;
-  width: 100%;
-  max-height: 100%;
-  padding: 0;
-  overflow: hidden;
-  border: 1px solid var(--border);
-  border-radius: var(--panel-radius);
-  background: var(--card);
-}
-.table-scroll-container[data-s-374752b29] .table-wrapper {
-  flex: 1;
+
+.table-scroll-container .table-wrapper {
   overflow-x: auto;
   overflow-y: auto;
+  min-width: 0;
+  min-height: 0;
 }
-.table-scroll-container[data-s-374752b29] table {
-  width: 100%;
-  min-width: max-content; /* 关键：确保表格宽度根据内容撑开，从而触发横向滚动 */
-  display: table; /* 使用标准 table 布局以支持 sticky 列 */
+
+.list-page__body > :is(.account-list, .list-table),
+.list-table > .list-table__rows {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
 }
-.table-scroll-container[data-s-374752b29] th {
-  padding: .75rem 1rem;
-  border-bottom: 1px solid var(--color-border);
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-sm);
-  font-weight: 500;
-  text-align: left;
+
+/* Use opaque cells so pinned columns stay legible while the table scrolls. */
+.list-page .data-table__row.is-striped:not(.is-selected):not(:hover) > .data-table__body-cell {
+  background: color-mix(in srgb, var(--foreground) 3%, var(--card));
 }
-.table-scroll-container[data-s-374752b29] td {
-  padding: .75rem 1rem;
-  border-bottom: 1px solid var(--color-border-subtle);
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-sm);
+
+.list-page .data-table__row:not(.is-selected):hover > .data-table__body-cell {
+  background: color-mix(in srgb, var(--foreground) 6%, var(--card));
 }
-@media (max-width: 767px), (max-height: 36rem) {
-  .table-page-layout[data-s-374752b29] {
+
+.list-page__footer {
+  margin-top: auto;
+}
+
+@media (max-height: 36rem), (max-width: 767px) {
+  .list-page {
+    flex: 1 0 auto;
+    min-height: auto;
+  }
+  .list-page__body {
+    flex: 1 0 auto;
+    min-height: auto;
+    overflow: visible;
+  }
+  .list-page__body > :is(.account-list, .list-table),
+  .list-table > .list-table__rows {
     flex: none;
   }
-  .layout-section-scrollable[data-s-374752b29] {
-    flex: none;
-    min-height: 0;
-  }
 }
+
 @media (max-width: 767px) {
-  .table-toolbar__filters,
-  .table-toolbar__actions {
-    width: 100%;
+  .list-page {
+    padding: 0.625rem;
+    gap: 0.75rem;
+  }
+  .list-toolbar {
+    gap: 0.625rem;
+  }
+  .list-toolbar__filters {
     flex-basis: 100%;
   }
-  .table-toolbar__actions {
-    justify-content: flex-start;
-    gap: 0.375rem;
-  }
-  .table-toolbar__actions .btn {
-    min-height: 2.75rem;
-    min-width: 2.75rem;
-    padding-inline: 0.625rem;
-    gap: 0.375rem;
-  }
-  .table-toolbar__actions .btn > svg {
-    margin-inline: 0;
-  }
-  .table-toolbar__actions > .btn-primary {
-    margin-inline-start: auto;
-  }
-  .table-toolbar :is(.toolbar-group, .keys-toolbar__filters) > * {
-    flex: 1 1 8rem;
+  .list-toolbar :is(.toolbar-group, .keys-toolbar__filters, .admin-row) > :where(.app-select, [data-slot='input-group']),
+  .list-toolbar__filters > :where(.app-select, [data-slot='input-group']),
+  .list-toolbar__filters > .contents > :where(.app-select, [data-slot='input-group']) {
     min-width: 0;
-    width: auto;
+    flex: 1 1 8rem;
   }
-  .table-toolbar :is(.toolbar-group, .keys-toolbar__filters) > :has(input[type="text"]) {
+  .list-toolbar__filters [data-slot='input-group']:has(input[type='search'], input[type='text']),
+  .list-toolbar__filters :is(.toolbar-group, .admin-row) > :has([data-slot='input-group']) {
     flex-basis: 100%;
+    width: 100%;
+    max-width: none;
   }
-  .layout-section-scrollable[data-s-374752b29] .table-scroll-container:has(.data-table__mobile-list) {
-    border: 0;
-    background: transparent;
-    box-shadow: none;
+  .list-toolbar__actions .toolbar-group--end {
+    justify-content: flex-end;
   }
-  .layout-section-scrollable[data-s-374752b29] .table-wrapper {
+  .list-toolbar__filters:has(> .list-filter-trigger) > .app-select,
+  .list-toolbar__filters > :has(> .list-filter-trigger) > .app-select {
+    flex: 1 1 6.5rem;
+  }
+  .table-scroll-container .table-wrapper {
     max-width: 100%;
   }
 }

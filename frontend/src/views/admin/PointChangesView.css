@@ -1,41 +1,28 @@
-
-.point-changes__filters[data-s-b2a465cc6] {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr));
-  align-items: end;
-  gap: 0.75rem;
-}
-.point-changes__filters[data-s-b2a465cc6] > * {
-  min-width: 0;
-}
-.point-changes__actions[data-s-b2a465cc6],
-.point-changes__user[data-s-b2a465cc6] {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-}
-.point-changes__user[data-s-b2a465cc6] { flex-wrap: wrap; overflow-wrap: anywhere; padding-bottom: .75rem;
-}
-.point-changes__identity[data-s-b2a465cc6], .point-changes__source[data-s-b2a465cc6] { display: grid; gap: .25rem;
-}
-.point-changes__identity[data-s-b2a465cc6] { max-width: 280px; overflow-wrap: anywhere;
-}
-.point-changes__identity small[data-s-b2a465cc6], .point-changes__source small[data-s-b2a465cc6] { color: var(--color-text-secondary);
-}
-.point-changes__source[data-s-b2a465cc6] { max-width: 280px; overflow-wrap: anywhere; white-space: normal;
-}
-.point-changes__number[data-s-b2a465cc6] { font-variant-numeric: tabular-nums; white-space: nowrap;
-}
-.point-changes__error[data-s-b2a465cc6], .is-negative[data-s-b2a465cc6] { color: var(--color-text-danger);
-}
-.is-positive[data-s-b2a465cc6] { color: var(--color-text-success);
-}
-@media (max-width: 640px) {
-  .point-changes__filters[data-s-b2a465cc6] {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+@layer components {
+  .point-changes__filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    width: 100%;
+    gap: 0.5rem;
   }
-  .point-changes__filters[data-s-b2a465cc6] > :is(:first-child, div) {
-    grid-column: 1 / -1;
+  .point-changes__filters > [data-slot='input-group'] {
+    flex: 1 1 12rem;
+    min-width: 0;
+    max-width: 21rem;
+  }
+  .point-changes__filters > .app-select {
+    flex: 1 1 8rem;
+    max-width: 11rem;
+  }
+  .point-changes__detail {
+    display: grid;
+    gap: .125rem;
+    max-width: 16rem;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+  .point-changes__detail small {
+    color: var(--color-text-secondary);
   }
 }

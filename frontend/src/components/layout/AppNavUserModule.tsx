@@ -1,652 +1,196 @@
-import { LiquidButton } from '@/components/liquid'
-import { computed, onBeforeUnmount, onMounted, ref, watch } from '@/ui/state'
-import { useRoute, useRouter } from '@/router/navigation'
-import { useI18n } from '@/i18n'
+import { useRef, useState, type ChangeEvent } from 'react'
+import { observer } from 'mobx-react-lite'
+import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@asukacc/liquid-sc/popover'
+import { LiquidButton, LiquidInput, buttonVariants } from '@/components/liquid'
+import { availableLocales, setLocale, useI18n } from '@/i18n'
+import { RouterLink, useRoute, useRouter } from '@/router/navigation'
 import { useAppStore, useAuthStore, useOnboardingStore } from '@/stores'
-import LocaleSwitcher from '@/components/common/LocaleSwitcher'
 import Icon from '@/components/icons/Icon'
 import { sanitizeUrl } from '@/utils/url'
-import { useFloatingPanel } from '@/composables/useFloatingPanel'
 import { formatPoints } from '@/utils/format'
 import { clearCustomBackground, hasCustomBackground, setCustomBackground } from '@/utils/customBackground'
 import {
-  THEME_ACCENT_PRESETS,
-  applyResolvedThemeAccent,
-  applyThemeAccent,
-  clearStoredThemeAccent,
-  resolveThemeAccent,
-  setStoredThemeAccent,
+  THEME_ACCENT_PRESETS, applyResolvedThemeAccent, applyThemeAccent, clearStoredThemeAccent,
+  resolveThemeAccent, setStoredThemeAccent,
 } from '@/utils/themeAccent'
-import { RouterLink } from '@/router/navigation'
 import './AppNavUserModule.css'
 
-import * as ui from '@/ui/view'
+interface Props {
+  compact: boolean
+  onNavigate: () => void
+}
 
-export default ui.view('AppNavUserModule', [], [], [], (ctx) => {
-  const route = useRoute()
+const linkClass = buttonVariants({ variant: 'ghost', size: 'sm', className: 'account-link' })
+
+export default observer(function AppNavUserModule({ compact, onNavigate }: Props) {
+  const auth = useAuthStore()
+  const app = useAppStore()
+  const tour = useOnboardingStore()
   const router = useRouter()
-  const { t } = useI18n()
-  const appStore = useAppStore()
-  const authStore = useAuthStore()
-  const onboardingStore = useOnboardingStore()
+  const profile = useRoute().path === '/profile'
+  const { locale, t } = useI18n()
+  const [open, setOpen] = useState(false)
+  const [dark, setDark] = useState(() => document.documentElement.classList.contains('dark'))
+  const [accent, setAccent] = useState(() => resolveThemeAccent(app.cachedPublicSettings?.theme_accent))
+  const [chooseAccent, setChooseAccent] = useState(false)
+  const [custom, setCustom] = useState(hasCustomBackground)
+  const [changingLanguage, setChangingLanguage] = useState(false)
+  const background = useRef<HTMLInputElement>(null)
+  const user = auth.user
+  if (!user) return null
 
-  const user = computed(() => authStore.user)
-  const dropdownOpen = ref(false)
-  const dropdownRef = ref<HTMLElement | null>(null)
-  const triggerRef = ref<HTMLButtonElement | null>(null)
-  const { panelRef, style: panelStyle } = useFloatingPanel(triggerRef, dropdownOpen, {
-    maxWidth: 288,
-    maxHeightRatio: 0.85,
-    minComfortableHeight: 260,
-    zIndex: 50,
-  })
-  const isDark = ref(document.documentElement.classList.contains('dark'))
-  const accentOpen = ref(false)
-  const accentTriggerRef = ref<HTMLButtonElement | null>(null)
-  const { panelRef: accentPanelRef, style: accentPanelStyle } = useFloatingPanel(
-    accentTriggerRef,
-    accentOpen,
-    {
-      maxWidth: 148,
-      minComfortableHeight: 96,
-      zIndex: 60,
-    },
-  )
-  const themeAccentPresets = THEME_ACCENT_PRESETS
-  const currentAccent = ref(resolveThemeAccent(appStore.cachedPublicSettings?.theme_accent))
-  const contactInfo = computed(() => appStore.contactInfo)
-  const docUrl = computed(() => sanitizeUrl(appStore.docUrl))
-  const avatarUrl = computed(() => user.value?.avatar_url?.trim() || '')
-  const availableBalance = computed(
-    () => Number(user.value?.available_balance ?? 0) - Number(user.value?.overdraft_amount ?? 0),
-  )
-  const balanceAvailableText = computed(() => t('common.balance'))
-  const showOnboardingButton = computed(() => !authStore.isSimpleMode && user.value?.role === 'admin')
-
-  const userInitials = computed(() => {
-    if (!user.value) return ''
-    const source = user.value.username || user.value.email?.split('@')[0] || ''
-    return source.substring(0, 2).toUpperCase()
-  })
-
-  const displayName = computed(() => user.value?.username || user.value?.email?.split('@')[0] || '')
-  function toggleTheme(): void {
-    isDark.value = !isDark.value
-    document.documentElement.classList.toggle('dark', isDark.value)
-    localStorage.setItem('theme', isDark.value ? 'dark' : 'light')
+  const name = user.username || user.email?.split('@')[0] || t('nav.userRole')
+  const avatar = sanitizeUrl(user.avatar_url?.trim() || '', { allowRelative: true, allowDataUrl: true })
+  const docs = sanitizeUrl(app.docUrl)
+  const balance = formatPoints(Number(user.available_balance ?? 0) - Number(user.overdraft_amount ?? 0))
+  const toggleLabel = t(dark ? 'nav.lightMode' : 'nav.darkMode')
+  const close = () => {
+    setOpen(false)
+    setChooseAccent(false)
+    onNavigate()
   }
 
-  function selectAccent(value: string): void {
-    currentAccent.value = setStoredThemeAccent(value)
-    applyThemeAccent(currentAccent.value)
-    accentOpen.value = false
+  function openAccount(next: boolean) {
+    // Tablet rail and drawer have independent triggers for the same preferences.
+    if (next) {
+      setDark(document.documentElement.classList.contains('dark'))
+      setAccent(resolveThemeAccent(app.cachedPublicSettings?.theme_accent))
+      setCustom(hasCustomBackground())
+    }
+    setChooseAccent(false)
+    setOpen(next)
   }
 
-  function resetAccent(): void {
-    clearStoredThemeAccent()
-    currentAccent.value = applyResolvedThemeAccent(appStore.cachedPublicSettings?.theme_accent)
-    accentOpen.value = false
-  }
-
-  const backgroundFileInput = ref<HTMLInputElement | null>(null)
-  const customBgActive = ref(hasCustomBackground())
-
-  function triggerBackgroundUpload(): void {
-    backgroundFileInput.value?.click()
-  }
-
-  async function handleBackgroundFileChange(event: Event): Promise<void> {
-    const input = event.target as HTMLInputElement
-    const file = input.files?.[0]
-    input.value = ''
+  async function changeBackground(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.currentTarget.files?.[0]
+    event.currentTarget.value = ''
     if (!file) return
     try {
       await setCustomBackground(file)
-      customBgActive.value = true
+      setCustom(true)
     } catch {
-      appStore.showToast('error', t('nav.backgroundSaveFailed'))
+      app.showToast('error', t('nav.backgroundSaveFailed'))
     }
   }
 
-  function handleResetBackground(): void {
-    clearCustomBackground()
-    customBgActive.value = false
+  function toggleTheme() {
+    document.documentElement.classList.toggle('dark', !dark)
+    localStorage.setItem('theme', dark ? 'light' : 'dark')
+    setDark(!dark)
   }
 
-  function toggleDropdown(): void {
-    dropdownOpen.value = !dropdownOpen.value
-  }
-
-  function closeDropdown(): void {
-    dropdownOpen.value = false
-    accentOpen.value = false
-  }
-
-  async function handleLogout(): Promise<void> {
-    closeDropdown()
-    try {
-      await authStore.logout()
-    } catch (error) {
-      console.error('Logout error:', error)
-    }
+  async function logOut() {
+    close()
+    await auth.logout()
     await router.push('/login')
   }
 
-  function handleReplayGuide(): void {
-    closeDropdown()
-    onboardingStore.replay()
-  }
-
-  function handleClickOutside(event: MouseEvent): void {
-    const target = event.target as Node
-    if (
-      dropdownRef.value?.contains(target) ||
-      panelRef.value?.contains(target) ||
-      accentPanelRef.value?.contains(target)
-    )
-      return
-    closeDropdown()
-  }
-
-  function handleDocumentKeydown(event: KeyboardEvent): void {
-    if (event.key === 'Escape') closeDropdown()
-  }
-
-  watch(() => route.fullPath, closeDropdown)
-
-  onMounted(() => {
-    document.addEventListener('click', handleClickOutside)
-    document.addEventListener('keydown', handleDocumentKeydown)
-  })
-
-  onBeforeUnmount(() => {
-    document.removeEventListener('click', handleClickOutside)
-    document.removeEventListener('keydown', handleDocumentKeydown)
-  })
-
-  const $ = ui.bindings({
-    closeDropdown,
-    dropdownOpen,
-    t,
-    toggleDropdown,
-    avatarUrl,
-    displayName,
-    userInitials,
-    formatPoints,
-    availableBalance,
-    panelStyle,
-    user,
-    balanceAvailableText,
-    isDark,
-    toggleTheme,
-    accentOpen,
-    currentAccent,
-    accentPanelStyle,
-    themeAccentPresets,
-    selectAccent,
-    resetAccent,
-    triggerBackgroundUpload,
-    handleResetBackground,
-    customBgActive,
-    handleBackgroundFileChange,
-    docUrl,
-    authStore,
-    contactInfo,
-    handleReplayGuide,
-    showOnboardingButton,
-    handleLogout,
-  })
-  return () =>
-    $.user ? (
-      <div
-        {...ui.dom({
-          'data-s-e559dee4d': '',
-          ref: ctx.attach('dropdownRef', dropdownRef),
-          className: 'components-layout-app-nav-user-module__panel',
-          onKeyDown: ui.event(['esc', 'prevent', 'stop'], $.closeDropdown),
-        })}
-      >
-        {
-          <button
-            {...ui.dom({
-              'data-s-e559dee4d': '',
-              ref: ctx.attach('triggerRef', triggerRef),
-              type: 'button',
-              className: ['app-nav-user-trigger', $.dropdownOpen && 'app-nav-user-trigger-open'],
-              'aria-label': $.t('common.userMenu'),
-              'aria-expanded': $.dropdownOpen,
-              'aria-controls': 'app-nav-user-menu',
-              'aria-haspopup': 'menu',
-              onClick: $.toggleDropdown,
-              onKeyDown: ui.event(['escape'], $.closeDropdown),
-            })}
-          >
-            {
-              <span data-s-e559dee4d="" className="app-nav-user-avatar">
-                {$.avatarUrl ? (
-                  <img
-                    {...ui.dom({
-                      'data-s-e559dee4d': '',
-                      src: $.avatarUrl,
-                      alt: $.displayName,
-                      className: 'components-layout-app-nav-user-module__image',
-                    })}
-                  />
-                ) : (
-                  <span data-s-e559dee4d="">{ui.text($.userInitials)}</span>
-                )}
-              </span>
-            }
-            {
-              <span data-s-e559dee4d="" className="components-layout-app-nav-user-module__text">
-                {
-                  <span data-s-e559dee4d="" className="components-layout-app-nav-user-module__text-2">
-                    {ui.text($.displayName)}
+  return (
+    <Popover open={open} onOpenChange={openAccount}>
+      <PopoverTrigger render={<LiquidButton variant="ghost" className="account-trigger" data-selected={profile || undefined}
+        aria-label={t('common.userMenu')} title={compact ? name + ' · ' + balance : undefined} />}>
+        <span className="account-avatar" aria-hidden="true">
+          {avatar ? <img className="size-full object-cover" src={avatar} alt="" /> : name.slice(0, 2).toUpperCase()}
+        </span>
+        {!compact && <>
+          <span className="flex min-w-0 flex-1 flex-col gap-0.5 text-start">
+            <span className="truncate text-sm font-semibold">{name}</span>
+            <span className="account-balance truncate text-xs tabular-nums">{balance}</span>
+          </span>
+          <Icon name="arrowsUpDown" size="sm" className="text-muted-foreground" />
+        </>}
+      </PopoverTrigger>
+      <PopoverContent side="top" align="start" sideOffset={10} glass={false} className="account-popover">
+        <div className="flex flex-col gap-0.5 px-2 pb-2">
+          <div className="flex items-center gap-2">
+            <PopoverTitle className="min-w-0 flex-1 truncate font-semibold">{name}</PopoverTitle>
+            <span className="text-xs text-muted-foreground">{t(auth.isAdmin ? 'nav.adminRole' : 'nav.userRole')}</span>
+          </div>
+          <span className="truncate text-xs text-muted-foreground" title={user.email}>{user.email}</span>
+          <dl className="mt-2 grid grid-cols-2 gap-x-2 rounded-xl bg-muted/60 px-3 py-2 text-xs">
+            <div>
+              <dt className="text-muted-foreground">{t('common.balance')}</dt>
+              <dd className="break-words pt-1 font-semibold tabular-nums">{balance}</dd>
+            </div>
+            <div>
+              <dt className="text-muted-foreground">{t('common.bonusBalance')}</dt>
+              <dd className="break-words pt-1 font-semibold tabular-nums">{formatPoints(user.bonus_balance ?? 0)}</dd>
+            </div>
+          </dl>
+        </div>
+        <RouterLink to="/profile" className={linkClass} onClick={close} aria-current={profile ? 'page' : undefined}>
+          <Icon name="user" size="sm" />{t('nav.profile')}
+        </RouterLink>
+        <div className="account-section" role="group" aria-label={t('nav.appearance')}>
+          <div className="flex flex-wrap items-center gap-1 px-2">
+            <span className="me-auto text-sm text-muted-foreground">{t('nav.appearance')}</span>
+            <LiquidButton variant="ghost" size="icon" aria-label={toggleLabel} title={toggleLabel} onClick={toggleTheme}>
+              <Icon name={dark ? 'sun' : 'moon'} size="sm" />
+            </LiquidButton>
+            <LiquidButton variant="ghost" size="icon" aria-label={t('nav.themeAccent')} title={t('nav.themeAccent')}
+              aria-expanded={chooseAccent} onClick={() => setChooseAccent(!chooseAccent)}>
+              <span className="size-4 rounded-full" style={{ background: accent }} />
+            </LiquidButton>
+            <LiquidButton variant="ghost" size="icon" aria-label={t('nav.customBackground')} title={t('nav.customBackground')}
+              onClick={() => background.current?.click()}>
+              <Icon name="photo" size="sm" />
+            </LiquidButton>
+            <LiquidInput ref={background} type="file" hidden accept="image/*" className="hidden"
+              aria-label={t('nav.customBackground')} onChange={changeBackground} />
+            {custom && <LiquidButton variant="ghost" size="icon" aria-label={t('nav.resetBackground')} title={t('nav.resetBackground')}
+              onClick={() => { clearCustomBackground(); setCustom(false) }}>
+              <Icon name="refresh" size="sm" />
+            </LiquidButton>}
+          </div>
+          {chooseAccent && <div className="rounded-lg bg-muted/60 p-1">
+            <div className="flex flex-wrap justify-evenly">
+              {THEME_ACCENT_PRESETS.map(preset => (
+                <LiquidButton key={preset.id} variant="ghost" size="icon" aria-label={t('nav.' + preset.id)}
+                  aria-pressed={accent === preset.value} onClick={() => {
+                    setAccent(setStoredThemeAccent(preset.value))
+                    applyThemeAccent(preset.value)
+                    setChooseAccent(false)
+                  }}>
+                  <span className="grid size-5 place-items-center rounded-full" style={{ background: preset.value }}>
+                    {accent === preset.value && <Icon name="check" size="xs" className="text-primary-foreground" />}
                   </span>
-                }
-                {
-                  <span data-s-e559dee4d="" className="components-layout-app-nav-user-module__text-3">
-                    {ui.text($.formatPoints($.availableBalance))}
-                  </span>
-                }
-              </span>
-            }
-            {
-              <Icon
-                {...ui.props({
-                  'data-s-e559dee4d': '',
-                  name: 'chevronDown',
-                  size: 'xs',
-                  className: [
-                    'components-layout-app-nav-user-module__icon',
-                    $.dropdownOpen && 'components-layout-app-nav-user-module__icon-3',
-                  ],
-                })}
-              />
-            }
-          </button>
-        }
-        {
-          <ui.Portal {...ui.props({ 'data-s-e559dee4d': '', to: 'body' })}>
-            {
-              <ui.Transition {...ui.props({ 'data-s-e559dee4d': '', name: 'nav-user-dropdown' })}>
-                {$.dropdownOpen ? (
-                  <div
-                    {...ui.dom({
-                      'data-s-e559dee4d': '',
-                      ref: ctx.attach('panelRef', panelRef),
-                      id: 'app-nav-user-menu',
-                      className: 'dropdown app-nav-user-dropdown',
-                      style: $.panelStyle,
-                      role: 'menu',
-                      onClick: ui.event(['stop'], () => {}),
-                    })}
-                  >
-                    {
-                      <div data-s-e559dee4d="" className="components-layout-app-nav-user-module__panel-3">
-                        {
-                          <span
-                            data-s-e559dee4d=""
-                            className="components-layout-app-nav-user-module__text-4 app-nav-user-avatar"
-                          >
-                            {$.avatarUrl ? (
-                              <img
-                                {...ui.dom({
-                                  'data-s-e559dee4d': '',
-                                  src: $.avatarUrl,
-                                  alt: $.displayName,
-                                  className: 'components-layout-app-nav-user-module__image',
-                                })}
-                              />
-                            ) : (
-                              <span data-s-e559dee4d="">{ui.text($.userInitials)}</span>
-                            )}
-                          </span>
-                        }
-                        {
-                          <span data-s-e559dee4d="" className="components-layout-app-nav-user-module__text-5">
-                            {
-                              <span
-                                data-s-e559dee4d=""
-                                className="components-layout-app-nav-user-module__text-6"
-                              >
-                                {ui.text($.displayName)}
-                              </span>
-                            }
-                            {
-                              <span
-                                data-s-e559dee4d=""
-                                className="components-layout-app-nav-user-module__text-7"
-                              >
-                                {ui.text($.user.email)}
-                              </span>
-                            }
-                          </span>
-                        }
-                        {
-                          <span data-s-e559dee4d="" className="components-layout-app-nav-user-module__text-8">
-                            {ui.text($.t('admin.users.roles.' + $.user.role))}
-                          </span>
-                        }
-                      </div>
-                    }
-                    {
-                      <div
-                        data-s-e559dee4d=""
-                        className="components-layout-app-nav-user-module__panel-4 app-nav-user-balance-section"
-                      >
-                        {
-                          <div data-s-e559dee4d="" className="components-layout-app-nav-user-module__panel-5">
-                            {
-                              <span
-                                data-s-e559dee4d=""
-                                className="components-layout-app-nav-user-module__text-9"
-                              >
-                                {ui.text($.balanceAvailableText)}
-                              </span>
-                            }
-                            {
-                              <span
-                                data-s-e559dee4d=""
-                                className="components-layout-app-nav-user-module__text-10"
-                              >
-                                {ui.text($.formatPoints($.availableBalance))}
-                              </span>
-                            }
-                            {
-                              <span
-                                data-s-e559dee4d=""
-                                className="components-layout-app-nav-user-module__text-9 app-nav-user-bonus"
-                              >
-                                {ui.text($.t('common.bonusBalance'))}
-                                {': '}
-                                {ui.text($.formatPoints($.user.bonus_balance ?? 0))}
-                              </span>
-                            }
-                          </div>
-                        }
-                      </div>
-                    }
-                    {
-                      <div data-s-e559dee4d="" className="components-layout-app-nav-user-module__panel-8">
-                        {
-                          <LiquidButton
-                            {...ui.props({
-                              'data-s-e559dee4d': '',
-                              variant: 'ghost',
-                              type: 'button',
-                              className: 'app-nav-user-tool',
-                              title: $.isDark ? $.t('nav.lightMode') : $.t('nav.darkMode'),
-                              'aria-label': $.isDark ? $.t('nav.lightMode') : $.t('nav.darkMode'),
-                              onClick: $.toggleTheme,
-                            })}
-                          >
-                            {
-                              <Icon
-                                {...ui.props({
-                                  'data-s-e559dee4d': '',
-                                  name: $.isDark ? 'sun' : 'moon',
-                                  size: 'sm',
-                                })}
-                              />
-                            }
-                          </LiquidButton>
-                        }
-                        {
-                          <div data-s-e559dee4d="" className="theme-accent-picker">
-                            {
-                              <button
-                                {...ui.dom({
-                                  'data-s-e559dee4d': '',
-                                  ref: ctx.attach('accentTriggerRef', accentTriggerRef),
-                                  type: 'button',
-                                  className: 'app-nav-user-tool',
-                                  title: $.t('nav.themeAccent'),
-                                  'aria-label': $.t('nav.themeAccent'),
-                                  'aria-expanded': $.accentOpen,
-                                  onClick: ui.event(['stop'], () => {
-                                    $.accentOpen = !$.accentOpen
-                                  }),
-                                })}
-                              >
-                                {
-                                  <span
-                                    {...ui.dom({
-                                      'data-s-e559dee4d': '',
-                                      className: 'theme-accent-dot',
-                                      style: {
-                                        background: $.currentAccent,
-                                      },
-                                    })}
-                                  />
-                                }
-                              </button>
-                            }
-                            {
-                              <ui.Portal {...ui.props({ 'data-s-e559dee4d': '', to: 'body' })}>
-                                {$.accentOpen ? (
-                                  <div
-                                    {...ui.dom({
-                                      'data-s-e559dee4d': '',
-                                      ref: ctx.attach('accentPanelRef', accentPanelRef),
-                                      className: 'theme-accent-menu dropdown',
-                                      style: $.accentPanelStyle,
-                                      onClick: ui.event(['stop'], () => {}),
-                                    })}
-                                  >
-                                    {ui.list($.themeAccentPresets, (preset) => (
-                                      <button
-                                        key={preset.id}
-                                        {...ui.dom({
-                                          'data-s-e559dee4d': '',
-                                          type: 'button',
-                                          className: [
-                                            'theme-swatch',
-                                            {
-                                              'theme-swatch--active': $.currentAccent === preset.value,
-                                            },
-                                          ],
-                                          style: {
-                                            '--swatch': preset.value,
-                                          },
-                                          'aria-label': preset.id,
-                                          onClick: () => {
-                                            $.selectAccent(preset.value)
-                                          },
-                                        })}
-                                      />
-                                    ))}
-                                    {
-                                      <LiquidButton
-                                        {...ui.props({
-                                          'data-s-e559dee4d': '',
-                                          variant: 'ghost',
-                                          type: 'button',
-                                          className: 'dropdown-item',
-                                          onClick: $.resetAccent,
-                                        })}
-                                      >
-                                        {ui.text($.t('nav.themeAccentReset'))}
-                                      </LiquidButton>
-                                    }
-                                  </div>
-                                ) : null}
-                              </ui.Portal>
-                            }
-                          </div>
-                        }
-                        {
-                          <LiquidButton
-                            {...ui.props({
-                              'data-s-e559dee4d': '',
-                              variant: 'ghost',
-                              type: 'button',
-                              className: 'app-nav-user-tool',
-                              title: $.t('nav.customBackground'),
-                              'aria-label': $.t('nav.customBackground'),
-                              onClick: $.triggerBackgroundUpload,
-                            })}
-                          >
-                            {<Icon {...ui.props({ 'data-s-e559dee4d': '', name: 'photo', size: 'sm' })} />}
-                          </LiquidButton>
-                        }
-                        {$.customBgActive ? (
-                          <LiquidButton
-                            {...ui.props({
-                              'data-s-e559dee4d': '',
-                              variant: 'ghost',
-                              type: 'button',
-                              className: 'app-nav-user-tool',
-                              title: $.t('nav.resetBackground'),
-                              'aria-label': $.t('nav.resetBackground'),
-                              onClick: $.handleResetBackground,
-                            })}
-                          >
-                            {<Icon {...ui.props({ 'data-s-e559dee4d': '', name: 'refresh', size: 'sm' })} />}
-                          </LiquidButton>
-                        ) : null}
-                        {
-                          <input
-                            {...ui.dom({
-                              'data-s-e559dee4d': '',
-                              ref: ctx.attach('backgroundFileInput', backgroundFileInput),
-                              type: 'file',
-                              accept: 'image/*',
-                              className: 'components-layout-app-nav-user-module__field',
-                              onNativeChange: $.handleBackgroundFileChange,
-                            })}
-                          />
-                        }
-                        {<LocaleSwitcher {...ui.props({ 'data-s-e559dee4d': '' })} />}
-                        {$.docUrl ? (
-                          <a
-                            {...ui.dom({
-                              'data-s-e559dee4d': '',
-                              href: $.docUrl,
-                              target: '_blank',
-                              rel: 'noopener noreferrer',
-                              className: 'app-nav-user-tool',
-                              title: $.t('nav.docs'),
-                              'aria-label': $.t('nav.docs'),
-                            })}
-                          >
-                            {<Icon {...ui.props({ 'data-s-e559dee4d': '', name: 'book', size: 'sm' })} />}
-                          </a>
-                        ) : null}
-                      </div>
-                    }
-                    {
-                      <RouterLink
-                        {...ui.props({
-                          'data-s-e559dee4d': '',
-                          to: '/profile',
-                          className: 'dropdown-item',
-                          role: 'menuitem',
-                          onClick: $.closeDropdown,
-                        })}
-                      >
-                        {<Icon {...ui.props({ 'data-s-e559dee4d': '', name: 'user', size: 'sm' })} />}{' '}
-                        {ui.text($.t('nav.profile'))}
-                      </RouterLink>
-                    }
-                    {$.authStore.isAdmin ? (
-                      <a
-                        {...ui.dom({
-                          'data-s-e559dee4d': '',
-                          href: 'https://github.com/AsukaCC/EasySub2api',
-                          target: '_blank',
-                          rel: 'noopener noreferrer',
-                          className: 'dropdown-item',
-                          role: 'menuitem',
-                          onClick: $.closeDropdown,
-                        })}
-                      >
-                        {<Icon {...ui.props({ 'data-s-e559dee4d': '', name: 'externalLink', size: 'sm' })} />}{' '}
-                        {ui.text($.t('nav.github'))}
-                      </a>
-                    ) : null}
-                    {$.contactInfo ? (
-                      <div data-s-e559dee4d="" className="components-layout-app-nav-user-module__panel-9">
-                        {
-                          <div
-                            data-s-e559dee4d=""
-                            className="components-layout-app-nav-user-module__panel-10"
-                          >
-                            {
-                              <Icon
-                                {...ui.props({
-                                  'data-s-e559dee4d': '',
-                                  name: 'chat',
-                                  size: 'xs',
-                                  className: 'components-layout-app-nav-user-module__icon-2',
-                                })}
-                              />
-                            }
-                            {
-                              <span
-                                data-s-e559dee4d=""
-                                className="components-layout-app-nav-user-module__text-13"
-                              >
-                                {ui.text($.t('common.contactSupport'))}
-                                {': '}
-                                {ui.text($.contactInfo)}
-                              </span>
-                            }
-                          </div>
-                        }
-                      </div>
-                    ) : null}
-                    {
-                      <div data-s-e559dee4d="" className="app-nav-user-footer">
-                        {$.showOnboardingButton ? (
-                          <button
-                            {...ui.dom({
-                              'data-s-e559dee4d': '',
-                              type: 'button',
-                              className: 'dropdown-item',
-                              role: 'menuitem',
-                              onClick: $.handleReplayGuide,
-                            })}
-                          >
-                            {
-                              <Icon
-                                {...ui.props({ 'data-s-e559dee4d': '', name: 'questionCircle', size: 'sm' })}
-                              />
-                            }{' '}
-                            {ui.text($.t('onboarding.restartTour'))}
-                          </button>
-                        ) : null}
-                        {
-                          <button
-                            {...ui.dom({
-                              'data-s-e559dee4d': '',
-                              type: 'button',
-                              className: 'dropdown-item app-nav-user-logout',
-                              role: 'menuitem',
-                              onClick: $.handleLogout,
-                            })}
-                          >
-                            {
-                              <Icon
-                                {...ui.props({
-                                  'data-s-e559dee4d': '',
-                                  name: 'login',
-                                  size: 'sm',
-                                  className: 'components-layout-app-nav-user-module__icon-3',
-                                })}
-                              />
-                            }{' '}
-                            {ui.text($.t('nav.logout'))}
-                          </button>
-                        }
-                      </div>
-                    }
-                  </div>
-                ) : null}
-              </ui.Transition>
-            }
-          </ui.Portal>
-        }
-      </div>
-    ) : null
+                </LiquidButton>
+              ))}
+            </div>
+            <LiquidButton variant="ghost" size="sm" className="w-full" onClick={() => {
+              clearStoredThemeAccent()
+              setAccent(applyResolvedThemeAccent(app.cachedPublicSettings?.theme_accent))
+              setChooseAccent(false)
+            }}>{t('nav.themeAccentReset')}</LiquidButton>
+          </div>}
+          <div className="flex flex-wrap items-center gap-1 px-2" role="group" aria-label={t('nav.chooseLanguage')}>
+            <span className="me-auto text-sm text-muted-foreground">{t('common.language')}</span>
+            {availableLocales.map(({ code, name }) => (
+              <LiquidButton variant={locale.value === code ? 'secondary' : 'ghost'} size="sm" key={code}
+                disabled={changingLanguage} aria-pressed={locale.value === code} onClick={async () => {
+                  if (code === locale.value) return
+                  setChangingLanguage(true)
+                  try { await setLocale(code) } finally { setChangingLanguage(false) }
+                }}>{name}</LiquidButton>
+            ))}
+          </div>
+        </div>
+        {docs && <a href={docs} target="_blank" rel="noopener noreferrer" className={linkClass}>
+          <Icon name="book" size="sm" />{t('nav.docs')}
+        </a>}
+        {app.contactInfo && <div className="px-2 py-1.5 text-xs text-muted-foreground">
+          {t('common.contactSupport')}<p className="break-all pt-0.5 text-foreground">{app.contactInfo}</p>
+        </div>}
+        {auth.isAdmin && !auth.isSimpleMode && <LiquidButton variant="ghost" size="sm" className="account-link"
+          onClick={() => { close(); tour.replay() }}>
+          <Icon name="play" size="sm" />{t('onboarding.restartTour')}
+        </LiquidButton>}
+        <div className="account-section">
+          <LiquidButton variant="ghost" size="sm" className="account-link text-destructive" onClick={logOut}>
+            <Icon name="power" size="sm" />{t('nav.logout')}
+          </LiquidButton>
+        </div>
+      </PopoverContent>
+    </Popover>
+  )
 })

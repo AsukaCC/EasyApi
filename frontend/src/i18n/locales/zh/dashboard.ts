@@ -356,6 +356,7 @@ export default {
 
   // Usage
   usage: {
+    statistics: '用量统计',
     title: '使用记录',
     roleScope: '用户类型',
     roleAll: '全部',
@@ -442,6 +443,14 @@ export default {
     allCompactionTypes: '全部请求',
     compactionOnly: '仅原生压缩',
     cyber: '安全策略',
+    systemTest: '系统测试',
+    testPurpose: {
+      fingerprint: '模型归因', connection: '账号连接', quota: '额度探测', billing: '计费探测',
+      proxy: '代理检测', moderation: '内容审核', smtp: '邮件连接', email: '测试邮件',
+      storage: '备份存储', image_storage: '图片存储',
+    },
+    testOutcome: { success: '成功', failed: '失败', timeout: '超时', cancelled: '已取消', interrupted: '已中断' },
+    testPurposeLabel: '测试项目', testOutcomeLabel: '测试状态',
     testRequest: '测试请求',
     live: 'Live',
     unknown: '未知',
@@ -651,6 +660,8 @@ export default {
     empty: '暂无可用渠道',
     noModels: '未配置模型',
     noPricing: '未配置定价',
+    viewAllModels: '查看全部模型（{count}）',
+    viewAllGroups: '查看全部分组（{count}）',
     exclusive: '专属',
     public: '公开',
     exclusiveTooltip: '管理员授权给你的专属分组',
@@ -1022,6 +1033,8 @@ export default {
 
   // Pagination
   pagination: {
+    totalCount: '共 {count} 条',
+    pageSize: '{size} 条/页',
     showing: '显示',
     to: '至',
     of: '共',

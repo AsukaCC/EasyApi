@@ -19,6 +19,8 @@ mod tickets;
 pub use payment_orders::{
     run_payment_expiry, run_payment_expiry_in_zone, run_payment_reconciliation,
 };
+pub(crate) use payment_plans::member::payment_configured;
+pub(crate) use tickets::tickets_ready;
 mod platform_quotas;
 mod provider_directory;
 pub(crate) use payment_orders::member::payment_owner_role;

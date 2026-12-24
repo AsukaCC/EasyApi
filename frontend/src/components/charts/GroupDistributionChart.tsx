@@ -6,7 +6,7 @@ import D3DonutChart from '@/components/charts/d3/D3DonutChart'
 import UserBreakdownSubTable from './UserBreakdownSubTable'
 import type { GroupStat, UserBreakdownItem } from '@/types'
 import { getUserBreakdown } from '@/api/admin/dashboard'
-import { formatPoints } from '@/utils/format'
+import { formatUsagePoints } from '@/utils/format'
 import './GroupDistributionChart.css'
 
 import * as ui from '@/ui/view'
@@ -133,7 +133,7 @@ export default ui.view(
               const total = context.dataset.data.reduce((a: number, b: number) => a + b, 0)
               const percentage = total > 0 ? ((value / total) * 100).toFixed(1) : '0.0'
               const formattedValue =
-                props.metric === 'actual_cost' ? formatPoints(value) : formatTokens(value)
+                props.metric === 'actual_cost' ? formatUsagePoints(value) : formatTokens(value)
               return `${context.label}: ${formattedValue} (${percentage}%)`
             },
           },
@@ -184,7 +184,7 @@ export default ui.view(
       expandedKey,
       formatNumber,
       formatTokens,
-      formatPoints,
+      formatUsagePoints,
       formatCost,
       distributionColspan,
       breakdownItems,
@@ -434,7 +434,7 @@ export default ui.view(
                                         data-s-c70f8fa51=""
                                         className="components-charts-group-distribution-chart__cell-3"
                                       >
-                                        {ui.text($.formatPoints(group.actual_cost))}
+                                        {ui.text($.formatUsagePoints(group.actual_cost))}
                                       </td>
                                     }
                                     {$.showAccountCost ? (

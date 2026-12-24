@@ -120,7 +120,6 @@ pub(in super::super) fn to_responses(
         } else {
             messages::PayloadPolicy::Responses
         },
-        false,
     )?
     .max(floor);
     let effort = if body

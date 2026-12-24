@@ -5,6 +5,7 @@ export interface PoolStatus {
   available: number
   inactive: number
   errors: number
+  cooldown: number
   enabled: boolean
   running: boolean
   finished_at: number | null

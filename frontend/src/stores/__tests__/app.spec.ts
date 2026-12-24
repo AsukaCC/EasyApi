@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { resetStores } from '@/ui/state'
 import { useAppStore } from '@/stores/app'
 import { getPublicSettings } from '@/api/auth'
+import { checkUpdates, getVersion } from '@/api/admin/system'
 import type { PublicSettings } from '@/types'
 
 function createDeferred<T>() {
@@ -63,6 +64,7 @@ function createPublicSettings(overrides: Partial<PublicSettings> = {}): PublicSe
 // Mock API 模块
 vi.mock('@/api/admin/system', () => ({
   checkUpdates: vi.fn(),
+  getVersion: vi.fn(),
 }))
 
 vi.mock('@/api/auth', () => ({
@@ -75,8 +77,62 @@ describe('useAppStore', () => {
     vi.useFakeTimers()
     localStorage.clear()
     vi.mocked(getPublicSettings).mockReset()
+    vi.mocked(getVersion).mockReset()
+    vi.mocked(checkUpdates).mockReset()
     // 清除 window.__APP_CONFIG__
     delete (window as any).__APP_CONFIG__
+  })
+
+  it('shares the running version across sidebar mounts without checking remote updates', async () => {
+    const store = useAppStore()
+    const response = createDeferred<{ version: string }>()
+    vi.mocked(getVersion).mockReturnValueOnce(response.promise)
+    const first = store.loadRunningVersion()
+    const second = store.loadRunningVersion()
+    response.resolve({ version: '1.2.3' })
+    await Promise.all([first, second])
+    await store.loadRunningVersion()
+    expect(getVersion).toHaveBeenCalledOnce()
+    expect(checkUpdates).not.toHaveBeenCalled()
+    expect(store.currentVersion).toBe('1.2.3')
+    expect(store.versionLoaded).toBe(false)
+  })
+
+  it('keeps failures retryable and reuses a supplied site version', async () => {
+    const store = useAppStore()
+    vi.mocked(getVersion).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ version: '2.0.1' })
+    await store.loadRunningVersion()
+    expect(store.currentVersion).toBe('')
+    await store.loadRunningVersion()
+    expect(store.currentVersion).toBe('2.0.1')
+    store.clearVersionCache()
+    store.siteVersion = '2.0.2'
+    await store.loadRunningVersion()
+    expect(getVersion).toHaveBeenCalledTimes(2)
+    expect(checkUpdates).not.toHaveBeenCalled()
+  })
+
+  it('shares an in-flight release check and keeps failed or stale results retryable', async () => {
+    const store = useAppStore()
+    const release = {
+      current_version: '1.2.3', latest_version: '1.2.4', build_type: 'release', cached: false, has_update: true,
+    }
+    vi.mocked(checkUpdates)
+      .mockResolvedValueOnce({ ...release, warning: 'offline', cached: true })
+      .mockRejectedValueOnce(new Error('unavailable'))
+      .mockResolvedValueOnce(release)
+    const results = await Promise.all([store.checkVersion(), store.checkVersion()])
+    expect(results[0]).toEqual(results[1])
+    expect(checkUpdates).toHaveBeenCalledOnce()
+    expect(store.versionLoaded).toBe(false)
+    await expect(store.checkVersion(true)).rejects.toThrow('unavailable')
+    expect(store.versionLoading).toBe(false)
+    await store.checkVersion(true)
+    expect(checkUpdates).toHaveBeenLastCalledWith(true)
+    expect(store.currentVersion).toBe('1.2.3')
+    expect(store.versionLoaded).toBe(true)
+    expect((await store.fetchVersion())?.latest_version).toBe('1.2.4')
+    expect(checkUpdates).toHaveBeenCalledTimes(3)
   })
 
   afterEach(() => {

@@ -138,7 +138,7 @@ async fn summarize(store: &Store, db: &mut SqliteConnection) -> Result<Vec<Capac
          LEFT JOIN upstream_account_data d ON d.account_id=a.id
          LEFT JOIN anthropic_account_rpm r ON r.account_id=a.id AND r.minute=unixepoch()/60
          WHERE g.deleted_at IS NULL AND g.status='active' AND a.deleted_at IS NULL AND
-         (d.account_id IS NULL OR (d.status='active' AND d.schedulable AND
+         (d.account_id IS NULL OR (d.status='active' AND d.schedulable AND d.fingerprint_cooldown_until_us IS NULL AND
           (d.expires_at IS NULL OR d.expires_at>unixepoch() OR NOT d.auto_pause) AND
           coalesce(d.temp_unschedulable_until,0)<=unixepoch() AND
           coalesce(d.rate_limit_reset_at,0)<=unixepoch() AND coalesce(d.overload_until,0)<=unixepoch()))

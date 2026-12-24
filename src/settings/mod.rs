@@ -1,19 +1,17 @@
 mod auth_sources;
 pub(crate) mod available_channels;
-pub(crate) mod beta;
 pub(crate) mod captcha;
 pub(crate) mod channel_monitor;
-pub(crate) mod claude_versions;
 mod codex_restrictions;
 pub(crate) mod codex_versions;
 pub(crate) mod fast_policy;
 mod forwarded_ip;
+pub(crate) mod gateway_policy;
+mod gateway_rules;
 pub(crate) mod grok;
-mod model_fallback;
 pub(crate) mod ops;
-pub(crate) mod platform_gateway;
 mod platform;
-pub(crate) mod scheduler_weights;
+pub(crate) mod platform_gateway;
 pub(crate) mod scheduling_thresholds;
 pub(crate) use forwarded_ip::reported_ip;
 pub(crate) mod dingtalk;
@@ -34,7 +32,6 @@ pub(crate) mod data_management;
 mod global_admin_key;
 pub(crate) mod object_storage;
 pub(crate) mod rate;
-pub(crate) mod rectifier;
 mod registration;
 mod rewards;
 pub(crate) mod risk_control;
@@ -47,7 +44,8 @@ mod smtp;
 pub(crate) mod stream_timeout;
 pub(crate) mod system_updates;
 pub(crate) mod unsubscribe;
-pub(crate) mod web_search;
+#[cfg(feature = "legacy-postgres")]
+mod web_search;
 pub(crate) use registration::effective as effective_registration_policy;
 pub(crate) use registration::read as registration_policy;
 pub(crate) use registration::{affiliate, bonus_validity_days};
@@ -58,10 +56,7 @@ pub(crate) use smtp::{expiry_message, test::deliver_prepared};
 mod repo;
 pub(crate) use repo::read_semantic_ttft;
 
-use crate::{
-    Store,
-    auth::Admin,
-};
+use crate::{Store, auth::Admin};
 use axum::{
     Json, Router,
     extract::{DefaultBodyLimit, State, rejection::JsonRejection},
@@ -82,14 +77,9 @@ where
 {
     Ok(Some(Option::<T>::deserialize(value)?.unwrap_or_default()))
 }
-// Match the finite range and wire precision of the legacy float64 setting.
-pub(crate) fn oauth_scheduling_rate(raw: Option<&str>) -> Option<serde_json::Number> {
-    let value = raw.unwrap_or("1").trim().parse::<f64>().ok()?;
-    if !value.is_finite() || value < 0.0 {
-        return None;
-    }
-    value.to_string().parse().ok()
-}
+
+#[cfg(feature = "legacy-postgres")]
+mod legacy_keys;
 
 fn matches_model_whitelist(patterns: &[String], model: &str) -> bool {
     patterns.is_empty()
@@ -139,14 +129,6 @@ fn decode_rules<R: serde::de::DeserializeOwned + Default>(value: Value) -> Optio
 
 impl Store {
     pub const ANTHROPIC_CACHE_TTL_SETTING: &'static str = "enable_anthropic_cache_ttl_1h_injection";
-    pub const ANTHROPIC_GATEWAY_KEYS: [&'static str; 6] = [
-        Self::ANTHROPIC_CACHE_TTL_SETTING,
-        claude_versions::MIN,
-        claude_versions::MAX,
-        claude_versions::CLIENT,
-        claude_versions::SYNCED,
-        claude_versions::AUTO_SYNC,
-    ];
 }
 
 pub(crate) fn router(store: Store) -> Router {
@@ -157,12 +139,7 @@ pub(crate) fn router(store: Store) -> Router {
         .merge(risk_control::routes())
         .merge(ops::routes())
         .merge(system_updates::routes())
-        .route(
-            "/api/v1/admin/settings/rectifier",
-            get(rectifier::read).put(rectifier::update),
-        )
         .merge(global_admin_key::routes())
-        .merge(web_search::routes())
         .route(
             "/api/v1/admin/settings/admin-api-keys",
             get(scoped_keys::list).post(scoped_keys::write::create),
@@ -185,6 +162,18 @@ pub(crate) fn router(store: Store) -> Router {
         )
         .route("/api/v1/admin/settings", get(admin_read).put(update))
         .route(
+            "/api/v1/admin/gateway/policy",
+            get(gateway_policy::read).put(gateway_policy::update),
+        )
+        .route(
+            "/api/v1/admin/gateway/targets",
+            get(gateway_policy::targets),
+        )
+        .route(
+            "/api/v1/admin/gateway/rules",
+            get(gateway_rules::read).put(gateway_rules::update),
+        )
+        .route(
             "/api/v1/admin/platform-gateway/openai",
             get(platform_gateway::read).put(platform_gateway::update),
         )
@@ -195,10 +184,6 @@ pub(crate) fn router(store: Store) -> Router {
         .route(
             "/api/v1/admin/settings/stream-timeout",
             get(stream_timeout::read).put(stream_timeout::update),
-        )
-        .route(
-            "/api/v1/admin/settings/beta-policy",
-            get(beta::read).put(beta::update),
         )
         .route(
             "/api/v1/admin/settings/openai-images-oauth-unavailable-cooldown",
@@ -302,7 +287,6 @@ pub(crate) struct NotifyEmail {
 #[derive(Serialize)]
 struct AdminSettings {
     openai_gateway_policy: serde_json::Value,
-    web_search_emulation_enabled: bool,
     risk_control_enabled: bool,
     #[serde(flatten)]
     monitor: channel_monitor::Settings,
@@ -317,22 +301,8 @@ struct AdminSettings {
     codex_versions: codex_versions::Settings,
     #[serde(flatten)]
     codex_restrictions: serde_json::Map<String, Value>,
-    openai_oauth_scheduling_rate_multiplier: Option<serde_json::Number>,
-    openai_low_upstream_rate_priority_enabled: bool,
-    openai_advanced_scheduler_enabled: bool,
-    #[serde(flatten)]
-    scheduler_weights: std::collections::BTreeMap<String, String>,
-    openai_advanced_scheduler_sticky_weighted_enabled: bool,
-    openai_advanced_scheduler_lb_top_k: String,
-    openai_advanced_scheduler_effective_lb_top_k: String,
-    openai_advanced_scheduler_subscription_priority_enabled: bool,
     openai_fast_policy_settings: fast_policy::Policy,
     openai_ttft_mode: &'static str,
-    #[serde(flatten)]
-    model_fallback: model_fallback::Settings,
-    #[serde(flatten)]
-    claude_versions: claude_versions::Bounds,
-    enable_anthropic_cache_ttl_1h_injection: bool,
     #[serde(flatten)]
     dingtalk: serde_json::Map<String, Value>,
     #[serde(flatten)]
@@ -387,7 +357,6 @@ struct Changes {
     default_balance: Option<serde_json::Number>,
     #[serde(skip)]
     payment: crate::user_directory::payment_edit::Patch,
-    risk_control_enabled: Option<bool>,
     channel_monitor_enabled: Option<bool>,
     channel_monitor_user_visible: Option<bool>,
     channel_monitor_mode: Option<String>,
@@ -395,8 +364,6 @@ struct Changes {
     channel_monitor_hide_throughput: Option<bool>,
     channel_monitor_show_quota: Option<bool>,
     channel_monitor_hide_user_ranking: Option<bool>,
-    available_channels_enabled: Option<bool>,
-    available_channels_user_visible: Option<bool>,
     #[serde(skip)]
     platform: platform::Patch,
     #[serde(default, deserialize_with = "submitted_value")]
@@ -410,49 +377,21 @@ struct Changes {
     #[serde(default, deserialize_with = "submitted_value")]
     codex_cli_only_engine_fingerprint_signals: Option<String>,
     codex_cli_only_allow_app_server_clients: Option<bool>,
-    ops_monitoring_enabled: Option<bool>,
     ops_realtime_monitoring_enabled: Option<bool>,
     ops_query_mode_default: Option<String>,
     ops_metrics_interval_seconds: Option<i64>,
     account_scheduling_thresholds: Option<std::collections::BTreeMap<String, Option<i64>>>,
     #[serde(skip)]
     openai_fast_policy_settings: Option<fast_policy::Policy>,
-    #[serde(default, deserialize_with = "submitted_value")]
-    openai_oauth_scheduling_rate_multiplier: Option<Option<serde_json::Number>>,
-    openai_low_upstream_rate_priority_enabled: Option<bool>,
-    openai_advanced_scheduler_enabled: Option<bool>,
-    #[serde(skip)]
-    scheduler_weights: scheduler_weights::Patch,
-    openai_advanced_scheduler_sticky_weighted_enabled: Option<bool>,
-    openai_advanced_scheduler_lb_top_k: Option<String>,
-    openai_advanced_scheduler_subscription_priority_enabled: Option<bool>,
     openai_ttft_mode: Option<String>,
-    #[serde(default, deserialize_with = "submitted_value")]
-    enable_model_fallback: Option<bool>,
-    #[serde(default, deserialize_with = "submitted_value")]
-    fallback_model_anthropic: Option<String>,
-    #[serde(default, deserialize_with = "submitted_value")]
-    fallback_model_openai: Option<String>,
-    #[serde(default, deserialize_with = "submitted_value")]
-    claude_code_client_version: Option<String>,
-    claude_code_version_auto_sync_enabled: Option<bool>,
     openai_codex_client_version: Option<String>,
     openai_codex_version_auto_sync_enabled: Option<bool>,
-    #[serde(default, deserialize_with = "submitted_value")]
-    min_claude_code_version: Option<String>,
-    #[serde(default, deserialize_with = "submitted_value")]
-    max_claude_code_version: Option<String>,
-    enable_anthropic_cache_ttl_1h_injection: Option<bool>,
     #[serde(skip)]
     wechat: wechat_connect::Patch,
     #[serde(skip)]
     dingtalk: dingtalk::Patch,
     #[serde(skip)]
     oidc: oidc::Patch,
-    support_tickets_enabled: Option<bool>,
-    support_tickets_user_visible: Option<bool>,
-    support_ticket_account_enabled: Option<bool>,
-    support_ticket_refund_enabled: Option<bool>,
     affiliate_rebate_rate: Option<serde_json::Number>,
     affiliate_rebate_duration_days: Option<i64>,
     affiliate_transfer_validity_days: Option<i64>,
@@ -462,8 +401,6 @@ struct Changes {
     _affiliate_rebate_recipient: Option<String>,
     #[serde(rename = "affiliate_rebate_freeze_hours")]
     _affiliate_rebate_freeze_hours: Option<i64>,
-    payment_enabled: Option<bool>,
-    payment_user_visible: Option<bool>,
     api_base_url: Option<String>,
     account_quota_notify_enabled: Option<bool>,
     account_quota_notify_emails: Option<Vec<NotifyEmail>>,
@@ -480,8 +417,6 @@ struct Changes {
     affiliate_inviter_binding_reward_validity_days: Option<i64>,
     affiliate_invitee_binding_reward_points: Option<f64>,
     affiliate_invitee_binding_reward_validity_days: Option<i64>,
-    affiliate_enabled: Option<bool>,
-    affiliate_user_visible: Option<bool>,
     #[serde(default, deserialize_with = "retention_days_change")]
     audit_log_retention_days: Option<i64>,
     api_key_acl_trust_forwarded_ip: Option<bool>,
@@ -536,9 +471,6 @@ enum Error {
     SchedulingThreshold(String),
     FastPolicy(String),
     ClientPolicy(String),
-    InvalidOauthSchedulingRate,
-    InvalidTopK,
-    InvalidSchedulerWeight(&'static str),
     InvalidTtftMode,
     DingtalkInput(&'static str),
     OidcInput(&'static str),
@@ -547,6 +479,7 @@ enum Error {
     Visibility,
     CaptchaInput(&'static str),
     CaptchaConflict,
+    GatewayRulesConflict,
     CaptchaProbe,
     AuthSource(&'static str, String, Option<String>),
     TotpKeyRequired,
@@ -581,20 +514,12 @@ impl IntoResponse for Error {
             Self::Directory(error) => return error.into_response(),
             Self::SchedulingThreshold(message) => return (StatusCode::BAD_REQUEST, Json(json!({"code":400,"reason":"INVALID_ACCOUNT_SCHEDULING_THRESHOLDS","message":message}))).into_response(),
             Self::Platform(message) | Self::FastPolicy(message) | Self::ClientPolicy(message) => return (StatusCode::BAD_REQUEST, Json(json!({"code":400,"message":message}))).into_response(),
-            Self::InvalidOauthSchedulingRate => return (StatusCode::BAD_REQUEST, Json(json!({
-                "code":400,"reason":"INVALID_OPENAI_OAUTH_SCHEDULING_RATE_MULTIPLIER",
-                "message":"OpenAI OAuth scheduling rate multiplier must be a finite non-negative number"
-            }))).into_response(),
-            Self::InvalidSchedulerWeight(message) => return (StatusCode::BAD_REQUEST, Json(json!({"code":400,"reason":"INVALID_OPENAI_ADVANCED_SCHEDULER_WEIGHT","message":message}))).into_response(),
-            Self::InvalidTopK => return (StatusCode::BAD_REQUEST, Json(json!({
-                "code":400,"reason":"INVALID_OPENAI_ADVANCED_SCHEDULER_LB_TOP_K",
-                "message":"openai advanced scheduler TopK must be a positive integer or empty"
-            }))).into_response(),
             Self::InvalidTtftMode => (StatusCode::INTERNAL_SERVER_ERROR,"internal error"),
             Self::DingtalkInput(message) | Self::WechatInput(message) | Self::OidcInput(message) => (StatusCode::BAD_REQUEST,message),
             Self::BindingReward(message) => (StatusCode::BAD_REQUEST,message),
             Self::Visibility => (StatusCode::BAD_REQUEST, "user visibility cannot be enabled while the feature is disabled"),
             Self::CaptchaInput(msg) => (StatusCode::BAD_REQUEST, msg),
+            Self::GatewayRulesConflict => return (StatusCode::CONFLICT, Json(json!({"code":409,"reason":"GATEWAY_RULES_CHANGED","message":"Reload before changing request rules"}))).into_response(),
             Self::CaptchaConflict => (StatusCode::CONFLICT, "Captcha settings changed during validation"),
             Self::CaptchaProbe => (StatusCode::INTERNAL_SERVER_ERROR, "Captcha credential validation failed"),
             Self::AuthSource(reason, message, group_id) => {
@@ -643,7 +568,11 @@ async fn update(
     State(store): State<Store>,
     body: Result<Json<serde_json::Map<String, Value>>, JsonRejection>,
 ) -> Result<Json<Value>, Error> {
-    let mut body = body.map_err(|_| Error::BadInput)?.0;
+    let changes = parse_settings(body.map_err(|_| Error::BadInput)?.0)?;
+    Ok(ok(store.update_settings(&who, &changes, None).await?))
+}
+
+fn parse_settings(mut body: serde_json::Map<String, Value>) -> Result<Changes, Error> {
     if body.keys().any(|k| {
         k.starts_with("openai_advanced_scheduler_")
             || matches!(
@@ -655,6 +584,24 @@ async fn update(
     }) {
         return Err(Error::BadInput);
     }
+    // Older clients may round-trip these read-only availability fields.
+    // Ignore them, even in a combined save, without mutating the legacy values.
+    for key in [
+        "payment_enabled",
+        "payment_user_visible",
+        "support_tickets_enabled",
+        "support_tickets_user_visible",
+        "support_ticket_account_enabled",
+        "support_ticket_refund_enabled",
+        "affiliate_enabled",
+        "affiliate_user_visible",
+        "risk_control_enabled",
+        "ops_monitoring_enabled",
+        "available_channels_enabled",
+        "available_channels_user_visible",
+    ] {
+        body.remove(key);
+    }
     let payment = crate::user_directory::payment_edit::Patch::parse(&mut body, true)
         .map_err(Error::Directory)?;
     let auth_sources = auth_sources::take_changes(&mut body);
@@ -663,7 +610,6 @@ async fn update(
     let email_oauth = email_oauth::take_changes(&mut body)?;
     let platform = platform::take_changes(&mut body)?;
     let fast_policy = fast_policy::take_changes(&mut body)?;
-    let weights = scheduler_weights::take_changes(&mut body)?;
     let dingtalk = dingtalk::take_changes(&mut body)?;
     let oidc = oidc::take_changes(&mut body)?;
     let wechat = wechat_connect::take_changes(&mut body)?;
@@ -678,7 +624,6 @@ async fn update(
     changes.wechat = wechat;
     changes.dingtalk = dingtalk;
     changes.oidc = oidc;
-    changes.scheduler_weights = weights;
     changes.openai_fast_policy_settings = fast_policy;
     if let Some(url) = changes.frontend_url.as_deref()
         && !url.is_empty()
@@ -694,5 +639,5 @@ async fn update(
     {
         return Err(Error::BadInput);
     }
-    Ok(ok(store.update_settings(&who, &changes).await?))
+    Ok(changes)
 }

@@ -1,4 +1,8 @@
+import { Badge } from '@asukacc/liquid-sc/badge'
+import { isSystemMessage, ticketLabel, ticketMessageText } from './ticketMessages'
 import AdminPageLayout from '@/components/layout/AdminPageLayout'
+import TablePageLayout from '@/components/layout/TablePageLayout'
+import { getPageSizePreferences } from '@/composables/usePersistedPageSize'
 import { LiquidButton, LiquidEmpty, LiquidInput, LiquidTextarea } from '@/components/liquid'
 import { formatDateWithOptions } from '@/utils/datetime'
 import { computed, onMounted, reactive, ref, watch } from '@/ui/state'
@@ -8,7 +12,7 @@ import { adminSupportTicketsAPI, supportTicketsAPI } from '@/api/supportTickets'
 import { keysAPI } from '@/api/keys'
 import { paymentAPI } from '@/api/payment'
 import { useAppStore } from '@/stores'
-import { extractI18nErrorMessage } from '@/utils/apiError'
+import { extractApiErrorCode } from '@/utils/apiError'
 import type { ApiKey } from '@/types'
 import type { PaymentOrder } from '@/types/payment'
 import type {
@@ -52,7 +56,8 @@ export default ui.view('SupportTicketWorkspace', [], [], ['admin'], (ctx) => {
     search: string
     unread: boolean
   }>({ category: '', status: '', search: '', unread: false })
-  const pagination = reactive({ page: 1, pageSize: 20, total: 0 })
+  const { pageSize, pageSizes } = getPageSizePreferences(100)
+  const pagination = reactive({ page: 1, pageSize, total: 0 })
   const draft = reactive<{
     category: SupportTicketCategory
     title: string
@@ -62,7 +67,7 @@ export default ui.view('SupportTicketWorkspace', [], [], ['admin'], (ctx) => {
   }>({ category: 'ACCOUNT', title: '', message: '', apiKeyId: '', orderId: '' })
 
   const categoryOptions = computed(() => [
-    { value: '', label: t('common.all') },
+    { value: '', label: t('tickets.allCategories') },
     { value: 'ACCOUNT', label: t('tickets.categories.account') },
     { value: 'REFUND', label: t('tickets.categories.refund') },
   ])
@@ -73,7 +78,7 @@ export default ui.view('SupportTicketWorkspace', [], [], ['admin'], (ctx) => {
     ...(summary.value?.can_create_refund ? [{ value: 'REFUND', label: t('tickets.categories.refund') }] : []),
   ])
   const statusOptions = computed(() => [
-    { value: '', label: t('common.all') },
+    { value: '', label: t('tickets.allStatuses') },
     ...(
       [
         'PENDING_ADMIN',
@@ -115,16 +120,10 @@ export default ui.view('SupportTicketWorkspace', [], [], ['admin'], (ctx) => {
   )
 
   function statusLabel(status: string) {
-    return t(`tickets.statuses.${status.toLowerCase()}`, status)
+    return ticketLabel(t, 'statuses', status)
   }
   function categoryLabel(category: string) {
-    return t(`tickets.categories.${category.toLowerCase()}`, category)
-  }
-  function authorLabel(role: string) {
-    return t(`tickets.authors.${role.toLowerCase()}`, role)
-  }
-  function eventLabel(event?: string) {
-    return event ? t(`tickets.events.${event.toLowerCase()}`, event) : t('tickets.systemEvent')
+    return ticketLabel(t, 'categories', category)
   }
   function formatDate(value?: string) {
     return value
@@ -135,14 +134,17 @@ export default ui.view('SupportTicketWorkspace', [], [], ['admin'], (ctx) => {
         )
       : '-'
   }
+  function showTicketError(error: unknown) {
+    appStore.showError(ticketLabel(t, 'errors', extractApiErrorCode(error), t('tickets.failed')))
+  }
   function notifyUpdated() {
     window.dispatchEvent(new CustomEvent('support-tickets:updated'))
   }
   function ticketOwner(ticket: SupportTicket) {
-    return ticket.username || ticket.email || ticket.user_id.slice(0, 8)
+    return ticket.username || ticket.email || t('tickets.user')
   }
   function isMine(message: SupportTicketMessage) {
-    if (message.kind === 'SYSTEM') return false
+    if (isSystemMessage(message)) return false
     return admin.value ? message.author_role === 'ADMIN' : message.author_role === 'USER'
   }
   const hasFilters = computed(() =>
@@ -165,7 +167,9 @@ export default ui.view('SupportTicketWorkspace', [], [], ['admin'], (ctx) => {
     summary.value = response.data
   }
 
+  let listVersion = 0
   async function reload() {
+    const version = ++listVersion
     loading.value = true
     try {
       const request = admin.value ? adminSupportTicketsAPI.list : supportTicketsAPI.list
@@ -177,13 +181,14 @@ export default ui.view('SupportTicketWorkspace', [], [], ['admin'], (ctx) => {
         search: filters.search || undefined,
         unread: filters.unread || undefined,
       })
+      if (version !== listVersion) return
       tickets.value = response.data.items || []
       pagination.total = response.data.total || 0
       await loadSummary()
     } catch (error) {
-      appStore.showError(extractI18nErrorMessage(error, t, 'tickets.errors', t('common.error')))
+      if (version === listVersion) showTicketError(error)
     } finally {
-      loading.value = false
+      if (version === listVersion) loading.value = false
     }
   }
 
@@ -206,10 +211,11 @@ export default ui.view('SupportTicketWorkspace', [], [], ['admin'], (ctx) => {
       const item = tickets.value.find((ticket) => ticket.id === id)
       if (item) item.unread = false
       notifyUpdated()
+      await loadSummary()
     } catch (error) {
       if (id !== selectedId.value) return
       if (!detail.value) closeDetail()
-      appStore.showError(extractI18nErrorMessage(error, t, 'tickets.errors', t('common.error')))
+      showTicketError(error)
     }
   }
 
@@ -266,7 +272,7 @@ export default ui.view('SupportTicketWorkspace', [], [], ['admin'], (ctx) => {
       await reload()
       await selectTicket(response.data.ticket.id)
     } catch (error) {
-      appStore.showError(extractI18nErrorMessage(error, t, 'tickets.errors', t('common.error')))
+      showTicketError(error)
     } finally {
       submitting.value = false
     }
@@ -277,13 +283,16 @@ export default ui.view('SupportTicketWorkspace', [], [], ['admin'], (ctx) => {
     submitting.value = true
     try {
       const api = admin.value ? adminSupportTicketsAPI : supportTicketsAPI
-      detail.value = (await api.reply(detail.value.ticket.id, reply.value.trim())).data
-      reply.value = ''
+      const updated = (await api.reply(detail.value.ticket.id, reply.value.trim())).data
+      if (updated.ticket.id === selectedId.value) {
+        detail.value = updated
+        reply.value = ''
+      }
       appStore.showSuccess(t('tickets.replied'))
       await reload()
       notifyUpdated()
     } catch (error) {
-      appStore.showError(extractI18nErrorMessage(error, t, 'tickets.errors', t('common.error')))
+      showTicketError(error)
     } finally {
       submitting.value = false
     }
@@ -293,11 +302,12 @@ export default ui.view('SupportTicketWorkspace', [], [], ['admin'], (ctx) => {
     if (!detail.value) return
     submitting.value = true
     try {
-      detail.value = (await supportTicketsAPI.action(detail.value.ticket.id, action)).data
+      const updated = (await supportTicketsAPI.action(detail.value.ticket.id, action)).data
+      if (updated.ticket.id === selectedId.value) detail.value = updated
       await reload()
       notifyUpdated()
     } catch (error) {
-      appStore.showError(extractI18nErrorMessage(error, t, 'tickets.errors', t('common.error')))
+      showTicketError(error)
     } finally {
       submitting.value = false
     }
@@ -307,11 +317,12 @@ export default ui.view('SupportTicketWorkspace', [], [], ['admin'], (ctx) => {
     if (!detail.value) return
     submitting.value = true
     try {
-      detail.value = (await adminSupportTicketsAPI.setStatus(detail.value.ticket.id, status)).data
+      const updated = (await adminSupportTicketsAPI.setStatus(detail.value.ticket.id, status)).data
+      if (updated.ticket.id === selectedId.value) detail.value = updated
       await reload()
       notifyUpdated()
     } catch (error) {
-      appStore.showError(extractI18nErrorMessage(error, t, 'tickets.errors', t('common.error')))
+      showTicketError(error)
     } finally {
       submitting.value = false
     }
@@ -321,15 +332,16 @@ export default ui.view('SupportTicketWorkspace', [], [], ['admin'], (ctx) => {
     if (!detail.value) return
     submitting.value = true
     try {
-      await adminSupportTicketsAPI.reviewRefund(detail.value.ticket.id, {
+      const id = detail.value.ticket.id
+      await adminSupportTicketsAPI.reviewRefund(id, {
         decision,
         approved_principal_amount: decision === 'APPROVE' ? refundAmount.value || undefined : undefined,
       })
-      await selectTicket(detail.value.ticket.id)
+      if (selectedId.value === id) await selectTicket(id)
       await reload()
       notifyUpdated()
     } catch (error) {
-      appStore.showError(extractI18nErrorMessage(error, t, 'tickets.errors', t('common.error')))
+      showTicketError(error)
     } finally {
       submitting.value = false
     }
@@ -339,6 +351,10 @@ export default ui.view('SupportTicketWorkspace', [], [], ['admin'], (ctx) => {
     () => route.query.ticket,
     (value) => {
       if (typeof value === 'string' && value !== selectedId.value) void selectTicket(value)
+      if (!value && selectedId.value) {
+        selectedId.value = ''
+        detail.value = null
+      }
     },
   )
   onMounted(async () => {
@@ -349,908 +365,243 @@ export default ui.view('SupportTicketWorkspace', [], [], ['admin'], (ctx) => {
     if (ticketId) void selectTicket(ticketId)
   })
 
-  const $ = ui.bindings({
-    t,
-    admin,
-    summary,
-    loading,
-    reload,
-    openCreate,
-    canCreate,
-    selectedId,
-    tickets,
-    applyFilters,
-    filters,
-    categoryOptions,
-    statusOptions,
-    toggleUnread,
-    hasFilters,
-    clearFilters,
-    selectTicket,
-    categoryLabel,
-    statusLabel,
-    ticketOwner,
-    formatDate,
-    pagination,
-    changePage,
-    closeDetail,
-    detail,
-    isMine,
-    authorLabel,
-    eventLabel,
-    refundAmount,
-    submitting,
-    validRefundAmount,
-    reviewRefund,
-    sendReply,
-    reply,
-    setStatus,
-    isTerminal,
-    userAction,
-    showCreate,
-    createValid,
-    createTicket,
-    createCategoryOptions,
-    draft,
-    keyOptions,
-    orderOptions,
-  })
+  function statusBadge(status: SupportTicketStatus) {
+    const variant = status === 'RESOLVED' ? 'success' : status === 'PENDING_ADMIN' ? 'warning'
+      : status === 'IN_PROGRESS' || status === 'PENDING_USER' ? 'info' : 'secondary'
+    return <Badge variant={variant} size="sm">{statusLabel(status)}</Badge>
+  }
+
   const renderFilters = () => (
-    <div data-s-7553dd9d3="" className={$.admin ? 'admin-row items-end' : 'ticket-workspace__filters'}>
-      {$.admin ? (
-        <SearchInput
-          {...ui.props({
-            'data-s-7553dd9d3': '',
-            className: 'ticket-workspace__search',
-            placeholder: $.t('tickets.searchPlaceholder'),
-            onSearch: $.applyFilters,
-            modelValue: $.filters.search,
-            onUpdateModelValue: ($next: any) => {
-              $.filters.search = $next
-            },
-          })}
-        />
-      ) : null}
-      {
-        <div data-s-7553dd9d3="" className="ticket-workspace__selects">
-          {
-            <label data-s-7553dd9d3="">
-              {<span data-s-7553dd9d3="">{ui.text($.t('tickets.category'))}</span>}
-              {
-                <Select
-                  {...ui.props({
-                    'data-s-7553dd9d3': '',
-                    'aria-label': $.t('tickets.category'),
-                    options: $.categoryOptions,
-                    onChange: $.applyFilters,
-                    modelValue: $.filters.category,
-                    onUpdateModelValue: ($next: any) => {
-                      $.filters.category = $next
-                    },
-                  })}
-                />
-              }
-            </label>
-          }
-          {
-            <label data-s-7553dd9d3="">
-              {<span data-s-7553dd9d3="">{ui.text($.t('common.status'))}</span>}
-              {
-                <Select
-                  {...ui.props({
-                    'data-s-7553dd9d3': '',
-                    'aria-label': $.t('common.status'),
-                    options: $.statusOptions,
-                    onChange: $.applyFilters,
-                    modelValue: $.filters.status,
-                    onUpdateModelValue: ($next: any) => {
-                      $.filters.status = $next
-                    },
-                  })}
-                />
-              }
-            </label>
-          }
-        </div>
-      }
-      {$.admin ? (
-        <LiquidButton
-          {...ui.props({
-            'data-s-7553dd9d3': '',
-            variant: 'outline',
-            glass: false,
-            'aria-pressed': $.filters.unread,
-            className: 'ticket-workspace__chip',
-            onClick: $.toggleUnread,
-          })}
-        >
-          {ui.text($.t('tickets.unreadOnly'))}
-        </LiquidButton>
-      ) : null}
+    <div className={admin.value ? "ticket-filters ticket-filters--admin" : "ticket-filters"}>
+      {admin.value && <SearchInput modelValue={filters.search} placeholder={t('tickets.searchPlaceholder')}
+        onUpdateModelValue={value => { filters.search = value }} onSearch={applyFilters} />}
+      <Select {...ui.props({
+        'aria-label': t('tickets.category'), modelValue: filters.category,
+        options: categoryOptions.value,
+        onUpdateModelValue: (value: typeof filters.category) => { filters.category = value; applyFilters() },
+      })} />
+      <Select {...ui.props({
+        'aria-label': t('common.status'), modelValue: filters.status,
+        options: statusOptions.value,
+        onUpdateModelValue: (value: typeof filters.status) => { filters.status = value; applyFilters() },
+      })} />
     </div>
   )
+
   const renderActions = () => (
-        <header data-s-7553dd9d3="" className={$.admin ? 'admin-row justify-between' : 'ticket-workspace__toolbar'}>
-          {
-            <div data-s-7553dd9d3="">
-              {$.summary ? (
-                <p data-s-7553dd9d3="">
-                  {ui.text($.t('tickets.count', $.summary.total))}
-                  {$.summary.unread ? (
-                    <span data-s-7553dd9d3="">
-                      {' · '}
-                      {ui.text(
-                        $.t('tickets.unreadBadge', {
-                          n: $.summary.unread,
-                        }),
-                      )}
-                    </span>
-                  ) : null}
-                </p>
-              ) : null}
-            </div>
-          }
-          {
-            <div data-s-7553dd9d3="" className="ticket-workspace__actions">
-              {
-                <LiquidButton
-                  {...ui.props({
-                    'data-s-7553dd9d3': '',
-                    variant: 'outline',
-                    size: 'icon',
-                    disabled: $.loading,
-                    'aria-label': $.t('common.refresh'),
-                    title: $.t('common.refresh'),
-                    onClick: $.reload,
-                  })}
-                >
-                  {
-                    <Icon
-                      {...ui.props({
-                        'data-s-7553dd9d3': '',
-                        name: 'refresh',
-                        size: 'sm',
-                        className: $.loading && 'ticket-workspace__spin',
-                      })}
-                    />
-                  }
-                </LiquidButton>
-              }
-              {!$.admin && $.canCreate ? (
-                <LiquidButton
-                  {...ui.props({
-                    'data-s-7553dd9d3': '',
-                    onClick: () => {
-                      $.openCreate()
-                    },
-                  })}
-                >
-                  {<Icon {...ui.props({ 'data-s-7553dd9d3': '', name: 'plus', size: 'sm' })} />}
-                  {ui.text($.t('tickets.create'))}
-                </LiquidButton>
-              ) : null}
-            </div>
-          }
+    <div className="flex flex-wrap items-center justify-end gap-2">
+      {!!summary.value?.unread && <Badge variant="info" size="sm">{t('tickets.unreadBadge', { n: summary.value.unread })}</Badge>}
+      {admin.value && <LiquidButton size="sm" variant={filters.unread ? 'default' : 'outline'}
+        aria-pressed={filters.unread} onClick={toggleUnread}>{t('tickets.unreadOnly')}</LiquidButton>}
+      {hasFilters.value && <LiquidButton variant="ghost" size="sm" onClick={clearFilters}>{t('tickets.clearFilters')}</LiquidButton>}
+      <LiquidButton variant="ghost" size="icon-sm" disabled={loading.value || submitting.value}
+        aria-label={t('common.refresh')} title={t('common.refresh')}
+        onClick={() => { void reload(); if (selectedId.value) void selectTicket(selectedId.value) }}>
+        <Icon name="refresh" size="sm" className={loading.value ? 'animate-spin' : ''} />
+      </LiquidButton>
+      {!admin.value && canCreate.value && <LiquidButton size="sm" onClick={() => openCreate()}>{t('tickets.create')}</LiquidButton>}
+    </div>
+  )
+
+  const renderList = () => (
+    <section className="ticket-list" aria-label={t('tickets.list')}>
+      <div className="ticket-list__rows" key={pagination.page}>
+        {!tickets.value.length && (
+          <LiquidEmpty className="p-6" role="status">
+            {t(loading.value ? 'common.loading' : hasFilters.value ? 'tickets.empty' : 'tickets.emptyTitle')}
+          </LiquidEmpty>
+        )}
+        {tickets.value.map(ticket => (
+          <LiquidButton key={ticket.id} variant="ghost" className="ticket-row"
+            aria-current={ticket.id === selectedId.value || undefined} onClick={() => selectTicket(ticket.id)}>
+            <span className="flex min-w-0 items-center gap-2">
+              {ticket.unread && <span className="ticket-row__dot" role="img" aria-label={t('tickets.unread')} />}
+              <strong className="min-w-0 flex-1 truncate font-semibold" title={ticket.title}>{ticket.title}</strong>
+              {statusBadge(ticket.status)}
+            </span>
+            <span className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
+              <span className="flex-1 truncate">{admin.value ? ticketOwner(ticket) + ' · ' : ''}{categoryLabel(ticket.category)}</span>
+              <time className="tabular-nums" dateTime={ticket.updated_at}>{formatDate(ticket.updated_at)}</time>
+            </span>
+          </LiquidButton>
+        ))}
+      </div>
+    </section>
+  )
+
+  function renderMessage(message: SupportTicketMessage) {
+    const time = <time className="text-xs tabular-nums text-muted-foreground" dateTime={message.created_at}>
+      {formatDate(message.created_at)}
+    </time>
+    if (isSystemMessage(message)) {
+      return <div key={message.id} className="ticket-event">
+        <span>{ticketMessageText(message, t)}</span>{time}
+      </div>
+    }
+    return (
+      <article key={message.id} className={isMine(message) ? 'ticket-chat ticket-chat--mine' : 'ticket-chat'}>
+        <header className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+          <strong className="font-medium">{ticketLabel(t, 'authors', message.author_role, t('tickets.user'))}</strong>
+          {time}
         </header>
-  )
+        <p className="ticket-chat__body">{message.body}</p>
+      </article>
+    )
+  }
+
+  function renderDetail({ ticket, messages, user, permissions }: SupportTicketDetail) {
+    const busy = submitting.value
+    const actions = admin.value ? (
+      <>
+        {!isTerminal.value && ticket.status !== 'IN_PROGRESS' && (
+          <LiquidButton size="sm" variant="ghost" disabled={busy} onClick={() => setStatus('IN_PROGRESS')}>{t('tickets.markInProgress')}</LiquidButton>
+        )}
+        {!isTerminal.value && (
+          <LiquidButton size="sm" variant="outline" disabled={busy} onClick={() => setStatus('RESOLVED')}>{t('tickets.resolve')}</LiquidButton>
+        )}
+        {ticket.status !== 'CLOSED' && (
+          <LiquidButton size="sm" variant="ghost" disabled={busy} onClick={() => setStatus('CLOSED')}>{t('tickets.close')}</LiquidButton>
+        )}
+      </>
+    ) : (
+      <>
+        {permissions.can_cancel && <LiquidButton size="sm" variant="outline" disabled={busy} onClick={() => userAction('cancel')}>{t('tickets.cancel')}</LiquidButton>}
+        {permissions.can_close && <LiquidButton size="sm" variant="outline" disabled={busy} onClick={() => userAction('close')}>{t('tickets.close')}</LiquidButton>}
+        {permissions.can_reopen && <LiquidButton size="sm" variant="outline" disabled={busy} onClick={() => userAction('reopen')}>{t('tickets.reopen')}</LiquidButton>}
+      </>
+    )
+    const facts = [
+      [t('tickets.number'), ticket.id],
+      [t('tickets.createdAt'), formatDate(ticket.created_at)],
+      [t('tickets.user'), admin.value && user && [user.username, user.email].filter(Boolean).join(' · ')],
+      [t('tickets.apiKey'), ticket.api_key_name_snapshot || ticket.api_key_id],
+      [t('tickets.group'), ticket.group_name_snapshot || ticket.group_id],
+      [t('tickets.order'), ticket.order_id],
+      [t('tickets.approvedAmount'), ticket.approved_principal_amount?.toFixed(2)],
+    ]
+    return (
+      <section className="ticket-thread" key={ticket.id}>
+        <header className="ticket-thread__head">
+          <div className="flex items-center gap-2">
+            <LiquidButton className="ticket-back" size="icon-sm" variant="ghost" aria-label={t('common.back')} onClick={closeDetail}>
+              <Icon name="arrowLeft" size="sm" />
+            </LiquidButton>
+            <h2 className="min-w-0 flex-1 wrap-anywhere text-base font-semibold">{ticket.title}</h2>
+            {statusBadge(ticket.status)}
+          </div>
+          <div className="flex min-w-0 flex-wrap items-center gap-2 text-sm text-muted-foreground">
+            {admin.value && <span className="max-w-full truncate">{user?.username || user?.email || ticketOwner(ticket)}</span>}
+            <span>{categoryLabel(ticket.category)}</span>
+            <span className="ml-auto flex flex-wrap items-center gap-1">{actions}</span>
+          </div>
+          <details className="ticket-facts">
+            <summary>{t('tickets.details')}</summary>
+            <dl>{facts.map(([label, value]) => value && (
+              <div key={String(label)}><dt className="text-muted-foreground">{label}</dt><dd>{value}</dd></div>
+            ))}</dl>
+          </details>
+        </header>
+        <div className="ticket-thread__timeline" aria-live="polite" key={messages[messages.length - 1]?.id}
+          ref={scrollToLatest}>
+          {messages.map(renderMessage)}
+        </div>
+        {admin.value && (permissions.can_review_refund || permissions.can_retry_refund) && (
+          <section className="ticket-refund">
+            <strong className="text-sm font-medium">{t('tickets.refundReview')}</strong>
+            {permissions.can_review_refund && <>
+              <label className="grid gap-1 text-xs">{t('tickets.principalAmount')}
+                <LiquidInput type="number" step="0.01" min="0.01" value={refundAmount.value ?? ''}
+                  onChange={e => { refundAmount.value = e.currentTarget.value ? e.currentTarget.valueAsNumber : null }} />
+              </label>
+              <LiquidButton size="sm" disabled={busy || !validRefundAmount.value} onClick={() => reviewRefund('APPROVE')}>{t('tickets.approve')}</LiquidButton>
+              <LiquidButton size="sm" variant="destructive" disabled={busy} onClick={() => reviewRefund('REJECT')}>{t('tickets.reject')}</LiquidButton>
+            </>}
+            {permissions.can_retry_refund && <LiquidButton variant="outline" size="sm" disabled={busy} onClick={() => reviewRefund('RETRY')}>{t('tickets.retry')}</LiquidButton>}
+          </section>
+        )}
+        {permissions.can_reply && (
+          <form className="ticket-reply" onSubmit={e => { e.preventDefault(); void sendReply() }}>
+            <LiquidTextarea aria-label={t('tickets.send')} rows={3} maxLength={4000} disabled={busy}
+              placeholder={t('tickets.replyPlaceholder')} value={reply.value} onChange={e => { reply.value = e.currentTarget.value }} />
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs tabular-nums text-muted-foreground">{reply.value.length} / 4000</span>
+              <LiquidButton type="submit" size="sm" disabled={busy || !reply.value.trim()}>
+                <Icon name="arrowUp" size="sm" />{t('tickets.send')}
+              </LiquidButton>
+            </div>
+          </form>
+        )}
+      </section>
+    )
+  }
+
+  function scrollToLatest(element: HTMLDivElement | null) {
+    if (element) element.scrollTop = element.scrollHeight
+  }
+
   const renderWorkspace = () => (
-    <>
-      {!$.admin && $.summary && !$.summary.feature_enabled && $.summary.total === 0 ? (
-        <div data-s-7553dd9d3="" className="ticket-workspace__notice card">
-          {ui.text($.t('tickets.disabled'))}
+    <div className="ticket-panels">
+      {renderList()}
+      {detail.value ? renderDetail(detail.value) : (
+        <div className="ticket-placeholder" role="status">
+          <Icon name="chat" size="xl" />
+          {t(selectedId.value ? 'common.loading' : 'tickets.selectHint')}
         </div>
-      ) : null}
-      {
-        <div
-          {...ui.dom({
-            'data-s-7553dd9d3': '',
-            className: [
-              'ticket-workspace__body',
-              {
-                'ticket-workspace__body--detail': $.selectedId,
-                'ticket-workspace__body--empty': !$.tickets.length && !$.selectedId,
-              },
-            ],
-          })}
-        >
-          {
-            <section
-              {...ui.dom({
-                'data-s-7553dd9d3': '',
-                className: 'ticket-workspace__list',
-                'aria-label': $.t('tickets.list'),
-              })}
-            >
-              {!$.admin && renderFilters()}
-              {$.loading && !$.tickets.length ? (
-                <div data-s-7553dd9d3="" className="ticket-workspace__empty" role="status">
-                  {ui.text($.t('common.loading'))}
-                </div>
-              ) : !$.tickets.length ? (
-                <LiquidEmpty {...ui.props({ 'data-s-7553dd9d3': '', className: 'ticket-workspace__empty' })}>
-                  {
-                    <Icon
-                      {...ui.props({
-                        'data-s-7553dd9d3': '',
-                        name: 'inbox',
-                        size: 'xl',
-                        'aria-hidden': 'true',
-                      })}
-                    />
-                  }
-                  {
-                    <h2 data-s-7553dd9d3="">
-                      {ui.text($.t($.hasFilters ? 'tickets.empty' : 'tickets.emptyTitle'))}
-                    </h2>
-                  }
-                  {$.hasFilters ? (
-                    <LiquidButton
-                      {...ui.props({ 'data-s-7553dd9d3': '', variant: 'outline', onClick: $.clearFilters })}
-                    >
-                      {ui.text($.t('tickets.clearFilters'))}
-                    </LiquidButton>
-                  ) : null}
-                </LiquidEmpty>
-              ) : (
-                ui.list($.tickets, (ticket) => (
-                  <LiquidButton
-                    key={ticket.id}
-                    {...ui.props({
-                      'data-s-7553dd9d3': '',
-                      variant: 'ghost',
-                      glass: false,
-                      'aria-current': ticket.id === $.selectedId || undefined,
-                      type: 'button',
-                      className: [
-                        'ticket-item',
-                        {
-                          'ticket-item--active': ticket.id === $.selectedId,
-                          'ticket-item--unread': ticket.unread,
-                        },
-                      ],
-                      onClick: () => {
-                        $.selectTicket(ticket.id)
-                      },
-                    })}
-                  >
-                    {
-                      <strong data-s-7553dd9d3="" className="ticket-item__title">
-                        {ui.text(ticket.title)}
-                      </strong>
-                    }
-                    {
-                      <span data-s-7553dd9d3="" className="ticket-item__topline">
-                        {
-                          <span data-s-7553dd9d3="" className="ticket-item__category">
-                            {ui.text($.categoryLabel(ticket.category))}
-                          </span>
-                        }
-                        {
-                          <span
-                            {...ui.dom({
-                              'data-s-7553dd9d3': '',
-                              className: ['ticket-status', `ticket-status--${ticket.status.toLowerCase()}`],
-                            })}
-                          >
-                            {ui.text($.statusLabel(ticket.status))}
-                          </span>
-                        }
-                      </span>
-                    }
-                    {
-                      <span data-s-7553dd9d3="" className="ticket-item__meta">
-                        {
-                          <span data-s-7553dd9d3="">
-                            {'#'}
-                            {ui.text(ticket.id.slice(0, 8))}
-                          </span>
-                        }
-                        {$.admin ? <span data-s-7553dd9d3="">{ui.text($.ticketOwner(ticket))}</span> : null}
-                        {<time data-s-7553dd9d3="">{ui.text($.formatDate(ticket.updated_at))}</time>}
-                        {ticket.unread ? (
-                          <span data-s-7553dd9d3="" className="ticket-item__dot">
-                            {ui.text($.t('tickets.unread'))}
-                          </span>
-                        ) : null}
-                      </span>
-                    }
-                  </LiquidButton>
-                ))
-              )}
-              {$.pagination.total > $.pagination.pageSize ? (
-                <Pagination
-                  {...ui.props({
-                    'data-s-7553dd9d3': '',
-                    page: $.pagination.page,
-                    pageSize: $.pagination.pageSize,
-                    total: $.pagination.total,
-                    onUpdatePage: $.changePage,
-                  })}
-                />
-              ) : null}
-            </section>
-          }
-          {$.detail ? (
-            <section data-s-7553dd9d3="" className="ticket-detail">
-              {
-                <header data-s-7553dd9d3="" className="ticket-detail__header">
-                  {
-                    <LiquidButton
-                      {...ui.props({
-                        'data-s-7553dd9d3': '',
-                        variant: 'ghost',
-                        type: 'button',
-                        className: 'ticket-detail__back',
-                        title: $.t('common.back'),
-                        onClick: $.closeDetail,
-                      })}
-                    >
-                      {<Icon {...ui.props({ 'data-s-7553dd9d3': '', name: 'arrowLeft', size: 'sm' })} />}
-                    </LiquidButton>
-                  }
-                  {
-                    <div data-s-7553dd9d3="" className="ticket-detail__heading">
-                      {<h2 data-s-7553dd9d3="">{ui.text($.detail.ticket.title)}</h2>}
-                      {
-                        <p data-s-7553dd9d3="">
-                          {'#'}
-                          {ui.text($.detail.ticket.id)}
-                          {' · '}
-                          {ui.text($.categoryLabel($.detail.ticket.category))}
-                        </p>
-                      }
-                    </div>
-                  }
-                  {
-                    <span
-                      {...ui.dom({
-                        'data-s-7553dd9d3': '',
-                        className: [
-                          'ticket-status',
-                          `ticket-status--${$.detail.ticket.status.toLowerCase()}`,
-                        ],
-                      })}
-                    >
-                      {ui.text($.statusLabel($.detail.ticket.status))}
-                    </span>
-                  }
-                </header>
-              }
-              {
-                <details data-s-7553dd9d3="" className="ticket-detail__info">
-                  {<summary data-s-7553dd9d3="">{ui.text($.t('tickets.details'))}</summary>}
-                  {
-                    <dl data-s-7553dd9d3="" className="ticket-detail__facts">
-                      {$.admin && $.detail.user ? (
-                        <div data-s-7553dd9d3="">
-                          {<dt data-s-7553dd9d3="">{ui.text($.t('tickets.user'))}</dt>}
-                          {
-                            <dd data-s-7553dd9d3="">
-                              {ui.text($.detail.user.username || $.detail.user.email)}
-                              {<br data-s-7553dd9d3="" />}
-                              {ui.text($.detail.user.email)}
-                            </dd>
-                          }
-                        </div>
-                      ) : null}
-                      {$.detail.ticket.api_key_id ? (
-                        <div data-s-7553dd9d3="">
-                          {<dt data-s-7553dd9d3="">{ui.text($.t('tickets.apiKey'))}</dt>}
-                          {
-                            <dd data-s-7553dd9d3="">
-                              {ui.text($.detail.ticket.api_key_name_snapshot || $.detail.ticket.api_key_id)}
-                            </dd>
-                          }
-                        </div>
-                      ) : null}
-                      {$.detail.ticket.group_id ? (
-                        <div data-s-7553dd9d3="">
-                          {<dt data-s-7553dd9d3="">{ui.text($.t('tickets.group'))}</dt>}
-                          {
-                            <dd data-s-7553dd9d3="">
-                              {ui.text($.detail.ticket.group_name_snapshot || $.detail.ticket.group_id)}
-                            </dd>
-                          }
-                        </div>
-                      ) : null}
-                      {$.detail.ticket.order_id ? (
-                        <div data-s-7553dd9d3="">
-                          {<dt data-s-7553dd9d3="">{ui.text($.t('tickets.order'))}</dt>}
-                          {
-                            <dd data-s-7553dd9d3="">
-                              {'#'}
-                              {ui.text($.detail.ticket.order_id)}
-                            </dd>
-                          }
-                        </div>
-                      ) : null}
-                      {$.detail.ticket.approved_principal_amount != null ? (
-                        <div data-s-7553dd9d3="">
-                          {<dt data-s-7553dd9d3="">{ui.text($.t('tickets.approvedAmount'))}</dt>}
-                          {
-                            <dd data-s-7553dd9d3="">
-                              {'RMB '}
-                              {ui.text($.detail.ticket.approved_principal_amount.toFixed(2))}
-                            </dd>
-                          }
-                        </div>
-                      ) : null}
-                      {
-                        <div data-s-7553dd9d3="">
-                          {<dt data-s-7553dd9d3="">{ui.text($.t('tickets.createdAt'))}</dt>}
-                          {<dd data-s-7553dd9d3="">{ui.text($.formatDate($.detail.ticket.created_at))}</dd>}
-                        </div>
-                      }
-                    </dl>
-                  }
-                </details>
-              }
-              {
-                <div data-s-7553dd9d3="" className="ticket-timeline" aria-live="polite">
-                  {ui.list($.detail.messages, (message) => (
-                    <article
-                      key={message.id}
-                      {...ui.dom({
-                        'data-s-7553dd9d3': '',
-                        className: [
-                          'ticket-message',
-                          {
-                            'ticket-message--mine': $.isMine(message),
-                            'ticket-message--system': message.kind === 'SYSTEM',
-                          },
-                        ],
-                      })}
-                    >
-                      {
-                        <div data-s-7553dd9d3="" className="ticket-message__meta">
-                          {<strong data-s-7553dd9d3="">{ui.text($.authorLabel(message.author_role))}</strong>}
-                          {<time data-s-7553dd9d3="">{ui.text($.formatDate(message.created_at))}</time>}
-                        </div>
-                      }
-                      {<p data-s-7553dd9d3="">{ui.text(message.body || $.eventLabel(message.event_type))}</p>}
-                    </article>
-                  ))}
-                </div>
-              }
-              {$.admin &&
-              ($.detail.permissions.can_review_refund || $.detail.permissions.can_retry_refund) ? (
-                <div data-s-7553dd9d3="" className="ticket-refund">
-                  {<h3 data-s-7553dd9d3="">{ui.text($.t('tickets.refundReview'))}</h3>}
-                  {$.detail.permissions.can_review_refund ? (
-                    <label data-s-7553dd9d3="">
-                      {<span data-s-7553dd9d3="">{ui.text($.t('tickets.principalAmount'))}</span>}
-                      {
-                        <LiquidInput
-                          {...ui.dom(
-                            {
-                              'data-s-7553dd9d3': '',
-                              className: 'input',
-                              type: 'number',
-                              min: '0.01',
-                              step: '0.01',
-                            },
-                            ui.control(
-                              'input',
-                              'number',
-                              $.refundAmount,
-                              ($next: any) => {
-                                $.refundAmount = $next
-                              },
-                              ['number'],
-                              undefined,
-                            ),
-                          )}
-                        />
-                      }
-                    </label>
-                  ) : null}
-                  {
-                    <div data-s-7553dd9d3="" className="ticket-refund__actions">
-                      {$.detail.permissions.can_review_refund ? (
-                        <LiquidButton
-                          {...ui.props({
-                            'data-s-7553dd9d3': '',
-                            className: '',
-                            disabled: $.submitting || !$.validRefundAmount,
-                            onClick: () => {
-                              $.reviewRefund('APPROVE')
-                            },
-                          })}
-                        >
-                          {ui.text($.t('tickets.approve'))}
-                        </LiquidButton>
-                      ) : null}
-                      {$.detail.permissions.can_review_refund ? (
-                        <LiquidButton
-                          {...ui.props({
-                            'data-s-7553dd9d3': '',
-                            variant: 'destructive',
-                            className: '',
-                            disabled: $.submitting,
-                            onClick: () => {
-                              $.reviewRefund('REJECT')
-                            },
-                          })}
-                        >
-                          {ui.text($.t('tickets.reject'))}
-                        </LiquidButton>
-                      ) : null}
-                      {$.detail.permissions.can_retry_refund ? (
-                        <LiquidButton
-                          {...ui.props({
-                            'data-s-7553dd9d3': '',
-                            variant: 'outline',
-                            className: '',
-                            disabled: $.submitting,
-                            onClick: () => {
-                              $.reviewRefund('RETRY')
-                            },
-                          })}
-                        >
-                          {ui.text($.t('tickets.retry'))}
-                        </LiquidButton>
-                      ) : null}
-                    </div>
-                  }
-                </div>
-              ) : null}
-              {$.detail.permissions.can_reply ? (
-                <form
-                  {...ui.dom({
-                    'data-s-7553dd9d3': '',
-                    className: 'ticket-reply',
-                    onSubmit: ui.event(['prevent'], $.sendReply),
-                  })}
-                >
-                  {
-                    <LiquidTextarea
-                      {...ui.dom(
-                        {
-                          'data-s-7553dd9d3': '',
-                          'aria-label': $.t('tickets.send'),
-                          className: 'input',
-                          rows: '4',
-                          maxLength: '4000',
-                          placeholder: $.t('tickets.replyPlaceholder'),
-                        },
-                        ui.control(
-                          'textarea',
-                          '',
-                          $.reply,
-                          ($next: any) => {
-                            $.reply = $next
-                          },
-                          [],
-                          undefined,
-                        ),
-                      )}
-                    />
-                  }
-                  {
-                    <div data-s-7553dd9d3="" className="ticket-reply__aside">
-                      {
-                        <span data-s-7553dd9d3="" className="ticket-reply__count">
-                          {ui.text($.reply.length)}
-                          {'/4000'}
-                        </span>
-                      }
-                      {
-                        <LiquidButton
-                          {...ui.props({
-                            'data-s-7553dd9d3': '',
-                            className: '',
-                            disabled: $.submitting || !$.reply.trim(),
-                            type: 'submit',
-                          })}
-                        >
-                          {<Icon {...ui.props({ 'data-s-7553dd9d3': '', name: 'arrowUp', size: 'sm' })} />}{' '}
-                          {ui.text($.t('tickets.send'))}
-                        </LiquidButton>
-                      }
-                    </div>
-                  }
-                </form>
-              ) : null}
-              {
-                <footer data-s-7553dd9d3="" className="ticket-detail__actions">
-                  {$.admin ? (
-                    <>
-                      {!$.isTerminal ? (
-                        <LiquidButton
-                          {...ui.props({
-                            'data-s-7553dd9d3': '',
-                            variant: 'outline',
-                            className: '',
-                            disabled: $.submitting,
-                            onClick: () => {
-                              $.setStatus('IN_PROGRESS')
-                            },
-                          })}
-                        >
-                          {ui.text($.t('tickets.markInProgress'))}
-                        </LiquidButton>
-                      ) : null}
-                      {!$.isTerminal ? (
-                        <LiquidButton
-                          {...ui.props({
-                            'data-s-7553dd9d3': '',
-                            variant: 'outline',
-                            className: '',
-                            disabled: $.submitting,
-                            onClick: () => {
-                              $.setStatus('RESOLVED')
-                            },
-                          })}
-                        >
-                          {ui.text($.t('tickets.resolve'))}
-                        </LiquidButton>
-                      ) : null}
-                      {$.detail.ticket.status !== 'CLOSED' ? (
-                        <LiquidButton
-                          {...ui.props({
-                            'data-s-7553dd9d3': '',
-                            variant: 'outline',
-                            className: '',
-                            disabled: $.submitting,
-                            onClick: () => {
-                              $.setStatus('CLOSED')
-                            },
-                          })}
-                        >
-                          {ui.text($.t('tickets.close'))}
-                        </LiquidButton>
-                      ) : null}
-                    </>
-                  ) : (
-                    <>
-                      {$.detail.permissions.can_cancel ? (
-                        <LiquidButton
-                          {...ui.props({
-                            'data-s-7553dd9d3': '',
-                            variant: 'destructive',
-                            className: '',
-                            disabled: $.submitting,
-                            onClick: () => {
-                              $.userAction('cancel')
-                            },
-                          })}
-                        >
-                          {ui.text($.t('tickets.cancel'))}
-                        </LiquidButton>
-                      ) : null}
-                      {$.detail.permissions.can_close ? (
-                        <LiquidButton
-                          {...ui.props({
-                            'data-s-7553dd9d3': '',
-                            variant: 'outline',
-                            className: '',
-                            disabled: $.submitting,
-                            onClick: () => {
-                              $.userAction('close')
-                            },
-                          })}
-                        >
-                          {ui.text($.t('tickets.close'))}
-                        </LiquidButton>
-                      ) : null}
-                      {$.detail.permissions.can_reopen ? (
-                        <LiquidButton
-                          {...ui.props({
-                            'data-s-7553dd9d3': '',
-                            className: '',
-                            disabled: $.submitting,
-                            onClick: () => {
-                              $.userAction('reopen')
-                            },
-                          })}
-                        >
-                          {ui.text($.t('tickets.reopen'))}
-                        </LiquidButton>
-                      ) : null}
-                    </>
-                  )}
-                </footer>
-              }
-            </section>
-          ) : $.tickets.length || $.selectedId ? (
-            <section data-s-7553dd9d3="" className="ticket-workspace__placeholder empty-state">
-              {
-                <Icon
-                  {...ui.props({
-                    'data-s-7553dd9d3': '',
-                    name: 'clipboard',
-                    size: 'xl',
-                    className: 'empty-state-icon',
-                  })}
-                />
-              }
-              {
-                <p data-s-7553dd9d3="" className="empty-state-title">
-                  {ui.text($.t('tickets.selectHint'))}
-                </p>
-              }
-            </section>
-          ) : null}
-        </div>
-      }
-      {
-        <BaseDialog
-          {...ui.props({
-            'data-s-7553dd9d3': '',
-            show: $.showCreate,
-            title: $.t('tickets.create'),
-            width: 'wide',
-            onClose: () => {
-              $.showCreate = false
-            },
-            slots: {
-              footer: () => (
-                <>
-                  {
-                    <LiquidButton
-                      {...ui.props({
-                        'data-s-7553dd9d3': '',
-                        variant: 'outline',
-                        className: '',
-                        onClick: () => {
-                          $.showCreate = false
-                        },
-                      })}
-                    >
-                      {ui.text($.t('common.cancel'))}
-                    </LiquidButton>
-                  }
-                  {
-                    <LiquidButton
-                      {...ui.props({
-                        'data-s-7553dd9d3': '',
-                        className: '',
-                        form: 'ticket-create-form',
-                        disabled: $.submitting || !$.createValid,
-                      })}
-                    >
-                      {ui.text($.t('tickets.submit'))}
-                    </LiquidButton>
-                  }
-                </>
-              ),
-            },
-          })}
-        >
-          {
-            <form
-              {...ui.dom({
-                'data-s-7553dd9d3': '',
-                id: 'ticket-create-form',
-                className: 'ticket-create',
-                onSubmit: ui.event(['prevent'], $.createTicket),
-              })}
-            >
-              {
-                <label data-s-7553dd9d3="">
-                  {<span data-s-7553dd9d3="">{ui.text($.t('tickets.category'))}</span>}
-                  {
-                    <Select
-                      {...ui.props({
-                        'data-s-7553dd9d3': '',
-                        options: $.createCategoryOptions,
-                        modelValue: $.draft.category,
-                        onUpdateModelValue: ($next: any) => {
-                          $.draft.category = $next
-                        },
-                      })}
-                    />
-                  }
-                </label>
-              }
-              {$.draft.category === 'ACCOUNT' ? (
-                <label data-s-7553dd9d3="">
-                  {<span data-s-7553dd9d3="">{ui.text($.t('tickets.subject'))}</span>}
-                  {
-                    <LiquidInput
-                      {...ui.dom(
-                        { 'data-s-7553dd9d3': '', className: 'input', maxLength: '120', required: true },
-                        ui.control(
-                          'input',
-                          '',
-                          $.draft.title,
-                          ($next: any) => {
-                            $.draft.title = $next
-                          },
-                          [],
-                          undefined,
-                        ),
-                      )}
-                    />
-                  }
-                </label>
-              ) : null}
-              {$.draft.category === 'ACCOUNT' ? (
-                <label data-s-7553dd9d3="">
-                  {<span data-s-7553dd9d3="">{ui.text($.t('tickets.apiKeyOptional'))}</span>}
-                  {
-                    <Select
-                      {...ui.props({
-                        'data-s-7553dd9d3': '',
-                        options: $.keyOptions,
-                        searchable: true,
-                        clearable: true,
-                        modelValue: $.draft.apiKeyId,
-                        onUpdateModelValue: ($next: any) => {
-                          $.draft.apiKeyId = $next
-                        },
-                      })}
-                    />
-                  }
-                </label>
-              ) : (
-                <label data-s-7553dd9d3="">
-                  {<span data-s-7553dd9d3="">{ui.text($.t('tickets.order'))}</span>}
-                  {
-                    <Select
-                      {...ui.props({
-                        'data-s-7553dd9d3': '',
-                        options: $.orderOptions,
-                        searchable: true,
-                        modelValue: $.draft.orderId,
-                        onUpdateModelValue: ($next: any) => {
-                          $.draft.orderId = $next
-                        },
-                      })}
-                    />
-                  }
-                </label>
-              )}
-              {
-                <label data-s-7553dd9d3="">
-                  {
-                    <span data-s-7553dd9d3="">
-                      {ui.text(
-                        $.draft.category === 'REFUND'
-                          ? $.t('tickets.refundReason')
-                          : $.t('tickets.descriptionLabel'),
-                      )}
-                    </span>
-                  }
-                  {
-                    <LiquidTextarea
-                      {...ui.dom(
-                        {
-                          'data-s-7553dd9d3': '',
-                          className: 'input',
-                          rows: '6',
-                          maxLength: '4000',
-                          required: true,
-                        },
-                        ui.control(
-                          'textarea',
-                          '',
-                          $.draft.message,
-                          ($next: any) => {
-                            $.draft.message = $next
-                          },
-                          [],
-                          undefined,
-                        ),
-                      )}
-                    />
-                  }
-                </label>
-              }
-            </form>
-          }
-        </BaseDialog>
-      }
-    </>
+      )}
+    </div>
   )
-  return () => $.admin ? (
-    <AdminPageLayout table={false} className="ticket-workspace" slots={{ filters: renderFilters, actions: renderActions }}>
-      {renderWorkspace()}
-    </AdminPageLayout>
-  ) : (
-    <div data-s-7553dd9d3="" className="page-stack ticket-workspace">
-      {renderActions()}
-      {renderWorkspace()}
+
+  const renderCreate = () => (
+    <BaseDialog show={showCreate.value} title={t('tickets.create')} width="wide"
+      onClose={() => { showCreate.value = false }}
+      slots={{ footer: () => <>
+        <LiquidButton variant="outline" onClick={() => { showCreate.value = false }}>{t('common.cancel')}</LiquidButton>
+        <LiquidButton form="ticket-create-form" type="submit" disabled={submitting.value || !createValid.value}>{t('tickets.submit')}</LiquidButton>
+      </> }}>
+      <form id="ticket-create-form" className="grid gap-4" onSubmit={e => { e.preventDefault(); void createTicket() }}>
+        <label className="grid gap-2">{t('tickets.category')}
+          <Select options={createCategoryOptions.value} modelValue={draft.category}
+            onUpdateModelValue={(value: SupportTicketCategory) => { draft.category = value }} />
+        </label>
+        {draft.category === 'ACCOUNT' ? <>
+          <label className="grid gap-2">{t('tickets.subject')}
+            <LiquidInput maxLength={120} required value={draft.title} onChange={e => { draft.title = e.currentTarget.value }} />
+          </label>
+          <label className="grid gap-2">{t('tickets.apiKeyOptional')}
+            <Select options={keyOptions.value} modelValue={draft.apiKeyId} onUpdateModelValue={(value: string) => { draft.apiKeyId = value }} />
+          </label>
+        </> : (
+          <label className="grid gap-2">{t('tickets.order')}
+            <Select options={orderOptions.value} modelValue={draft.orderId} onUpdateModelValue={(value: string) => { draft.orderId = value }} />
+          </label>
+        )}
+        <label className="grid gap-2">{t(draft.category === 'REFUND' ? 'tickets.refundReason' : 'tickets.descriptionLabel')}
+          <LiquidTextarea rows={6} maxLength={4000} required value={draft.message} onChange={e => { draft.message = e.currentTarget.value }} />
+        </label>
+      </form>
+    </BaseDialog>
+  )
+
+  const renderPagination = () => (
+    <Pagination page={pagination.page} total={pagination.total} pageSize={pagination.pageSize} pageSizeOptions={pageSizes}
+      onUpdatePage={changePage} onUpdatePageSize={(size: number) => {
+        pagination.pageSize = size
+        changePage(1)
+      }} />
+  )
+
+  const listSlots = { filters: renderFilters, actions: renderActions, pagination: renderPagination }
+  return () => (
+    <div className={selectedId.value ? 'ticket-desk ticket-desk--open' : 'ticket-desk'}>
+      {admin.value ? (
+        <AdminPageLayout slots={{ ...listSlots, default: renderWorkspace }} />
+      ) : <>
+        <TablePageLayout slots={{ ...listSlots, table: renderWorkspace,
+          summary: () => summary.value && !summary.value.feature_enabled && !summary.value.total
+            ? <p>{t('tickets.disabled')}</p> : null,
+        }} />
+        {showCreate.value && renderCreate()}
+      </>}
     </div>
   )
 })

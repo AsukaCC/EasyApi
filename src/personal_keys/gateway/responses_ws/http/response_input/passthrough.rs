@@ -79,7 +79,10 @@ fn visit(v: &mut Value, mut apply: impl FnMut(&mut Value) -> bool) -> bool {
 
 impl ToolNames {
     pub(in crate::personal_keys::gateway::responses_ws) fn active(&self) -> bool {
-        self.search || !self.custom.is_empty() || !self.namespaces.is_empty()
+        !self.aliases.is_empty()
+            || self.search
+            || !self.custom.is_empty()
+            || !self.namespaces.is_empty()
     }
     // Native OAuth upstreams accept custom tools. Only lower namespace functions,
     // leaving the service-owned image_gen namespace and other declarations intact.
@@ -308,6 +311,12 @@ impl ToolNames {
     pub(in super::super) fn restore_payload(&self, v: &mut Value) -> bool {
         self.active()
             && visit(v, |item| {
+                if field(item, "type") == "custom_tool_call"
+                    && self.aliases.contains_key(field(item, "name"))
+                {
+                    self.restore(item);
+                    return true;
+                }
                 if field(item, "type") != "function_call" {
                     return false;
                 }
@@ -327,12 +336,31 @@ impl ToolNames {
                     let obj = item.as_object_mut().unwrap();
                     obj.remove("name");
                     obj.remove("namespace");
-                } else if self.namespaces.contains_key(name) {
+                } else if self.aliases.contains_key(name) || self.namespaces.contains_key(name) {
                     self.restore(item);
                 } else {
                     return false;
                 }
                 true
             })
+    }
+}
+
+#[cfg(test)]
+mod alias_tests {
+    use super::*;
+    #[test]
+    fn restore_names_in_terminal_and_incremental_tool_payloads() {
+        let mut names = ToolNames::default();
+        names.aliases.insert("file_read".into(), "file/read".into());
+        let mut event = serde_json::json!({"type":"response.output_item.added",
+            "item":{"type":"custom_tool_call","name":"file_read","input":"file_read"}});
+        assert!(names.restore_payload(&mut event));
+        assert_eq!(event["item"]["name"], "file/read");
+        assert_eq!(event["item"]["input"], "file_read");
+        let mut reply = serde_json::json!({"output":[
+            {"type":"function_call","name":"file_read","arguments":"{}"}]});
+        assert!(names.restore_payload(&mut reply));
+        assert_eq!(reply["output"][0]["name"], "file/read");
     }
 }

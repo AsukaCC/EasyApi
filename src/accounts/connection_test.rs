@@ -163,6 +163,9 @@ async fn run(store: Store, who: ProbeActor, id: String, request: Input) -> Resul
     let Some(mut account) = repo::load(&mut tx, &id).await? else {
         return Ok(failed("Account not found"));
     };
+    if account.cooling {
+        return Err(super::fingerprint::cooling_error());
+    }
     let openai_oauth = matches!(account.kind.as_str(), "oauth" | "setup-token");
     if !super::managed_platform(&account.platform) || (!openai_oauth && account.kind != "apikey") {
         return Ok(failed("This account test mode is not yet supported"));
@@ -208,7 +211,27 @@ async fn run(store: Store, who: ProbeActor, id: String, request: Input) -> Resul
         Mode::OAuthImage(transport) => Some(transport.notice(&payload)),
         _ => None,
     };
-    let start = json!({"type":"test_start","model":model});
+    use crate::system_tests::{Outcome, Purpose, Request};
+    if super::probe_account::echoes_secret(
+        &fields.credentials,
+        Some(&url),
+        proxy.as_ref(),
+        &headers,
+        &model,
+    ) {
+        return Ok(failed("Invalid account test model"));
+    }
+    let mut test = Request::new(Purpose::Connection).for_account(&id);
+    test.model = Some(&model);
+    test.upstream_path = Some(match mode {
+        Mode::Image | Mode::OAuthImage(oauth_image::Transport::Direct) => "/v1/images/generations",
+        Mode::Chat => "/v1/chat/completions",
+        Mode::Compact => "/v1/responses/compact",
+        _ => "/v1/responses",
+    });
+    test.stream = payload["stream"].as_bool().unwrap_or_default();
+    let ticket = test.start(&store).await?;
+    let start = json!({"type":"test_start","model":model,"system_test":true,"request_id":ticket.request_id});
     let (output, receiver) = tokio::sync::mpsc::channel(4);
     let proxy = proxy.map(std::sync::Arc::new);
     let work = async move {
@@ -219,6 +242,9 @@ async fn run(store: Store, who: ProbeActor, id: String, request: Input) -> Resul
             Err(_) => Some("Unable to authorize account test"),
         };
         if let Some(message) = failure {
+            if ticket.finish(&store, Outcome::Failed).await.is_err() {
+                store.log_warning("system.tests", "Failed to persist connection test outcome");
+            }
             let _ = output.send(error(message)).await;
             return;
         }
@@ -231,6 +257,8 @@ async fn run(store: Store, who: ProbeActor, id: String, request: Input) -> Resul
                 text,
             )
         };
+        let mut meter = crate::system_tests::Meter::default();
+        let started = std::time::Instant::now();
         let send = async {
             let client =
                 transport(&store, &url, proxy.as_deref(), account.platform == "openai").await?;
@@ -253,7 +281,7 @@ async fn run(store: Store, who: ProbeActor, id: String, request: Input) -> Resul
                 .map_err(|_| "Request failed")?;
             let status = response.status().as_u16();
             if mode == Mode::Compact {
-                return Ok(compact::Observation::read(response).await);
+                return Ok(compact::Observation::read(response, &mut meter, &echoes_secret).await);
             }
             if let Mode::OAuthImage(transport) = mode {
                 return Ok(transport
@@ -262,6 +290,7 @@ async fn run(store: Store, who: ProbeActor, id: String, request: Input) -> Resul
                         store.8.response_read_limit(),
                         &output,
                         echoes_secret,
+                        &mut meter,
                     )
                     .await);
             }
@@ -282,7 +311,9 @@ async fn run(store: Store, who: ProbeActor, id: String, request: Input) -> Resul
             }
             if status != 200 {
                 if matches!(mode, Mode::Responses | Mode::Chat) {
-                    return Ok(compact::Observation::read(response).await);
+                    return Ok(
+                        compact::Observation::read(response, &mut meter, &echoes_secret).await,
+                    );
                 }
                 return Ok(compact::Observation::unavailable(&format!(
                     "API returned {status}"
@@ -290,10 +321,18 @@ async fn run(store: Store, who: ProbeActor, id: String, request: Input) -> Resul
             }
             let limit = store.8.response_read_limit();
             if mode == Mode::Image {
-                image::forward(response, limit, &output).await?;
+                image::forward(response, limit, &output, &mut meter).await?;
             } else {
                 let line_limit = if mode == Mode::Gemini { limit } else { 2 << 20 };
-                text::forward(mode, response, &output, line_limit, &echoes_secret).await?;
+                text::forward(
+                    mode,
+                    response,
+                    &output,
+                    line_limit,
+                    &echoes_secret,
+                    &mut meter,
+                )
+                .await?;
             }
             Ok::<_, &'static str>(compact::Observation::completed())
         };
@@ -339,6 +378,30 @@ async fn run(store: Store, who: ProbeActor, id: String, request: Input) -> Resul
             Ok(false) => error("Account changed during connection test"),
             Err(_) => error("Failed to save account test result"),
         };
+        let outcome = if observation.message == "ACCOUNT_TEST_TIMEOUT"
+            || matches!(observation.status, Some(408 | 504))
+        {
+            Outcome::Timeout
+        } else {
+            Outcome::from_success(event["success"] == true)
+        };
+        let text_model =
+            matches!(mode, Mode::Chat | Mode::Responses | Mode::Compact).then_some(model.as_str());
+        let limited =
+            super::quota::eligibility(fields.extra.as_ref(), std::time::SystemTime::now().into())
+                == Some(true);
+        let receipt = crate::personal_keys::gateway::fingerprint::Receipt::connection(
+            ticket, text_model, limited,
+        );
+        if !receipt
+            .record(&store, meter, started.elapsed(), None, outcome)
+            .await
+        {
+            let _ = output
+                .send(error("Failed to save account test result"))
+                .await;
+            return;
+        }
         let _ = output.send(event).await;
     };
     let initial = std::iter::once(start)
@@ -351,7 +414,9 @@ async fn run(store: Store, who: ProbeActor, id: String, request: Input) -> Resul
     // Drive both the producer and bounded receiver through the response body.
     // Dropping the body drops the HTTP request and any pending database work.
     let producer = stream::once(work).filter_map(|()| std::future::ready(None));
-    Ok(events(stream::iter(initial).chain(stream::select(producer, messages))))
+    Ok(events(
+        stream::iter(initial).chain(stream::select(producer, messages)),
+    ))
 }
 
 async fn transport(

@@ -1,5 +1,7 @@
 //! Final-model checks shared by HTTP, replay and native response.create.
-use serde_json::{Map, Value, json};
+#[cfg(test)]
+use serde_json::json;
+use serde_json::{Map, Value};
 
 pub(super) fn configuration_update(item: &Value) -> bool {
     item["type"] == "configuration_update"
@@ -82,16 +84,6 @@ pub(super) fn prepare(fields: &mut Map<String, Value>, model: &str) -> Result<()
     Ok(())
 }
 
-pub(super) fn codex_input(fields: &mut Map<String, Value>) {
-    if let Some(input @ Value::String(_)) = fields.get_mut("input") {
-        *input = if input.as_str().unwrap().trim().is_empty() {
-            json!([])
-        } else {
-            json!([{"type":"message", "role":"user", "content":input}])
-        };
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -109,20 +101,5 @@ mod tests {
         );
         fields["reasoning_effort"] = json!("None");
         assert!(prepare(fields.as_object_mut().unwrap(), model).is_err());
-    }
-    #[test]
-    fn codex_preserves_user_text_and_existing_items() {
-        for (input, expected) in [
-            (
-                json!(" a "),
-                json!([{"type":"message","role":"user","content":" a "}]),
-            ),
-            (json!("  "), json!([])),
-            (json!([1]), json!([1])),
-        ] {
-            let mut fields = json!({"input":input});
-            codex_input(fields.as_object_mut().unwrap());
-            assert_eq!(fields["input"], expected);
-        }
     }
 }

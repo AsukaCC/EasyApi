@@ -207,22 +207,21 @@ async fn simple_mode_recovery(test_name: &str) {
             "usage":{"input_tokens":3,"output_tokens":2}}))
     }));
     let provider = provider.route(
-        "/v1/chat/completions",
-        axum::routing::post(|axum::Json(body): axum::Json<Value>| async move {
-            assert_eq!(body["model"], "gpt-4.1");
-            axum::Json(json!({"id":"chatcmpl-fixture","model":"gpt-4.1",
-            "choices":[{"message":{"role":"assistant","content":"fixture"},"finish_reason":"stop"}],
-            "usage":{"prompt_tokens":4,"completion_tokens":2}}))
-        }),
-    );
-    let provider = provider.route(
         "/v1/responses",
         axum::routing::post(|axum::Json(body): axum::Json<Value>| async move {
-            assert_eq!(body["model"], "gpt-4.1-mini-2025-04-14");
-            axum::Json(
-                json!({"id":"resp_fixture","object":"response","status":"completed",
-                "model":body["model"],"output":[],"usage":{"input_tokens":4,"output_tokens":2}}),
-            )
+            let model = body["model"].as_str().unwrap();
+            assert!(matches!(model, "gpt-4.1" | "gpt-4.1-mini-2025-04-14"));
+            let response = json!({"id":"resp_fixture","object":"response","status":"completed",
+                "model":model,"output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"fixture"}]}],
+                "usage":{"input_tokens":4,"output_tokens":2}});
+            if body["stream"] == true {
+                let delta = json!({"type":"response.output_text.delta","delta":"fixture","output_index":0});
+                let end = json!({"type":"response.completed","response":response});
+                return axum::response::IntoResponse::into_response((
+                    [("content-type","text/event-stream")],format!("data: {delta}\n\ndata: {end}\n\n")
+                ));
+            }
+            axum::response::IntoResponse::into_response(axum::Json(response))
         }),
     );
     let provider = provider.route(
@@ -282,7 +281,7 @@ async fn simple_mode_recovery(test_name: &str) {
         .await
         .unwrap();
     assert_eq!(api(&app,"POST","admin/accounts",Some(json!({"name":"compat","platform":"openai","type":"apikey",
-        "group_ids":[other],"extra":{"openai_responses_mode":"force_chat_completions","request_integrity_mode":"observe"},
+        "group_ids":[other],
         "credentials":{"base_url":origin,"api_key":"synthetic-provider","model_mapping":{"gpt-4.1":"gpt-4.1"}}})),
         admin["access_token"].as_str()).await.0,200);
     sqlx::query("UPDATE personal_keys SET usage_5h='0.00000000' WHERE id=?")
@@ -312,7 +311,7 @@ async fn simple_mode_recovery(test_name: &str) {
         )
     );
     assert_eq!(api(&app,"POST","admin/accounts",Some(json!({"name":"responses","platform":"openai","type":"apikey",
-        "group_ids":[other],"extra":{"openai_responses_mode":"force_responses","openai_compact_mode":"force_on"},
+        "group_ids":[other],
         "credentials":{"base_url":origin,"api_key":"synthetic-responses","model_mapping":{"gpt-4.1-mini-2025-04-14":"gpt-4.1-mini-2025-04-14"}}})),
         admin["access_token"].as_str()).await.0,200);
     assert_eq!(api(&app,"POST","admin/accounts",Some(json!({"name":"vectors","platform":"openai","type":"apikey",
@@ -396,8 +395,8 @@ async fn simple_mode_recovery(test_name: &str) {
         .execute(&db)
         .await
         .unwrap();
-    assert_eq!(post(&gateway, key, "no-subscription", &compat).await.0, 503);
-    sqlx::query("UPDATE groups SET config=json_set(config,'$.allow_messages_dispatch',json('false')) WHERE id=?")
+    assert_eq!(post(&gateway, key, "no-subscription", &compat).await.0, 403);
+    sqlx::query("UPDATE groups SET subscription_type='standard', config=json_set(config,'$.allow_messages_dispatch',json('false')) WHERE id=?")
         .bind(group).execute(&db).await.unwrap();
     assert_eq!(post(&gateway, key, "revoked", &compat).await.0, 403);
     server.abort();

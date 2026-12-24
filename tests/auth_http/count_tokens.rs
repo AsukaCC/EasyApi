@@ -175,7 +175,7 @@ async fn ops_filters_count_errors_without_changing_history_or_billing() {
         200
     );
     fail().await;
-    assert_eq!(rows().await, 1);
+    assert_eq!(rows().await, 2);
     let detail = format!("usage/errors/{id}");
     assert_eq!(api(&app, "GET", &detail, None, b).await.0, 200);
     assert_eq!(api(&app, "GET", &detail, None, a).await.0, 404);
@@ -188,7 +188,7 @@ async fn ops_filters_count_errors_without_changing_history_or_billing() {
         200
     );
     fail().await;
-    assert_eq!(rows().await, 2);
+    assert_eq!(rows().await, 3);
     assert_eq!(
         sqlx::query_scalar::<_, i64>("SELECT count(*) FROM message_calls")
             .fetch_one(&db)

@@ -386,19 +386,18 @@ export default ui.view('AdminOrdersView', [], [], [], (_ctx) => {
                   })}
                 />
               ),
-              pagination: () =>
-                $.orderPagination.total > 0 ? (
-                  <Pagination
-                    {...ui.props({
-                      'data-s-b09d4341d': '',
-                      page: $.orderPagination.page,
-                      total: $.orderPagination.total,
-                      pageSize: $.orderPagination.page_size,
-                      onUpdatePage: $.handleOrderPageChange,
-                      onUpdatePageSize: $.handleOrderPageSizeChange,
-                    })}
-                  />
-                ) : null,
+              pagination: () => (
+                <Pagination
+                  {...ui.props({
+                    'data-s-b09d4341d': '',
+                    page: $.orderPagination.page,
+                    total: $.orderPagination.total,
+                    pageSize: $.orderPagination.page_size,
+                    onUpdatePage: $.handleOrderPageChange,
+                    onUpdatePageSize: $.handleOrderPageSizeChange,
+                  })}
+                />
+              ),
             },
           })}
         />

@@ -1,17 +1,35 @@
+@layer components {
+  .usage-filters {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    min-width: 0;
+    width: 100%;
+  }
 
-.usage-page[data-s-a1e56d500] {
-  width: 100%;
-  min-width: 0;
-}
-.views-user-usage-view__panel-8[data-s-a1e56d500] {
-  gap: 1.25rem;
-}
-.views-user-usage-view__panel-9[data-s-a1e56d500] {
-  padding: 1.25rem;
-}
+  .usage-filters__tabs {
+    display: flex;
+    align-items: center;
+    gap: 0.125rem;
+  }
 
-/* 列设置下拉挂在 panel-16.filter-toolbar 上,筛选卡本身与图表卡一样只做 .card 表面。 */
-.views-user-usage-view__icon[data-s-a1e56d500] {
-  color: var(--color-text-brand);
-  flex-shrink: 0;
+  .usage-filters > .app-select {
+    flex: 1 1 8.5rem;
+    min-width: 0;
+    max-width: 13rem;
+  }
+
+  .usage-report .card {
+    min-width: 0;
+  }
+
+  @media (max-width: 767px) {
+    .usage-filters__tabs {
+      flex-basis: 100%;
+    }
+    .usage-filters > .app-select {
+      max-width: none;
+    }
+  }
 }

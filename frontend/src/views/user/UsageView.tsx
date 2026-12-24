@@ -6,11 +6,15 @@ import {
   DropdownMenuTrigger,
 } from '@asukacc/liquid-sc/dropdown-menu'
 import { formatDateValue } from '@/utils/datetime'
-import { computed, onMounted, onUnmounted, reactive, ref, watch } from '@/ui/state'
+import { computed, onMounted, onUnmounted, reactive, ref } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import { useAppStore } from '@/stores/app'
 import { keysAPI, usageAPI, userGroupsAPI } from '@/api'
 import AppLayout from '@/components/layout/AppLayout'
+import { ListFilterButton } from '@/components/layout/ListPage'
+import TablePageLayout from '@/components/layout/TablePageLayout'
+import BaseDialog from '@/components/common/BaseDialog'
+import IpGeoBatchToolbar from '@/components/common/IpGeoBatchToolbar'
 import Pagination from '@/components/common/Pagination'
 import Select, { type SelectOption } from '@/components/common/Select'
 import DateRangePicker from '@/components/common/DateRangePicker'
@@ -343,20 +347,23 @@ export default ui.view('UsageView', [], [], [], (_ctx) => {
     modelOptionValues.value = Array.from(set).sort()
   }
 
+  const refreshSummary = () => {
+    void loadStats()
+    void loadChartData()
+  }
+
   const applyFilters = () => {
     pagination.page = 1
     void loadLogs()
-    void loadStats()
     void loadModelStats()
-    void loadChartData()
+    if (summaryOpen.value) refreshSummary()
     resetErrorRows()
   }
 
   const refreshData = () => {
     void loadLogs()
-    void loadStats()
     void loadModelStats()
-    void loadChartData()
+    if (summaryOpen.value) refreshSummary()
     if (activeTab.value === 'errors') void loadErrors()
   }
 
@@ -373,11 +380,8 @@ export default ui.view('UsageView', [], [], [], (_ctx) => {
       billing_mode: null,
     }
     granularity.value = getGranularityForRange(range.start, range.end)
+    errorFilter.value = { model: '', category: '', api_key_id: null, status_code: null }
     applyFilters()
-    if (activeTab.value === 'errors') {
-      errorFilter.value = { model: '', category: '', api_key_id: null, status_code: null }
-      applyErrorFilters()
-    }
   }
 
   const onDateRangeChange = (range: { startDate: string; endDate: string; preset: string | null }) => {
@@ -640,14 +644,6 @@ export default ui.view('UsageView', [], [], [], (_ctx) => {
     else toggleColumn(key)
   }
 
-  const showColumnDropdown = ref(false)
-  const columnDropdownRef = ref<HTMLElement | null>(null)
-  const handleColumnClickOutside = (event: MouseEvent) => {
-    if (columnDropdownRef.value && !columnDropdownRef.value.contains(event.target as HTMLElement)) {
-      showColumnDropdown.value = false
-    }
-  }
-
   const loadFilterOptions = async () => {
     try {
       const [keys, availableGroups] = await Promise.all([keysAPI.list(1, 100), userGroupsAPI.getAvailable()])
@@ -726,7 +722,6 @@ export default ui.view('UsageView', [], [], [], (_ctx) => {
   onMounted(() => {
     loadSavedColumns()
     loadSavedErrColumns()
-    document.addEventListener('click', handleColumnClickOutside)
     void loadFilterOptions()
     refreshData()
   })
@@ -734,12 +729,18 @@ export default ui.view('UsageView', [], [], [], (_ctx) => {
   onUnmounted(() => {
     ++errorReqSeq
     ++statsReqSeq
+    ++chartReqSeq
+    ++modelStatsReqSeq
     abortController?.abort()
-    document.removeEventListener('click', handleColumnClickOutside)
   })
 
-  watch(endpointDistributionSource, () => {
-    // Endpoint source switching is handled by the chart component using already loaded stats.
+  const summaryOpen = ref(false)
+  const expanded = ref(false)
+  const extraCount = computed(() => {
+    const fields = activeTab.value === 'errors'
+      ? [errorFilter.value.category, errorFilter.value.status_code]
+      : [filters.value.group_id, filters.value.request_type, filters.value.native_compaction_v2, filters.value.billing_mode]
+    return fields.filter(v => v != null && v !== '').length
   })
 
   const $ = ui.bindings({
@@ -783,7 +784,6 @@ export default ui.view('UsageView', [], [], [], (_ctx) => {
     errorLoading,
     loading,
     resetFilters,
-    showColumnDropdown,
     currentToggleableColumns,
     toggleCurrentColumn,
     isCurrentColumnVisible,
@@ -807,572 +807,154 @@ export default ui.view('UsageView', [], [], [], (_ctx) => {
     onErrorPage,
     onErrorPageSize,
   })
-  return () => (
-    <AppLayout {...ui.props({ 'data-s-a1e56d500': '' })}>
-      {
-        <div data-s-a1e56d500="" className="page-stack page-shell--wide usage-page">
-          {$.usageStats ? (
-            <UsageStatsCards
-              {...ui.props({
-                'data-s-a1e56d500': '',
-                stats: $.usageStats,
-                showAccountCost: false,
-                strikeStandardCost: true,
-              })}
-            />
-          ) : (
-            <p data-s-a1e56d500="" role="status">
-              {ui.text($.endpointStatsLoading ? $.t('common.loading') : $.t('usage.failedToLoad'))}
-            </p>
-          )}
-          {
-            <div data-s-a1e56d500="" className="views-user-usage-view__panel-2">
-              {
-                <div data-s-a1e56d500="" className="views-user-usage-view__panel-3 card">
-                  {
-                    <div data-s-a1e56d500="" className="views-user-usage-view__panel-4">
-                      {
-                        <div data-s-a1e56d500="" className="views-user-usage-view__panel-5">
-                          {
-                            <span data-s-a1e56d500="" className="views-user-usage-view__text">
-                              {ui.text($.t('admin.dashboard.timeRange'))}
-                              {':'}
-                            </span>
-                          }
-                          {
-                            <DateRangePicker
-                              {...ui.props({
-                                'data-s-a1e56d500': '',
-                                onChange: $.onDateRangeChange,
-                                startDate: $.startDate,
-                                onUpdateStartDate: ($next: any) => {
-                                  $.startDate = $next
-                                },
-                                endDate: $.endDate,
-                                onUpdateEndDate: ($next: any) => {
-                                  $.endDate = $next
-                                },
-                              })}
-                            />
-                          }
-                        </div>
-                      }
-                      {
-                        <div data-s-a1e56d500="" className="views-user-usage-view__panel-6">
-                          {
-                            <span data-s-a1e56d500="" className="views-user-usage-view__text">
-                              {ui.text($.t('admin.dashboard.granularity'))}
-                              {':'}
-                            </span>
-                          }
-                          {
-                            <div data-s-a1e56d500="" className="views-user-usage-view__panel-7">
-                              {
-                                <Select
-                                  {...ui.props({
-                                    'data-s-a1e56d500': '',
-                                    options: $.granularityOptions,
-                                    onChange: $.loadChartData,
-                                    modelValue: $.granularity,
-                                    onUpdateModelValue: ($next: any) => {
-                                      $.granularity = $next
-                                    },
-                                  })}
-                                />
-                              }
-                            </div>
-                          }
-                        </div>
-                      }
-                    </div>
-                  }
-                </div>
-              }
-              {
-                <div data-s-a1e56d500="" className="views-user-usage-view__panel-8">
-                  {
-                    <ModelDistributionChart
-                      {...ui.props({
-                        'data-s-a1e56d500': '',
-                        modelStats: $.requestedModelStats,
-                        loading: $.modelStatsLoading,
-                        showSourceToggle: false,
-                        showMetricToggle: true,
-                        enableBreakdown: false,
-                        showAccountCost: false,
-                        startDate: $.startDate,
-                        endDate: $.endDate,
-                        metric: $.modelDistributionMetric,
-                        onUpdateMetric: ($next: any) => {
-                          $.modelDistributionMetric = $next
-                        },
-                      })}
-                    />
-                  }
-                  {
-                    <GroupDistributionChart
-                      {...ui.props({
-                        'data-s-a1e56d500': '',
-                        groupStats: $.groupStats,
-                        loading: $.chartsLoading,
-                        showMetricToggle: true,
-                        enableBreakdown: false,
-                        showAccountCost: false,
-                        startDate: $.startDate,
-                        endDate: $.endDate,
-                        metric: $.groupDistributionMetric,
-                        onUpdateMetric: ($next: any) => {
-                          $.groupDistributionMetric = $next
-                        },
-                      })}
-                    />
-                  }
-                </div>
-              }
-              {
-                <div data-s-a1e56d500="" className="views-user-usage-view__panel-8">
-                  {
-                    <EndpointDistributionChart
-                      {...ui.props({
-                        'data-s-a1e56d500': '',
-                        endpointStats: $.inboundEndpointStats,
-                        upstreamEndpointStats: $.upstreamEndpointStats,
-                        endpointPathStats: $.endpointPathStats,
-                        loading: $.endpointStatsLoading,
-                        showSourceToggle: false,
-                        showMetricToggle: true,
-                        enableBreakdown: false,
-                        title: $.t('usage.endpointDistribution'),
-                        startDate: $.startDate,
-                        endDate: $.endDate,
-                        source: $.endpointDistributionSource,
-                        onUpdateSource: ($next: any) => {
-                          $.endpointDistributionSource = $next
-                        },
-                        metric: $.endpointDistributionMetric,
-                        onUpdateMetric: ($next: any) => {
-                          $.endpointDistributionMetric = $next
-                        },
-                      })}
-                    />
-                  }
-                  {
-                    <TokenUsageTrend
-                      {...ui.props({
-                        'data-s-a1e56d500': '',
-                        trendData: $.trendData,
-                        loading: $.chartsLoading,
-                      })}
-                    />
-                  }
-                </div>
-              }
-            </div>
-          }
-          {
-            <div data-s-a1e56d500="" className="views-user-usage-view__panel-9 card">
-              {
-                <div data-s-a1e56d500="" className="views-user-usage-view__panel-10">
-                  {$.activeTab === 'errors' ? (
-                    <div data-s-a1e56d500="" className="views-user-usage-view__panel-11">
-                      {
-                        <div data-s-a1e56d500="" className="views-user-usage-view__panel-12">
-                          {
-                            <label data-s-a1e56d500="" className="input-label">
-                              {ui.text($.t('usage.errors.keyName'))}
-                            </label>
-                          }
-                          {
-                            <Select
-                              {...ui.props({
-                                'data-s-a1e56d500': '',
-                                options: $.errorKeyOptions,
-                                onChange: $.applyErrorFilters,
-                                modelValue: $.errorFilter.api_key_id,
-                                onUpdateModelValue: ($next: any) => {
-                                  $.errorFilter.api_key_id = $next
-                                },
-                              })}
-                            />
-                          }
-                        </div>
-                      }
-                      {
-                        <div data-s-a1e56d500="" className="views-user-usage-view__panel-12">
-                          {
-                            <label data-s-a1e56d500="" className="input-label">
-                              {ui.text($.t('usage.errors.model'))}
-                            </label>
-                          }
-                          {
-                            <Select
-                              {...ui.props({
-                                'data-s-a1e56d500': '',
-                                options: $.errorModelOptions,
-                                searchable: true,
-                                creatable: true,
-                                clearable: true,
-                                placeholder: $.t('usage.errors.modelPlaceholder'),
-                                onChange: $.applyErrorFilters,
-                                modelValue: $.errorFilter.model,
-                                onUpdateModelValue: ($next: any) => {
-                                  $.errorFilter.model = $next
-                                },
-                              })}
-                            />
-                          }
-                        </div>
-                      }
-                      {
-                        <div data-s-a1e56d500="" className="views-user-usage-view__panel-13">
-                          {
-                            <label data-s-a1e56d500="" className="input-label">
-                              {ui.text($.t('usage.errors.category'))}
-                            </label>
-                          }
-                          {
-                            <Select
-                              {...ui.props({
-                                'data-s-a1e56d500': '',
-                                options: $.errorCategoryOptions,
-                                onChange: $.applyErrorFilters,
-                                modelValue: $.errorFilter.category,
-                                onUpdateModelValue: ($next: any) => {
-                                  $.errorFilter.category = $next
-                                },
-                              })}
-                            />
-                          }
-                        </div>
-                      }
-                      {
-                        <div data-s-a1e56d500="" className="views-user-usage-view__panel-14">
-                          {
-                            <label data-s-a1e56d500="" className="input-label">
-                              {ui.text($.t('usage.errors.status'))}
-                            </label>
-                          }
-                          {
-                            <Select
-                              {...ui.props({
-                                'data-s-a1e56d500': '',
-                                options: $.errorStatusOptions,
-                                onChange: $.applyErrorFilters,
-                                modelValue: $.errorFilter.status_code,
-                                onUpdateModelValue: ($next: any) => {
-                                  $.errorFilter.status_code = $next
-                                },
-                              })}
-                            />
-                          }
-                        </div>
-                      }
-                    </div>
-                  ) : (
-                    <div data-s-a1e56d500="" className="views-user-usage-view__panel-11">
-                      {
-                        <div data-s-a1e56d500="" className="views-user-usage-view__panel-12">
-                          {
-                            <label data-s-a1e56d500="" className="input-label">
-                              {ui.text($.t('usage.apiKeyFilter'))}
-                            </label>
-                          }
-                          {
-                            <Select
-                              {...ui.props({
-                                'data-s-a1e56d500': '',
-                                options: $.apiKeyOptions,
-                                onChange: $.applyFilters,
-                                modelValue: $.filters.api_key_id,
-                                onUpdateModelValue: ($next: any) => {
-                                  $.filters.api_key_id = $next
-                                },
-                              })}
-                            />
-                          }
-                        </div>
-                      }
-                      {
-                        <div data-s-a1e56d500="" className="views-user-usage-view__panel-12">
-                          {
-                            <label data-s-a1e56d500="" className="input-label">
-                              {ui.text($.t('usage.model'))}
-                            </label>
-                          }
-                          {
-                            <Select
-                              {...ui.props({
-                                'data-s-a1e56d500': '',
-                                options: $.modelOptions,
-                                searchable: true,
-                                onChange: $.applyFilters,
-                                modelValue: $.filters.model,
-                                onUpdateModelValue: ($next: any) => {
-                                  $.filters.model = $next
-                                },
-                              })}
-                            />
-                          }
-                        </div>
-                      }
-                      {
-                        <div data-s-a1e56d500="" className="views-user-usage-view__panel-13">
-                          {
-                            <label data-s-a1e56d500="" className="input-label">
-                              {ui.text($.t('admin.usage.group'))}
-                            </label>
-                          }
-                          {
-                            <Select
-                              {...ui.props({
-                                'data-s-a1e56d500': '',
-                                options: $.groupOptions,
-                                searchable: true,
-                                onChange: $.applyFilters,
-                                modelValue: $.filters.group_id,
-                                onUpdateModelValue: ($next: any) => {
-                                  $.filters.group_id = $next
-                                },
-                              })}
-                            />
-                          }
-                        </div>
-                      }
-                      {
-                        <div data-s-a1e56d500="" className="views-user-usage-view__panel-14">
-                          {
-                            <label data-s-a1e56d500="" className="input-label">
-                              {ui.text($.t('usage.type'))}
-                            </label>
-                          }
-                          {
-                            <Select
-                              {...ui.props({
-                                'data-s-a1e56d500': '',
-                                options: $.requestTypeOptions,
-                                onChange: $.applyFilters,
-                                modelValue: $.filters.request_type,
-                                onUpdateModelValue: ($next: any) => {
-                                  $.filters.request_type = $next
-                                },
-                              })}
-                            />
-                          }
-                        </div>
-                      }
-                      {
-                        <div data-s-a1e56d500="" className="views-user-usage-view__panel-14">
-                          {
-                            <label data-s-a1e56d500="" className="input-label">
-                              {ui.text($.t('usage.compactionFilter'))}
-                            </label>
-                          }
-                          {
-                            <Select
-                              {...ui.props({
-                                'data-s-a1e56d500': '',
-                                options: $.compactionOptions,
-                                onChange: $.applyFilters,
-                                modelValue: $.filters.native_compaction_v2,
-                                onUpdateModelValue: ($next: any) => {
-                                  $.filters.native_compaction_v2 = $next
-                                },
-                              })}
-                            />
-                          }
-                        </div>
-                      }
-                      {
-                        <div data-s-a1e56d500="" className="views-user-usage-view__panel-13">
-                          {
-                            <label data-s-a1e56d500="" className="input-label">
-                              {ui.text($.t('admin.usage.billingMode'))}
-                            </label>
-                          }
-                          {
-                            <Select
-                              {...ui.props({
-                                'data-s-a1e56d500': '',
-                                options: $.billingModeOptions,
-                                onChange: $.applyFilters,
-                                modelValue: $.filters.billing_mode,
-                                onUpdateModelValue: ($next: any) => {
-                                  $.filters.billing_mode = $next
-                                },
-                              })}
-                            />
-                          }
-                        </div>
-                      }
-                    </div>
-                  )}
-                  {
-                    <div data-s-a1e56d500="" className="views-user-usage-view__panel-15">
-                      {
-                        <LiquidButton
-                          {...ui.props({
-                            'data-s-a1e56d500': '',
-                            variant: 'outline',
-                            type: 'button',
-                            onClick: $.refreshData,
-                            disabled: $.activeTab === 'errors' ? $.errorLoading : $.loading,
-                            className: '',
-                          })}
-                        >
-                          {ui.text($.t('common.refresh'))}
-                        </LiquidButton>
-                      }
-                      {
-                        <LiquidButton
-                          {...ui.props({
-                            'data-s-a1e56d500': '',
-                            variant: 'outline',
-                            type: 'button',
-                            onClick: $.resetFilters,
-                            className: '',
-                          })}
-                        >
-                          {ui.text($.t('common.reset'))}
-                        </LiquidButton>
-                      }
-                      <DropdownMenu>
-                        <DropdownMenuTrigger
-                          render={
-                            <LiquidButton
-                              type="button"
-                              variant="outline"
-                              title={$.t('admin.users.columnSettings')}
-                            />
-                          }
-                        >
-                          <Icon name="grid" size="sm" />
-                          <span className="hidden sm:inline">{ui.text($.t('admin.users.columnSettings'))}</span>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end">
-                          {$.currentToggleableColumns.map((col) => (
-                            <DropdownMenuCheckboxItem
-                              key={col.key}
-                              closeOnClick={false}
-                              checked={$.isCurrentColumnVisible(col.key)}
-                              onCheckedChange={() => $.toggleCurrentColumn(col.key)}
-                            >
-                              {col.label}
-                            </DropdownMenuCheckboxItem>
-                          ))}
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                      {$.activeTab !== 'errors' ? (
-                        <LiquidButton
-                          {...ui.props({
-                            'data-s-a1e56d500': '',
-                            type: 'button',
-                            onClick: $.exportToCSV,
-                            disabled: $.exporting,
-                            className: '',
-                          })}
-                        >
-                          {ui.text($.exporting ? $.t('usage.exporting') : $.t('usage.exportCsv'))}
-                        </LiquidButton>
-                      ) : null}
-                    </div>
-                  }
-                </div>
-              }
-            </div>
-          }
-          {$.errorViewEnabled ? (
-            <div data-s-a1e56d500="" className="views-user-usage-view__panel-18">
-              {
-                <LiquidButton
-                  {...ui.props({
-                    'data-s-a1e56d500': '',
-                    variant: 'ghost',
-                    className: [
-                      'views-user-usage-view__action-3',
-                      {
-                        'tab-active': $.activeTab === 'usage',
-                      },
-                    ],
-                    onClick: () => {
-                      $.activeTab = 'usage'
-                    },
-                  })}
-                >
-                  {ui.text($.t('usage.tabs.usage'))}
-                </LiquidButton>
-              }
-              {
-                <LiquidButton
-                  {...ui.props({
-                    'data-s-a1e56d500': '',
-                    variant: 'ghost',
-                    className: [
-                      'views-user-usage-view__action-3',
-                      {
-                        'tab-active': $.activeTab === 'errors',
-                      },
-                    ],
-                    onClick: $.switchToErrors,
-                  })}
-                >
-                  {ui.text($.t('usage.tabs.errors'))}
-                </LiquidButton>
-              }
-            </div>
-          ) : null}
-          {$.activeTab === 'usage' ? (
-            <>
-              {
-                <UsageTable
-                  {...ui.props({
-                    'data-s-a1e56d500': '',
-                    data: $.usageLogs,
-                    loading: $.loading,
-                    columns: $.visibleColumns,
-                    serverSideSort: true,
-                    showAccountBilling: true,
-                    showUpstreamEndpoint: false,
-                    showReasoningMapping: false,
-                    costFractionDigits: 6,
-                    defaultSortKey: 'created_at',
-                    defaultSortOrder: 'desc',
-                    onSort: $.handleSort,
-                    onIpGeoBatchFailed: $.handleIpGeoBatchFailed,
-                  })}
-                />
-              }
-              {$.pagination.total > 0 ? (
-                <Pagination
-                  {...ui.props({
-                    'data-s-a1e56d500': '',
-                    page: $.pagination.page,
-                    total: $.pagination.total,
-                    pageSize: $.pagination.page_size,
-                    onUpdatePage: $.handlePageChange,
-                    onUpdatePageSize: $.handlePageSizeChange,
-                  })}
-                />
-              ) : null}
-            </>
-          ) : $.errorViewEnabled ? (
-            <UserErrorRequestsTable
-              {...ui.props({
-                'data-s-a1e56d500': '',
-                rows: $.errorRows,
-                total: $.errorTotal,
-                loading: $.errorLoading,
-                page: $.errorPage,
-                pageSize: $.errorPageSize,
-                visibleColumnKeys: $.errVisibleColumnKeys,
-                onSort: $.onErrorSort,
-                onUpdatePage: $.onErrorPage,
-                onUpdatePageSize: $.onErrorPageSize,
-                onIpGeoBatchFailed: $.handleIpGeoBatchFailed,
-              })}
-            />
-          ) : null}
+  const renderFilters = () => (
+    <div className="usage-filters">
+      {$.errorViewEnabled && (
+        <div className="usage-filters__tabs">
+          <LiquidButton type="button" size="sm" variant={$.activeTab === 'usage' ? 'secondary' : 'ghost'}
+            aria-pressed={$.activeTab === 'usage'} onClick={() => { $.activeTab = 'usage' }}>
+            {t('usage.tabs.usage')}
+          </LiquidButton>
+          <LiquidButton type="button" size="sm" variant={$.activeTab === 'errors' ? 'secondary' : 'ghost'}
+            aria-pressed={$.activeTab === 'errors'} onClick={$.switchToErrors}>{t('usage.tabs.errors')}</LiquidButton>
         </div>
-      }
+      )}
+      <DateRangePicker startDate={$.startDate} endDate={$.endDate} onChange={$.onDateRangeChange}
+        onUpdateStartDate={(date: string) => { $.startDate = date }}
+        onUpdateEndDate={(date: string) => { $.endDate = date }} />
+      {$.activeTab === 'errors' ? (
+        <>
+          <Select ariaLabel={t('usage.errors.keyName')} options={$.errorKeyOptions} modelValue={$.errorFilter.api_key_id}
+            onUpdateModelValue={(value: string | null) => { $.errorFilter.api_key_id = value }} onChange={$.applyErrorFilters} />
+          <Select ariaLabel={t('usage.errors.model')} options={$.errorModelOptions} modelValue={$.errorFilter.model}
+            searchable creatable clearable placeholder={t('usage.errors.modelPlaceholder')}
+            onUpdateModelValue={(value: string) => { $.errorFilter.model = value }} onChange={$.applyErrorFilters} />
+        </>
+      ) : (
+        <>
+          <Select ariaLabel={t('usage.apiKeyFilter')} options={$.apiKeyOptions} modelValue={$.filters.api_key_id}
+            onUpdateModelValue={(value: string | undefined) => { $.filters.api_key_id = value }} onChange={$.applyFilters} />
+          <Select ariaLabel={t('usage.model')} options={$.modelOptions} modelValue={$.filters.model} searchable
+            onUpdateModelValue={(value: string | undefined) => { $.filters.model = value }} onChange={$.applyFilters} />
+        </>
+      )}
+      <ListFilterButton expanded={expanded.value} count={extraCount.value} onClick={() => { expanded.value = !expanded.value }} />
+    </div>
+  )
+
+  const renderExtra = () => expanded.value && (
+    <div className="usage-filters usage-filters--extra">
+      {$.activeTab === 'errors' ? (
+        <>
+          <Select ariaLabel={t('usage.errors.category')} options={$.errorCategoryOptions} modelValue={$.errorFilter.category}
+            onUpdateModelValue={(v: string) => { $.errorFilter.category = v }} onChange={$.applyErrorFilters} />
+          <Select ariaLabel={t('usage.errors.status')} options={$.errorStatusOptions} modelValue={$.errorFilter.status_code}
+            onUpdateModelValue={(v: number | null) => { $.errorFilter.status_code = v }} onChange={$.applyErrorFilters} />
+        </>
+      ) : (
+        <>
+          <Select ariaLabel={t('admin.usage.group')} options={$.groupOptions} modelValue={$.filters.group_id} searchable
+            onUpdateModelValue={(v: string | undefined) => { $.filters.group_id = v }} onChange={$.applyFilters} />
+          <Select ariaLabel={t('usage.type')} options={$.requestTypeOptions} modelValue={$.filters.request_type}
+            onUpdateModelValue={(v: UsageQueryParams['request_type']) => { $.filters.request_type = v }} onChange={$.applyFilters} />
+          <Select ariaLabel={t('usage.compactionFilter')} options={$.compactionOptions} modelValue={$.filters.native_compaction_v2}
+            onUpdateModelValue={(v: boolean | null) => { $.filters.native_compaction_v2 = v }} onChange={$.applyFilters} />
+          <Select ariaLabel={t('admin.usage.billingMode')} options={$.billingModeOptions} modelValue={$.filters.billing_mode}
+            onUpdateModelValue={(v: string | null) => { $.filters.billing_mode = v }} onChange={$.applyFilters} />
+        </>
+      )}
+    </div>
+  )
+
+  const renderActions = () => (
+    <>
+      {$.activeTab === 'usage' && <LiquidButton type="button" variant="outline" className="max-sm:px-2" aria-label={t('usage.statistics')}
+        title={t('usage.statistics')} onClick={() => {
+        summaryOpen.value = true
+        refreshSummary()
+      }}>
+        <Icon name="chartBar" size="sm" /><span className="hidden sm:inline">{t('usage.statistics')}</span>
+      </LiquidButton>}
+      <LiquidButton type="button" variant="outline" size="icon-sm" onClick={$.refreshData}
+        aria-label={t('common.refresh')} title={t('common.refresh')} disabled={$.activeTab === 'errors' ? $.errorLoading : $.loading}>
+        <Icon name="refresh" size="sm" />
+      </LiquidButton>
+      <LiquidButton type="button" variant="outline" onClick={$.resetFilters}>{t('common.reset')}</LiquidButton>
+      {($.activeTab === 'errors' || $.visibleColumns.some(col => col.key === 'ip_address')) && (
+        <IpGeoBatchToolbar compact ips={$.activeTab === 'errors' ? $.errorRows.map(row => row.client_ip) : $.usageLogs.map(row => row.ip_address)}
+          onFailed={$.handleIpGeoBatchFailed} />
+      )}
+      <DropdownMenu>
+        <DropdownMenuTrigger render={<LiquidButton type="button" variant="outline" size="icon-sm"
+          aria-label={t('admin.users.columnSettings')} title={t('admin.users.columnSettings')} />}>
+          <Icon name="grid" size="sm" />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          {$.currentToggleableColumns.map(col => (
+            <DropdownMenuCheckboxItem key={col.key} closeOnClick={false} checked={$.isCurrentColumnVisible(col.key)}
+              onCheckedChange={() => $.toggleCurrentColumn(col.key)}>{col.label}</DropdownMenuCheckboxItem>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {$.activeTab === 'usage' && <LiquidButton type="button" disabled={$.exporting} onClick={$.exportToCSV}
+        aria-label={t($.exporting ? 'usage.exporting' : 'usage.exportCsv')} title={t('usage.exportCsv')} className="max-[400px]:px-2">
+        <Icon name="download" size="sm" className="min-[401px]:hidden" />
+        <span className="max-[400px]:hidden">{t($.exporting ? 'usage.exporting' : 'usage.exportCsv')}</span>
+      </LiquidButton>}
+    </>
+  )
+
+  const renderTable = () => $.activeTab === 'usage' ? (
+    <UsageTable flat data={$.usageLogs} loading={$.loading} columns={$.visibleColumns}
+      serverSideSort showAccountBilling showUpstreamEndpoint={false} showReasoningMapping={false}
+      costFractionDigits={6} defaultSortKey="created_at" defaultSortOrder="desc" onSort={$.handleSort} />
+  ) : $.errorViewEnabled && (
+    <UserErrorRequestsTable rows={$.errorRows} loading={$.errorLoading} visibleColumnKeys={$.errVisibleColumnKeys}
+      onSort={$.onErrorSort} />
+  )
+
+  const renderPagination = () => $.activeTab === 'usage' ? (
+    <Pagination page={$.pagination.page} total={$.pagination.total} pageSize={$.pagination.page_size}
+      onUpdatePage={$.handlePageChange} onUpdatePageSize={$.handlePageSizeChange} />
+  ) : $.errorViewEnabled && (
+    <Pagination page={$.errorPage} total={$.errorTotal} pageSize={$.errorPageSize}
+      onUpdatePage={$.onErrorPage} onUpdatePageSize={$.onErrorPageSize} />
+  )
+
+  return () => (
+    <AppLayout>
+      <TablePageLayout className="usage-page" slots={{
+        filters: renderFilters, actions: renderActions, expanded: renderExtra,
+        table: renderTable, pagination: renderPagination,
+      }} />
+      {summaryOpen.value && (
+        <BaseDialog show title={t('usage.statistics')} width="full" onClose={() => { summaryOpen.value = false }}>
+          <div className="usage-report page-stack">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-sm tabular-nums text-muted-foreground">{$.startDate} – {$.endDate}</span>
+              <div className="min-w-32">
+                <Select ariaLabel={t('admin.dashboard.granularity')} options={$.granularityOptions} modelValue={$.granularity}
+                  onUpdateModelValue={(value: 'hour' | 'day') => { $.granularity = value }} onChange={$.loadChartData} />
+              </div>
+            </div>
+            {$.usageStats ? <UsageStatsCards stats={$.usageStats} showAccountCost={false} strikeStandardCost /> :
+              <p role="status">{t($.endpointStatsLoading ? 'common.loading' : 'usage.failedToLoad')}</p>}
+            <TokenUsageTrend trendData={$.trendData} loading={$.chartsLoading} />
+            <ModelDistributionChart modelStats={$.requestedModelStats} loading={$.modelStatsLoading}
+              showSourceToggle={false} showMetricToggle enableBreakdown={false} showAccountCost={false}
+              startDate={$.startDate} endDate={$.endDate} metric={$.modelDistributionMetric}
+              onUpdateMetric={(value: DistributionMetric) => { $.modelDistributionMetric = value }} />
+            <GroupDistributionChart groupStats={$.groupStats} loading={$.chartsLoading}
+              showMetricToggle enableBreakdown={false} showAccountCost={false} startDate={$.startDate} endDate={$.endDate}
+              metric={$.groupDistributionMetric} onUpdateMetric={(v: DistributionMetric) => { $.groupDistributionMetric = v }} />
+            <EndpointDistributionChart endpointStats={$.inboundEndpointStats} upstreamEndpointStats={$.upstreamEndpointStats}
+              endpointPathStats={$.endpointPathStats} loading={$.endpointStatsLoading} title={t('usage.endpointDistribution')}
+              showSourceToggle={false} showMetricToggle enableBreakdown={false} startDate={$.startDate} endDate={$.endDate}
+              source={$.endpointDistributionSource} onUpdateSource={(v: EndpointSource) => { $.endpointDistributionSource = v }}
+              metric={$.endpointDistributionMetric} onUpdateMetric={(v: DistributionMetric) => { $.endpointDistributionMetric = v }} />
+          </div>
+        </BaseDialog>
+      )}
     </AppLayout>
   )
 })

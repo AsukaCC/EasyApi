@@ -1,11 +1,7 @@
 use super::{Error, Result, Store, success};
 use crate::payment_config::limits::{Channel, available, official_alipay};
 use crate::user_directory::{balance_write, payment_orders::member::payment_owner_role};
-use axum::{
-    extract::State,
-    http::HeaderMap,
-    response::Response,
-};
+use axum::{extract::State, http::HeaderMap, response::Response};
 use serde_json::{Value, json};
 use sqlx::SqliteConnection;
 
@@ -18,10 +14,14 @@ pub(in crate::user_directory) async fn limits(
     h: HeaderMap,
 ) -> Result<Response> {
     let mut tx = store.0.begin().await?;
-    payment_owner_role(&store, &mut tx, &h).await?;
+    let (_, role) = payment_owner_role(&store, &mut tx, &h).await?;
     let (rows, alipay, wxpay) = channels(&mut tx).await?;
+    let limits = available(&rows, &alipay, &wxpay);
+    if role != "admin" && !has_checkout_method(&limits) {
+        return Err(Error::PaymentFeatureDisabled);
+    }
     tx.commit().await?;
-    Ok(success(available(&rows, &alipay, &wxpay)))
+    Ok(success(limits))
 }
 
 pub(in crate::user_directory) async fn channels(
@@ -74,13 +74,38 @@ pub(in crate::user_directory) async fn channels(
     Ok((rows, alipay, wxpay))
 }
 
+// Use the same effective providers, source selection and currency as checkout.
+// An unreconciled import must not advertise a usable payment method.
+pub(crate) async fn payment_configured(db: &mut SqliteConnection) -> Result<bool> {
+    let (rows, alipay, wxpay) = match channels(db).await {
+        Ok(data) => data,
+        Err(Error::PaymentConfigUnproven) => return Ok(false),
+        Err(error) => return Err(error),
+    };
+    Ok(has_checkout_method(&available(&rows, &alipay, &wxpay)))
+}
+
+fn has_checkout_method(limits: &Value) -> bool {
+    limits["methods"].as_object().is_some_and(|methods| {
+        methods.iter().any(|(method, limit)| {
+            !method.trim().is_empty()
+                && limit["currency"]
+                    .as_str()
+                    .is_some_and(|c| c.trim().eq_ignore_ascii_case("CNY"))
+        })
+    })
+}
+
 pub(in crate::user_directory) async fn config(
     State(store): State<Store>,
     h: HeaderMap,
 ) -> Result<Response> {
     let mut tx = store.0.begin().await?;
-    payment_owner_role(&store, &mut tx, &h).await?;
+    let (_, role) = payment_owner_role(&store, &mut tx, &h).await?;
     let cfg = checkout_config(&mut tx).await?;
+    if role != "admin" && cfg["enabled"] != true {
+        return Err(Error::PaymentFeatureDisabled);
+    }
     tx.commit().await?;
     Ok(success(cfg))
 }
@@ -90,9 +115,12 @@ pub(in crate::user_directory) async fn checkout(
     h: HeaderMap,
 ) -> Result<Response> {
     let mut tx = store.0.begin().await?;
-    let (owner, _) = payment_owner_role(&store, &mut tx, &h).await?;
+    let (owner, role) = payment_owner_role(&store, &mut tx, &h).await?;
     let (rows, alipay, wxpay) = channels(&mut tx).await?;
     let mut out = available(&rows, &alipay, &wxpay);
+    if role != "admin" && !has_checkout_method(&out) {
+        return Err(Error::PaymentFeatureDisabled);
+    }
     let cfg = checkout_config(&mut tx).await?;
     let deep_link = cfg["alipay_mobile_precreate_deep_link"] == true
         && official_alipay(&rows, &alipay).ok_or(Error::Protected(

@@ -27,25 +27,8 @@ pub(crate) async fn panel(db: &mut SqliteConnection) -> Result<Map<String, Value
     }
 }
 
-pub(crate) async fn save(
-    db: &mut SqliteConnection,
-    patch: &Patch,
-    enabled: Option<bool>,
-) -> Result<()> {
-    let (inputs, _) = config_snapshot(db).await?;
-    if let Some(enabled) = enabled {
-        let preference: Option<bool> = sqlx::query_scalar("SELECT preferred_visible FROM payment_feature_settings WHERE scope=(SELECT scope FROM payment_feature_flags)")
-            .fetch_optional(&mut *db).await?.flatten();
-        let visible = preference.unwrap_or_else(|| {
-            inputs
-                .get("payment_user_visible")
-                .is_none_or(|s| s.trim().is_empty() || s == "true")
-        });
-        sqlx::query("INSERT INTO payment_feature_settings(scope,enabled,visible,preferred_visible)
-            VALUES((SELECT scope FROM payment_feature_flags),?,?,?) ON CONFLICT(scope) DO UPDATE SET
-            enabled=excluded.enabled,visible=excluded.visible,preferred_visible=excluded.preferred_visible")
-            .bind(enabled).bind(enabled && visible).bind(visible).execute(&mut *db).await?;
-    }
+pub(crate) async fn save(db: &mut SqliteConnection, patch: &Patch) -> Result<()> {
+    config_snapshot(db).await?;
     for (name, value) in &patch.values {
         sqlx::query("INSERT INTO payment_config_overrides(scope,name,value) VALUES((SELECT scope FROM payment_feature_flags),?,?)
             ON CONFLICT(scope,name) DO UPDATE SET value=excluded.value")
@@ -74,13 +57,10 @@ pub(crate) async fn update(
     }
     let invalid = || Error::Protected("", "Invalid request: invalid payment configuration");
     let mut input = body.map_err(|_| invalid())?.0.unwrap_or_default();
-    let enabled = input
-        .get("enabled")
-        .filter(|v| !v.is_null())
-        .map(|v| v.as_bool().ok_or_else(invalid))
-        .transpose()?;
+    // Ignore the legacy master switch sent by older payment forms.
+    input.remove("enabled");
     let patch = Patch::parse(&mut input, false)?;
-    save(&mut tx, &patch, enabled).await?;
+    save(&mut tx, &patch).await?;
     tx.commit().await?;
     Ok(success(json!({"message":"updated"})))
 }

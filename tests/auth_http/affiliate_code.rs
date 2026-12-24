@@ -115,7 +115,7 @@ async fn detail_thaws_once_and_preserves_historical_rebate_recipients() {
 }
 
 #[tokio::test]
-async fn regeneration_respects_feature_visibility_and_monthly_quota() {
+async fn regeneration_respects_reward_configuration_and_monthly_quota() {
     let (_dir, app, db) = fixture().await;
     let member = login(&app, "b").await;
     let admin = login(&app, "a").await;
@@ -137,13 +137,14 @@ async fn regeneration_respects_feature_visibility_and_monthly_quota() {
         .unwrap();
     sqlx::query("INSERT OR REPLACE INTO registration_settings(name,value) VALUES('affiliate_user_visible','false')").execute(&db).await.unwrap();
     assert_eq!(member_request().await.0, 404);
-    assert_eq!(admin_request().await.0, 200);
+    assert_eq!(admin_request().await.0, 404);
     sqlx::query(
-        "UPDATE registration_settings SET value='true' WHERE name='affiliate_user_visible'",
+        "INSERT INTO affiliate_reward_settings(name,value) VALUES('affiliate_rebate_rate','10')",
     )
     .execute(&db)
     .await
     .unwrap();
+    assert_eq!(admin_request().await.0, 200);
     // An imported, exhausted previous month, with an existing inviter and custom code.
     sqlx::query("INSERT INTO user_affiliates(user_id,aff_code,aff_code_custom,inviter_id,regeneration_period_us,aff_code_regeneration_count,created_us,updated_us) VALUES('b','OLD',1,'a',1,3,1,1)").execute(&db).await.unwrap();
     let (status, first) = member_request().await;
@@ -242,7 +243,7 @@ async fn admin_transfers_and_overview_preserve_historical_snapshots() {
         assert_eq!(status, 200);
         let data = &overview["data"];
         assert_eq!(data["rebated_invitee_count"], 1);
-        assert_eq!(data["rebate_rate_percent"].as_f64(), Some(20.0));
+        assert_eq!(data["rebate_rate_percent"].as_f64(), Some(0.0));
         assert_eq!(data["available_quota"].as_f64(), Some(6.25));
     }
     let stored: (String,i64) = sqlx::query_as("SELECT a.aff_quota,l.frozen_until_us FROM user_affiliates a JOIN user_affiliate_ledger l ON a.user_id=l.user_id WHERE l.id='credit'").fetch_one(&db).await.unwrap();

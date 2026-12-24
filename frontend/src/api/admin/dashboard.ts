@@ -16,7 +16,7 @@ import type {
   UsageRequestType
 } from '@/types'
 
-export type DashboardUsageRoleScope = 'all' | 'regular' | 'admin'
+export type DashboardUsageRoleScope = import('./usage').AdminUsageRoleScope
 
 /**
  * Get dashboard statistics
@@ -116,8 +116,8 @@ export interface DashboardRealtimeMetrics {
   ws_pool_max_connections: number
 }
 
-export async function getRealtimeMetrics(): Promise<DashboardRealtimeMetrics> {
-  const { data } = await apiClient.get<DashboardRealtimeMetrics>('/admin/dashboard/realtime')
+export async function getRealtimeMetrics(signal?: AbortSignal): Promise<DashboardRealtimeMetrics> {
+  const { data } = await apiClient.get<DashboardRealtimeMetrics>('/admin/dashboard/realtime', { signal })
   return data
 }
 

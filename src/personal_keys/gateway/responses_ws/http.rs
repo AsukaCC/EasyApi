@@ -1,11 +1,5 @@
 //! POST /responses uses bearer-authenticated HTTP independently of the WS pool.
 mod buffered;
-pub(crate) fn buffered_response(text: &str) -> Option<serde_json::Value> {
-    match buffered::decode(text) {
-        buffered::Terminal::Response { value, .. } => Some(value),
-        _ => None,
-    }
-}
 mod anthropic_chat;
 mod chat;
 mod chat_bridge;
@@ -134,10 +128,11 @@ pub(in crate::personal_keys::gateway) fn reply(error: Error) -> Response {
 }
 
 pub(in crate::personal_keys::gateway) async fn ingress(
-    State(g): State<Gateway>,
+    State(mut g): State<Gateway>,
     req: Request,
 ) -> Response {
     use super::super::slots::stream::{Wire, respond};
+    g.store.pin_gateway_policy();
     let native = req.uri().path() == "/v1/systemone";
     let wire = if matches!(
         req.uri().path(),
@@ -688,7 +683,8 @@ fn validate_text(
     possible_grok: bool,
 ) -> Result<(Option<u64>, bool)> {
     let supported = body.keys().all(|k| {
-        client_tools && k == "size" && super::image_intent::hosted(body).is_some()
+        super::codex_adapter::codex_option(k)
+            || client_tools && k == "size" && super::image_intent::hosted(body).is_some()
             || possible_grok && grok::additional_parameter(k)
             || matches!(
                 k.as_str(),
@@ -697,10 +693,7 @@ fn validate_text(
                     | "stream"
                     | "store"
                     | "instructions"
-                    | "max_tokens"
-                    | "max_completion_tokens"
                     | "prompt_cache_retention"
-                    | "prompt_cache_options"
                     | "max_output_tokens"
                     | "reasoning"
                     | "reasoning_effort"
@@ -716,8 +709,6 @@ fn validate_text(
                     | "functions"
                     | "function_call"
                     | "include"
-                    | "presence_penalty"
-                    | "frequency_penalty"
                     | "stream_options"
                     | "parallel_tool_calls"
                     | "truncation"
@@ -725,7 +716,6 @@ fn validate_text(
                     | "service_tier"
                     | "user"
                     | "prompt_cache_key"
-                    | "safety_identifier"
             )
     });
     let extended_input = !repair::valid_input(input, allow_trigger, client_tools, false);
@@ -780,39 +770,87 @@ fn validate_text(
     Ok((max, requires_grok))
 }
 
-fn request_headers(
+/// A standalone Images request has no verified prior Responses owner. Start a new
+/// chain even if the caller supplied session or turn headers for another model.
+pub(in crate::personal_keys::gateway) async fn codex_image_request(
+    account: &super::Account,
+    client: &HeaderMap,
+    caller_key: &str,
+    request_id: &str,
+    url: &reqwest::Url,
+    mut body: Value,
+) -> Result<(HeaderMap, axum::body::Bytes)> {
+    let fields = body.as_object_mut().ok_or_else(upstream)?;
+    let mut context = super::codex_adapter::Context::new(account, client, true);
+    context.project(fields);
+    super::codex_adapter::http_body(fields, false, false, false);
+    account
+        .upstream_settings
+        .apply_body(fields)
+        .map_err(invalid)?;
+    let mut headers = request_headers(client, account, caller_key, false, false);
+    context.headers(&mut headers, request_id);
+    headers.remove(super::lite::HEADER);
+    headers.insert(
+        header::ACCEPT,
+        header::HeaderValue::from_static("text/event-stream"),
+    );
+    let bytes = super::codex_adapter::encode(url, &mut headers, serde_json::to_vec(fields)?.into())
+        .await
+        .map_err(|_| upstream())?;
+    Ok((headers, bytes))
+}
+
+pub(super) fn request_headers(
     client: &HeaderMap,
     account: &super::Account,
+    caller_key: &str,
     native_compaction_v2: bool,
     compact: bool,
 ) -> HeaderMap {
-    let mut headers = HeaderMap::new();
-    let allowed = if account.transform_oauth {
-        &["user-agent", "accept-language"][..]
-    } else {
-        &["accept", "user-agent", "openai-beta", "x-client-request-id"][..]
-    };
-    for &name in allowed {
-        for value in client.get_all(name) {
-            headers.append(name, value.clone());
-        }
-    }
     const FEATURES: &str = "x-codex-beta-features";
-    for value in client.get_all(FEATURES) {
-        headers.append(FEATURES, value.clone());
+    let mut headers = if super::codex_adapter::uses_adapter(account) {
+        super::codex_adapter::safe_client_headers(client, caller_key, account)
+    } else {
+        let mut headers = HeaderMap::new();
+        for name in [
+            "accept",
+            "user-agent",
+            "openai-beta",
+            "x-client-request-id",
+            FEATURES,
+        ] {
+            for value in client.get_all(name) {
+                headers.append(name, value.clone());
+            }
+        }
+        headers
+    };
+    // The configured client profile may inherit selected fields. Never read them
+    // from raw inbound headers after filtering credentials and Connection options.
+    if super::codex_adapter::is_codex(account) {
+        let mut profile = HeaderMap::new();
+        for name in ["originator", "version"] {
+            if let Some(value) = headers.remove(name) {
+                profile.insert(name, value);
+            }
+        }
+        if let Some(ua) = headers.get(header::USER_AGENT) {
+            profile.insert(header::USER_AGENT, ua.clone());
+        }
+        headers.extend(account.overrides.clone());
+        account
+            .upstream_settings
+            .apply_headers(&mut headers, Some(&profile));
+    } else {
+        headers.extend(account.overrides.clone());
     }
-    headers.extend(account.overrides.clone());
     if compact {
         headers.insert(
             header::ACCEPT,
             header::HeaderValue::from_static("application/json"),
         );
-    } else if account.oauth.is_some()
-        && (account.transform_oauth
-            || headers
-                .get(header::ACCEPT)
-                .is_none_or(header::HeaderValue::is_empty))
-    {
+    } else if super::codex_adapter::uses_adapter(account) {
         headers.insert(
             header::ACCEPT,
             header::HeaderValue::from_static("text/event-stream"),
@@ -848,6 +886,9 @@ pub(in crate::personal_keys::gateway) fn response_headers(
     account: &super::Account,
 ) -> HeaderMap {
     let mut headers = passthrough::response_headers(upstream, config);
+    if super::codex_adapter::uses_adapter(account) {
+        super::codex_adapter::filter_response(upstream, &mut headers);
+    }
     passthrough::remove_private_headers(&mut headers, |s| account.echoes_credential(s));
     headers
 }
@@ -1129,7 +1170,13 @@ async fn finish_response(
         let reply = if call.inbound == Inbound::Messages {
             provider_messages::responses_reply::completion(&value, model)?
         } else {
-            chat_bridge::completion(&value, model)
+            tools.restore_payload(&mut value);
+            if super::codex_adapter::uses_adapter(account) {
+                super::codex_adapter::chat_completion(&value, &claim.id, start, model)
+                    .ok_or_else(upstream)?
+            } else {
+                chat_bridge::completion(&value, model)
+            }
         };
         if let Some(turn) = &call.continuation {
             turn.accept(&value);

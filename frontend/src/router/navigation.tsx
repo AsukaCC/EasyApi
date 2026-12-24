@@ -41,14 +41,10 @@ export interface RouteMeta {
    */
   requiresPayment?: boolean
 
-  /**
-   * 是否要求风控中心功能开关已启用
-   * @default false
-   */
-
-  /** User-facing feature that must be both running and published. */
+  /** Availability of a personal entry, resolved by the server from its configuration. */
   userFeature?:
     | 'available-channels'
+    | 'affiliate'
     | 'payment'
 
   /**
@@ -95,6 +91,8 @@ export interface RouteRecordRaw {
   name?: string
   component?: () => Promise<{ default: ElementType }>
   redirect?: string
+  omitQueryOnRedirect?: readonly string[]
+  redirectQuery?: LocationQuery
   meta?: RouteMeta
 }
 export interface RouteLocationNormalized {
@@ -217,8 +215,11 @@ export class Router {
           const url = new URL(request.url)
           const to = this.resolve(url.pathname + url.search)
           const from = { ...current }
-          if (to.record?.redirect)
-            return replace(this.resolve({ path: to.record.redirect, query: to.query }).href)
+          if (to.record?.redirect) {
+            const query = { ...to.query, ...to.record.redirectQuery }
+            for (const key of to.record.omitQueryOnRedirect ?? []) delete query[key]
+            return replace(this.resolve({ path: to.record.redirect, query }).href)
+          }
           try {
             let redirectTo: Target | undefined
             await this.guard(to, from, (target) => {

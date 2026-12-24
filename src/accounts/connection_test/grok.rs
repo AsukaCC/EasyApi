@@ -511,6 +511,7 @@ impl Session<'_> {
                         self.output,
                         2 << 20,
                         echoes_secret,
+                        &mut crate::system_tests::Meter::default(),
                     )
                     .await?
                 }

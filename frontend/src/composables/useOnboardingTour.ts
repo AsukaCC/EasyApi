@@ -89,28 +89,95 @@ export function useOnboardingTour(options: OnboardingOptions) {
     localStorage.removeItem(getStorageKey())
   }
 
-  /**
-   * 检查元素是否存在，如果不存在则重试
-   */
+  function isSidebarTarget(target: unknown): target is string {
+    return typeof target === 'string' && (
+      target === '#sidebar-group-manage' || target === '#sidebar-channel-manage' ||
+      target === '[data-tour="sidebar-my-keys"]'
+    )
+  }
+
   const ensureElement = async (selector: string, timeout = 5000): Promise<boolean> => {
-    if (
-      selector === '#sidebar-group-manage' ||
-      selector === '#sidebar-channel-manage' ||
-      selector === '#sidebar-wallet'
-    ) {
-      window.dispatchEvent(new Event('app:open-admin-menu'))
+    const navigation = isSidebarTarget(selector)
+    if (navigation) {
+      const event = selector.includes('sidebar-my-keys') ? 'app:open-personal-menu' : 'app:open-admin-menu'
+      window.dispatchEvent(new CustomEvent(event, { detail: selector }))
       await nextTick()
     }
 
     const startTime = Date.now()
     while (Date.now() - startTime < timeout) {
-      const element = document.querySelector(selector)
-      if (element && element.getBoundingClientRect().height > 0) {
-        return true
+      const element = document.querySelector<HTMLElement>(selector)
+      const rect = element?.getBoundingClientRect()
+      if (element && rect && rect.height > 0) {
+        if (!navigation) return true
+        // The sheet can mount one frame before its opening transition
+        // starts. Only position Driver once the link is actually on screen.
+        const sheet = element.closest('.nav-sheet')
+        if (!sheet || (sheet.getBoundingClientRect().left >= -1 && !sheet.hasAttribute('data-starting-style'))) {
+          element.scrollIntoView({ block: 'nearest', behavior: 'instant' })
+          return true
+        }
+        await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
+        continue
       }
-      await new Promise((resolve) => setTimeout(resolve, 150))
+      await new Promise(resolve => setTimeout(resolve, 100))
     }
     return false
+  }
+
+  // Driver resolves a step's target before onHighlightStarted. The sidebar
+  // may need to switch workspaces or mount its mobile dialog first.
+  const move = async (direction: 1 | -1) => {
+    const driver = driverInstance
+    if (!driver?.isActive()) return
+    const index = driver.getActiveIndex() ?? 0
+    const target = driver.getConfig().steps?.[index + direction]?.element
+    if (isSidebarTarget(target)) {
+      if (!await ensureElement(target, TIMING.ELEMENT_TIMEOUT_MS)) return
+      if (driverInstance !== driver || !driver.isActive() || driver.getActiveIndex() !== index) return
+    } else {
+      window.dispatchEvent(new Event('app:finish-menu-guide'))
+    }
+    if (direction === 1) driver.moveNext()
+    else driver.movePrevious()
+  }
+
+  function fitSidebarPopover(wrapper: HTMLElement, selector: unknown) {
+    // If the 440px guide cannot fit next to the link with its gutter,
+    // constrain the description to the larger space above or below it.
+    const item = isSidebarTarget(selector) ? document.querySelector(selector) : null
+    const rect = item?.getBoundingClientRect()
+    if (rect && window.innerWidth - rect.right < 464) {
+      const room = Math.max(rect.top, window.innerHeight - rect.bottom) - 32
+      wrapper.style.setProperty('--guide-room', Math.floor(room) + 'px')
+    } else {
+      wrapper.style.removeProperty('--guide-room')
+    }
+  }
+
+  let layoutFrame = 0
+  function onGuideResize() {
+    cancelAnimationFrame(layoutFrame)
+    const driver = driverInstance
+    const selector = driver?.getActiveStep()?.element
+    if (!driver?.isActive() || !isSidebarTarget(selector)) return
+    layoutFrame = requestAnimationFrame(async () => {
+      if (!driver.isActive() || driver.getActiveStep()?.element !== selector) return
+      // A breakpoint change can replace the actual highlighted DOM node.
+      if (!await ensureElement(selector, TIMING.ELEMENT_TIMEOUT_MS)) return
+      if (!driver.isActive() || driver.getActiveStep()?.element !== selector) return
+      const target = document.querySelector(selector)
+      const index = driver.getActiveIndex()
+      if (target && index !== undefined && driver.getActiveElement() !== target) {
+        // refresh() only measures the previous node. Resolve this step
+        // again to bind its interactions to the replacement link.
+        driver.moveTo(index)
+        return
+      }
+      const wrapper = driver.getState().popover?.wrapper
+      if (wrapper) fitSidebarPopover(wrapper, selector)
+      driver.refresh()
+    })
   }
 
   const startTour = async (startIndex = 0) => {
@@ -118,6 +185,9 @@ export function useOnboardingTour(options: OnboardingOptions) {
     const isAdmin = userStore.user?.role === 'admin'
     const isSimpleMode = userStore.isSimpleMode
     const steps = isAdmin ? getAdminSteps(t, isSimpleMode) : getUserSteps(t)
+    for (const step of steps) {
+      if (isSidebarTarget(step.element)) step.scrollIntoView = false
+    }
 
     // 确保 DOM 就绪
     await nextTick()
@@ -170,11 +240,11 @@ export function useOnboardingTour(options: OnboardingOptions) {
               }
             }
           }
-          driverInstance?.moveNext()
+          await move(1)
         }
       },
       onPrevClick: () => {
-        driverInstance?.movePrevious()
+        void move(-1)
       },
       onCloseClick: () => {
         markAsSeen()
@@ -204,7 +274,7 @@ export function useOnboardingTour(options: OnboardingOptions) {
 
           // 1.5 交互式步骤提示
           const currentStep = steps[state.activeIndex ?? 0]
-
+          fitSidebarPopover(popover.wrapper, currentStep?.element)
           if (currentStep && isInteractiveStep(currentStep) && popover.description) {
             const hintClass = 'driver-popover-description-hint'
             if (!popover.description.querySelector(`.${hintClass}`)) {
@@ -421,6 +491,9 @@ export function useOnboardingTour(options: OnboardingOptions) {
       },
 
       onDestroyed: () => {
+        cancelAnimationFrame(layoutFrame)
+        window.removeEventListener('resize', onGuideResize)
+        window.dispatchEvent(new Event('app:finish-menu-guide'))
         cleanupClickListener()
         // 清理全局监听器 (由此处唯一管理)
         if (globalKeyboardHandler) {
@@ -476,7 +549,7 @@ export function useOnboardingTour(options: OnboardingOptions) {
         }
 
         // 非交互式步骤才允许箭头键翻页
-        driverInstance!.moveNext()
+        void move(1)
       }
       else if (e.key === 'Enter') {
         const target = e.target as HTMLElement
@@ -505,7 +578,7 @@ export function useOnboardingTour(options: OnboardingOptions) {
             }
           }
         }
-        driverInstance!.moveNext()
+        void move(1)
       }
       else if (e.key === 'ArrowLeft') {
         const target = e.target as HTMLElement
@@ -516,11 +589,12 @@ export function useOnboardingTour(options: OnboardingOptions) {
 
         e.preventDefault()
         e.stopPropagation()
-        driverInstance.movePrevious()
+        void move(-1)
       }
     }
 
     document.addEventListener('keydown', globalKeyboardHandler, { capture: true })
+    window.addEventListener('resize', onGuideResize)
     driverInstance.drive(startIndex)
   }
 
@@ -529,7 +603,7 @@ export function useOnboardingTour(options: OnboardingOptions) {
     if (delay > 0) {
       await new Promise(resolve => setTimeout(resolve, delay))
     }
-    driverInstance.moveNext()
+    await move(1)
   }
 
   const isCurrentStep = (elementSelector: string): boolean => {

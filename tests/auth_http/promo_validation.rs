@@ -48,6 +48,58 @@ async fn promo_preview_limits_each_resolved_client() {
 }
 
 #[tokio::test]
+async fn legacy_promo_amounts_are_read_exactly_without_rewriting_history() {
+    let (_dir, app, db) = fixture().await;
+    let admin = login(&app, "a").await;
+    let token = admin["access_token"].as_str();
+    let id = uuid::Uuid::now_v7().to_string();
+    sqlx::query("INSERT INTO promo_codes(id,code,bonus_amount,bonus_validity_days,max_uses,used_count,status,created_us,updated_us) VALUES(?,'legacy','12.5',90,0,1,'active',1,1)")
+        .bind(&id).execute(&db).await.unwrap();
+    sqlx::query("INSERT INTO promo_code_usages(id,promo_code_id,user_id,bonus_amount,used_us) VALUES('receipt',?,'a','3',1)")
+        .bind(&id).execute(&db).await.unwrap();
+    let path = format!("admin/promo-codes/{id}");
+    for (url, pointer, expected) in [
+        (
+            "admin/promo-codes?sort_by=bonus_amount",
+            "/data/items/0/bonus_amount",
+            "12.50000000",
+        ),
+        (path.as_str(), "/data/bonus_amount", "12.50000000"),
+        (
+            &format!("{path}/usages"),
+            "/data/items/0/bonus_amount",
+            "3.00000000",
+        ),
+    ] {
+        let (status, reply) = api(&app, "GET", url, None, token).await;
+        assert_eq!(status, 200);
+        assert_eq!(reply.pointer(pointer).unwrap().to_string(), expected);
+    }
+    let preview = || {
+        api(
+            &app,
+            "POST",
+            "auth/validate-promo-code",
+            Some(json!({"code":"legacy"})),
+            None,
+        )
+    };
+    let (status, reply) = preview().await;
+    assert_eq!(status, 200);
+    assert_eq!(reply["data"]["bonus_amount"].to_string(), "12.50000000");
+    let stored: (String, String) = sqlx::query_as("SELECT p.bonus_amount,u.bonus_amount FROM promo_codes p JOIN promo_code_usages u ON p.id=u.promo_code_id WHERE p.id=?")
+        .bind(&id).fetch_one(&db).await.unwrap();
+    assert_eq!(stored, ("12.5".into(), "3".into()));
+    sqlx::query("UPDATE promo_codes SET bonus_amount='1.000000001' WHERE id=?")
+        .bind(&id)
+        .execute(&db)
+        .await
+        .unwrap();
+    assert_eq!(api(&app, "GET", &path, None, token).await.0, 503);
+    assert_eq!(preview().await.0, 503);
+}
+
+#[tokio::test]
 async fn promo_usage_page_retains_receipts_when_a_user_is_archived() {
     let (_dir, app, db) = fixture().await;
     let admin = login(&app, "a").await;

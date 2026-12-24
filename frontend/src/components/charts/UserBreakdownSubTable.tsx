@@ -2,7 +2,7 @@ import LoadingState from '@/components/common/LoadingState'
 import { computed } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import type { UserBreakdownItem } from '@/types'
-import { formatPoints } from '@/utils/format'
+import { formatUsagePoints } from '@/utils/format'
 
 import * as ui from '@/ui/view'
 
@@ -35,7 +35,7 @@ export default ui.view('UserBreakdownSubTable', ['items', 'loading'], [], [], (c
     return value.toFixed(4)
   }
 
-  const $ = ui.bindings({ t, formatTokens, formatPoints, formatCost, showAccountCost })
+  const $ = ui.bindings({ t, formatTokens, formatUsagePoints, formatCost, showAccountCost })
   return () => (
     <div className="components-charts-user-breakdown-sub-table__panel">
       {ctx.props.loading ? (
@@ -77,7 +77,7 @@ export default ui.view('UserBreakdownSubTable', ['items', 'loading'], [], [], (c
                   }
                   {
                     <td className="components-charts-user-breakdown-sub-table__cell-3">
-                      {ui.text($.formatPoints(user.actual_cost))}
+                      {ui.text($.formatUsagePoints(user.actual_cost))}
                     </td>
                   }
                   {$.showAccountCost ? (

@@ -85,7 +85,7 @@ pub(crate) async fn group_catalog(
          JOIN managed_upstream_accounts a ON a.id=ag.account_id
          LEFT JOIN upstream_account_data d ON d.account_id=a.id
          WHERE ag.group_id=?1 AND a.platform=?2
-         AND a.deleted_at IS NULL AND (d.account_id IS NULL OR (d.status='active' AND d.schedulable=1
+         AND a.deleted_at IS NULL AND (d.account_id IS NULL OR (d.status='active' AND d.schedulable=1 AND d.fingerprint_cooldown_until_us IS NULL
          AND coalesce(d.temp_unschedulable_until,0)<=unixepoch()
          AND coalesce(d.overload_until,0)<=unixepoch()
          AND coalesce(d.rate_limit_reset_at,0)<=unixepoch()

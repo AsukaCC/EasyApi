@@ -19,10 +19,7 @@ use axum::{
     routing::get,
 };
 use chrono::{DateTime, Utc};
-pub(super) use jobs::queue::run as run_queue;
-pub(super) use repo::prune;
 pub(super) use repo::archived_result;
-pub(super) use schedule::due::scan as submit_due;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::SqliteConnection;
@@ -55,6 +52,37 @@ pub(super) fn router() -> Router<Store> {
 }
 fn now() -> DateTime<Utc> {
     DateTime::from(std::time::SystemTime::now())
+}
+
+impl Store {
+    pub async fn run_model_fingerprints(&self) {
+        use tokio::time::{Duration, MissedTickBehavior, interval};
+        let plans = async {
+            let mut tick = interval(Duration::from_secs(60));
+            tick.set_missed_tick_behavior(MissedTickBehavior::Skip);
+            loop {
+                tick.tick().await;
+                if crate::system_tests::expire(self).await.is_err() {
+                    self.log_warning("system.tests", "Test request recovery deferred");
+                }
+                if schedule::due::scan(self).await.is_err() {
+                    self.log_warning(
+                        "account.model_fingerprint",
+                        "Fingerprint schedule scan deferred",
+                    );
+                }
+            }
+        };
+        tokio::join!(jobs::queue::run(self), plans);
+    }
+}
+
+pub(super) fn cooling_error() -> Error {
+    Error::ProxyFailure(
+        StatusCode::CONFLICT,
+        "ACCOUNT_FINGERPRINT_COOLDOWN",
+        "Account is paused for a model fingerprint retest",
+    )
 }
 
 pub(super) fn list_snapshot(raw: &serde_json::Value) -> Option<serde_json::Value> {
@@ -162,37 +190,46 @@ async fn history(
     ))
 }
 
-#[derive(Deserialize)]
-struct Search {
-    #[serde(default)]
-    search: String,
-}
+// Older clients still open a key picker. Offer only the non-credential system label.
 async fn keys(
     State(store): State<Store>,
     actor: AdminCredential,
     Path(raw): Path<String>,
-    Query(p): Query<Search>,
 ) -> Result<Response> {
     let mut tx = store.0.begin().await.map_err(Error::from)?;
     let account = account_id(&raw).map_err(|_| Error::Bad("Invalid account ID"))?;
-    let (owner, _) = access(&mut tx, &actor, &account, true).await?;
-    let items = crate::personal_keys::fingerprint::choices(
-        &mut tx,
-        &store,
-        &owner,
-        &account,
-        &p.search,
-        now(),
-    )
-    .await?;
+    access(&mut tx, &actor, &account, true).await?;
+    let exists:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM managed_upstream_accounts WHERE id=? AND platform='openai' AND deleted_at IS NULL)")
+        .bind(account).fetch_one(&mut *tx).await.map_err(Error::from)?;
+    if !exists {
+        return Err(Error::AccountNotFound.into());
+    }
     tx.commit().await.map_err(Error::from)?;
-    Ok(private(json!(items)))
+    Ok(private(
+        json!([{"id":crate::system_tests::ID,"name":"System test","system_test":true}]),
+    ))
+}
+
+// Authorization and accounting are deliberately separate. An old job may still
+// carry the operator in user_id. A new job never carries a private key binding.
+fn operator(snapshot: &serde_json::Value) -> &str {
+    snapshot["operator_id"]
+        .as_str()
+        .or_else(|| snapshot["user_id"].as_str())
+        .unwrap_or_default()
+}
+pub(in crate::accounts) async fn authorized(
+    db: &mut SqliteConnection,
+    owner: &str,
+) -> crate::accounts::Result<bool> {
+    let admin:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM users WHERE id=? AND role='admin' AND status='active' AND deleted_at IS NULL)")
+        .bind(owner).fetch_one(&mut *db).await?;
+    Ok(admin && crate::admin_compliance::accepted_on(db, owner).await?)
 }
 
 #[derive(Default, Deserialize, Serialize)]
 #[serde(default)]
 struct Options {
-    api_key_id: String,
     model_id: String,
     protocol: String,
     reasoning_effort: String,
@@ -253,7 +290,6 @@ pub(in crate::accounts) enum Actor<'a> {
         store: &'a Store,
         job: &'a str,
         owner: &'a str,
-        key: &'a str,
     },
     Scheduled(&'a schedule::due::Due),
 }
@@ -279,12 +315,9 @@ impl Actor<'_> {
             }
             Self::Admin(actor) if write => writer(db, actor).await,
             Self::Admin(actor) => Ok(actor.actor_on(db, ScopedPermission::FullAccess).await?),
-            Self::Running {
-                store,
-                job,
-                owner,
-                key,
-            } if !write => jobs::running_owner(store, db, id, job, owner, key, at).await,
+            Self::Running { store, job, owner } if !write => {
+                jobs::running_owner(store, db, id, job, owner, at).await
+            }
             Self::Running { .. } => Err(Error::Storage.into()),
             Self::Scheduled(plan) => plan.owner(db, id, at).await,
         }

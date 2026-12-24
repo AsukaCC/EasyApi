@@ -1,5 +1,7 @@
-import { useId } from 'react'
-import { LiquidInput } from '@/components/liquid'
+import { useId, useState, type ReactNode } from 'react'
+import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from '@asukacc/liquid-sc/popover'
+import { LiquidButton, LiquidInput, LiquidLabel } from '@/components/liquid'
+import { useI18n } from '@/i18n'
 import type { Group } from '@/types'
 
 const palette = [
@@ -28,24 +30,85 @@ export function GroupSwatch({ group }: { group: Group }) {
   )
 }
 
+interface GroupColorPickerProps {
+  name: string
+  value: string
+  saving: boolean
+  onSave: (color: string) => Promise<boolean>
+}
+
+export function GroupColorPicker({ name, value, saving, onSave }: GroupColorPickerProps) {
+  const { t } = useI18n()
+  const [open, setOpen] = useState(false)
+  const [draft, setDraft] = useState(value)
+  const label = t('admin.groups.changeColor', { name })
+
+  async function save(color: string) {
+    if (saving || !hexColor.test(color)) return
+    if (color === value || await onSave(color)) setOpen(false)
+  }
+
+  return (
+    <Popover open={open} onOpenChange={next => {
+      if (next) setDraft(value)
+      setOpen(next)
+    }}>
+      <PopoverTrigger render={
+        <LiquidButton type="button" variant="ghost" size="icon-sm" aria-label={label} aria-description={value}
+          aria-busy={saving} disabled={saving} title={label} />
+      }>
+        <span aria-hidden="true" className="size-4.5 shrink-0 rounded-[4px] border border-foreground/20"
+          style={{ backgroundColor: value }} />
+      </PopoverTrigger>
+      <PopoverContent glass={false} showCloseButton sideOffset={6}
+        className="w-72 gap-3 bg-card p-3 [&>[data-slot=popover-close]]:end-2 [&>[data-slot=popover-close]]:top-2">
+        <PopoverTitle render={<div />} className="truncate pe-7 text-sm font-semibold" title={name}>{name}</PopoverTitle>
+        <div className="grid grid-cols-6 gap-1" role="group" aria-label={t('admin.groups.columns.color')}>
+          {palette.map(color => (
+            <LiquidButton key={color} type="button" variant="ghost" size="icon" className="w-full min-w-0"
+              aria-label={color} aria-pressed={color === value} title={color} disabled={saving}
+              onClick={() => save(color)}>
+              <span aria-hidden="true" style={{ backgroundColor: color }}
+                className={`size-6 shrink-0 rounded-[5px] border border-foreground/15 ${color === value ? 'ring-2 ring-foreground ring-offset-2 ring-offset-card' : ''}`} />
+            </LiquidButton>
+          ))}
+        </div>
+        <form className="border-t border-border pt-3" onSubmit={event => {
+          event.preventDefault()
+          void save(draft)
+        }}>
+          <GroupColorField label={t('admin.groups.form.color')} value={draft} onChange={setDraft} disabled={saving}
+            action={<LiquidButton type="submit" disabled={saving || !hexColor.test(draft) || draft === value}>
+              {t(saving ? 'common.saving' : 'common.save')}
+            </LiquidButton>} />
+        </form>
+      </PopoverContent>
+    </Popover>
+  )
+}
+
 interface GroupColorFieldProps {
   label: string
   value: string
   onChange: (color: string) => void
+  disabled?: boolean
+  action?: ReactNode
 }
 
-export function GroupColorField({ label, value, onChange }: GroupColorFieldProps) {
+export function GroupColorField({ label, value, onChange, disabled, action }: GroupColorFieldProps) {
   const inputId = useId()
   return (
     <div>
-      <label className="input-label" htmlFor={inputId}>{label}</label>
+      <LiquidLabel className="mb-1.5" htmlFor={inputId}>{label}</LiquidLabel>
       <div className="flex items-center gap-2">
-        <LiquidInput id={inputId} type="color" className="w-12 shrink-0 cursor-pointer p-1"
+        <LiquidInput id={inputId} type="color" className="w-12 shrink-0 cursor-pointer p-1" disabled={disabled}
           value={hexColor.test(value) ? value : palette[0]}
           onChange={event => onChange(event.target.value.toUpperCase())} />
-        <LiquidInput type="text" aria-label={label + ' HEX'} className="w-32 font-mono"
-          required pattern="#[0-9a-fA-F]{6}" maxLength={7} placeholder="#RRGGBB"
+        <LiquidInput type="text" aria-label={label + ' HEX'} className={`min-w-0 font-mono ${action ? 'flex-1' : 'w-32'}`}
+          required pattern="#[0-9a-fA-F]{6}" maxLength={7} placeholder="#RRGGBB" disabled={disabled}
+          aria-invalid={!hexColor.test(value)}
           value={value} onChange={event => onChange(event.target.value.toUpperCase())} />
+        {action}
       </div>
     </div>
   )

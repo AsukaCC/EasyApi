@@ -91,8 +91,12 @@ mod email_oauth;
 mod embeddings;
 #[path = "auth_http/error_history.rs"]
 mod error_history;
+#[path = "auth_http/feature_availability.rs"]
+mod feature_availability;
 #[path = "auth_http/gateway_admission.rs"]
 mod gateway_admission;
+#[path = "auth_http/gateway_policy.rs"]
+mod gateway_policy;
 #[path = "auth_http/gateway_usage.rs"]
 mod gateway_usage;
 #[path = "auth_http/grok_media.rs"]
@@ -355,152 +359,6 @@ async fn grok_gateway_settings_are_archive_only() {
     assert_eq!(
         read().await["account_scheduling_thresholds"],
         before["account_scheduling_thresholds"]
-    );
-}
-
-#[tokio::test]
-async fn model_fallback_settings_match_gateway_form_and_legacy_values() {
-    let (_dir, app, db) = fixture().await;
-    let admin = login(&app, "a").await;
-    let token = admin["access_token"].as_str();
-    let enabled = "enable_model_fallback";
-    let anthropic = "fallback_model_anthropic";
-    let openai = "fallback_model_openai";
-    let path = "admin/settings";
-    let read = async || api(&app, "GET", path, None, token).await.1["data"].clone();
-    let save = async |body| api(&app, "PUT", path, Some(body), token).await;
-    let original = read().await;
-    assert_eq!(original[enabled], false);
-    assert_eq!(original[anthropic], "claude-3-5-sonnet-20241022");
-    assert_eq!(original[openai], "gpt-4o");
-    sqlx::query("INSERT INTO model_fallback_settings(name,value) VALUES(?, 'TRUE'),(?, '')")
-        .bind(enabled)
-        .bind(openai)
-        .execute(&db)
-        .await
-        .unwrap();
-    assert_eq!(read().await[enabled], false);
-    assert_eq!(
-        save(json!({(enabled):true,(anthropic):" fixture ",(openai):"other"}))
-            .await
-            .0,
-        200
-    );
-    assert_eq!(
-        save(json!({(enabled):"false",(openai):"wrong"})).await.0,
-        400
-    );
-    let stored = read().await;
-    assert_eq!(stored[enabled], true);
-    assert_eq!(stored[anthropic], " fixture ");
-    assert_eq!(stored[openai], "other");
-    let (status, restored) = save(json!({(enabled):null,(anthropic):null})).await;
-    assert_eq!(status, 200);
-    assert_eq!(restored["data"][enabled], false);
-    assert_eq!(restored["data"][anthropic], original[anthropic]);
-    assert_eq!(restored["data"][openai], "other");
-}
-
-#[tokio::test]
-async fn claude_version_bounds_validate_together_before_gateway_settings_commit() {
-    let (_dir, app, _) = fixture().await;
-    let admin = login(&app, "a").await;
-    let token = admin["access_token"].as_str();
-    let path = "admin/settings";
-    let min = "min_claude_code_version";
-    let max = "max_claude_code_version";
-    let ttl = "enable_anthropic_cache_ttl_1h_injection";
-    let save = async |body| api(&app, "PUT", path, Some(body), token).await;
-    let initial = api(&app, "GET", path, None, token).await.1;
-    assert_eq!(initial["data"][min], "");
-    assert_eq!(initial["data"][max], "");
-    for (body, message) in [
-        (
-            json!({(min):"v2.0.0"}),
-            "min_claude_code_version must be empty or a valid semver (e.g. 2.1.63)",
-        ),
-        (
-            json!({(max):"2.0"}),
-            "max_claude_code_version must be empty or a valid semver (e.g. 3.0.0)",
-        ),
-        (
-            json!({(min):"2.10.0",(max):"2.9.9",(ttl):true}),
-            "max_claude_code_version must be greater than or equal to min_claude_code_version",
-        ),
-    ] {
-        let (status, reply) = save(body).await;
-        assert_eq!(status, 400);
-        assert_eq!(reply["message"], message);
-    }
-    let after = api(&app, "GET", path, None, token).await.1;
-    assert_eq!(after["data"][ttl], false);
-    for (low, high) in [("2.09.9", "2.10.0"), ("2.1.193", "2.1.193"), ("", "")] {
-        let (status, reply) = save(json!({(min):low,(max):high})).await;
-        assert_eq!(status, 200);
-        assert_eq!(reply["data"][min], low);
-        assert_eq!(reply["data"][max], high);
-    }
-    assert_eq!(save(json!({(min):"2.0.0",(max):"3.0.0"})).await.0, 200);
-    let (status, reply) = save(json!({(min):null})).await;
-    assert_eq!(status, 200);
-    assert_eq!(reply["data"][min], "");
-    assert_eq!(reply["data"][max], "3.0.0");
-}
-
-#[tokio::test]
-async fn anthropic_cache_ttl_injection_retains_admin_and_imported_settings() {
-    let (_dir, app, db) = fixture().await;
-    let field = "enable_anthropic_cache_ttl_1h_injection";
-    let admin = login(&app, "a").await;
-    let member = login(&app, "b").await;
-    let token = admin["access_token"].as_str();
-    let path = "admin/settings";
-    assert_eq!(
-        api(&app, "GET", path, None, token).await.1["data"][field],
-        false
-    );
-    for (raw, enabled) in [("TRUE", false), ("true", true)] {
-        sqlx::query("INSERT OR REPLACE INTO anthropic_gateway_settings(name,value) VALUES(?,?)")
-            .bind(field)
-            .bind(raw)
-            .execute(&db)
-            .await
-            .unwrap();
-        assert_eq!(
-            api(&app, "GET", path, None, token).await.1["data"][field],
-            enabled
-        );
-    }
-    assert_eq!(
-        api(
-            &app,
-            "PUT",
-            path,
-            Some(json!({(field):false})),
-            member["access_token"].as_str()
-        )
-        .await
-        .0,
-        403
-    );
-    for (change, expected) in [
-        (json!({"account_quota_notify_enabled":true}), true),
-        (json!({(field):null}), true),
-        (json!({(field):false}), false),
-        (json!({(field):true}), true),
-    ] {
-        let (status, reply) = api(&app, "PUT", path, Some(change), token).await;
-        assert_eq!(status, 200);
-        assert_eq!(reply["data"][field], expected);
-        assert_eq!(
-            api(&app, "GET", path, None, token).await.1["data"][field],
-            expected
-        );
-    }
-    assert!(
-        api(&app, "GET", "settings/public", None, None).await.1["data"]
-            .get(field)
-            .is_none()
     );
 }
 

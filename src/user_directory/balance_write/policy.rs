@@ -135,9 +135,7 @@ pub(super) async fn config_snapshot(
     } else {
         wallet
     };
-    let enabled: bool = sqlx::query_scalar("SELECT admin_enabled FROM payment_feature_flags")
-        .fetch_one(&mut *db)
-        .await?;
+    let enabled = crate::user_directory::payment_configured(db).await?;
     inputs.insert("payment_enabled".into(), enabled.to_string());
     let pk = match pk {
         Some(key) => key,
@@ -154,8 +152,6 @@ pub(super) async fn config_snapshot(
     let fields = cfg.as_object_mut().ok_or(Error::PaymentConfigUnproven)?;
     fields.remove("subscription_enabled");
     fields.remove("subscription_usd_to_cny_rate");
-    // Older sites could disable recharge while selling plans. Payment availability
-    // now follows the payment feature and its visibility settings.
     fields.insert("balance_disabled".into(), serde_json::Value::Bool(false));
     Ok((inputs, cfg))
 }

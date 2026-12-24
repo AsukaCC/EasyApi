@@ -1,15 +1,18 @@
-import { LiquidButton, LiquidNativeSelect, LiquidNativeSelectOption, LiquidInput } from '@/components/liquid'
+import { Fragment } from 'react'
+import { LiquidButton } from '@/components/liquid'
+import { InputGroup, InputGroupAddon, InputGroupInput } from '@asukacc/liquid-sc/input-group'
+import Select from '@/components/common/Select'
 import { onUnmounted, ref } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import BaseDialog from '@/components/common/BaseDialog'
 import Icon from '@/components/icons/Icon'
 import { formatDateTime } from '@/utils/format'
 import { reviewReceipts, type Receipt, type ReceiptFilter } from '@/api/admin/receiptReview'
-import './ReceiptReview.css'
 
 import * as ui from '@/ui/view'
 
-export default ui.view('ReceiptReview', [], [], [], (_ctx) => {
+export default ui.view('ReceiptReview', ['requestId'], [], [], (ctx) => {
+  const props = ctx.inputs<{ requestId?: string }>()
   const { t } = useI18n()
   const states: ReceiptFilter[] = ['pending', 'sending', 'metered', 'settled']
   const fields = [
@@ -42,7 +45,8 @@ export default ui.view('ReceiptReview', [], [], [], (_ctx) => {
     if (!before) {
       rows.value = []
       next.value = null
-      applied = search.value.trim() ? { request_id: search.value.trim() } : { state: state.value }
+      const requestId = search.value.trim().replace(/^client:/, '')
+      applied = requestId ? { request_id: requestId } : { state: state.value }
     }
     loading.value = true
     error.value = ''
@@ -68,7 +72,7 @@ export default ui.view('ReceiptReview', [], [], [], (_ctx) => {
   }
   function open() {
     shown.value = true
-    search.value = ''
+    search.value = props.requestId || ''
     state.value = 'pending'
     void load()
   }
@@ -80,206 +84,70 @@ export default ui.view('ReceiptReview', [], [], [], (_ctx) => {
   }
   onUnmounted(() => active?.abort())
 
-  const $ = ui.bindings({
-    open,
-    t,
-    shown,
-    close,
-    load,
-    search,
-    state,
-    states,
-    loading,
-    error,
-    rows,
-    formatDateTime,
-    fields,
-    next,
-  })
+
   return () => (
     <>
-      {
-        <LiquidButton
-          {...ui.props({
-            'data-s-f4ca38487': '',
-            variant: 'outline',
-            type: 'button',
-            className: '',
-            onClick: $.open,
-          })}
-        >
-          {<Icon {...ui.props({ 'data-s-f4ca38487': '', name: 'clipboard', size: 'sm' })} />}
-          {ui.text($.t('admin.receipts.title'))}
-        </LiquidButton>
-      }
-      {
-        <BaseDialog
-          {...ui.props({
-            'data-s-f4ca38487': '',
-            show: $.shown,
-            title: $.t('admin.receipts.title'),
-            width: 'wide',
-            onClose: $.close,
-          })}
-        >
-          {
-            <form
-              {...ui.dom({
-                'data-s-f4ca38487': '',
-                className: 'receipt-filters',
-                onSubmit: ui.event(['prevent'], () => {
-                  $.load()
-                }),
-              })}
-            >
-              {
-                <label data-s-f4ca38487="">
-                  {ui.text($.t('admin.receipts.state'))}{' '}
-                  {
-                    <LiquidNativeSelect
-                      {...ui.dom(
-                        {
-                          'data-s-f4ca38487': '',
-                          className: 'input',
-                          disabled: !!$.search.trim(),
-                          onChange: () => {
-                            $.load()
-                          },
-                        },
-                        ui.control(
-                          'select',
-                          '',
-                          $.state,
-                          ($next: any) => {
-                            $.state = $next
-                          },
-                          [],
-                          undefined,
-                        ),
-                      )}
-                    >
-                      {ui.list($.states, (s) => (
-                        <LiquidNativeSelectOption key={s} {...ui.dom({ 'data-s-f4ca38487': '', value: s })}>
-                          {ui.text($.t(`admin.receipts.${s}`))}
-                        </LiquidNativeSelectOption>
-                      ))}
-                    </LiquidNativeSelect>
-                  }
-                </label>
-              }
-              {
-                <label data-s-f4ca38487="">
-                  {ui.text($.t('admin.receipts.request'))}
-                  {
-                    <LiquidInput
-                      {...ui.dom(
-                        { 'data-s-f4ca38487': '', className: 'input', maxLength: '36', placeholder: 'UUID' },
-                        ui.control(
-                          'input',
-                          '',
-                          $.search,
-                          ($next: any) => {
-                            $.search = $next
-                          },
-                          [],
-                          undefined,
-                        ),
-                      )}
-                    />
-                  }
-                </label>
-              }
-              {
-                <LiquidButton
-                  {...ui.props({
-                    'data-s-f4ca38487': '',
-                    variant: 'outline',
-                    type: 'submit',
-                    className: '',
-                  })}
-                >
-                  {<Icon {...ui.props({ 'data-s-f4ca38487': '', name: 'search', size: 'sm' })} />}
-                  {ui.text($.t('admin.receipts.query'))}
-                </LiquidButton>
-              }
-            </form>
-          }
-          {$.loading ? (
-            <p data-s-f4ca38487="" role="status">
-              {ui.text($.t('common.loading'))}
-            </p>
-          ) : $.error ? (
-            <p data-s-f4ca38487="" role="alert">
-              {ui.text($.t(`admin.receipts.${$.error}`))}
-            </p>
-          ) : !$.rows.length ? (
-            <p data-s-f4ca38487="" role="status">
-              {ui.text($.t('admin.receipts.empty'))}
-            </p>
-          ) : (
-            <ul data-s-f4ca38487="" className="receipts">
-              {ui.list($.rows, (row) => (
-                <li key={row.request_id} data-s-f4ca38487="">
-                  {
-                    <details data-s-f4ca38487="">
-                      {
-                        <summary data-s-f4ca38487="">
-                          {
-                            <span data-s-f4ca38487="">
-                              {ui.text($.t(`admin.receipts.${row.assessment}`))}
-                            </span>
-                          }{' '}
-                          {<time data-s-f4ca38487="">{ui.text($.formatDateTime(row.created_at))}</time>}
-                          {<code data-s-f4ca38487="">{ui.text(row.request_id)}</code>}
-                        </summary>
-                      }
-                      {
-                        <dl data-s-f4ca38487="">
-                          {ui.list($.fields, (field) => (
-                            <ui.Fragment key={field}>
-                              {
-                                <>
-                                  {<dt data-s-f4ca38487="">{ui.text($.t(`admin.receipts.${field}`))}</dt>}
-                                  {
-                                    <dd data-s-f4ca38487="">
-                                      {ui.text(
-                                        field === 'state'
-                                          ? $.t(`admin.receipts.${row.state}`)
-                                          : field === 'measured_at' && row.measured_at
-                                            ? $.formatDateTime(row.measured_at)
-                                            : (row[field] ?? $.t('admin.receipts.absent')),
-                                      )}
-                                    </dd>
-                                  }
-                                </>
-                              }
-                            </ui.Fragment>
-                          ))}
-                        </dl>
-                      }
+      <LiquidButton variant="outline" type="button" onClick={open}>
+        <Icon name="clipboard" size="sm" />
+        {t('admin.receipts.title')}
+      </LiquidButton>
+      <BaseDialog show={shown.value} title={t('admin.receipts.title')} width="wide" onClose={close}>
+        {!props.requestId && (
+          <form className="mb-4 flex flex-wrap items-end gap-2" onSubmit={event => {
+            event.preventDefault()
+            void load()
+          }}>
+            <div className="grid min-w-0 grow gap-1">
+              <span className="text-sm text-muted-foreground">{t('admin.receipts.request')}</span>
+              <InputGroup>
+                <InputGroupAddon align="inline-start"><Icon name="search" size="sm" /></InputGroupAddon>
+                <InputGroupInput value={search.value} autoComplete="off" aria-label={t('admin.receipts.request')}
+                  onChange={event => { search.value = event.currentTarget.value }} />
+              </InputGroup>
+            </div>
+            <Select modelValue={state.value} ariaLabel={t('admin.receipts.state')}
+              options={states.map(value => ({ value, label: t('admin.receipts.' + value) }))}
+              onUpdateModelValue={(value: ReceiptFilter) => {
+                state.value = value
+                search.value = ''
+                void load()
+              }} />
+            <LiquidButton type="submit" disabled={loading.value}>{t('admin.receipts.query')}</LiquidButton>
+          </form>
+        )}
+        {loading.value ? <p role="status">{t('common.loading')}</p>
+          : error.value ? <p role="alert" className="text-sm text-destructive">{t('admin.receipts.' + error.value)}</p>
+            : !rows.value.length ? <p role="status">{t('admin.receipts.empty')}</p> : (
+              <ul className="divide-y divide-border">
+                {rows.value.map(row => (
+                  <li key={row.request_id} className="py-3">
+                    <details open={!!props.requestId || !!applied.request_id}>
+                      <summary className="cursor-pointer text-sm font-medium">
+                        {t('admin.receipts.' + row.assessment)}
+                        <time className="ml-2 text-xs tabular-nums text-muted-foreground">{formatDateTime(row.created_at)}</time>
+                        <code className="ml-4 mt-1 block break-all text-xs font-normal">{row.request_id}</code>
+                      </summary>
+                      <dl className="mt-3 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm tabular-nums">
+                        {fields.map(field => <Fragment key={field}>
+                          <dt className="text-muted-foreground">{t('admin.receipts.' + field)}</dt>
+                          <dd className="[overflow-wrap:anywhere]">
+                            {field === 'state' ? t('admin.receipts.' + row.state)
+                              : field === 'measured_at' && row.measured_at ? formatDateTime(row.measured_at)
+                                : row[field] ?? t('admin.receipts.absent')}
+                          </dd>
+                        </Fragment>)}
+                      </dl>
                     </details>
-                  }
-                </li>
-              ))}
-            </ul>
-          )}
-          {$.next && !$.loading && !$.error ? (
-            <LiquidButton
-              {...ui.props({
-                'data-s-f4ca38487': '',
-                variant: 'outline',
-                className: '',
-                onClick: () => {
-                  if ($.next) $.load($.next)
-                },
-              })}
-            >
-              {ui.text($.t('admin.receipts.more'))}
-              {<Icon {...ui.props({ 'data-s-f4ca38487': '', name: 'chevronRight', size: 'sm' })} />}
-            </LiquidButton>
-          ) : null}
-        </BaseDialog>
-      }
+                  </li>
+                ))}
+              </ul>
+            )}
+        {!!next.value && !loading.value && !error.value && (
+          <LiquidButton type="button" variant="outline" onClick={() => void load(next.value!)}>
+            {t('admin.receipts.more')}
+          </LiquidButton>
+        )}
+      </BaseDialog>
     </>
   )
 })

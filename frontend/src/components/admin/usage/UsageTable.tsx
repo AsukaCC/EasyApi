@@ -1,4 +1,4 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidBadge, LiquidButton } from '@/components/liquid'
 import { computed, nextTick, ref, type Ref } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import { useAppStore } from '@/stores/app'
@@ -46,7 +46,7 @@ import DataTable from '@/components/common/DataTable'
 import EmptyState from '@/components/common/EmptyState'
 import IpGeoCell from '@/components/common/IpGeoCell'
 import Icon from '@/components/icons/Icon'
-import { fetchBatch, getEntry } from '@/utils/ipGeoLookup'
+import IpGeoBatchToolbar from '@/components/common/IpGeoBatchToolbar'
 import type { AdminUsageLog } from '@/types'
 import type { Column } from '@/components/common/types'
 import './UsageTable.css'
@@ -65,7 +65,7 @@ export default ui.view(
     'costFractionDigits',
     'flat',
   ],
-  ['onUserClick', 'onSort', 'onIpGeoBatchFailed'],
+  ['onUserClick', 'onSort', 'onIpGeoBatchFailed', 'onOpenRequest'],
   [],
   (ctx) => {
     /** Prefer the API's safe upstream billing projection; retain a fallback for older admin responses. */
@@ -125,11 +125,12 @@ export default ui.view(
     }>()
     const { t } = useI18n()
     const appStore = useAppStore()
+    const hasDetails = computed(() => props.columns.some(col => col.key === 'details'))
+    const openRequest = (row: AdminUsageLog) => ctx.emit('openRequest', row)
     const copiedRequestId = ref<string | null>(null)
     const showAccountBilling = props.showAccountBilling
     const showUpstreamEndpoint = props.showUpstreamEndpoint
     const showReasoningMapping = props.showReasoningMapping
-    const ipGeoBatchLoading = ref(false)
 
     const formatUsagePoints = (amount: number | null | undefined) =>
       formatPointsFixed(amount, props.costFractionDigits)
@@ -192,28 +193,6 @@ export default ui.view(
         `${t('usage.upstreamResponseModel')}: ${row.upstream_response_model || '-'}`,
       ].join('\n')
 
-    const currentPageIps = computed(() =>
-      Array.from(new Set(props.data.map((row) => row.ip_address).filter((ip): ip is string => Boolean(ip)))),
-    )
-
-    const pendingIpCount = computed(() => {
-      if (!showIpGeoToolbar.value) return 0
-      return currentPageIps.value.filter((ip) => {
-        const status = getEntry(ip).status
-        return status === 'idle' || status === 'error'
-      }).length
-    })
-
-    const handleBatchFetchIpGeo = async () => {
-      ipGeoBatchLoading.value = true
-      try {
-        const ok = await fetchBatch(currentPageIps.value)
-        if (!ok) emit('ipGeoBatchFailed')
-      } finally {
-        ipGeoBatchLoading.value = false
-      }
-    }
-
     const copyIdentifier = async (value: string, copiedMessage: string) => {
       try {
         await navigator.clipboard.writeText(value)
@@ -262,6 +241,7 @@ export default ui.view(
 
     const getRequestTypeLabel = (row: AdminUsageLog): string => {
       const requestType = resolveUsageRequestType(row)
+      if (row.system_test) return t('usage.systemTest')
       if (requestType === 'test') return t('usage.testRequest')
       if (requestType === 'cyber') return t('usage.cyber')
       if (requestType === 'live') return t('usage.live')
@@ -353,9 +333,6 @@ export default ui.view(
 
     const $ = ui.bindings({
       t,
-      pendingIpCount,
-      ipGeoBatchLoading,
-      handleBatchFetchIpGeo,
       showIpGeoToolbar,
       isLikelyModelVariant,
       modelAuditTitle,
@@ -423,41 +400,18 @@ export default ui.view(
     return () => (
       <>
         {
-          <div {...ui.dom({ className: ctx.props.flat ? '' : 'card overflow-hidden' })}>
-            {$.showIpGeoToolbar ? (
-              <div className="components-admin-usage-usage-table__panel">
-                {$.pendingIpCount > 0 ? (
-                  <span className="components-admin-usage-usage-table__text">
-                    {ui.text(
-                      $.t('usage.ipGeo.pending', {
-                        count: $.pendingIpCount,
-                      }),
-                    )}
-                  </span>
-                ) : null}
-                {
-                  <LiquidButton
-                    {...ui.props({
-                      variant: 'ghost',
-                      type: 'button',
-                      className: 'components-admin-usage-usage-table__action',
-                      disabled: $.ipGeoBatchLoading || $.pendingIpCount === 0,
-                      onClick: $.handleBatchFetchIpGeo,
-                    })}
-                  >
-                    {ui.text(
-                      $.ipGeoBatchLoading ? $.t('usage.ipGeo.batchFetching') : $.t('usage.ipGeo.batchFetch'),
-                    )}
-                  </LiquidButton>
-                }
-              </div>
-            ) : null}
+          <div {...ui.dom({ className: ctx.props.flat ? 'list-table' : 'card overflow-hidden' })}>
+            {!ctx.props.flat && $.showIpGeoToolbar && (
+              <IpGeoBatchToolbar ips={props.data.map(row => row.ip_address)} onFailed={() => emit('ipGeoBatchFailed')} />
+            )}
             {
-              <div className="components-admin-usage-usage-table__panel-2">
+              <div className="list-table__rows">
                 {
-                  <DataTable
+                <DataTable
                     {...ui.props({
                       columns: ctx.props.columns,
+                      clickableRows: hasDetails.value,
+                      onRowClick: openRequest,
                       data: ctx.props.data,
                       loading: ctx.props.loading,
                       serverSideSort: ctx.props.serverSideSort,
@@ -465,45 +419,44 @@ export default ui.view(
                       defaultSortOrder: ctx.props.defaultSortOrder,
                       onSort: (key: any, order: any) => ctx.emit('sort', key, order),
                       slots: {
-                        'cell-user': ({ row }: any) => (
-                          <div className="components-admin-usage-usage-table__panel-3">
+                        'cell-details': ({ row }: { row: AdminUsageLog }) => (
+                          <LiquidButton type="button" variant="ghost" size="icon-sm"
+                            title={t('gatewayTraffic.detailTitle')} aria-label={t('gatewayTraffic.detailTitle')}
+                            onClick={event => { event.stopPropagation(); openRequest(row) }}>
+                            <Icon name="eye" size="sm" />
+                          </LiquidButton>
+                        ),
+                        'cell-user': ({ row }: { row: AdminUsageLog }) => row.system_test ? (
+                          <div className="flex flex-col items-start gap-1">
+                            <LiquidBadge variant="info" size="sm">{t('usage.systemTest')}</LiquidBadge>
+                            {row.test_purpose && <span className="text-xs text-muted-foreground">
+                              {t('usage.testPurpose.' + row.test_purpose)}
+                            </span>}
+                          </div>
+                        ) : (
+                          <div className="flex min-w-0 max-w-40 flex-col items-start">
                             {row.user?.email ? (
-                              <LiquidButton
-                                {...ui.props({
-                                  variant: 'ghost',
-                                  className: 'components-admin-usage-usage-table__action-2',
-                                  onClick: () => {
-                                    ctx.emit('userClick', row.user_id, row.user?.email)
-                                  },
-                                  title: $.t('admin.usage.clickToViewBalance'),
-                                })}
-                              >
-                                {ui.text(row.user.email)}
+                              <LiquidButton variant="ghost" size="sm" className="max-w-full px-0 font-medium text-primary"
+                                title={t('admin.usage.clickToViewBalance') + ' · ' + row.user.email}
+                                onClick={event => {
+                                  event.stopPropagation()
+                                  ctx.emit('userClick', row.user_id, row.user?.email)
+                                }}>
+                                <span className="truncate">{row.user.email}</span>
                               </LiquidButton>
-                            ) : (
-                              <span className="components-admin-usage-usage-table__text-2">{'-'}</span>
-                            )}
-                            {row.user?.deleted_at ? (
-                              <span className="components-admin-usage-usage-table__text-3">
-                                {ui.text($.t('admin.usage.userDeletedBadge'))}
-                              </span>
-                            ) : null}
-                            {
-                              <span className="components-admin-usage-usage-table__text-4">
-                                {'#'}
-                                {ui.text(row.user_id)}
-                              </span>
-                            }
+                            ) : <span className="text-muted-foreground">—</span>}
+                            {row.user?.deleted_at && <span className="text-xs text-destructive">
+                              {t('admin.usage.userDeletedBadge')}
+                            </span>}
+                            <span title={row.user_id} className="max-w-full truncate text-xs text-muted-foreground">
+                              #{row.user_id}
+                            </span>
                           </div>
                         ),
-                        'cell-username': ({ row }: any) => ui.text(row.user?.username || '-'),
-                        'cell-api_key': ({ row }: any) => (
-                          <span className="components-admin-usage-usage-table__text-5">
-                            {ui.text(
-                              row.request_type === 'test'
-                                ? $.t('usage.testRequest')
-                                : row.api_key?.name || '-',
-                            )}
+                        'cell-username': ({ row }: any) => ui.text(row.system_test ? '—' : row.user?.username || '-'),
+                        'cell-api_key': ({ row }: { row: AdminUsageLog }) => (
+                          <span className="text-sm">
+                            {row.system_test ? '—' : row.request_type === 'test' ? t('usage.testRequest') : row.api_key?.name || '—'}
                           </span>
                         ),
                         'cell-account': ({ row }: any) => (
@@ -522,7 +475,7 @@ export default ui.view(
                                       className: [
                                         'components-admin-usage-usage-table__panel-6',
                                         i === 0
-                                          ? 'components-admin-usage-usage-table__text-2'
+                                          ? 'font-medium text-foreground'
                                           : 'components-admin-usage-usage-table__panel-31',
                                       ],
                                       style: i > 0 ? `padding-left: ${i * 0.75}rem` : '',
@@ -556,7 +509,7 @@ export default ui.view(
                                 }
                               </div>
                             ) : (
-                              <span className="components-admin-usage-usage-table__text-2">
+                              <span className="font-medium text-foreground">
                                 {ui.text(row.model)}
                               </span>
                             )}
@@ -702,7 +655,7 @@ export default ui.view(
                             ) : null}
                           </div>
                         ),
-                        'cell-billing_mode': ({ row }: any) => (
+                        'cell-billing_mode': ({ row }: any) => row.system_test ? '—' : (
                           <span
                             {...ui.dom({
                               className: [
@@ -737,7 +690,7 @@ export default ui.view(
                                 </svg>
                               }
                               {
-                                <span className="components-admin-usage-usage-table__text-2">
+                                <span className="font-medium text-foreground">
                                   {ui.text(row.image_count)}
                                   {ui.text($.t('usage.imageUnit'))}
                                 </span>
@@ -768,7 +721,7 @@ export default ui.view(
                                             />
                                           }
                                           {
-                                            <span className="components-admin-usage-usage-table__text-2">
+                                            <span className="font-medium text-foreground">
                                               {ui.text(row.input_tokens?.toLocaleString() || 0)}
                                             </span>
                                           }
@@ -786,7 +739,7 @@ export default ui.view(
                                             />
                                           }
                                           {
-                                            <span className="components-admin-usage-usage-table__text-2">
+                                            <span className="font-medium text-foreground">
                                               {ui.text(row.output_tokens?.toLocaleString() || 0)}
                                             </span>
                                           }
@@ -963,7 +916,7 @@ export default ui.view(
                             </div>
                           ),
                         'cell-cost': ({ row }: any) => (
-                          <div className="components-admin-usage-usage-table__panel-3">
+                          <div className="text-sm">
                             {
                               <div className="components-admin-usage-usage-table__panel-12">
                                 {
@@ -1095,7 +1048,13 @@ export default ui.view(
                             }
                           </div>
                         ),
-                        'cell-created_at': ({ value }: any) => (
+                        'cell-created_at': ({ value }: any) => hasDetails.value ? (
+                          <time dateTime={value} className="inline-flex flex-col text-xs tabular-nums">
+                            {$.formatDateTime(value).split(' ').map((part: string, i: number) => (
+                              <span key={i} className={i === 0 ? 'font-medium' : 'text-muted-foreground'}>{part}</span>
+                            ))}
+                          </time>
+                        ) : (
                           <span className="components-admin-usage-usage-table__text-26">
                             {ui.text($.formatDateTime(value))}
                           </span>
@@ -1128,7 +1087,8 @@ export default ui.view(
                                       $.copiedRequestId === row.request_id
                                         ? $.t('keys.copied')
                                         : $.t('keys.copyToClipboard'),
-                                    onClick: () => {
+                                    onClick: (event: React.MouseEvent) => {
+                                      event.stopPropagation()
                                       $.copyRequestId(row.request_id)
                                     },
                                   })}
@@ -1176,7 +1136,8 @@ export default ui.view(
                                       $.copiedRequestId === row.upstream_request_id
                                         ? $.t('keys.copied')
                                         : $.t('keys.copyToClipboard'),
-                                    onClick: () => {
+                                    onClick: (event: React.MouseEvent) => {
+                                      event.stopPropagation()
                                       $.copyUpstreamRequestId(row.upstream_request_id)
                                     },
                                   })}
@@ -1218,7 +1179,7 @@ export default ui.view(
                                   {ui.text(row.ip_address)}
                                 </span>
                               }
-                              {<IpGeoCell {...ui.props({ ip: row.ip_address })} />}
+                              <div onClick={event => event.stopPropagation()}><IpGeoCell ip={row.ip_address} /></div>
                             </div>
                           ) : (
                             <span className="components-admin-usage-usage-table__text-12">{'-'}</span>

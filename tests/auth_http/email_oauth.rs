@@ -105,11 +105,19 @@ async fn pending_invitation_requirement_follows_live_signup_policy() {
     sqlx::raw_sql("INSERT INTO installation(singleton,native_dispatch) VALUES(1,1);
         INSERT OR REPLACE INTO registration_settings VALUES('registration_enabled','true'),('invitation_code_enabled','true'),('affiliate_user_visible','true');
         INSERT INTO user_affiliates(user_id,aff_code,created_us,updated_us) VALUES('a','INVITER',0,0);").execute(&db).await.unwrap();
-    for (enabled, visible, required) in [
-        (false, true, false),
-        (true, false, false),
-        (true, true, true),
+    for (enabled, visible, rate, required) in [
+        (true, true, "0", false),
+        (false, true, "8", true),
+        (true, false, "8", true),
+        (false, false, "8", true),
     ] {
+        sqlx::query(
+            "INSERT OR REPLACE INTO affiliate_reward_settings VALUES('affiliate_rebate_rate',?)",
+        )
+        .bind(rate)
+        .execute(&db)
+        .await
+        .unwrap();
         sqlx::query("UPDATE wallet_recharge_policy SET affiliate_enabled=?")
             .bind(enabled)
             .execute(&db)

@@ -57,7 +57,7 @@ impl Source {
         id: &str,
     ) -> super::super::Result<Self> {
         let row = Row::load(db, id).await?.ok_or(CHANGED)?;
-        if row.platform!="openai" || row.kind!="oauth" || row.parent.is_some() || !sqlx::query_scalar::<_,bool>("SELECT status='active' AND schedulable AND (auto_pause=0 OR expires_at IS NULL OR expires_at>unixepoch()) FROM upstream_account_data WHERE account_id=?").bind(id).fetch_one(&mut *db).await? {return Err(CHANGED)}
+        if row.platform!="openai" || row.kind!="oauth" || row.parent.is_some() || !sqlx::query_scalar::<_,bool>("SELECT status='active' AND schedulable AND fingerprint_cooldown_until_us IS NULL AND (auto_pause=0 OR expires_at IS NULL OR expires_at>unixepoch()) FROM upstream_account_data WHERE account_id=?").bind(id).fetch_one(&mut *db).await? {return Err(CHANGED)}
         let owner_fields = crypto::open(&store.1, id, &row.envelope)?;
         if owner_fields.extra.as_ref().is_some_and(|extra| {
             !super::super::scheduling_threshold::trusted(&owner_fields.credentials, extra)

@@ -1,3 +1,5 @@
+import { ListFilterButton } from '@/components/layout/ListPage'
+import { Badge } from '@asukacc/liquid-sc/badge'
 import { LiquidButton } from '@/components/liquid'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@asukacc/liquid-sc/input-group'
 import { computed, onBeforeUnmount, reactive, ref, watch } from '@/ui/state'
@@ -24,7 +26,8 @@ export default ui.view('PointChangesView', [], [], [], (_ctx) => {
   const key = 'admin.users.pointChanges'
   const fixedUser = computed(() => (typeof route.query.user_id === 'string' ? route.query.user_id : ''))
   const userLabel = computed(() => items.value[0]?.email || fixedUser.value)
-  const filters = reactive({ keyword: '', point_type: '', direction: '' })
+  const expanded = ref(false)
+  const filters = reactive({ keyword: '', source_type: '', point_type: '', direction: '' })
   const startDate = ref('')
   const endDate = ref('')
   const items = ref<PointChange[]>([])
@@ -35,6 +38,23 @@ export default ui.view('PointChangesView', [], [], [], (_ctx) => {
   const error = ref('')
   let requestVersion = 0
   let applied: Omit<PointChangeQuery, 'page' | 'page_size'> = {}
+  const sourceGroups = {
+    payments: ['payment_order', 'payment_refund', 'redeem_code'],
+    spending: ['api_usage', 'subscription_order', 'subscription_late_payment'],
+    rewards: ['promo_code', 'auth_source_first_bind', 'affiliate_binding_inviter_reward',
+      'affiliate_binding_invitee_reward', 'affiliate_transfer', 'affiliate_refund'],
+    accounts: ['user_initial_balance', 'admin_adjustment'],
+  }
+  const sourceTypes = computed(() => [
+    { value: '', label: t('common.all') },
+    ...Object.entries(sourceGroups).flatMap(([group, sources]) => [
+      { kind: 'group', value: group, label: t(`${key}.groups.${group}`) },
+      ...sources.map(value => ({ value, label: t(`${key}.sources.${value}`) })),
+    ]),
+  ])
+  const sourceLabels = computed(() => new Map(
+    sourceTypes.value.filter(option => !('kind' in option) && option.value).map(option => [option.value, option.label]),
+  ))
   const pointTypes = computed(() => [
     { value: '', label: t('common.all') },
     { value: 'recharge', label: t('admin.users.rechargeBalance') },
@@ -48,15 +68,21 @@ export default ui.view('PointChangesView', [], [], [], (_ctx) => {
   const columns = computed(() => [
     { key: 'created_at', label: t(`${key}.date`) },
     { key: 'user', label: t(`${key}.user`) },
-    { key: 'point_type', label: t('admin.users.balanceType') },
-    { key: 'amount', label: t(`${key}.amount`) },
-    { key: 'balance', label: t(`${key}.balance`) },
-    { key: 'reason', label: t(`${key}.reason`) },
+    { key: 'source_type', label: t(`${key}.origin`) },
+    { key: 'point_type', label: t(`${key}.type`) },
+    { key: 'amount', label: t(`${key}.amount`), align: 'end' },
+    { key: 'balance', label: t(`${key}.balance`), align: 'end' },
     { key: 'source', label: t(`${key}.source`) },
   ])
-  const points = (value: number) =>
-    new Intl.NumberFormat(locale.value, { maximumFractionDigits: 8 }).format(value)
+  const formatter = computed(() => new Intl.NumberFormat(locale.value, { maximumFractionDigits: 8 }))
+  const points = (value: number) => formatter.value.format(value)
   const signed = (value: number) => `${value > 0 ? '+' : ''}${points(value)}`
+  const creditReasons = new Map([
+    ['payment_order', 'recharge'],
+    ['redeem_code', 'redeem'],
+    ['promo_code', 'promotion'],
+    ['affiliate_transfer', 'affiliate'],
+  ])
   function reason(row: PointChange) {
     if (row.action === 'capture') return t('admin.users.walletActions.capture')
     if (row.source_type === 'payment_refund')
@@ -64,17 +90,15 @@ export default ui.view('PointChangesView', [], [], [], (_ctx) => {
     if (row.source_type === 'affiliate_refund')
       return t(`${key}.${row.action === 'release' ? 'refundRestore' : 'affiliateRecovery'}`)
     if (row.source_type === 'admin_adjustment') return t('admin.users.walletActions.adjust')
-    const sources: Record<string, string> = {
-      payment_order: 'recharge',
-      redeem_code: 'redeem',
-      promo_code: 'promotion',
-      affiliate_transfer: 'affiliate',
+    if (row.action === 'credit' || row.action === 'bonus') {
+      if (row.source_type === 'payment_order' && row.point_type === 'bonus')
+        return t('admin.users.rechargeTierBonus')
+      const credit = creditReasons.get(row.source_type)
+      if (credit) return t(`${key}.${credit}`)
     }
-    if (row.source_type === 'payment_order' && row.point_type === 'bonus' && row.action === 'credit')
-      return t('admin.users.rechargeTierBonus')
-    if ((row.action === 'credit' || row.action === 'bonus') && sources[row.source_type])
-      return t(`${key}.${sources[row.source_type]}`)
-    return t(`admin.users.walletActions.${row.action}`)
+    return ['credit', 'bonus', 'debit', 'hold', 'release', 'expire', 'refund', 'adjust'].includes(row.action)
+      ? t(`admin.users.walletActions.${row.action}`)
+      : row.action
   }
   async function load() {
     const version = ++requestVersion
@@ -108,6 +132,7 @@ export default ui.view('PointChangesView', [], [], [], (_ctx) => {
     }
     applied = {
       ...filters,
+      keyword: filters.keyword.trim(),
       start_time: start?.startOf('day').toISOString(),
       end_time: end?.add(1, 'day').startOf('day').toISOString(),
     }
@@ -115,7 +140,7 @@ export default ui.view('PointChangesView', [], [], [], (_ctx) => {
     void load()
   }
   function reset() {
-    Object.assign(filters, { keyword: '', point_type: '', direction: '' })
+    Object.assign(filters, { keyword: '', source_type: '', point_type: '', direction: '' })
     startDate.value = ''
     endDate.value = ''
     search()
@@ -134,299 +159,131 @@ export default ui.view('PointChangesView', [], [], [], (_ctx) => {
     requestVersion++
   })
 
-  const $ = ui.bindings({
-    search,
-    t,
-    key,
-    filters,
-    pointTypes,
-    directions,
-    startDate,
-    endDate,
-    loading,
-    reset,
-    userLabel,
-    router,
-    route,
-    fixedUser,
-    error,
-    columns,
-    items,
-    formatDateTime,
-    signed,
-    points,
-    reason,
-    total,
-    page,
-    pageSize,
-    changePage,
-    changeSize,
-  })
+  const selectFilter = (field: 'point_type' | 'direction', label: string, options: unknown[]) => (
+    <div className="min-w-0">
+      <span className="input-label">{label}</span>
+      <Select {...ui.props({
+        options,
+        'aria-label': label,
+        modelValue: filters[field],
+        onUpdateModelValue: (value: string) => { filters[field] = value },
+      })} />
+    </div>
+  )
+
   return () => (
-    <AppLayout {...ui.props({ 'data-s-b2a465cc6': '' })}>
-      {
-        <AdminPageLayout
-          {...ui.props({
-            'data-s-b2a465cc6': '',
+    <AppLayout>
+      <AdminPageLayout slots={{
+        filters: () => (
+          <>
+            <form id="point-change-search" className="point-changes__filters"
+              onSubmit={event => { event.preventDefault(); search() }}>
+              <InputGroup>
+                <InputGroupAddon align="inline-start"><Icon name="search" size="sm" /></InputGroupAddon>
+                <InputGroupInput type="search" aria-label={t(`${key}.keyword`)} placeholder={t(`${key}.keyword`)} value={filters.keyword}
+                  onChange={event => { filters.keyword = event.currentTarget.value }} />
+              </InputGroup>
+              <Select ariaLabel={t(`${key}.origin`)} modelValue={filters.source_type} options={sourceTypes.value}
+                onUpdateModelValue={(value: string) => { filters.source_type = value }} />
+              <DateRangePicker startDate={startDate.value} endDate={endDate.value}
+                onUpdateStartDate={(value: string) => { startDate.value = value }}
+                onUpdateEndDate={(value: string) => { endDate.value = value }} />
+              <ListFilterButton expanded={expanded.value} count={Number(!!filters.point_type) + Number(!!filters.direction)}
+                onClick={() => { expanded.value = !expanded.value }} />
+            </form>
+            {fixedUser.value && (
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="wrap-anywhere">{t(`${key}.selectedUser`)} · {userLabel.value}</span>
+                <LiquidButton variant="ghost" size="sm" type="button" onClick={() => router.replace({ path: route.path })}>
+                  {t(`${key}.allUsers`)}
+                </LiquidButton>
+              </div>
+            )}
+            {error.value && <p className="text-destructive" role="alert">{error.value}</p>}
+          </>
+        ),
+        expanded: () => expanded.value && (
+          <div className="grid w-full grid-cols-2 gap-2 sm:max-w-md">
+            {selectFilter('point_type', t(`${key}.type`), pointTypes.value)}
+            {selectFilter('direction', t(`${key}.direction`), directions.value)}
+          </div>
+        ),
+        actions: () => (
+          <>
+            <LiquidButton disabled={loading.value} type="submit" form="point-change-search">
+              <Icon name="search" size="sm" />{t('common.search')}
+            </LiquidButton>
+            <LiquidButton variant="outline" type="button" disabled={loading.value} onClick={reset}>
+              {t('common.reset')}
+            </LiquidButton>
+          </>
+        ),
+        default: () => (
+          <DataTable {...ui.props({
+            columns: columns.value,
+            data: items.value,
+            loading: loading.value,
+            rowKey: 'id',
             slots: {
-              filters: () => (
-                <>
-                  {
-                    <form
-                      {...ui.dom({
-                        'data-s-b2a465cc6': '',
-                      id: 'point-change-search',
-                        className: 'point-changes__filters toolbar-surface',
-                        onSubmit: ui.event(['prevent'], $.search),
-                      })}
-                    >
-                      {
-                        <label data-s-b2a465cc6="">
-                          {
-                            <span data-s-b2a465cc6="" className="input-label">
-                              {ui.text($.t(`${$.key}.keyword`))}
-                            </span>
-                          }
-                          {
-                            <InputGroup>
-                              <InputGroupAddon align="inline-start"><Icon name="search" size="sm" /></InputGroupAddon>
-                              <InputGroupInput type="search" placeholder={$.t(`${$.key}.keyword`)}
-                                value={$.filters.keyword} onChange={event => { $.filters.keyword = event.currentTarget.value.trim() }} />
-                            </InputGroup>
-                          }
-                        </label>
-                      }
-                      {
-                        <label data-s-b2a465cc6="">
-                          {
-                            <span data-s-b2a465cc6="" className="input-label">
-                              {ui.text($.t('admin.users.balanceType'))}
-                            </span>
-                          }
-                          {
-                            <Select
-                              {...ui.props({
-                                'data-s-b2a465cc6': '',
-                                options: $.pointTypes,
-                                'aria-label': $.t('admin.users.balanceType'),
-                                modelValue: $.filters.point_type,
-                                onUpdateModelValue: ($next: any) => {
-                                  $.filters.point_type = $next
-                                },
-                              })}
-                            />
-                          }
-                        </label>
-                      }
-                      {
-                        <label data-s-b2a465cc6="">
-                          {
-                            <span data-s-b2a465cc6="" className="input-label">
-                              {ui.text($.t(`${$.key}.direction`))}
-                            </span>
-                          }
-                          {
-                            <Select
-                              {...ui.props({
-                                'data-s-b2a465cc6': '',
-                                options: $.directions,
-                                'aria-label': $.t(`${$.key}.direction`),
-                                modelValue: $.filters.direction,
-                                onUpdateModelValue: ($next: any) => {
-                                  $.filters.direction = $next
-                                },
-                              })}
-                            />
-                          }
-                        </label>
-                      }
-                      {
-                        <div data-s-b2a465cc6="">
-                          {
-                            <span data-s-b2a465cc6="" className="input-label">
-                              {ui.text($.t(`${$.key}.date`))}
-                            </span>
-                          }
-                          {
-                            <DateRangePicker
-                              {...ui.props({
-                                'data-s-b2a465cc6': '',
-                                startDate: $.startDate,
-                                onUpdateStartDate: ($next: any) => {
-                                  $.startDate = $next
-                                },
-                                endDate: $.endDate,
-                                onUpdateEndDate: ($next: any) => {
-                                  $.endDate = $next
-                                },
-                              })}
-                            />
-                          }
-                        </div>
-                      }
-                    </form>
-                  }
-                  {$.fixedUser ? (
-                    <div data-s-b2a465cc6="" className="point-changes__user">
-                      {
-                        <span data-s-b2a465cc6="">
-                          {ui.text($.t(`${$.key}.selectedUser`))}
-                          {': '}
-                          {ui.text($.userLabel)}
-                        </span>
-                      }
-                      {
-                        <LiquidButton
-                          {...ui.props({
-                            'data-s-b2a465cc6': '',
-                            variant: 'ghost',
-                            size: 'sm',
-                            className: '',
-                            type: 'button',
-                            onClick: () => {
-                              $.router.replace({
-                                path: $.route.path,
-                              })
-                            },
-                          })}
-                        >
-                          {ui.text($.t(`${$.key}.allUsers`))}
-                        </LiquidButton>
-                      }
-                    </div>
-                  ) : null}
-                  {$.error ? (
-                    <p data-s-b2a465cc6="" className="point-changes__error" role="alert">
-                      {ui.text($.error)}
-                    </p>
-                  ) : null}
-                </>
+              'cell-created_at': ({ row }: { row: PointChange }) => (
+                <span className="tabular-nums">{formatDateTime(row.created_at)}</span>
               ),
-              actions: () => (
-                <div data-s-b2a465cc6="" className="point-changes__actions">
-                  {
-                    <LiquidButton
-                      {...ui.props({
-                        'data-s-b2a465cc6': '',
-                        className: '',
-                        disabled: $.loading,
-                        type: 'submit', form: 'point-change-search',
-                      })}
-                    >
-                      {<Icon {...ui.props({ 'data-s-b2a465cc6': '', name: 'search', size: 'sm' })} />}
-                      {ui.text($.t('common.search'))}
-                    </LiquidButton>
-                  }
-                  {
-                    <LiquidButton
-                      {...ui.props({
-                        'data-s-b2a465cc6': '',
-                        variant: 'outline',
-                        className: '',
-                        type: 'button',
-                        disabled: $.loading,
-                        onClick: $.reset,
-                      })}
-                    >
-                      {ui.text($.t('common.reset'))}
-                    </LiquidButton>
-                  }
+              'cell-user': ({ row }: { row: PointChange }) => (
+                <div className="point-changes__detail">
+                  <strong className="font-semibold">{row.email}</strong>
+                  {row.username && <small>{row.username}</small>}
                 </div>
               ),
-              default: () => (
-                <DataTable
-                  {...ui.props({
-                    'data-s-b2a465cc6': '',
-                    columns: $.columns,
-                    data: $.items,
-                    loading: $.loading,
-                    rowKey: 'id',
-                    slots: {
-                      'cell-created_at': ({ value }: any) => ui.text($.formatDateTime(value)),
-                      'cell-user': ({ row }: any) => (
-                        <div data-s-b2a465cc6="" className="point-changes__identity">
-                          {<span data-s-b2a465cc6="">{ui.text(row.email)}</span>}
-                          {<small data-s-b2a465cc6="">{ui.text(row.username || '-')}</small>}
-                        </div>
-                      ),
-                      'cell-point_type': ({ value }: any) =>
-                        ui.text(
-                          $.t(value === 'bonus' ? 'admin.users.bonusBalance' : 'admin.users.rechargeBalance'),
-                        ),
-                      'cell-amount': ({ row }: any) => (
-                        <span
-                          {...ui.dom({
-                            'data-s-b2a465cc6': '',
-                            className: [
-                              'point-changes__number',
-                              {
-                                'is-negative': row.amount < 0,
-                                'is-positive': row.amount > 0,
-                              },
-                            ],
-                          })}
-                        >
-                          {ui.text($.signed(row.amount))}
-                        </span>
-                      ),
-                      'cell-balance': ({ row }: any) =>
-                        row.balance_before !== null && row.balance_after !== null ? (
-                          <span data-s-b2a465cc6="" className="point-changes__number">
-                            {ui.text($.points(row.balance_before))}
-                            {' → '}
-                            {ui.text($.points(row.balance_after))}
-                          </span>
-                        ) : (
-                          <span
-                            {...ui.dom({
-                              'data-s-b2a465cc6': '',
-                              title: $.t(`${$.key}.snapshotUnavailable`),
-                            })}
-                          >
-                            {'-'}
-                          </span>
-                        ),
-                      'cell-reason': ({ row }: any) => (
-                        <div data-s-b2a465cc6="" className="point-changes__identity">
-                          {<span data-s-b2a465cc6="">{ui.text($.reason(row))}</span>}
-                          {row.frozen_amount ? (
-                            <small data-s-b2a465cc6="">
-                              {ui.text($.t(`${$.key}.frozen`))} {ui.text($.signed(row.frozen_amount))}
-                            </small>
-                          ) : null}
-                        </div>
-                      ),
-                      'cell-source': ({ row }: any) => (
-                        <div data-s-b2a465cc6="" className="point-changes__source">
-                          {
-                            <span {...ui.dom({ 'data-s-b2a465cc6': '', title: row.source_id })}>
-                              {ui.text(row.source_id || '-')}
-                            </span>
-                          }
-                          {<small data-s-b2a465cc6="">{ui.text(row.notes)}</small>}
-                        </div>
-                      ),
-                    },
-                  })}
-                />
+              'cell-source_type': ({ row }: { row: PointChange }) => {
+                const source = sourceLabels.value.get(row.source_type) || row.source_type
+                const action = reason(row)
+                return (
+                  <div className="point-changes__detail">
+                    <span className="font-medium">{source || action || '—'}</span>
+                    {source && action && action !== source && <small>{action}</small>}
+                  </div>
+                )
+              },
+              'cell-point_type': ({ row }: { row: PointChange }) => (
+                <Badge size="sm" variant={row.point_type === 'bonus' ? 'success' : 'info'}>
+                  {t(row.point_type === 'bonus' ? 'admin.users.bonusBalance' : 'admin.users.rechargeBalance')}
+                </Badge>
               ),
-              pagination: () => (
-                <Pagination
-                  {...ui.props({
-                    'data-s-b2a465cc6': '',
-                    total: $.total,
-                    page: $.page,
-                    pageSize: $.pageSize,
-                    pageSizeOptions: [20, 50, 100],
-                    onUpdatePage: $.changePage,
-                    onUpdatePageSize: $.changeSize,
-                  })}
-                />
+              'cell-amount': ({ row }: { row: PointChange }) => (
+                <div className="point-changes__detail tabular-nums">
+                  <span className="font-semibold" style={{ color: row.amount > 0 ? 'var(--color-text-success)'
+                    : row.amount < 0 ? 'var(--color-text-danger)' : undefined }}>{signed(row.amount)}</span>
+                  {!!row.frozen_amount && <small>{t(`${key}.frozen`)} {signed(row.frozen_amount)}</small>}
+                </div>
+              ),
+              'cell-balance': ({ row }: { row: PointChange }) =>
+                row.balance_before !== null && row.balance_after !== null ? (
+                  <span className="tabular-nums">
+                    <span className="text-muted-foreground">{points(row.balance_before)} → </span>
+                    {points(row.balance_after)}
+                  </span>
+                ) : <span title={t(`${key}.snapshotUnavailable`)}>-</span>,
+              'cell-source': ({ row }: { row: PointChange }) => (
+                <div className="point-changes__detail">
+                  {row.source_id && <span className="tabular-nums">{row.source_id}</span>}
+                  {row.notes && <small>{row.notes}</small>}
+                  {!row.source_id && !row.notes && '—'}
+                </div>
               ),
             },
-          })}
-        />
-      }
+          })} />
+        ),
+        pagination: () => (
+          <Pagination {...ui.props({
+            total: total.value,
+            page: page.value,
+            pageSize: pageSize.value,
+            pageSizeOptions: [20, 50, 100],
+            onUpdatePage: changePage,
+            onUpdatePageSize: changeSize,
+          })} />
+        ),
+      }} />
     </AppLayout>
   )
 })

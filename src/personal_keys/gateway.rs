@@ -33,7 +33,6 @@ mod tariff;
 mod warmup;
 pub(crate) use crate::settings::fast_policy::ServiceTier;
 pub use responses_ws::OpenAiWsConfig;
-pub(crate) use responses_ws::http::buffered_response;
 pub(crate) use tariff::Tariff;
 pub(crate) use tariff::group::Quote as GroupTextQuote;
 pub(crate) use tariff::{CacheWrites, HaikuCache, ImageTokens, TextTokens};
@@ -72,7 +71,6 @@ impl axum::extract::FromRef<Gateway> for Store {
 pub(crate) fn router(
     store: Store,
     zone: chrono_tz::Tz,
-    origin: Option<&str>,
     reserve: &str,
     paid: bool,
     openai_ws: OpenAiWsConfig,
@@ -89,7 +87,7 @@ pub(crate) fn router(
     let routes = api::routes(paid, openai_ws.enabled());
     let gateway = std::sync::Arc::new(Gateway {
         realtime: Default::default(),
-        openai: std::sync::Arc::new(openai::Provider::new(&store, origin, reserve, openai_ws)?),
+        openai: std::sync::Arc::new(openai::Provider::new(&store, reserve, openai_ws)?),
         image_tasks: Default::default(),
         image_limiter: images::Limiter::new(&store.8.image_concurrency),
         store,

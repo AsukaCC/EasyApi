@@ -607,6 +607,11 @@ export default ui.view('RedeemView', [], [], [], (_ctx) => {
                       }
                     </div>
                   }
+                  {$.filters.status === 'unused' && (
+                    <LiquidButton variant="destructive" type="button" onClick={() => { $.showDeleteUnusedDialog = true }}>
+                      {$.t('admin.redeem.deleteAllUnused')}
+                    </LiquidButton>
+                  )}
                 </>
               ),
               filters: () => (
@@ -780,78 +785,17 @@ export default ui.view('RedeemView', [], [], [], (_ctx) => {
                   })}
                 />
               ),
+              summary: () => $.selectedCount > 0 && (
+                <div className="flex flex-wrap items-center gap-2 text-sm tabular-nums">
+                  <span>{$.t('admin.redeem.selectedCount', { count: $.selectedCount })}</span>
+                  <LiquidButton variant="ghost" size="sm" type="button" onClick={$.clearSelectedCodes}>
+                    {$.t('admin.redeem.clearSelection')}
+                  </LiquidButton>
+                </div>
+              ),
               pagination: () => (
-                <>
-                  {$.selectedCount > 0 ? (
-                    <div className="views-admin-redeem-view__panel-5">
-                      {
-                        <span className="views-admin-redeem-view__text-6">
-                          {ui.text(
-                            $.t('admin.redeem.selectedCount', {
-                              count: $.selectedCount,
-                            }),
-                          )}
-                        </span>
-                      }
-                      {
-                        <div className="views-admin-redeem-view__panel-6">
-                          {
-                            <LiquidButton
-                              {...ui.props({
-                                variant: 'ghost',
-                                type: 'button',
-                                className: 'views-admin-redeem-view__action-2',
-                                onClick: $.clearSelectedCodes,
-                              })}
-                            >
-                              {ui.text($.t('admin.redeem.clearSelection'))}
-                            </LiquidButton>
-                          }
-                          {
-                            <LiquidButton
-                              {...ui.props({
-                                size: 'sm',
-                                type: 'button',
-                                className: '',
-                                onClick: $.openBatchUpdateDialog,
-                              })}
-                            >
-                              {ui.text($.t('admin.redeem.batchUpdate'))}
-                            </LiquidButton>
-                          }
-                        </div>
-                      }
-                    </div>
-                  ) : null}
-                  {$.pagination.total > 0 ? (
-                    <Pagination
-                      {...ui.props({
-                        page: $.pagination.page,
-                        total: $.pagination.total,
-                        pageSize: $.pagination.page_size,
-                        onUpdatePage: $.handlePageChange,
-                        onUpdatePageSize: $.handlePageSizeChange,
-                      })}
-                    />
-                  ) : null}
-                  {$.filters.status === 'unused' ? (
-                    <div className="views-admin-redeem-view__panel-7">
-                      {
-                        <LiquidButton
-                          {...ui.props({
-                            variant: 'destructive',
-                            onClick: () => {
-                              $.showDeleteUnusedDialog = true
-                            },
-                            className: '',
-                          })}
-                        >
-                          {ui.text($.t('admin.redeem.deleteAllUnused'))}
-                        </LiquidButton>
-                      }
-                    </div>
-                  ) : null}
-                </>
+                <Pagination page={$.pagination.page} total={$.pagination.total} pageSize={$.pagination.page_size}
+                  onUpdatePage={$.handlePageChange} onUpdatePageSize={$.handlePageSizeChange} />
               ),
             },
           })}

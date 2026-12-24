@@ -307,6 +307,9 @@ async fn perform(store: &Store, who: Option<&Subject>, id: &str) -> Result<Value
         proxies::authorize_write(&mut tx, who).await?;
     }
     let before = load(&mut tx, &store.1, id).await?;
+    if before.cooling {
+        return Err(super::fingerprint::cooling_error());
+    }
     if !eligible(&before.platform, &before.kind) {
         return Err(Error::ProxyFailure(
             StatusCode::BAD_REQUEST,
@@ -329,12 +332,20 @@ async fn perform(store: &Store, who: Option<&Subject>, id: &str) -> Result<Value
     {
         return Ok(Value::Null);
     }
+    use crate::system_tests::{Outcome, Purpose, Request};
+    let ticket = Request::new(Purpose::Billing)
+        .for_account(id)
+        .start(store)
+        .await?;
     let observation = tokio::time::timeout(
         std::time::Duration::from_secs(10),
         fetch(store, &before, &original),
     )
     .await
     .unwrap_or_else(|_| Observation::failure("request_failed"));
+    ticket
+        .finish(store, Outcome::from_success(observation.data.is_some()))
+        .await?;
     let mut tx = store.0.begin_with("BEGIN IMMEDIATE").await?;
     if let Some(who) = who {
         proxies::authorize_write(&mut tx, who).await?;

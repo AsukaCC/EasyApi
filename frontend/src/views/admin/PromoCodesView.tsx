@@ -562,18 +562,17 @@ export default ui.view('PromoCodesView', [], [], [], (_ctx) => {
                   })}
                 />
               ),
-              pagination: () =>
-                $.pagination.total > 0 ? (
-                  <Pagination
-                    {...ui.props({
-                      page: $.pagination.page,
-                      total: $.pagination.total,
-                      pageSize: $.pagination.page_size,
-                      onUpdatePage: $.handlePageChange,
-                      onUpdatePageSize: $.handlePageSizeChange,
-                    })}
-                  />
-                ) : null,
+              pagination: () => (
+                <Pagination
+                  {...ui.props({
+                    page: $.pagination.page,
+                    total: $.pagination.total,
+                    pageSize: $.pagination.page_size,
+                    onUpdatePage: $.handlePageChange,
+                    onUpdatePageSize: $.handlePageSizeChange,
+                  })}
+                />
+              ),
             },
           })}
         />

@@ -1,8 +1,6 @@
 //! Keep the latest provider counters outside the request future so cancellation can settle them.
 use super::{Failure, Protocol};
-use crate::{
-    accounts::openai_health::quota, modeltrace, personal_keys::gateway::fingerprint::Meter,
-};
+use crate::{accounts::openai_health::quota, modeltrace, system_tests::Meter};
 use axum::http::HeaderMap;
 use serde_json::{Map, Value};
 use std::time::Instant;
@@ -42,8 +40,6 @@ pub(in crate::accounts::fingerprint::jobs) struct Progress {
     start: Instant,
     expected: usize,
     protocol: Protocol,
-    reported_input: u64,
-    input_includes_cache: bool,
     text: String,
     enough: bool,
 }
@@ -56,8 +52,6 @@ impl Progress {
             start,
             expected,
             protocol,
-            reported_input: 0,
-            input_includes_cache: true,
             text: String::new(),
             enough: false,
         }
@@ -75,41 +69,7 @@ impl Progress {
         }
     }
     pub(super) fn observe(&mut self, doc: &Value, safe: impl Fn(&str) -> bool) {
-        let mut reported = doc;
-        for name in ["response", "message"] {
-            if reported[name].is_object() {
-                reported = &reported[name];
-            }
-        }
-        if let Some(model) = reported["model"].as_str().filter(|s| !s.is_empty()) {
-            self.meter.model = safe(model).then(|| model.chars().take(200).collect());
-        }
-        let usage = &reported["usage"];
-        let count = |key: &str| usage[key].as_u64();
-        if let Some(total) = count("prompt_tokens").or_else(|| count("input_tokens")) {
-            self.reported_input = total;
-        }
-        if let Some(output) = count("completion_tokens").or_else(|| count("output_tokens")) {
-            self.meter.output = output;
-        }
-        for name in ["input_tokens_details", "prompt_tokens_details"] {
-            if let Some(read) = usage[name]["cached_tokens"].as_u64() {
-                self.meter.read = read.try_into().unwrap_or(u32::MAX);
-            }
-        }
-        // Responses reports a total including cached input. Claude reports fresh input separately.
-        if let Some(read) = count("cache_read_input_tokens") {
-            self.meter.read = read.try_into().unwrap_or(u32::MAX);
-            self.input_includes_cache = false;
-        }
-        self.meter.input = if self.input_includes_cache {
-            self.reported_input.saturating_sub(self.meter.read.into())
-        } else {
-            self.reported_input
-        };
-        if let Some(write) = count("cache_creation_input_tokens") {
-            self.meter.write = write.try_into().unwrap_or(u32::MAX);
-        }
+        self.meter.observe(doc, safe);
     }
     fn line(&mut self, line: &[u8], safe: &impl Fn(&str) -> bool) -> Result<bool, Failure> {
         let line = String::from_utf8_lossy(line);
@@ -160,7 +120,7 @@ impl Progress {
         safe: impl Fn(&str) -> bool,
     ) -> Result<String, Failure> {
         let mut pending = Vec::new();
-        while let Some(chunk) = response.chunk().await.map_err(|_| Failure::Upstream)? {
+        while let Some(chunk) = response.chunk().await.map_err(Failure::transport)? {
             for part in chunk.split_inclusive(|&b| b == b'\n') {
                 if part.len() > (2 << 20) - pending.len() {
                     return Err(Failure::Upstream);

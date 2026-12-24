@@ -95,7 +95,7 @@ async fn collect(db: &mut SqliteConnection, q: &Query, d: &Dimension<'_>) -> Res
     // Before requested-model capture, a native receipt can have a known upstream but unknown alias.
     let needs_alias = !d.model.is_empty() && d.source != "upstream";
     let mut b = QueryBuilder::new(
-        "SELECT m.archived,m.user_id,u.email,m.input_tokens,m.output_tokens,m.cache_create,m.cache_read,m.base_cost,m.actual_cost,",
+        "SELECT m.archived,m.user_id,coalesce(u.email,'System test') AS email,m.input_tokens,m.output_tokens,m.cache_create,m.cache_read,m.base_cost,m.actual_cost,",
     );
     b.push("m.account_base,m.rate").push(if needs_alias {
         ",(m.requested_model IS NULL) AS missing_model"

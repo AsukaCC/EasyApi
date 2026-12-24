@@ -1,8 +1,10 @@
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@asukacc/liquid-sc/input-group'
-import { LiquidButton, LiquidInput, LiquidTextarea, buttonVariants } from '@/components/liquid'
+import { LiquidBadge, LiquidButton, LiquidInput, LiquidTextarea, buttonVariants } from '@/components/liquid'
 import ModerationEngineSettings from '@/components/admin/ModerationEngineSettings'
 import DateTimePicker from '@/components/common/DateTimePicker'
-import LoadingState from '@/components/common/LoadingState'
+import DataTable from '@/components/common/DataTable'
+import { ListFilterButton } from '@/components/layout/ListPage'
+import { getPageSizePreferences } from '@/composables/usePersistedPageSize'
 import { computed, onMounted, onUnmounted, reactive, ref } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import AppLayout from '@/components/layout/AppLayout'
@@ -151,9 +153,10 @@ export default ui.view('RiskControlView', [], [], [], (_ctx) => {
     model_filter_models: [] as string[],
   })
 
+  const { pageSize, pageSizes } = getPageSizePreferences(100)
   const pagination = reactive({
     page: 1,
-    page_size: 20,
+    page_size: pageSize,
     total: 0,
     pages: 1,
   })
@@ -296,7 +299,7 @@ export default ui.view('RiskControlView', [], [], [], (_ctx) => {
   ])
 
   const groupFilterOptions = computed<SelectOption[]>(() => [
-    { value: 0, label: t('admin.riskControl.filters.allGroups') },
+    { value: '', label: t('admin.riskControl.filters.allGroups') },
     ...groups.value.map((group) => ({
       value: group.id,
       label: `${group.name} (${group.platform})`,
@@ -603,7 +606,7 @@ export default ui.view('RiskControlView', [], [], [], (_ctx) => {
   })
 
   const runtimeBadgeText = computed(() => {
-    if (!status.value?.risk_control_enabled) return t('admin.riskControl.riskSwitchOff')
+    if (!status.value?.risk_control_enabled) return t('admin.riskControl.notConfigured')
     if (!configForm.enabled || configForm.mode === 'off') return t('admin.riskControl.overview.disabled')
     return t('admin.riskControl.overview.enabled')
   })
@@ -781,7 +784,7 @@ export default ui.view('RiskControlView', [], [], [], (_ctx) => {
         result: filters.result || undefined,
         group_id: filters.group_id || undefined,
         endpoint: filters.endpoint || undefined,
-        search: filters.search || undefined,
+        search: filters.search.trim() || undefined,
         from: normalizeDateTimeLocal(filters.from),
         to: normalizeDateTimeLocal(filters.to),
       }
@@ -1070,12 +1073,9 @@ export default ui.view('RiskControlView', [], [], [], (_ctx) => {
     return t('admin.riskControl.result.pass')
   }
 
-  function resultBadgeClass(row: ContentModerationLog): string {
-    if (row.action === 'block' || row.action === 'keyword_block' || row.action === 'cyber_policy')
-      return 'views-admin-risk-control-view__state-19'
-    if (row.action === 'error' || row.error) return 'views-admin-risk-control-view__state-20'
-    if (row.flagged) return 'views-admin-risk-control-view__state-21'
-    return 'views-admin-risk-control-view__state-22'
+  function resultVariant(row: ContentModerationLog) {
+    if (['block', 'keyword_block', 'cyber_policy', 'error'].includes(row.action) || row.error) return 'destructive'
+    return row.flagged ? 'warning' : 'success'
   }
 
   function workerSlotClass(state: WorkerSlotState): string {
@@ -1306,12 +1306,7 @@ export default ui.view('RiskControlView', [], [], [], (_ctx) => {
   })
 
   const $ = ui.bindings({
-    statusLoading,
-    loadStatus,
     t,
-    openSettings,
-    loading,
-    loadAll,
     overviewItems,
     modeLabel,
     status,
@@ -1330,30 +1325,10 @@ export default ui.view('RiskControlView', [], [], [], (_ctx) => {
     workerSlotClass,
     workerDotClass,
     showWorkerRuntimeCard,
-    logsLoading,
-    loadLogs,
     modelFilterSummary,
     modelFilterPreviewModels,
     hiddenModelFilterModelCount,
-    resultOptions,
-    reloadLogsFromFirstPage,
-    filters,
-    groupFilterOptions,
-    endpointOptions,
-    logs,
-    resultBadgeClass,
-    resultLabel,
     percent,
-    violationCountText,
-    unbanningUserID,
-    unbanUser,
-    canUnbanRow,
-    latencyText,
-    inputSummaryText,
-    openInputDetail,
-    pagination,
-    onPageChange,
-    onPageSizeChange,
     settingsOpen,
     saving,
     saveConfig,
@@ -1416,279 +1391,578 @@ export default ui.view('RiskControlView', [], [], [], (_ctx) => {
     closeInputDetail,
     inputDetailText,
   })
+
+  const expanded = ref(false)
+  const panel = ref<'overview' | 'engine' | null>(null)
+  const label = (key: string) => t(`admin.riskControl.${key}`)
+  const columns = computed(() => [
+    ['time', '9rem'], ['group', '7rem'], ['user', '10rem'], ['apiKey', '7rem'], ['endpoint', '11rem'],
+    ['result', '6rem'], ['highest', '9rem'], ['actionMeta', '8rem'], ['latency', '7rem'], ['input', '10rem'],
+  ].map(([key, minWidth]) => ({ key, minWidth, label: label('table.' + key) })))
+  type Cell = { row: ContentModerationLog }
+  const renderLogs = () => (
+    <DataTable columns={columns.value} data={logs.value} loading={loading.value || logsLoading.value}
+      rowKey="id" stickyFirstColumn={false} slots={{
+        empty: () => label('emptyLogs'),
+        'cell-time': ({ row }: Cell) => formatDateTime(row.created_at),
+        'cell-group': ({ row }: Cell) => row.group_name || '-',
+        'cell-user': ({ row }: Cell) => (
+          <div className="grid min-w-0 gap-0.5">
+            <span className="max-w-52 truncate font-semibold" title={row.user_email}>{row.user_email || '-'}</span>
+            {row.user_id && <span className="max-w-52 truncate text-xs text-muted-foreground" title={row.user_id}>UID {row.user_id}</span>}
+          </div>
+        ),
+        'cell-apiKey': ({ row }: Cell) => row.api_key_name || '-',
+        'cell-endpoint': ({ row }: Cell) => (
+          <div className="grid min-w-0 gap-0.5">
+            <span>{row.endpoint || '-'}</span>
+            <span className="text-xs text-muted-foreground">{row.provider || '-'} / {row.model || '-'}</span>
+          </div>
+        ),
+        'cell-result': ({ row }: Cell) => <LiquidBadge size="sm" variant={resultVariant(row)}>{resultLabel(row)}</LiquidBadge>,
+        'cell-highest': ({ row }: Cell) => (
+          <div className="grid min-w-0 gap-0.5">
+            <span>{row.highest_category || '-'}</span>
+            <span className="text-xs text-muted-foreground">{percent(row.highest_score)}</span>
+            {row.matched_keyword && <span className="max-w-48 truncate text-xs" title={row.matched_keyword}>
+              {label('matchedKeyword')} {row.matched_keyword}</span>}
+          </div>
+        ),
+        'cell-actionMeta': ({ row }: Cell) => (
+          <div className="grid justify-items-start gap-1">
+            <span>{violationCountText(row)}</span>
+            <span className="text-xs text-muted-foreground">{label(row.email_sent ? 'emailSent' : 'emailNotSent')}</span>
+            {row.auto_banned && <LiquidBadge size="sm" variant="destructive">{label('autoBanned')}</LiquidBadge>}
+            {canUnbanRow(row) && <LiquidButton type="button" variant="outline" size="sm"
+              disabled={unbanningUserID.value === row.user_id} onClick={() => void unbanUser(row)}>
+              {unbanningUserID.value === row.user_id ? t('common.processing') : label('unbanUser')}
+            </LiquidButton>}
+          </div>
+        ),
+        'cell-latency': ({ row }: Cell) => (
+          <div className="grid gap-0.5">
+            <span>{latencyText(row.upstream_latency_ms)}</span>
+            {row.queue_delay_ms != null && <span className="text-xs text-muted-foreground">
+              {t('admin.riskControl.queueDelay', { ms: row.queue_delay_ms })}</span>}
+          </div>
+        ),
+        'cell-input': ({ row }: Cell) => (
+          <LiquidButton type="button" variant="ghost" size="sm" className="max-w-52" title={inputSummaryText(row)}
+            onClick={() => openInputDetail(row)}>
+            <span className="truncate">{inputSummaryText(row)}</span><Icon name="eye" size="sm" />
+          </LiquidButton>
+        ),
+      }} />
+  )
+
   return () => (
     <AppLayout>
-      <AdminPageLayout
-        table={false}
-        slots={{
-          filters: () => (
-            <div className="filter-grid">
-              <InputGroup className="max-md:col-span-full">
-                <InputGroupAddon align="inline-start"><Icon name="search" size="sm" /></InputGroupAddon>
-                <InputGroupInput type="search" aria-label={$.t('admin.riskControl.filters.search')}
-                  placeholder={$.t('admin.riskControl.filters.search')} value={$.filters.search}
-                  onChange={event => { $.filters.search = event.currentTarget.value.trim() }}
-                  onKeyUp={ui.event(['enter'], $.reloadLogsFromFirstPage)} />
-              </InputGroup>
-              {
-                <Select
-                  {...ui.props({
-                    options: $.resultOptions,
-                    onChange: $.reloadLogsFromFirstPage,
-                    modelValue: $.filters.result,
-                    onUpdateModelValue: ($next: any) => {
-                      $.filters.result = $next
-                    },
-                  })}
-                />
-              }
-              {
-                <Select
-                  {...ui.props({
-                    options: $.groupFilterOptions,
-                    onChange: $.reloadLogsFromFirstPage,
-                    modelValue: $.filters.group_id,
-                    onUpdateModelValue: ($next: any) => {
-                      $.filters.group_id = $next
-                    },
-                  })}
-                />
-              }
-              {
-                <Select
-                  {...ui.props({
-                    options: $.endpointOptions,
-                    onChange: $.reloadLogsFromFirstPage,
-                    modelValue: $.filters.endpoint,
-                    onUpdateModelValue: ($next: any) => {
-                      $.filters.endpoint = $next
-                    },
-                  })}
-                />
-              }
-              {
-                <DateTimePicker
-                  {...ui.props({
-                    type: 'datetime-local',
-                    className: 'input',
-                    title: $.t('admin.riskControl.filters.from'),
-                    onChange: $.reloadLogsFromFirstPage,
-                    modelValue: $.filters.from,
-                    onUpdateModelValue: ($next: any) => {
-                      $.filters.from = $next
-                    },
-                  })}
-                />
-              }
-              {
-                <DateTimePicker
-                  {...ui.props({
-                    type: 'datetime-local',
-                    className: 'input',
-                    title: $.t('admin.riskControl.filters.to'),
-                    onChange: $.reloadLogsFromFirstPage,
-                    modelValue: $.filters.to,
-                    onUpdateModelValue: ($next: any) => {
-                      $.filters.to = $next
-                    },
-                  })}
-                />
-              }
+      <AdminPageLayout slots={{
+        filters: () => (
+          <>
+            <InputGroup className="w-full sm:w-64">
+              <InputGroupAddon align="inline-start"><Icon name="search" size="sm" /></InputGroupAddon>
+              <InputGroupInput type="search" aria-label={label('filters.search')} placeholder={label('filters.search')}
+                value={filters.search} onChange={event => { filters.search = event.currentTarget.value }}
+                onKeyUp={ui.event(['enter'], reloadLogsFromFirstPage)} />
+            </InputGroup>
+            <Select ariaLabel={label('table.result')} className="w-32" options={resultOptions.value}
+              onChange={reloadLogsFromFirstPage} modelValue={filters.result}
+              onUpdateModelValue={(value: string) => { filters.result = value }} />
+            <Select ariaLabel={label('table.group')} className="w-36" options={groupFilterOptions.value}
+              onChange={reloadLogsFromFirstPage} modelValue={filters.group_id}
+              onUpdateModelValue={(value: string) => { filters.group_id = value }} />
+            <ListFilterButton expanded={expanded.value} count={[filters.endpoint, filters.from, filters.to].filter(Boolean).length}
+              onClick={() => { expanded.value = !expanded.value }} />
+          </>
+        ),
+        expanded: () => expanded.value && (
+          <div className="grid w-full min-w-0 gap-2 sm:grid-cols-3">
+            <Select ariaLabel={label('table.endpoint')} options={endpointOptions.value}
+              onChange={reloadLogsFromFirstPage} modelValue={filters.endpoint}
+              onUpdateModelValue={(value: string) => { filters.endpoint = value }} />
+            {(['from', 'to'] as const).map(field => <DateTimePicker key={field} type="datetime-local"
+              aria-label={label('filters.' + field)} title={label('filters.' + field)} modelValue={filters[field]}
+              onUpdateModelValue={(value: string) => { filters[field] = value }} onChange={reloadLogsFromFirstPage} />)}
+          </div>
+        ),
+        actions: () => (
+          <>
+            <LiquidButton type="button" variant="outline" size="icon-sm" disabled={logsLoading.value}
+              aria-label={label('refresh')} title={label('refresh')} onClick={() => void loadLogs()}>
+              <Icon name="refresh" size="sm" />
+            </LiquidButton>
+            <LiquidButton type="button" variant="outline" onClick={() => { panel.value = 'overview' }}>
+              {label('overview.status')}
+            </LiquidButton>
+            <LiquidButton type="button" variant="outline" onClick={() => { panel.value = 'engine' }}>
+              {label('engineSettings')}
+            </LiquidButton>
+            <LiquidButton type="button" disabled={loading.value} onClick={openSettings}>
+              <Icon name="cog" size="sm" />{label('openSettings')}
+            </LiquidButton>
+          </>
+        ),
+        pagination: () => <Pagination total={pagination.total} page={pagination.page} pageSize={pagination.page_size}
+          pageSizeOptions={pageSizes} onUpdatePage={onPageChange} onUpdatePageSize={onPageSizeChange} />,
+      }}>
+        {renderLogs()}
+      </AdminPageLayout>
+      {panel.value === 'engine' && (
+        <BaseDialog show title={label('engineSettings')} width="full" onClose={() => { panel.value = null }}>
+          <div className="page-stack">
+            <RiskControlSystemSettings />
+            <ModerationEngineSettings onSaved={loadAll} />
+          </div>
+        </BaseDialog>
+      )}
+      {panel.value === 'overview' && (
+        <BaseDialog show title={label('overview.status')} width="full" onClose={() => { panel.value = null }}>
+          <div className="page-stack">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+              <span>{label('modelFilter')} · {$.modelFilterSummary}</span>
+              <LiquidButton type="button" variant="outline" disabled={statusLoading.value} onClick={() => void loadStatus(false)}>
+                <Icon name="refresh" size="sm" />{label('refreshStatus')}
+              </LiquidButton>
             </div>
-          ),
-          actions: () => (
-            <>
-              {
-                <LiquidButton
-                  {...ui.props({
-                    variant: 'outline',
-                    type: 'button',
-                    className: 'views-admin-risk-control-view__action',
-                    disabled: $.logsLoading,
-                    onClick: $.loadLogs,
-                  })}
-                >
+            {$.modelFilterPreviewModels.length > 0 && <div className="flex flex-wrap gap-2">
+              {$.modelFilterPreviewModels.map((model: string) => <LiquidBadge key={model} size="sm">{model}</LiquidBadge>)}
+              {$.hiddenModelFilterModelCount > 0 && <span>+{$.hiddenModelFilterModelCount}</span>}
+            </div>}
+          {
+            <div className="views-admin-risk-control-view__panel-6">
+              {ui.list($.overviewItems, (item) => (
+                <div key={item.key} className="views-admin-risk-control-view__panel-7">
                   {
-                    <Icon
-                      {...ui.props({
-                        name: 'refresh',
-                        size: 'sm',
-                        className: $.logsLoading ? 'views-admin-risk-control-view__icon-7' : '',
-                      })}
-                    />
-                  }{' '}
-                  {ui.text($.t('admin.riskControl.refresh'))}
-                </LiquidButton>
-              }
-              {
-                <LiquidButton
-                  {...ui.props({
-                    variant: 'outline',
-                    type: 'button',
-                    className: 'views-admin-risk-control-view__action',
-                    disabled: $.statusLoading,
-                    onClick: () => {
-                      $.loadStatus(false)
-                    },
-                  })}
-                >
-                  {
-                    <Icon
-                      {...ui.props({
-                        name: 'refresh',
-                        size: 'sm',
-                        className: $.statusLoading ? 'views-admin-risk-control-view__icon-7' : '',
-                      })}
-                    />
-                  }{' '}
-                  {ui.text($.t('admin.riskControl.refreshStatus'))}
-                </LiquidButton>
-              }
-              {
-                <LiquidButton
-                  {...ui.props({
-                    type: 'button',
-                    className: 'views-admin-risk-control-view__action',
-                    onClick: $.openSettings,
-                  })}
-                >
-                  {<Icon {...ui.props({ name: 'cog', size: 'sm' })} />}{' '}
-                  {ui.text($.t('admin.riskControl.openSettings'))}
-                </LiquidButton>
-              }
-            </>
-          ),
-        }}
-      >
-        <div className="page-stack">
-          {$.loading ? (
-            <LoadingState {...ui.props({ variant: 'page' })} />
-          ) : (
-            <>
-              {<RiskControlSystemSettings />}
-              {<ModerationEngineSettings {...ui.props({ onSaved: $.loadAll })} />}
-              {
-                <div className="views-admin-risk-control-view__panel-6">
-                  {ui.list($.overviewItems, (item) => (
-                    <div key={item.key} className="views-admin-risk-control-view__panel-7">
+                    <div className="views-admin-risk-control-view__panel-8">
                       {
-                        <div className="views-admin-risk-control-view__panel-8">
+                        <div
+                          {...ui.dom({
+                            className: ['views-admin-risk-control-view__panel-9', item.iconClass],
+                          })}
+                        >
+                          {<Icon {...ui.props({ name: item.icon, size: 'sm' })} />}
+                        </div>
+                      }
+                      {
+                        <div className="views-admin-risk-control-view__panel-10">
                           {
-                            <div
-                              {...ui.dom({
-                                className: ['views-admin-risk-control-view__panel-9', item.iconClass],
-                              })}
-                            >
-                              {<Icon {...ui.props({ name: item.icon, size: 'sm' })} />}
+                            <div className="views-admin-risk-control-view__panel-11">
+                              {
+                                <p className="views-admin-risk-control-view__description-2">
+                                  {ui.text(item.label)}
+                                </p>
+                              }
+                              {item.badge ? (
+                                <span
+                                  {...ui.dom({
+                                    className: ['views-admin-risk-control-view__text', item.badgeClass],
+                                  })}
+                                >
+                                  {ui.text(item.badge)}
+                                </span>
+                              ) : null}
                             </div>
                           }
                           {
-                            <div className="views-admin-risk-control-view__panel-10">
+                            <div className="views-admin-risk-control-view__panel-12">
                               {
-                                <div className="views-admin-risk-control-view__panel-11">
-                                  {
-                                    <p className="views-admin-risk-control-view__description-2">
-                                      {ui.text(item.label)}
-                                    </p>
-                                  }
-                                  {item.badge ? (
-                                    <span
-                                      {...ui.dom({
-                                        className: ['views-admin-risk-control-view__text', item.badgeClass],
-                                      })}
-                                    >
-                                      {ui.text(item.badge)}
-                                    </span>
-                                  ) : null}
-                                </div>
+                                <p className="views-admin-risk-control-view__description-3">
+                                  {ui.text(item.value)}
+                                </p>
                               }
-                              {
-                                <div className="views-admin-risk-control-view__panel-12">
-                                  {
-                                    <p className="views-admin-risk-control-view__description-3">
-                                      {ui.text(item.value)}
-                                    </p>
-                                  }
-                                  {item.meta ? (
-                                    <p className="views-admin-risk-control-view__description-4">
-                                      {ui.text(item.meta)}
-                                    </p>
-                                  ) : null}
-                                </div>
-                              }
+                              {item.meta ? (
+                                <p className="views-admin-risk-control-view__description-4">
+                                  {ui.text(item.meta)}
+                                </p>
+                              ) : null}
                             </div>
                           }
                         </div>
                       }
                     </div>
-                  ))}
+                  }
                 </div>
-              }
-              {$.showPreBlockRuntimeCard ? (
-                <div data-test="pre-block-runtime-cards" className="views-admin-risk-control-view__panel-13">
+              ))}
+            </div>
+          }
+          {$.showPreBlockRuntimeCard ? (
+            <div data-test="pre-block-runtime-cards" className="views-admin-risk-control-view__panel-13">
+              {
+                <div data-test="pre-block-sync-card" className="card">
                   {
-                    <div data-test="pre-block-sync-card" className="card">
+                    <div className="views-admin-risk-control-view__panel-14">
                       {
-                        <div className="views-admin-risk-control-view__panel-14">
+                        <div>
                           {
-                            <div>
+                            <h2 className="views-admin-risk-control-view__heading-2">
+                              {ui.text($.t('admin.riskControl.preBlockSyncStatus'))}
+                            </h2>
+                          }
+                          {
+                            <p className="views-admin-risk-control-view__description">
+                              {ui.text($.t('admin.riskControl.preBlockSyncHint'))}
+                            </p>
+                          }
+                        </div>
+                      }
+                      {
+                        <span className="views-admin-risk-control-view__text-2">
+                          {ui.text($.modeLabel($.status?.mode ?? $.configForm.mode))}
+                        </span>
+                      }
+                    </div>
+                  }
+                  {
+                    <div className="views-admin-risk-control-view__panel-15 card-body">
+                      {
+                        <div
+                          data-test="pre-block-metric-grid"
+                          className="views-admin-risk-control-view__panel-16"
+                        >
+                          {ui.list($.preBlockMetricItems, (item) => (
+                            <div
+                              key={item.key}
+                              {...ui.dom({
+                                className: ['views-admin-risk-control-view__panel-17', item.class],
+                              })}
+                            >
                               {
-                                <h2 className="views-admin-risk-control-view__heading-2">
-                                  {ui.text($.t('admin.riskControl.preBlockSyncStatus'))}
-                                </h2>
+                                <p className="views-admin-risk-control-view__description-5">
+                                  {ui.text(item.label)}
+                                </p>
                               }
                               {
-                                <p className="views-admin-risk-control-view__description">
-                                  {ui.text($.t('admin.riskControl.preBlockSyncHint'))}
+                                <p
+                                  {...ui.dom({
+                                    className: [
+                                      'views-admin-risk-control-view__description-6',
+                                      item.valueClass,
+                                    ],
+                                  })}
+                                >
+                                  {ui.text(item.value)}
+                                </p>
+                              }
+                              {item.meta ? (
+                                <p className="views-admin-risk-control-view__description-7">
+                                  {ui.text(item.meta)}
+                                </p>
+                              ) : null}
+                            </div>
+                          ))}
+                        </div>
+                      }
+                    </div>
+                  }
+                </div>
+              }
+              {
+                <div data-test="pre-block-api-key-load-card" className="card">
+                  {
+                    <div className="views-admin-risk-control-view__panel-14">
+                      {
+                        <div>
+                          {
+                            <h2 className="views-admin-risk-control-view__heading-2">
+                              {ui.text($.t('admin.riskControl.preBlockAPIKeyLoad'))}
+                            </h2>
+                          }
+                          {
+                            <p className="views-admin-risk-control-view__description">
+                              {ui.text($.t('admin.riskControl.preBlockAPIKeyLoadHint'))}
+                            </p>
+                          }
+                        </div>
+                      }
+                      {
+                        <span className="views-admin-risk-control-view__text-2">
+                          {ui.text($.preBlockAPIKeyLoadSummaryText)}
+                        </span>
+                      }
+                    </div>
+                  }
+                  {
+                    <div className="views-admin-risk-control-view__panel-15 card-body">
+                      {$.preBlockAPIKeyLoads.length > 0 ? (
+                        <div
+                          data-test="pre-block-api-key-load-list"
+                          className="views-admin-risk-control-view__panel-18"
+                        >
+                          {ui.list($.preBlockAPIKeyLoads, (item) => (
+                            <div
+                              key={item.key_hash || item.index}
+                              className="views-admin-risk-control-view__panel-19"
+                            >
+                              {
+                                <div className="views-admin-risk-control-view__panel-20">
+                                  {
+                                    <div className="views-admin-risk-control-view__panel-21">
+                                      {
+                                        <div className="views-admin-risk-control-view__panel-22">
+                                          {
+                                            <span className="views-admin-risk-control-view__text-3">
+                                              {'#'}
+                                              {ui.text(item.index + 1)}
+                                            </span>
+                                          }
+                                          {
+                                            <span className="views-admin-risk-control-view__text-4">
+                                              {ui.text(item.masked || '-')}
+                                            </span>
+                                          }
+                                          {
+                                            <span
+                                              {...ui.dom({
+                                                className: [
+                                                  'views-admin-risk-control-view__text-5',
+                                                  $.apiKeyStatusDotClass(item.status),
+                                                ],
+                                              })}
+                                            />
+                                          }
+                                        </div>
+                                      }
+                                      {
+                                        <p className="views-admin-risk-control-view__description-8">
+                                          {ui.text(
+                                            $.t('admin.riskControl.preBlockAPIKeyTotals', {
+                                              total: $.formatNumber(item.total),
+                                              success: $.formatNumber(item.success),
+                                              errors: $.formatNumber(item.errors),
+                                            }),
+                                          )}
+                                        </p>
+                                      }
+                                    </div>
+                                  }
+                                  {
+                                    <div className="views-admin-risk-control-view__panel-23">
+                                      {
+                                        <div>
+                                          {
+                                            <p>
+                                              {ui.text($.t('admin.riskControl.preBlockKeyActiveShort'))}
+                                            </p>
+                                          }
+                                          {
+                                            <p className="views-admin-risk-control-view__description-9">
+                                              {ui.text($.formatNumber(item.active))}
+                                            </p>
+                                          }
+                                        </div>
+                                      }
+                                      {
+                                        <div>
+                                          {
+                                            <p>
+                                              {ui.text($.t('admin.riskControl.preBlockKeyTotalShort'))}
+                                            </p>
+                                          }
+                                          {
+                                            <p className="views-admin-risk-control-view__description-10">
+                                              {ui.text($.formatNumber(item.total))}
+                                            </p>
+                                          }
+                                        </div>
+                                      }
+                                      {
+                                        <div>
+                                          {<p>{ui.text($.t('admin.riskControl.preBlockKeyAvgShort'))}</p>}
+                                          {
+                                            <p className="views-admin-risk-control-view__description-10">
+                                              {ui.text($.formatNumber(item.avg_latency_ms))}
+                                              {' ms'}
+                                            </p>
+                                          }
+                                        </div>
+                                      }
+                                      {
+                                        <div>
+                                          {
+                                            <p>
+                                              {ui.text($.t('admin.riskControl.preBlockKeyLastShort'))}
+                                            </p>
+                                          }
+                                          {
+                                            <p className="views-admin-risk-control-view__description-10">
+                                              {ui.text($.formatNumber(item.last_latency_ms))}
+                                              {' ms'}
+                                            </p>
+                                          }
+                                        </div>
+                                      }
+                                    </div>
+                                  }
+                                </div>
+                              }
+                              {
+                                <div className="views-admin-risk-control-view__panel-24">
+                                  {
+                                    <div
+                                      {...ui.dom({
+                                        className: 'views-admin-risk-control-view__panel-25',
+                                        style: {
+                                          width: $.preBlockAPIKeyLoadWidth(item.total),
+                                        },
+                                      })}
+                                    />
+                                  }
+                                </div>
+                              }
+                            </div>
+                          ))}
+                        </div>
+                      ) : (
+                        <p className="views-admin-risk-control-view__description-11">
+                          {ui.text($.t('admin.riskControl.preBlockAPIKeyLoadEmpty'))}
+                        </p>
+                      )}
+                    </div>
+                  }
+                </div>
+              }
+            </div>
+          ) : null}
+          {$.showWorkerRuntimeCard ? (
+            <div className="card">
+              {
+                <div className="views-admin-risk-control-view__panel-14">
+                  {
+                    <div>
+                      {
+                        <h2 className="views-admin-risk-control-view__heading-2">
+                          {ui.text($.t('admin.riskControl.workerStatus'))}
+                        </h2>
+                      }
+                      {
+                        <p className="views-admin-risk-control-view__description">
+                          {ui.text($.t('admin.riskControl.workerStatusHint'))}
+                        </p>
+                      }
+                    </div>
+                  }
+                  {
+                    <div className="views-admin-risk-control-view__panel-26">
+                      {<span>{ui.text($.t('admin.riskControl.autoRefresh'))}</span>}
+                      {$.status?.last_cleanup_at ? (
+                        <span>
+                          {ui.text(
+                            $.t('admin.riskControl.lastCleanup', {
+                              time: $.formatDateTime($.status.last_cleanup_at),
+                            }),
+                          )}
+                        </span>
+                      ) : null}
+                    </div>
+                  }
+                </div>
+              }
+              {
+                <div className="views-admin-risk-control-view__panel-27 card-body">
+                  {
+                    <div className="views-admin-risk-control-view__panel-28">
+                      {
+                        <div className="views-admin-risk-control-view__panel-29">
+                          {
+                            <div className="views-admin-risk-control-view__panel-30">
+                              {
+                                <div>
+                                  {
+                                    <p className="views-admin-risk-control-view__description-12">
+                                      {ui.text($.t('admin.riskControl.queueUsage'))}
+                                    </p>
+                                  }
+                                  {
+                                    <p className="views-admin-risk-control-view__description-8">
+                                      {ui.text($.formatNumber($.status?.queue_length ?? 0))}
+                                      {' / '}
+                                      {ui.text(
+                                        $.formatNumber($.status?.queue_size ?? $.configForm.queue_size),
+                                      )}
+                                    </p>
+                                  }
+                                </div>
+                              }
+                              {
+                                <span className="views-admin-risk-control-view__text-6">
+                                  {ui.text($.queueUsagePercent)}
+                                </span>
+                              }
+                            </div>
+                          }
+                          {
+                            <div className="views-admin-risk-control-view__panel-31">
+                              {
+                                <div
+                                  {...ui.dom({
+                                    className: 'views-admin-risk-control-view__panel-32',
+                                    style: $.queueUsageStyle,
+                                  })}
+                                />
+                              }
+                            </div>
+                          }
+                        </div>
+                      }
+                      {
+                        <div className="views-admin-risk-control-view__panel-33">
+                          {
+                            <div className="views-admin-risk-control-view__panel-34">
+                              {
+                                <p className="views-admin-risk-control-view__description-5">
+                                  {ui.text($.t('admin.riskControl.activeWorkers'))}
+                                </p>
+                              }
+                              {
+                                <p className="views-admin-risk-control-view__description-13">
+                                  {ui.text($.status?.active_workers ?? 0)}
                                 </p>
                               }
                             </div>
                           }
                           {
-                            <span className="views-admin-risk-control-view__text-2">
-                              {ui.text($.modeLabel($.status?.mode ?? $.configForm.mode))}
-                            </span>
+                            <div className="views-admin-risk-control-view__panel-35">
+                              {
+                                <p className="views-admin-risk-control-view__description-5">
+                                  {ui.text($.t('admin.riskControl.idleWorkers'))}
+                                </p>
+                              }
+                              {
+                                <p className="views-admin-risk-control-view__description-14">
+                                  {ui.text($.status?.idle_workers ?? $.configForm.worker_count)}
+                                </p>
+                              }
+                            </div>
                           }
-                        </div>
-                      }
-                      {
-                        <div className="views-admin-risk-control-view__panel-15 card-body">
                           {
-                            <div
-                              data-test="pre-block-metric-grid"
-                              className="views-admin-risk-control-view__panel-16"
-                            >
-                              {ui.list($.preBlockMetricItems, (item) => (
-                                <div
-                                  key={item.key}
-                                  {...ui.dom({
-                                    className: ['views-admin-risk-control-view__panel-17', item.class],
-                                  })}
-                                >
-                                  {
-                                    <p className="views-admin-risk-control-view__description-5">
-                                      {ui.text(item.label)}
-                                    </p>
-                                  }
-                                  {
-                                    <p
-                                      {...ui.dom({
-                                        className: [
-                                          'views-admin-risk-control-view__description-6',
-                                          item.valueClass,
-                                        ],
-                                      })}
-                                    >
-                                      {ui.text(item.value)}
-                                    </p>
-                                  }
-                                  {item.meta ? (
-                                    <p className="views-admin-risk-control-view__description-7">
-                                      {ui.text(item.meta)}
-                                    </p>
-                                  ) : null}
-                                </div>
-                              ))}
+                            <div className="views-admin-risk-control-view__panel-34">
+                              {
+                                <p className="views-admin-risk-control-view__description-5">
+                                  {ui.text($.t('admin.riskControl.processed'))}
+                                </p>
+                              }
+                              {
+                                <p className="views-admin-risk-control-view__description-13">
+                                  {ui.text($.formatNumber($.status?.processed ?? 0))}
+                                </p>
+                              }
+                            </div>
+                          }
+                          {
+                            <div className="views-admin-risk-control-view__panel-34">
+                              {
+                                <p className="views-admin-risk-control-view__description-5">
+                                  {ui.text($.t('admin.riskControl.droppedErrors'))}
+                                </p>
+                              }
+                              {
+                                <p className="views-admin-risk-control-view__description-13">
+                                  {ui.text(
+                                    $.formatNumber(($.status?.dropped ?? 0) + ($.status?.errors ?? 0)),
+                                  )}
+                                </p>
+                              }
                             </div>
                           }
                         </div>
@@ -1696,78 +1970,1051 @@ export default ui.view('RiskControlView', [], [], [], (_ctx) => {
                     </div>
                   }
                   {
-                    <div data-test="pre-block-api-key-load-card" className="card">
+                    <div>
                       {
-                        <div className="views-admin-risk-control-view__panel-14">
+                        <div className="views-admin-risk-control-view__panel-36">
                           {
                             <div>
                               {
-                                <h2 className="views-admin-risk-control-view__heading-2">
-                                  {ui.text($.t('admin.riskControl.preBlockAPIKeyLoad'))}
-                                </h2>
+                                <p className="views-admin-risk-control-view__description-12">
+                                  {ui.text($.t('admin.riskControl.workerPool'))}
+                                </p>
                               }
                               {
-                                <p className="views-admin-risk-control-view__description">
-                                  {ui.text($.t('admin.riskControl.preBlockAPIKeyLoadHint'))}
+                                <p className="views-admin-risk-control-view__description-8">
+                                  {ui.text(
+                                    $.t('admin.riskControl.workerPoolMeta', {
+                                      active: $.status?.active_workers ?? 0,
+                                      idle: $.status?.idle_workers ?? $.configForm.worker_count,
+                                      total: $.status?.worker_count ?? $.configForm.worker_count,
+                                    }),
+                                  )}
                                 </p>
                               }
                             </div>
                           }
                           {
-                            <span className="views-admin-risk-control-view__text-2">
-                              {ui.text($.preBlockAPIKeyLoadSummaryText)}
+                            <span className="views-admin-risk-control-view__text-7">
+                              {ui.text($.modeLabel($.status?.mode ?? $.configForm.mode))}
                             </span>
                           }
                         </div>
                       }
                       {
-                        <div className="views-admin-risk-control-view__panel-15 card-body">
-                          {$.preBlockAPIKeyLoads.length > 0 ? (
+                        <div className="views-admin-risk-control-view__panel-37">
+                          {ui.list($.workerSlots, (worker) => (
                             <div
-                              data-test="pre-block-api-key-load-list"
-                              className="views-admin-risk-control-view__panel-18"
+                              key={worker.id}
+                              {...ui.dom({
+                                className: [
+                                  'views-admin-risk-control-view__panel-38',
+                                  $.workerSlotClass(worker.state),
+                                ],
+                                title: worker.label,
+                              })}
                             >
-                              {ui.list($.preBlockAPIKeyLoads, (item) => (
-                                <div
-                                  key={item.key_hash || item.index}
-                                  className="views-admin-risk-control-view__panel-19"
+                              {
+                                <span className="views-admin-risk-control-view__text-8">
+                                  {'#'}
+                                  {ui.text(worker.id)}
+                                </span>
+                              }
+                              {
+                                <span
+                                  {...ui.dom({
+                                    className: [
+                                      'views-admin-risk-control-view__text-9',
+                                      $.workerDotClass(worker.state),
+                                    ],
+                                  })}
+                                />
+                              }
+                            </div>
+                          ))}
+                        </div>
+                      }
+                    </div>
+                  }
+                </div>
+              }
+            </div>
+          ) : null}
+          </div>
+        </BaseDialog>
+      )}
+      {
+        <BaseDialog
+          {...ui.props({
+            show: $.settingsOpen,
+            title: $.t('admin.riskControl.settingsTitle'),
+            width: 'extra-wide',
+            onClose: () => {
+              $.settingsOpen = false
+            },
+            slots: {
+              footer: () => (
+                <div className="views-admin-risk-control-view__panel-105">
+                  {
+                    <LiquidButton
+                      {...ui.props({
+                        variant: 'outline',
+                        type: 'button',
+                        className: '',
+                        onClick: () => {
+                          $.settingsOpen = false
+                        },
+                      })}
+                    >
+                      {ui.text($.t('common.cancel'))}
+                    </LiquidButton>
+                  }
+                  {
+                    <LiquidButton
+                      {...ui.props({
+                        type: 'button',
+                        className: 'views-admin-risk-control-view__action',
+                        disabled: $.saving,
+                        onClick: $.saveConfig,
+                      })}
+                    >
+                      {$.saving ? (
+                        <Icon
+                          {...ui.props({
+                            name: 'refresh',
+                            size: 'sm',
+                            className: 'views-admin-risk-control-view__icon-7',
+                          })}
+                        />
+                      ) : (
+                        <Icon {...ui.props({ name: 'check', size: 'sm' })} />
+                      )}{' '}
+                      {ui.text($.saving ? $.t('common.saving') : $.t('admin.riskControl.saveConfig'))}
+                    </LiquidButton>
+                  }
+                </div>
+              ),
+            },
+          })}
+        >
+          {
+            <div className="views-admin-risk-control-view__panel">
+              {
+                <div className="views-admin-risk-control-view__panel-48">
+                  {ui.list($.settingsTabs, (tab) => (
+                    <LiquidButton
+                      key={tab.id}
+                      {...ui.props({
+                        variant: 'ghost',
+                        type: 'button',
+                        className: [
+                          'views-admin-risk-control-view__action-4',
+                          $.activeSettingsTab === tab.id
+                            ? 'views-admin-risk-control-view__action-15'
+                            : 'views-admin-risk-control-view__action-16',
+                        ],
+                        onClick: () => {
+                          $.activeSettingsTab = tab.id
+                        },
+                      })}
+                    >
+                      {ui.text(tab.label)}
+                    </LiquidButton>
+                  ))}
+                </div>
+              }
+              {$.activeSettingsTab === 'basic' ? (
+                <div className="views-admin-risk-control-view__panel-49">
+                  {
+                    <div className="views-admin-risk-control-view__panel-50">
+                      {
+                        <div className="views-admin-risk-control-view__panel-51">
+                          {
+                            <div>
+                              {
+                                <p className="views-admin-risk-control-view__description-12">
+                                  {ui.text($.t('admin.riskControl.enabled'))}
+                                </p>
+                              }
+                              {
+                                <p className="views-admin-risk-control-view__description-8">
+                                  {ui.text($.t('admin.riskControl.enabledHint'))}
+                                </p>
+                              }
+                            </div>
+                          }
+                          {
+                            <Toggle
+                              {...ui.props({
+                                modelValue: $.configForm.enabled,
+                                onUpdateModelValue: ($next: any) => {
+                                  $.configForm.enabled = $next
+                                },
+                              })}
+                            />
+                          }
+                        </div>
+                      }
+                      {
+                        <div>
+                          {
+                            <label className="input-label">
+                              {ui.text($.t('admin.riskControl.mode'))}
+                            </label>
+                          }
+                          {
+                            <Select
+                              {...ui.props({
+                                options: $.modeOptions,
+                                modelValue: $.configForm.mode,
+                                onUpdateModelValue: ($next: any) => {
+                                  $.configForm.mode = $next
+                                },
+                              })}
+                            />
+                          }
+                          {
+                            <p className="views-admin-risk-control-view__description-15">
+                              {ui.text($.modeDescription($.configForm.mode))}
+                            </p>
+                          }
+                        </div>
+                      }
+                      {
+                        <div>
+                          {
+                            <label className="input-label">
+                              {ui.text($.t('admin.riskControl.baseUrl'))}
+                            </label>
+                          }
+                          {
+                            <LiquidInput
+                              {...ui.dom(
+                                {
+                                  type: 'url',
+                                  className: 'input',
+                                  placeholder: 'https://api.openai.com',
+                                },
+                                ui.control(
+                                  'input',
+                                  'url',
+                                  $.configForm.base_url,
+                                  ($next: any) => {
+                                    $.configForm.base_url = $next
+                                  },
+                                  ['trim'],
+                                  undefined,
+                                ),
+                              )}
+                            />
+                          }
+                        </div>
+                      }
+                      {
+                        <div>
+                          {
+                            <label className="input-label">
+                              {ui.text($.t('admin.riskControl.model'))}
+                            </label>
+                          }
+                          {
+                            <LiquidInput
+                              {...ui.dom(
+                                {
+                                  type: 'text',
+                                  className: 'input',
+                                  placeholder: 'omni-moderation-latest',
+                                },
+                                ui.control(
+                                  'input',
+                                  'text',
+                                  $.configForm.model,
+                                  ($next: any) => {
+                                    $.configForm.model = $next
+                                  },
+                                  ['trim'],
+                                  undefined,
+                                ),
+                              )}
+                            />
+                          }
+                        </div>
+                      }
+                      {
+                        <div>
+                          {
+                            <label className="input-label">
+                              {ui.text($.t('admin.riskControl.timeoutMs'))}
+                            </label>
+                          }
+                          {
+                            <LiquidInput
+                              {...ui.dom(
+                                { type: 'number', min: '500', max: '30000', className: 'input' },
+                                ui.control(
+                                  'input',
+                                  'number',
+                                  $.configForm.timeout_ms,
+                                  ($next: any) => {
+                                    $.configForm.timeout_ms = $next
+                                  },
+                                  ['number'],
+                                  undefined,
+                                ),
+                              )}
+                            />
+                          }
+                        </div>
+                      }
+                      {
+                        <div>
+                          {
+                            <label className="input-label">
+                              {ui.text($.t('admin.riskControl.retryCount'))}
+                            </label>
+                          }
+                          {
+                            <LiquidInput
+                              {...ui.dom(
+                                { type: 'number', min: '0', max: '5', className: 'input' },
+                                ui.control(
+                                  'input',
+                                  'number',
+                                  $.configForm.retry_count,
+                                  ($next: any) => {
+                                    $.configForm.retry_count = $next
+                                  },
+                                  ['number'],
+                                  undefined,
+                                ),
+                              )}
+                            />
+                          }
+                        </div>
+                      }
+                      {
+                        <div>
+                          {
+                            <label className="input-label">
+                              {ui.text($.t('admin.riskControl.sampleRate'))}
+                            </label>
+                          }
+                          {
+                            <div className="views-admin-risk-control-view__panel-52">
+                              {
+                                <LiquidInput
+                                  {...ui.dom(
+                                    {
+                                      type: 'number',
+                                      min: '0',
+                                      max: '100',
+                                      step: '1',
+                                      className: 'views-admin-risk-control-view__field input',
+                                    },
+                                    ui.control(
+                                      'input',
+                                      'number',
+                                      $.configForm.sample_rate,
+                                      ($next: any) => {
+                                        $.configForm.sample_rate = $next
+                                      },
+                                      ['number'],
+                                      undefined,
+                                    ),
+                                  )}
+                                />
+                              }
+                              {<span className="views-admin-risk-control-view__text-16">{'%'}</span>}
+                            </div>
+                          }
+                        </div>
+                      }
+                      {
+                        <div>
+                          {
+                            <label className="input-label">
+                              {ui.text($.t('admin.riskControl.proxy'))}
+                            </label>
+                          }
+                          {
+                            <ProxySelector
+                              {...ui.props({
+                                proxies: $.proxies,
+                                modelValue: $.configForm.proxy_id,
+                                onUpdateModelValue: ($next: any) => {
+                                  $.configForm.proxy_id = $next
+                                },
+                              })}
+                            />
+                          }
+                          {
+                            <p className="views-admin-risk-control-view__description-15">
+                              {ui.text($.t('admin.riskControl.proxyHint'))}
+                            </p>
+                          }
+                        </div>
+                      }
+                    </div>
+                  }
+                  {
+                    <div className="views-admin-risk-control-view__panel-53">
+                      {
+                        <div className="views-admin-risk-control-view__panel-54">
+                          {
+                            <div className="views-admin-risk-control-view__panel-55">
+                              {
+                                <span className="views-admin-risk-control-view__text-17">
+                                  {<Icon {...ui.props({ name: 'key', size: 'md' })} />}
+                                </span>
+                              }
+                              {
+                                <div>
+                                  {
+                                    <label className="views-admin-risk-control-view__text-6">
+                                      {ui.text($.t('admin.riskControl.apiKeys'))}
+                                    </label>
+                                  }
+                                  {
+                                    <p className="views-admin-risk-control-view__description-16">
+                                      {ui.text(
+                                        $.t('admin.riskControl.apiKeysHint', {
+                                          count: $.configForm.api_key_count,
+                                        }),
+                                      )}
+                                    </p>
+                                  }
+                                </div>
+                              }
+                            </div>
+                          }
+                          {
+                            <div className="views-admin-risk-control-view__panel-5">
+                              {
+                                <LiquidButton
+                                  {...ui.props({
+                                    variant: 'outline',
+                                    type: 'button',
+                                    className: 'views-admin-risk-control-view__action',
+                                    disabled:
+                                      $.apiKeyTesting ||
+                                      $.inputApiKeyCount === 0 ||
+                                      $.configForm.clear_api_key,
+                                    onClick: () => {
+                                      $.testApiKeys(true)
+                                    },
+                                  })}
                                 >
                                   {
-                                    <div className="views-admin-risk-control-view__panel-20">
+                                    <Icon
+                                      {...ui.props({
+                                        name: 'beaker',
+                                        size: 'sm',
+                                        className: $.apiKeyTesting
+                                          ? 'views-admin-risk-control-view__icon-8'
+                                          : '',
+                                      })}
+                                    />
+                                  }{' '}
+                                  {ui.text(
+                                    $.apiKeyTesting
+                                      ? $.t('admin.riskControl.testingApiKeys')
+                                      : $.t('admin.riskControl.testInputApiKeys'),
+                                  )}
+                                </LiquidButton>
+                              }
+                              {
+                                <LiquidButton
+                                  {...ui.props({
+                                    variant: 'outline',
+                                    type: 'button',
+                                    className: 'views-admin-risk-control-view__action',
+                                    disabled:
+                                      $.apiKeyTesting ||
+                                      $.effectiveStoredApiKeyCount === 0 ||
+                                      $.pendingDeletedApiKeyCount > 0 ||
+                                      $.configForm.clear_api_key ||
+                                      $.configForm.api_keys_mode === 'replace',
+                                    onClick: () => {
+                                      $.testApiKeys(false)
+                                    },
+                                  })}
+                                >
+                                  {<Icon {...ui.props({ name: 'shield', size: 'sm' })} />}{' '}
+                                  {ui.text($.storedApiKeyTestButtonText)}
+                                </LiquidButton>
+                              }
+                              {$.configForm.api_key_configured ? (
+                                <LiquidButton
+                                  {...ui.props({
+                                    variant: 'outline',
+                                    type: 'button',
+                                    className: 'views-admin-risk-control-view__action',
+                                    onClick: $.toggleClearApiKey,
+                                  })}
+                                >
+                                  {
+                                    <Icon
+                                      {...ui.props({
+                                        name: $.configForm.clear_api_key ? 'x' : 'trash',
+                                        size: 'sm',
+                                      })}
+                                    />
+                                  }{' '}
+                                  {ui.text(
+                                    $.configForm.clear_api_key
+                                      ? $.t('admin.riskControl.keepApiKey')
+                                      : $.t('admin.riskControl.clearApiKey'),
+                                  )}
+                                </LiquidButton>
+                              ) : null}
+                            </div>
+                          }
+                        </div>
+                      }
+                      {
+                        <div className="views-admin-risk-control-view__panel-56">
+                          {
+                            <div className="views-admin-risk-control-view__panel-57">
+                              {
+                                <div className="views-admin-risk-control-view__panel-58">
+                                  {
+                                    <div className="views-admin-risk-control-view__panel-59">
                                       {
-                                        <div className="views-admin-risk-control-view__panel-21">
+                                        <span className="views-admin-risk-control-view__text-18">
+                                          {ui.text($.t('admin.riskControl.apiKeysWriteMode'))}
+                                        </span>
+                                      }
+                                      {
+                                        <span className="views-admin-risk-control-view__text-19">
+                                          {ui.text($.apiKeysModeHint)}
+                                        </span>
+                                      }
+                                    </div>
+                                  }
+                                  {
+                                    <div className="views-admin-risk-control-view__panel-60">
+                                      {
+                                        <LiquidButton
+                                          {...ui.props({
+                                            variant: 'ghost',
+                                            type: 'button',
+                                            className: [
+                                              'views-admin-risk-control-view__action-5',
+                                              $.configForm.api_keys_mode === 'append'
+                                                ? 'views-admin-risk-control-view__action-17'
+                                                : 'views-admin-risk-control-view__action-18',
+                                            ],
+                                            disabled: $.configForm.clear_api_key,
+                                            onClick: () => {
+                                              $.setAPIKeysMode('append')
+                                            },
+                                          })}
+                                        >
+                                          {ui.text($.t('admin.riskControl.apiKeysModeAppend'))}
+                                        </LiquidButton>
+                                      }
+                                      {
+                                        <LiquidButton
+                                          {...ui.props({
+                                            variant: 'ghost',
+                                            type: 'button',
+                                            className: [
+                                              'views-admin-risk-control-view__action-5',
+                                              $.configForm.api_keys_mode === 'replace'
+                                                ? 'views-admin-risk-control-view__action-19'
+                                                : 'views-admin-risk-control-view__action-18',
+                                            ],
+                                            disabled: $.configForm.clear_api_key,
+                                            onClick: () => {
+                                              $.setAPIKeysMode('replace')
+                                            },
+                                          })}
+                                        >
+                                          {ui.text($.t('admin.riskControl.apiKeysModeReplace'))}
+                                        </LiquidButton>
+                                      }
+                                    </div>
+                                  }
+                                </div>
+                              }
+                              {
+                                <LiquidTextarea
+                                  {...ui.dom(
+                                    {
+                                      className: 'views-admin-risk-control-view__field-2 input',
+                                      placeholder: $.apiKeysPlaceholder,
+                                      autoComplete: 'new-password',
+                                      disabled: $.configForm.clear_api_key,
+                                    },
+                                    ui.control(
+                                      'textarea',
+                                      '',
+                                      $.configForm.api_keys_text,
+                                      ($next: any) => {
+                                        $.configForm.api_keys_text = $next
+                                      },
+                                      [],
+                                      undefined,
+                                    ),
+                                  )}
+                                />
+                              }
+                              {
+                                <div className="views-admin-risk-control-view__panel-61">
+                                  {
+                                    <span className="views-admin-risk-control-view__text-20">
+                                      {ui.text(
+                                        $.t('admin.riskControl.inputApiKeyCount', {
+                                          count: $.inputApiKeyCount,
+                                        }),
+                                      )}
+                                    </span>
+                                  }
+                                  {$.configForm.api_key_configured ? (
+                                    <span className="views-admin-risk-control-view__text-20">
+                                      {ui.text(
+                                        $.t('admin.riskControl.storedApiKeyCount', {
+                                          count: $.configForm.api_key_count,
+                                        }),
+                                      )}
+                                    </span>
+                                  ) : null}
+                                  {$.configForm.clear_api_key ? (
+                                    <span className="views-admin-risk-control-view__text-21">
+                                      {ui.text($.t('admin.riskControl.apiKeyWillClear'))}
+                                    </span>
+                                  ) : $.pendingDeletedApiKeyCount > 0 ? (
+                                    <span className="views-admin-risk-control-view__text-22">
+                                      {ui.text(
+                                        $.t('admin.riskControl.apiKeyPendingDeleteCount', {
+                                          count: $.pendingDeletedApiKeyCount,
+                                        }),
+                                      )}
+                                    </span>
+                                  ) : null}
+                                  {$.configForm.api_keys_mode === 'replace' ? (
+                                    <span className="views-admin-risk-control-view__text-22">
+                                      {ui.text($.t('admin.riskControl.apiKeysReplaceWarning'))}
+                                    </span>
+                                  ) : null}
+                                </div>
+                              }
+                              {
+                                <div
+                                  {...ui.dom({
+                                    className: 'views-admin-risk-control-view__panel-62',
+                                    onPaste: $.handleModerationImagePaste,
+                                  })}
+                                >
+                                  {
+                                    <div className="views-admin-risk-control-view__panel-36">
+                                      {
+                                        <div>
                                           {
-                                            <div className="views-admin-risk-control-view__panel-22">
+                                            <p className="views-admin-risk-control-view__text-6">
+                                              {ui.text($.t('admin.riskControl.auditTestInput'))}
+                                            </p>
+                                          }
+                                          {
+                                            <p className="views-admin-risk-control-view__description-8">
+                                              {ui.text($.t('admin.riskControl.auditTestInputHint'))}
+                                            </p>
+                                          }
+                                        </div>
+                                      }
+                                      {$.moderationTestPrompt ||
+                                      $.moderationTestImages.length > 0 ||
+                                      $.moderationTestResult ? (
+                                        <LiquidButton
+                                          {...ui.props({
+                                            variant: 'ghost',
+                                            type: 'button',
+                                            className: 'views-admin-risk-control-view__action-6',
+                                            onClick: $.clearModerationTestInput,
+                                          })}
+                                        >
+                                          {<Icon {...ui.props({ name: 'x', size: 'xs' })} />}{' '}
+                                          {ui.text($.t('admin.riskControl.clearAuditTest'))}
+                                        </LiquidButton>
+                                      ) : null}
+                                    </div>
+                                  }
+                                  {
+                                    <LiquidTextarea
+                                      {...ui.dom(
+                                        {
+                                          className: 'views-admin-risk-control-view__field-3 input',
+                                          placeholder: $.t(
+                                            'admin.riskControl.auditTestPromptPlaceholder',
+                                          ),
+                                        },
+                                        ui.control(
+                                          'textarea',
+                                          '',
+                                          $.moderationTestPrompt,
+                                          ($next: any) => {
+                                            $.moderationTestPrompt = $next
+                                          },
+                                          [],
+                                          undefined,
+                                        ),
+                                      )}
+                                    />
+                                  }
+                                  {
+                                    <div
+                                      {...ui.dom({
+                                        className: 'views-admin-risk-control-view__panel-63',
+                                        onDragOver: ui.event(['prevent'], () => {}),
+                                        onDrop: ui.event(['prevent'], $.handleModerationImageDrop),
+                                      })}
+                                    >
+                                      {
+                                        <div className="views-admin-risk-control-view__panel-64">
+                                          {
+                                            <div className="views-admin-risk-control-view__panel-65">
                                               {
-                                                <span className="views-admin-risk-control-view__text-3">
-                                                  {'#'}
-                                                  {ui.text(item.index + 1)}
-                                                </span>
-                                              }
-                                              {
-                                                <span className="views-admin-risk-control-view__text-4">
-                                                  {ui.text(item.masked || '-')}
-                                                </span>
-                                              }
-                                              {
-                                                <span
-                                                  {...ui.dom({
-                                                    className: [
-                                                      'views-admin-risk-control-view__text-5',
-                                                      $.apiKeyStatusDotClass(item.status),
-                                                    ],
+                                                <Icon
+                                                  {...ui.props({
+                                                    name: 'upload',
+                                                    size: 'md',
+                                                    className: 'views-admin-risk-control-view__icon-3',
                                                   })}
                                                 />
+                                              }
+                                              {
+                                                <div>
+                                                  {
+                                                    <p className="views-admin-risk-control-view__description-17">
+                                                      {ui.text($.t('admin.riskControl.auditTestImages'))}
+                                                    </p>
+                                                  }
+                                                  {
+                                                    <p className="views-admin-risk-control-view__description-8">
+                                                      {ui.text(
+                                                        $.t('admin.riskControl.auditTestImagesHint'),
+                                                      )}
+                                                    </p>
+                                                  }
+                                                </div>
                                               }
                                             </div>
                                           }
                                           {
+                                            <label className={buttonVariants({ variant: 'outline', className: 'views-admin-risk-control-view__label cursor-pointer' })}>
+                                              {<Icon {...ui.props({ name: 'plus', size: 'sm' })} />}{' '}
+                                              {ui.text($.t('admin.riskControl.addAuditTestImage'))}{' '}
+                                              {
+                                                <input
+                                                  {...ui.dom({
+                                                    type: 'file',
+                                                    accept: 'image/*',
+                                                    multiple: true,
+                                                    className: 'views-admin-risk-control-view__field-4',
+                                                    onNativeChange: $.handleModerationImageUpload,
+                                                  })}
+                                                />
+                                              }
+                                            </label>
+                                          }
+                                        </div>
+                                      }
+                                      {$.moderationTestImages.length > 0 ? (
+                                        <div className="views-admin-risk-control-view__panel-66">
+                                          {ui.list($.moderationTestImages, (image, index) => (
+                                            <div
+                                              key={image.slice(0, 64) + index}
+                                              className="views-admin-risk-control-view__panel-67"
+                                            >
+                                              {
+                                                <img
+                                                  {...ui.dom({
+                                                    src: image,
+                                                    alt: '',
+                                                    className: 'views-admin-risk-control-view__image',
+                                                  })}
+                                                />
+                                              }
+                                              {
+                                                <LiquidButton
+                                                  {...ui.props({
+                                                    variant: 'ghost',
+                                                    type: 'button',
+                                                    className: 'views-admin-risk-control-view__action-7',
+                                                    onClick: () => {
+                                                      $.removeModerationTestImage(index)
+                                                    },
+                                                  })}
+                                                >
+                                                  {
+                                                    <Icon
+                                                      {...ui.props({
+                                                        name: 'x',
+                                                        size: 'xs',
+                                                        strokeWidth: 2,
+                                                      })}
+                                                    />
+                                                  }
+                                                </LiquidButton>
+                                              }
+                                            </div>
+                                          ))}
+                                        </div>
+                                      ) : null}
+                                    </div>
+                                  }
+                                </div>
+                              }
+                            </div>
+                          }
+                          {
+                            <div className="views-admin-risk-control-view__panel-62">
+                              {
+                                <div className="views-admin-risk-control-view__panel-68">
+                                  {
+                                    <div className="views-admin-risk-control-view__panel-21">
+                                      {
+                                        <p className="views-admin-risk-control-view__text-6">
+                                          {ui.text($.t('admin.riskControl.apiKeyHealth'))}
+                                        </p>
+                                      }
+                                      {
+                                        <p className="views-admin-risk-control-view__description-8">
+                                          {ui.text($.t('admin.riskControl.apiKeyFreezeRule'))}
+                                        </p>
+                                      }
+                                    </div>
+                                  }
+                                  {
+                                    <span className="views-admin-risk-control-view__text-23">
+                                      {ui.text(
+                                        $.t('admin.riskControl.apiKeyRows', {
+                                          count: $.apiKeyRows.length,
+                                        }),
+                                      )}
+                                    </span>
+                                  }
+                                </div>
+                              }
+                              {$.apiKeyRows.length === 0 ? (
+                                <div className="views-admin-risk-control-view__panel-69">
+                                  {
+                                    <Icon
+                                      {...ui.props({
+                                        name: 'infoCircle',
+                                        size: 'lg',
+                                        className: 'views-admin-risk-control-view__icon-4',
+                                      })}
+                                    />
+                                  }
+                                  {
+                                    <p className="views-admin-risk-control-view__description-18">
+                                      {ui.text($.t('admin.riskControl.apiKeyHealthEmpty'))}
+                                    </p>
+                                  }
+                                  {
+                                    <p className="views-admin-risk-control-view__description-8">
+                                      {ui.text($.t('admin.riskControl.apiKeyHealthEmptyHint'))}
+                                    </p>
+                                  }
+                                </div>
+                              ) : (
+                                <div className="views-admin-risk-control-view__panel-70">
+                                  {
+                                    <div
+                                      {...ui.dom({
+                                        className: [
+                                          'views-admin-risk-control-view__panel-70',
+                                          $.apiKeyRowsExpanded
+                                            ? 'views-admin-risk-control-view__panel-112'
+                                            : '',
+                                        ],
+                                      })}
+                                    >
+                                      {ui.list($.visibleApiKeyRows, (row, index) => (
+                                        <div
+                                          key={$.apiKeyRowKey(row, index)}
+                                          {...ui.dom({
+                                            className: [
+                                              'views-admin-risk-control-view__panel-71',
+                                              $.isStoredApiKeyPendingDelete(row)
+                                                ? 'views-admin-risk-control-view__panel-113'
+                                                : 'views-admin-risk-control-view__panel-114',
+                                            ],
+                                          })}
+                                        >
+                                          {
+                                            <div className="views-admin-risk-control-view__panel-72">
+                                              {
+                                                <div className="views-admin-risk-control-view__panel-21">
+                                                  {
+                                                    <div className="views-admin-risk-control-view__panel-73">
+                                                      {
+                                                        <span className="views-admin-risk-control-view__text-24">
+                                                          {ui.text(row.masked || '-')}
+                                                        </span>
+                                                      }
+                                                      {
+                                                        <span
+                                                          {...ui.dom({
+                                                            className: [
+                                                              'views-admin-risk-control-view__text-25',
+                                                              row.configured
+                                                                ? 'views-admin-risk-control-view__action-15'
+                                                                : 'views-admin-risk-control-view__text-42',
+                                                            ],
+                                                          })}
+                                                        >
+                                                          {ui.text(
+                                                            $.isStoredApiKeyPendingDelete(row)
+                                                              ? $.t(
+                                                                  'admin.riskControl.apiKeyPendingDelete',
+                                                                )
+                                                              : row.configured
+                                                                ? $.t(
+                                                                    'admin.riskControl.apiKeyConfigured',
+                                                                  )
+                                                                : $.t(
+                                                                    'admin.riskControl.apiKeyTemporary',
+                                                                  ),
+                                                          )}
+                                                        </span>
+                                                      }
+                                                    </div>
+                                                  }
+                                                  {
+                                                    <p className="views-admin-risk-control-view__description-19">
+                                                      {ui.text($.apiKeyStatusMeta(row))}
+                                                    </p>
+                                                  }
+                                                </div>
+                                              }
+                                              {
+                                                <div className="views-admin-risk-control-view__panel-74">
+                                                  {
+                                                    <span
+                                                      {...ui.dom({
+                                                        className: [
+                                                          'views-admin-risk-control-view__text-26',
+                                                          $.apiKeyStatusBadgeClass(row.status),
+                                                        ],
+                                                      })}
+                                                    >
+                                                      {
+                                                        <span
+                                                          {...ui.dom({
+                                                            className: [
+                                                              'views-admin-risk-control-view__text-27',
+                                                              $.apiKeyStatusDotClass(row.status),
+                                                            ],
+                                                          })}
+                                                        />
+                                                      }{' '}
+                                                      {ui.text($.apiKeyStatusLabel(row.status))}
+                                                    </span>
+                                                  }
+                                                  {row.configured && !$.configForm.clear_api_key ? (
+                                                    <LiquidButton
+                                                      {...ui.props({
+                                                        variant: 'ghost',
+                                                        type: 'button',
+                                                        className:
+                                                          'views-admin-risk-control-view__action-8',
+                                                        title: $.isStoredApiKeyPendingDelete(row)
+                                                          ? $.t('admin.riskControl.undoDeleteApiKey')
+                                                          : $.t('admin.riskControl.deleteApiKey'),
+                                                        onClick: () => {
+                                                          $.toggleDeleteStoredApiKey(row)
+                                                        },
+                                                      })}
+                                                    >
+                                                      {
+                                                        <Icon
+                                                          {...ui.props({
+                                                            name: $.isStoredApiKeyPendingDelete(row)
+                                                              ? 'refresh'
+                                                              : 'trash',
+                                                            size: 'xs',
+                                                          })}
+                                                        />
+                                                      }
+                                                    </LiquidButton>
+                                                  ) : null}
+                                                </div>
+                                              }
+                                            </div>
+                                          }
+                                          {row.last_error ? (
+                                            <p className="views-admin-risk-control-view__description-20">
+                                              {ui.text(row.last_error)}
+                                            </p>
+                                          ) : null}
+                                        </div>
+                                      ))}
+                                    </div>
+                                  }
+                                  {$.canToggleApiKeyRows ? (
+                                    <div className="views-admin-risk-control-view__panel-75">
+                                      {
+                                        <span className="views-admin-risk-control-view__text-28">
+                                          {ui.text(
+                                            $.apiKeyRowsExpanded
+                                              ? $.t('admin.riskControl.apiKeyRowsExpanded', {
+                                                  count: $.apiKeyRows.length,
+                                                })
+                                              : $.t('admin.riskControl.apiKeyRowsCollapsed', {
+                                                  count: $.hiddenApiKeyRowCount,
+                                                }),
+                                          )}
+                                        </span>
+                                      }
+                                      {
+                                        <LiquidButton
+                                          {...ui.props({
+                                            variant: 'ghost',
+                                            type: 'button',
+                                            className: 'views-admin-risk-control-view__action-9',
+                                            onClick: () => {
+                                              $.apiKeyRowsExpanded = !$.apiKeyRowsExpanded
+                                            },
+                                          })}
+                                        >
+                                          {
+                                            <Icon
+                                              {...ui.props({
+                                                name: $.apiKeyRowsExpanded ? 'chevronUp' : 'chevronDown',
+                                                size: 'xs',
+                                              })}
+                                            />
+                                          }{' '}
+                                          {ui.text(
+                                            $.apiKeyRowsExpanded
+                                              ? $.t('admin.riskControl.collapseApiKeyRows')
+                                              : $.t('admin.riskControl.expandApiKeyRows'),
+                                          )}
+                                        </LiquidButton>
+                                      }
+                                    </div>
+                                  ) : null}
+                                </div>
+                              )}
+                              {$.moderationTestResult ? (
+                                <div className="views-admin-risk-control-view__panel-76">
+                                  {
+                                    <div className="views-admin-risk-control-view__panel-77">
+                                      {
+                                        <div>
+                                          {
+                                            <p className="views-admin-risk-control-view__text-6">
+                                              {ui.text($.t('admin.riskControl.auditTestResult'))}
+                                            </p>
+                                          }
+                                          {
                                             <p className="views-admin-risk-control-view__description-8">
                                               {ui.text(
-                                                $.t('admin.riskControl.preBlockAPIKeyTotals', {
-                                                  total: $.formatNumber(item.total),
-                                                  success: $.formatNumber(item.success),
-                                                  errors: $.formatNumber(item.errors),
+                                                $.t('admin.riskControl.auditTestHighest', {
+                                                  category:
+                                                    $.moderationTestResult.highest_category || '-',
+                                                  score: $.percent($.moderationTestResult.highest_score),
                                                 }),
                                               )}
                                             </p>
@@ -1775,256 +3022,841 @@ export default ui.view('RiskControlView', [], [], [], (_ctx) => {
                                         </div>
                                       }
                                       {
-                                        <div className="views-admin-risk-control-view__panel-23">
+                                        <span
+                                          {...ui.dom({
+                                            className: [
+                                              'views-admin-risk-control-view__text-29',
+                                              $.moderationTestResult.flagged
+                                                ? 'views-admin-risk-control-view__text-43'
+                                                : 'views-admin-risk-control-view__text-44',
+                                            ],
+                                          })}
+                                        >
+                                          {ui.text(
+                                            $.moderationTestResult.flagged
+                                              ? $.t('admin.riskControl.auditTestFlagged')
+                                              : $.t('admin.riskControl.auditTestPassed'),
+                                          )}
+                                        </span>
+                                      }
+                                    </div>
+                                  }
+                                  {
+                                    <div className="views-admin-risk-control-view__panel-78">
+                                      {
+                                        <div className="views-admin-risk-control-view__panel-79">
                                           {
-                                            <div>
-                                              {
-                                                <p>
-                                                  {ui.text($.t('admin.riskControl.preBlockKeyActiveShort'))}
-                                                </p>
-                                              }
-                                              {
-                                                <p className="views-admin-risk-control-view__description-9">
-                                                  {ui.text($.formatNumber(item.active))}
-                                                </p>
-                                              }
-                                            </div>
+                                            <span>
+                                              {ui.text($.t('admin.riskControl.auditTestComposite'))}
+                                            </span>
                                           }
                                           {
-                                            <div>
-                                              {
-                                                <p>
-                                                  {ui.text($.t('admin.riskControl.preBlockKeyTotalShort'))}
-                                                </p>
-                                              }
-                                              {
-                                                <p className="views-admin-risk-control-view__description-10">
-                                                  {ui.text($.formatNumber(item.total))}
-                                                </p>
-                                              }
-                                            </div>
+                                            <span className="views-admin-risk-control-view__text-30">
+                                              {ui.text($.percent($.moderationTestResult.composite_score))}
+                                            </span>
                                           }
+                                        </div>
+                                      }
+                                      {
+                                        <div className="views-admin-risk-control-view__panel-80">
                                           {
-                                            <div>
-                                              {<p>{ui.text($.t('admin.riskControl.preBlockKeyAvgShort'))}</p>}
-                                              {
-                                                <p className="views-admin-risk-control-view__description-10">
-                                                  {ui.text($.formatNumber(item.avg_latency_ms))}
-                                                  {' ms'}
-                                                </p>
-                                              }
-                                            </div>
-                                          }
-                                          {
-                                            <div>
-                                              {
-                                                <p>
-                                                  {ui.text($.t('admin.riskControl.preBlockKeyLastShort'))}
-                                                </p>
-                                              }
-                                              {
-                                                <p className="views-admin-risk-control-view__description-10">
-                                                  {ui.text($.formatNumber(item.last_latency_ms))}
-                                                  {' ms'}
-                                                </p>
-                                              }
-                                            </div>
+                                            <div
+                                              {...ui.dom({
+                                                className: [
+                                                  'views-admin-risk-control-view__panel-81',
+                                                  $.moderationTestResult.flagged
+                                                    ? 'views-admin-risk-control-view__panel-115'
+                                                    : 'views-admin-risk-control-view__panel-116',
+                                                ],
+                                                style: {
+                                                  width: $.percentWidth(
+                                                    $.moderationTestResult.composite_score,
+                                                  ),
+                                                },
+                                              })}
+                                            />
                                           }
                                         </div>
                                       }
                                     </div>
                                   }
                                   {
-                                    <div className="views-admin-risk-control-view__panel-24">
-                                      {
-                                        <div
-                                          {...ui.dom({
-                                            className: 'views-admin-risk-control-view__panel-25',
-                                            style: {
-                                              width: $.preBlockAPIKeyLoadWidth(item.total),
-                                            },
-                                          })}
-                                        />
-                                      }
+                                    <div className="views-admin-risk-control-view__panel-82">
+                                      {ui.list($.moderationScoreRows, (score) => (
+                                        <div key={score.category}>
+                                          {
+                                            <div className="views-admin-risk-control-view__panel-83">
+                                              {
+                                                <span className="views-admin-risk-control-view__text-31">
+                                                  {ui.text(score.category)}
+                                                </span>
+                                              }
+                                              {
+                                                <span className="views-admin-risk-control-view__text-32">
+                                                  {ui.text($.percent(score.score))}
+                                                  {' / '}
+                                                  {ui.text($.percent(score.threshold))}
+                                                </span>
+                                              }
+                                            </div>
+                                          }
+                                          {
+                                            <div className="views-admin-risk-control-view__panel-84">
+                                              {
+                                                <div
+                                                  {...ui.dom({
+                                                    className: [
+                                                      'views-admin-risk-control-view__panel-81',
+                                                      score.hit
+                                                        ? 'views-admin-risk-control-view__panel-115'
+                                                        : 'views-admin-risk-control-view__panel-117',
+                                                    ],
+                                                    style: {
+                                                      width: $.percentWidth(score.score),
+                                                    },
+                                                  })}
+                                                />
+                                              }
+                                            </div>
+                                          }
+                                        </div>
+                                      ))}
                                     </div>
                                   }
                                 </div>
-                              ))}
+                              ) : null}
                             </div>
-                          ) : (
-                            <p className="views-admin-risk-control-view__description-11">
-                              {ui.text($.t('admin.riskControl.preBlockAPIKeyLoadEmpty'))}
-                            </p>
-                          )}
+                          }
                         </div>
                       }
                     </div>
                   }
                 </div>
-              ) : null}
-              {$.showWorkerRuntimeCard ? (
-                <div className="card">
+              ) : $.activeSettingsTab === 'scope' ? (
+                <div className="views-admin-risk-control-view__panel-49">
                   {
-                    <div className="views-admin-risk-control-view__panel-14">
+                    <div className="views-admin-risk-control-view__panel-4">
                       {
                         <div>
                           {
-                            <h2 className="views-admin-risk-control-view__heading-2">
-                              {ui.text($.t('admin.riskControl.workerStatus'))}
-                            </h2>
+                            <h3 className="views-admin-risk-control-view__heading-4">
+                              {ui.text($.t('admin.riskControl.groupScope'))}
+                            </h3>
                           }
                           {
                             <p className="views-admin-risk-control-view__description">
-                              {ui.text($.t('admin.riskControl.workerStatusHint'))}
+                              {ui.text($.t('admin.riskControl.groupScopeHint'))}
                             </p>
                           }
                         </div>
                       }
                       {
-                        <div className="views-admin-risk-control-view__panel-26">
-                          {<span>{ui.text($.t('admin.riskControl.autoRefresh'))}</span>}
-                          {$.status?.last_cleanup_at ? (
-                            <span>
-                              {ui.text(
-                                $.t('admin.riskControl.lastCleanup', {
-                                  time: $.formatDateTime($.status.last_cleanup_at),
-                                }),
-                              )}
-                            </span>
-                          ) : null}
+                        <div className="views-admin-risk-control-view__panel-85">
+                          {
+                            <LiquidButton
+                              {...ui.props({
+                                variant: 'ghost',
+                                type: 'button',
+                                className: [
+                                  'views-admin-risk-control-view__action-10',
+                                  $.configForm.all_groups
+                                    ? 'views-admin-risk-control-view__action-20'
+                                    : 'views-admin-risk-control-view__action-21',
+                                ],
+                                onClick: () => {
+                                  $.configForm.all_groups = true
+                                },
+                              })}
+                            >
+                              {ui.text($.t('admin.riskControl.allGroups'))}
+                            </LiquidButton>
+                          }
+                          {
+                            <LiquidButton
+                              {...ui.props({
+                                variant: 'ghost',
+                                type: 'button',
+                                className: [
+                                  'views-admin-risk-control-view__action-10',
+                                  !$.configForm.all_groups
+                                    ? 'views-admin-risk-control-view__action-20'
+                                    : 'views-admin-risk-control-view__action-21',
+                                ],
+                                onClick: () => {
+                                  $.configForm.all_groups = false
+                                },
+                              })}
+                            >
+                              {ui.text($.t('admin.riskControl.selectedGroups'))}
+                            </LiquidButton>
+                          }
                         </div>
                       }
                     </div>
                   }
-                  {
-                    <div className="views-admin-risk-control-view__panel-27 card-body">
+                  {!$.configForm.all_groups ? (
+                    <div className="views-admin-risk-control-view__panel-28">
                       {
-                        <div className="views-admin-risk-control-view__panel-28">
+                        <div className="views-admin-risk-control-view__panel-52">
                           {
-                            <div className="views-admin-risk-control-view__panel-29">
+                            <Icon
+                              {...ui.props({
+                                name: 'search',
+                                size: 'sm',
+                                className: 'views-admin-risk-control-view__icon-5',
+                              })}
+                            />
+                          }
+                          {
+                            <LiquidInput
+                              {...ui.dom(
+                                {
+                                  type: 'search',
+                                  className: 'views-admin-risk-control-view__field-5 input',
+                                  placeholder: $.t('admin.riskControl.searchGroups'),
+                                },
+                                ui.control(
+                                  'input',
+                                  'search',
+                                  $.groupSearch,
+                                  ($next: any) => {
+                                    $.groupSearch = $next
+                                  },
+                                  ['trim'],
+                                  undefined,
+                                ),
+                              )}
+                            />
+                          }
+                        </div>
+                      }
+                      {
+                        <div className="views-admin-risk-control-view__panel-86">
+                          {ui.list($.filteredGroups, (group) => (
+                            <LiquidButton
+                              key={group.id}
+                              {...ui.props({
+                                variant: 'ghost',
+                                type: 'button',
+                                className: [
+                                  'views-admin-risk-control-view__action-11',
+                                  $.isGroupSelected(group.id)
+                                    ? 'views-admin-risk-control-view__action-22'
+                                    : 'views-admin-risk-control-view__action-23',
+                                ],
+                                onClick: () => {
+                                  $.toggleGroup(group.id)
+                                },
+                              })}
+                            >
                               {
-                                <div className="views-admin-risk-control-view__panel-30">
+                                <span className="views-admin-risk-control-view__panel-21">
                                   {
-                                    <div>
-                                      {
-                                        <p className="views-admin-risk-control-view__description-12">
-                                          {ui.text($.t('admin.riskControl.queueUsage'))}
-                                        </p>
-                                      }
-                                      {
-                                        <p className="views-admin-risk-control-view__description-8">
-                                          {ui.text($.formatNumber($.status?.queue_length ?? 0))}
-                                          {' / '}
-                                          {ui.text(
-                                            $.formatNumber($.status?.queue_size ?? $.configForm.queue_size),
-                                          )}
-                                        </p>
-                                      }
-                                    </div>
+                                    <span className="views-admin-risk-control-view__text-33">
+                                      {ui.text(group.name)}
+                                    </span>
                                   }
                                   {
-                                    <span className="views-admin-risk-control-view__text-6">
-                                      {ui.text($.queueUsagePercent)}
+                                    <span className="views-admin-risk-control-view__text-34">
+                                      {ui.text(group.platform)}
+                                    </span>
+                                  }
+                                </span>
+                              }
+                              {
+                                <span
+                                  {...ui.dom({
+                                    className: [
+                                      'views-admin-risk-control-view__text-35',
+                                      $.isGroupSelected(group.id)
+                                        ? 'views-admin-risk-control-view__text-45'
+                                        : 'views-admin-risk-control-view__text-46',
+                                    ],
+                                  })}
+                                >
+                                  {<Icon {...ui.props({ name: 'check', size: 'xs', strokeWidth: 2 })} />}
+                                </span>
+                              }
+                            </LiquidButton>
+                          ))}
+                          {$.filteredGroups.length === 0 ? (
+                            <p className="views-admin-risk-control-view__description-21">
+                              {ui.text($.t('admin.riskControl.noGroups'))}
+                            </p>
+                          ) : null}
+                        </div>
+                      }
+                    </div>
+                  ) : null}
+                  {
+                    <div className="views-admin-risk-control-view__panel-87">
+                      {
+                        <div className="views-admin-risk-control-view__panel-88">
+                          {
+                            <div>
+                              {
+                                <h3 className="views-admin-risk-control-view__heading-4">
+                                  {ui.text($.t('admin.riskControl.modelFilter'))}
+                                </h3>
+                              }
+                              {
+                                <p className="views-admin-risk-control-view__description">
+                                  {ui.text($.t('admin.riskControl.modelFilterHint'))}
+                                </p>
+                              }
+                            </div>
+                          }
+                          {
+                            <span className="views-admin-risk-control-view__text-36">
+                              {ui.text($.modelFilterSummary)}
+                            </span>
+                          }
+                        </div>
+                      }
+                      {
+                        <div className="views-admin-risk-control-view__panel-89">
+                          {ui.list($.modelFilterOptions, (option) => (
+                            <LiquidButton
+                              key={option.value}
+                              {...ui.props({
+                                variant: 'ghost',
+                                type: 'button',
+                                className: [
+                                  'views-admin-risk-control-view__action-12',
+                                  $.configForm.model_filter_type === option.value
+                                    ? 'views-admin-risk-control-view__action-24'
+                                    : 'views-admin-risk-control-view__action-23',
+                                ],
+                                onClick: () => {
+                                  $.setModelFilterType(option.value)
+                                },
+                              })}
+                            >
+                              {
+                                <div className="views-admin-risk-control-view__panel-90">
+                                  {
+                                    <span className="views-admin-risk-control-view__text-8">
+                                      {ui.text(option.label)}
+                                    </span>
+                                  }
+                                  {
+                                    <span
+                                      {...ui.dom({
+                                        className: [
+                                          'views-admin-risk-control-view__text-37',
+                                          $.configForm.model_filter_type === option.value
+                                            ? 'views-admin-risk-control-view__text-45'
+                                            : 'views-admin-risk-control-view__text-46',
+                                        ],
+                                      })}
+                                    >
+                                      {
+                                        <Icon
+                                          {...ui.props({ name: 'check', size: 'xs', strokeWidth: 2 })}
+                                        />
+                                      }
                                     </span>
                                   }
                                 </div>
                               }
                               {
-                                <div className="views-admin-risk-control-view__panel-31">
-                                  {
-                                    <div
-                                      {...ui.dom({
-                                        className: 'views-admin-risk-control-view__panel-32',
-                                        style: $.queueUsageStyle,
-                                      })}
-                                    />
-                                  }
-                                </div>
+                                <p className="views-admin-risk-control-view__description-19">
+                                  {ui.text(option.description)}
+                                </p>
+                              }
+                            </LiquidButton>
+                          ))}
+                        </div>
+                      }
+                      {$.configForm.model_filter_type !== 'all' ? (
+                        <div className="views-admin-risk-control-view__panel-70">
+                          {
+                            <label className="input-label">
+                              {ui.text($.t('admin.riskControl.modelFilterModels'))}
+                            </label>
+                          }
+                          {
+                            <ModelWhitelistSelector
+                              {...ui.props({
+                                modelValue: $.configForm.model_filter_models,
+                                onUpdateModelValue: ($next: any) => {
+                                  $.configForm.model_filter_models = $next
+                                },
+                              })}
+                            />
+                          }
+                          {
+                            <p className="views-admin-risk-control-view__description-5">
+                              {ui.text(
+                                $.t('admin.riskControl.modelFilterModelCount', {
+                                  count: $.modelFilterModelCount,
+                                }),
+                              )}
+                            </p>
+                          }
+                        </div>
+                      ) : null}
+                    </div>
+                  }
+                </div>
+              ) : $.activeSettingsTab === 'runtime' ? (
+                <div className="views-admin-risk-control-view__panel-50">
+                  {
+                    <div>
+                      {
+                        <label className="input-label">
+                          {ui.text($.t('admin.riskControl.workerCount'))}
+                        </label>
+                      }
+                      {
+                        <LiquidInput
+                          {...ui.dom(
+                            { type: 'number', min: '1', max: '32', className: 'input' },
+                            ui.control(
+                              'input',
+                              'number',
+                              $.configForm.worker_count,
+                              ($next: any) => {
+                                $.configForm.worker_count = $next
+                              },
+                              ['number'],
+                              undefined,
+                            ),
+                          )}
+                        />
+                      }
+                    </div>
+                  }
+                  {
+                    <div>
+                      {
+                        <label className="input-label">
+                          {ui.text($.t('admin.riskControl.queueSize'))}
+                        </label>
+                      }
+                      {
+                        <LiquidInput
+                          {...ui.dom(
+                            { type: 'number', min: '100', max: '100000', className: 'input' },
+                            ui.control(
+                              'input',
+                              'number',
+                              $.configForm.queue_size,
+                              ($next: any) => {
+                                $.configForm.queue_size = $next
+                              },
+                              ['number'],
+                              undefined,
+                            ),
+                          )}
+                        />
+                      }
+                    </div>
+                  }
+                  {
+                    <div className="views-admin-risk-control-view__panel-91">
+                      {
+                        <div>
+                          {
+                            <p className="views-admin-risk-control-view__description-12">
+                              {ui.text($.t('admin.riskControl.recordNonHits'))}
+                            </p>
+                          }
+                          {
+                            <p className="views-admin-risk-control-view__description-8">
+                              {ui.text($.t('admin.riskControl.recordNonHitsHint'))}
+                            </p>
+                          }
+                        </div>
+                      }
+                      {
+                        <Toggle
+                          {...ui.props({
+                            modelValue: $.configForm.record_non_hits,
+                            onUpdateModelValue: ($next: any) => {
+                              $.configForm.record_non_hits = $next
+                            },
+                          })}
+                        />
+                      }
+                    </div>
+                  }
+                  {
+                    <div className="views-admin-risk-control-view__panel-92">
+                      {
+                        <div className="views-admin-risk-control-view__panel-93">
+                          {
+                            <div>
+                              {
+                                <p className="views-admin-risk-control-view__description-12">
+                                  {ui.text($.t('admin.riskControl.preHashCheck'))}
+                                </p>
+                              }
+                              {
+                                <p className="views-admin-risk-control-view__description-8">
+                                  {ui.text($.t('admin.riskControl.preHashCheckHint'))}
+                                </p>
                               }
                             </div>
                           }
                           {
-                            <div className="views-admin-risk-control-view__panel-33">
+                            <Toggle
+                              {...ui.props({
+                                modelValue: $.configForm.pre_hash_check_enabled,
+                                onUpdateModelValue: ($next: any) => {
+                                  $.configForm.pre_hash_check_enabled = $next
+                                },
+                              })}
+                            />
+                          }
+                        </div>
+                      }
+                      {
+                        <div className="views-admin-risk-control-view__panel-94">
+                          {
+                            <div className="views-admin-risk-control-view__panel-95">
                               {
-                                <div className="views-admin-risk-control-view__panel-34">
+                                <div>
                                   {
-                                    <p className="views-admin-risk-control-view__description-5">
-                                      {ui.text($.t('admin.riskControl.activeWorkers'))}
-                                    </p>
-                                  }
-                                  {
-                                    <p className="views-admin-risk-control-view__description-13">
-                                      {ui.text($.status?.active_workers ?? 0)}
-                                    </p>
-                                  }
-                                </div>
-                              }
-                              {
-                                <div className="views-admin-risk-control-view__panel-35">
-                                  {
-                                    <p className="views-admin-risk-control-view__description-5">
-                                      {ui.text($.t('admin.riskControl.idleWorkers'))}
-                                    </p>
-                                  }
-                                  {
-                                    <p className="views-admin-risk-control-view__description-14">
-                                      {ui.text($.status?.idle_workers ?? $.configForm.worker_count)}
-                                    </p>
-                                  }
-                                </div>
-                              }
-                              {
-                                <div className="views-admin-risk-control-view__panel-34">
-                                  {
-                                    <p className="views-admin-risk-control-view__description-5">
-                                      {ui.text($.t('admin.riskControl.processed'))}
-                                    </p>
-                                  }
-                                  {
-                                    <p className="views-admin-risk-control-view__description-13">
-                                      {ui.text($.formatNumber($.status?.processed ?? 0))}
-                                    </p>
-                                  }
-                                </div>
-                              }
-                              {
-                                <div className="views-admin-risk-control-view__panel-34">
-                                  {
-                                    <p className="views-admin-risk-control-view__description-5">
-                                      {ui.text($.t('admin.riskControl.droppedErrors'))}
-                                    </p>
-                                  }
-                                  {
-                                    <p className="views-admin-risk-control-view__description-13">
+                                    <p className="views-admin-risk-control-view__description-12">
                                       {ui.text(
-                                        $.formatNumber(($.status?.dropped ?? 0) + ($.status?.errors ?? 0)),
+                                        $.t('admin.riskControl.flaggedHashCount', {
+                                          count: $.formatNumber($.status?.flagged_hash_count ?? 0),
+                                        }),
                                       )}
                                     </p>
                                   }
+                                  {
+                                    <p className="views-admin-risk-control-view__description-8">
+                                      {ui.text($.t('admin.riskControl.flaggedHashHint'))}
+                                    </p>
+                                  }
                                 </div>
                               }
+                              {
+                                <LiquidButton
+                                  {...ui.props({
+                                    variant: 'outline',
+                                    type: 'button',
+                                    className:
+                                      'views-admin-risk-control-view__action-13',
+                                    disabled:
+                                      $.hashActionLoading || ($.status?.flagged_hash_count ?? 0) === 0,
+                                    onClick: $.clearFlaggedHashes,
+                                  })}
+                                >
+                                  {
+                                    <Icon
+                                      {...ui.props({
+                                        name: 'trash',
+                                        size: 'sm',
+                                        className: $.hashActionLoading
+                                          ? 'views-admin-risk-control-view__icon-8'
+                                          : '',
+                                      })}
+                                    />
+                                  }{' '}
+                                  {ui.text($.t('admin.riskControl.clearFlaggedHashes'))}
+                                </LiquidButton>
+                              }
                             </div>
+                          }
+                          {
+                            <div className="views-admin-risk-control-view__panel-96">
+                              {
+                                <LiquidInput
+                                  {...ui.dom(
+                                    {
+                                      type: 'text',
+                                      className: 'views-admin-risk-control-view__field-6 input',
+                                      placeholder: $.t('admin.riskControl.flaggedHashPlaceholder'),
+                                    },
+                                    ui.control(
+                                      'input',
+                                      'text',
+                                      $.flaggedHashInput,
+                                      ($next: any) => {
+                                        $.flaggedHashInput = $next
+                                      },
+                                      ['trim'],
+                                      undefined,
+                                    ),
+                                  )}
+                                />
+                              }
+                              {
+                                <LiquidButton
+                                  {...ui.props({
+                                    variant: 'outline',
+                                    type: 'button',
+                                    className:
+                                      'views-admin-risk-control-view__action-14',
+                                    disabled: $.hashActionLoading || !$.isFlaggedHashInputValid,
+                                    onClick: $.deleteFlaggedHash,
+                                  })}
+                                >
+                                  {<Icon {...ui.props({ name: 'trash', size: 'sm' })} />}{' '}
+                                  {ui.text($.t('admin.riskControl.deleteFlaggedHash'))}
+                                </LiquidButton>
+                              }
+                            </div>
+                          }
+                        </div>
+                      }
+                    </div>
+                  }
+                </div>
+              ) : $.activeSettingsTab === 'response' ? (
+                <div className="views-admin-risk-control-view__panel-49">
+                  {
+                    <div className="views-admin-risk-control-view__panel-50">
+                      {
+                        <div>
+                          {
+                            <label className="input-label">
+                              {ui.text($.t('admin.riskControl.blockStatus'))}
+                            </label>
+                          }
+                          {
+                            <LiquidInput
+                              {...ui.dom(
+                                { type: 'number', min: '400', max: '599', className: 'input' },
+                                ui.control(
+                                  'input',
+                                  'number',
+                                  $.configForm.block_status,
+                                  ($next: any) => {
+                                    $.configForm.block_status = $next
+                                  },
+                                  ['number'],
+                                  undefined,
+                                ),
+                              )}
+                            />
                           }
                         </div>
                       }
                       {
                         <div>
                           {
-                            <div className="views-admin-risk-control-view__panel-36">
+                            <label className="input-label">
+                              {ui.text($.t('admin.riskControl.blockMessage'))}
+                            </label>
+                          }
+                          {
+                            <LiquidInput
+                              {...ui.dom(
+                                { type: 'text', className: 'input' },
+                                ui.control(
+                                  'input',
+                                  'text',
+                                  $.configForm.block_message,
+                                  ($next: any) => {
+                                    $.configForm.block_message = $next
+                                  },
+                                  ['trim'],
+                                  undefined,
+                                ),
+                              )}
+                            />
+                          }
+                        </div>
+                      }
+                      {
+                        <div className="views-admin-risk-control-view__panel-51">
+                          {
+                            <div>
                               {
-                                <div>
+                                <p className="views-admin-risk-control-view__description-12">
+                                  {ui.text($.t('admin.riskControl.emailOnHit'))}
+                                </p>
+                              }
+                              {
+                                <p className="views-admin-risk-control-view__description-8">
+                                  {ui.text($.t('admin.riskControl.emailOnHitHint'))}
+                                </p>
+                              }
+                            </div>
+                          }
+                          {
+                            <Toggle
+                              {...ui.props({
+                                modelValue: $.configForm.email_on_hit,
+                                onUpdateModelValue: ($next: any) => {
+                                  $.configForm.email_on_hit = $next
+                                },
+                              })}
+                            />
+                          }
+                        </div>
+                      }
+                      {
+                        <div className="views-admin-risk-control-view__panel-51">
+                          {
+                            <div>
+                              {
+                                <p className="views-admin-risk-control-view__description-12">
+                                  {ui.text($.t('admin.riskControl.autoBan'))}
+                                </p>
+                              }
+                              {
+                                <p className="views-admin-risk-control-view__description-8">
+                                  {ui.text($.t('admin.riskControl.autoBanHint'))}
+                                </p>
+                              }
+                            </div>
+                          }
+                          {
+                            <Toggle
+                              {...ui.props({
+                                modelValue: $.configForm.auto_ban_enabled,
+                                onUpdateModelValue: ($next: any) => {
+                                  $.configForm.auto_ban_enabled = $next
+                                },
+                              })}
+                            />
+                          }
+                        </div>
+                      }
+                      {
+                        <div className="views-admin-risk-control-view__panel-91">
+                          {
+                            <div>
+                              {
+                                <p className="views-admin-risk-control-view__description-12">
+                                  {ui.text($.t('admin.riskControl.cyberPolicyExcludeBan'))}
+                                </p>
+                              }
+                              {
+                                <p className="views-admin-risk-control-view__description-8">
+                                  {ui.text($.t('admin.riskControl.cyberPolicyExcludeBanHint'))}
+                                </p>
+                              }
+                            </div>
+                          }
+                          {
+                            <Toggle
+                              {...ui.props({
+                                modelValue: $.configForm.cyber_policy_exclude_from_ban_count,
+                                onUpdateModelValue: ($next: any) => {
+                                  $.configForm.cyber_policy_exclude_from_ban_count = $next
+                                },
+                              })}
+                            />
+                          }
+                        </div>
+                      }
+                      {
+                        <div>
+                          {
+                            <label className="input-label">
+                              {ui.text($.t('admin.riskControl.banThreshold'))}
+                            </label>
+                          }
+                          {
+                            <LiquidInput
+                              {...ui.dom(
+                                { type: 'number', min: '1', max: '1000', className: 'input' },
+                                ui.control(
+                                  'input',
+                                  'number',
+                                  $.configForm.ban_threshold,
+                                  ($next: any) => {
+                                    $.configForm.ban_threshold = $next
+                                  },
+                                  ['number'],
+                                  undefined,
+                                ),
+                              )}
+                            />
+                          }
+                        </div>
+                      }
+                      {
+                        <div>
+                          {
+                            <label className="input-label">
+                              {ui.text($.t('admin.riskControl.violationWindowHours'))}
+                            </label>
+                          }
+                          {
+                            <LiquidInput
+                              {...ui.dom(
+                                { type: 'number', min: '1', max: '8760', className: 'input' },
+                                ui.control(
+                                  'input',
+                                  'number',
+                                  $.configForm.violation_window_hours,
+                                  ($next: any) => {
+                                    $.configForm.violation_window_hours = $next
+                                  },
+                                  ['number'],
+                                  undefined,
+                                ),
+                              )}
+                            />
+                          }
+                        </div>
+                      }
+                    </div>
+                  }
+                </div>
+              ) : $.activeSettingsTab === 'riskThresholds' ? (
+                <div className="views-admin-risk-control-view__panel-49">
+                  {
+                    <div className="views-admin-risk-control-view__panel-40">
+                      {
+                        <div>
+                          {
+                            <h3 className="views-admin-risk-control-view__heading-4">
+                              {ui.text($.t('admin.riskControl.riskThresholds'))}
+                            </h3>
+                          }
+                          {
+                            <p className="views-admin-risk-control-view__description">
+                              {ui.text($.t('admin.riskControl.riskThresholdsHint'))}
+                            </p>
+                          }
+                        </div>
+                      }
+                      {
+                        <LiquidButton
+                          {...ui.props({
+                            variant: 'outline',
+                            type: 'button',
+                            className: 'views-admin-risk-control-view__action-14',
+                            onClick: $.resetRiskThresholds,
+                          })}
+                        >
+                          {<Icon {...ui.props({ name: 'refresh', size: 'sm' })} />}{' '}
+                          {ui.text($.t('admin.riskControl.riskThresholdReset'))}
+                        </LiquidButton>
+                      }
+                    </div>
+                  }
+                  {
+                    <div className="views-admin-risk-control-view__panel-97">
+                      {ui.list($.riskThresholdRows, (row) => (
+                        <div key={row.category} className="views-admin-risk-control-view__panel-98">
+                          {
+                            <div className="views-admin-risk-control-view__panel-77">
+                              {
+                                <div className="views-admin-risk-control-view__panel-21">
                                   {
-                                    <p className="views-admin-risk-control-view__description-12">
-                                      {ui.text($.t('admin.riskControl.workerPool'))}
-                                    </p>
+                                    <label
+                                      {...ui.dom({
+                                        className: 'views-admin-risk-control-view__text-33',
+                                        htmlFor: `risk-threshold-${row.category}`,
+                                      })}
+                                    >
+                                      {ui.text(row.category)}
+                                    </label>
                                   }
                                   {
                                     <p className="views-admin-risk-control-view__description-8">
                                       {ui.text(
-                                        $.t('admin.riskControl.workerPoolMeta', {
-                                          active: $.status?.active_workers ?? 0,
-                                          idle: $.status?.idle_workers ?? $.configForm.worker_count,
-                                          total: $.status?.worker_count ?? $.configForm.worker_count,
+                                        $.t('admin.riskControl.riskThresholdDefault', {
+                                          value: $.formatThresholdPercent(row.defaultValue),
                                         }),
                                       )}
                                     </p>
@@ -2032,664 +3864,22 @@ export default ui.view('RiskControlView', [], [], [], (_ctx) => {
                                 </div>
                               }
                               {
-                                <span className="views-admin-risk-control-view__text-7">
-                                  {ui.text($.modeLabel($.status?.mode ?? $.configForm.mode))}
+                                <span className="views-admin-risk-control-view__text-38">
+                                  {ui.text($.formatThresholdPercent(row.value))}
                                 </span>
                               }
                             </div>
                           }
                           {
-                            <div className="views-admin-risk-control-view__panel-37">
-                              {ui.list($.workerSlots, (worker) => (
-                                <div
-                                  key={worker.id}
+                            <div className="views-admin-risk-control-view__panel-78">
+                              {
+                                <label
                                   {...ui.dom({
-                                    className: [
-                                      'views-admin-risk-control-view__panel-38',
-                                      $.workerSlotClass(worker.state),
-                                    ],
-                                    title: worker.label,
+                                    className: 'views-admin-risk-control-view__field-4',
+                                    htmlFor: `risk-threshold-${row.category}`,
                                   })}
                                 >
-                                  {
-                                    <span className="views-admin-risk-control-view__text-8">
-                                      {'#'}
-                                      {ui.text(worker.id)}
-                                    </span>
-                                  }
-                                  {
-                                    <span
-                                      {...ui.dom({
-                                        className: [
-                                          'views-admin-risk-control-view__text-9',
-                                          $.workerDotClass(worker.state),
-                                        ],
-                                      })}
-                                    />
-                                  }
-                                </div>
-                              ))}
-                            </div>
-                          }
-                        </div>
-                      }
-                    </div>
-                  }
-                </div>
-              ) : null}
-              {
-                <div className="card">
-                  {
-                    <div className="views-admin-risk-control-view__panel-39">
-                      {
-                        <div className="views-admin-risk-control-view__panel-40">
-                          {
-                            <div>
-                              {
-                                <h2 className="views-admin-risk-control-view__heading-2">
-                                  {ui.text($.t('admin.riskControl.records'))}
-                                </h2>
-                              }
-                              {
-                                <p className="views-admin-risk-control-view__description">
-                                  {ui.text($.t('admin.riskControl.recordsHint'))}
-                                </p>
-                              }
-                            </div>
-                          }
-                        </div>
-                      }
-                      {
-                        <div className="views-admin-risk-control-view__panel-41">
-                          {
-                            <div className="views-admin-risk-control-view__panel-42">
-                              {
-                                <Icon
-                                  {...ui.props({
-                                    name: 'filter',
-                                    size: 'sm',
-                                    className: 'views-admin-risk-control-view__icon',
-                                  })}
-                                />
-                              }
-                              {
-                                <span className="views-admin-risk-control-view__text-10">
-                                  {ui.text($.t('admin.riskControl.modelFilter'))}
-                                </span>
-                              }
-                              {
-                                <span className="views-admin-risk-control-view__text-11">
-                                  {ui.text($.modelFilterSummary)}
-                                </span>
-                              }
-                            </div>
-                          }
-                          {$.modelFilterPreviewModels.length > 0 ? (
-                            <div className="views-admin-risk-control-view__panel-43">
-                              {ui.list($.modelFilterPreviewModels, (model) => (
-                                <span key={model} className="views-admin-risk-control-view__text-12">
-                                  {ui.text(model)}
-                                </span>
-                              ))}
-                              {$.hiddenModelFilterModelCount > 0 ? (
-                                <span className="views-admin-risk-control-view__text-13">
-                                  {' +'}
-                                  {ui.text($.hiddenModelFilterModelCount)}
-                                </span>
-                              ) : null}
-                            </div>
-                          ) : null}
-                        </div>
-                      }
-                    </div>
-                  }
-                  {
-                    <div className="views-admin-risk-control-view__panel-45">
-                      {
-                        <table className="views-admin-risk-control-view__table">
-                          {
-                            <thead className="views-admin-risk-control-view__header">
-                              {
-                                <tr>
-                                  {
-                                    <th className="views-admin-risk-control-view__heading-3">
-                                      {ui.text($.t('admin.riskControl.table.time'))}
-                                    </th>
-                                  }
-                                  {
-                                    <th className="views-admin-risk-control-view__heading-3">
-                                      {ui.text($.t('admin.riskControl.table.group'))}
-                                    </th>
-                                  }
-                                  {
-                                    <th className="views-admin-risk-control-view__heading-3">
-                                      {ui.text($.t('admin.riskControl.table.user'))}
-                                    </th>
-                                  }
-                                  {
-                                    <th className="views-admin-risk-control-view__heading-3">
-                                      {ui.text($.t('admin.riskControl.table.apiKey'))}
-                                    </th>
-                                  }
-                                  {
-                                    <th className="views-admin-risk-control-view__heading-3">
-                                      {ui.text($.t('admin.riskControl.table.endpoint'))}
-                                    </th>
-                                  }
-                                  {
-                                    <th className="views-admin-risk-control-view__heading-3">
-                                      {ui.text($.t('admin.riskControl.table.result'))}
-                                    </th>
-                                  }
-                                  {
-                                    <th className="views-admin-risk-control-view__heading-3">
-                                      {ui.text($.t('admin.riskControl.table.highest'))}
-                                    </th>
-                                  }
-                                  {
-                                    <th className="views-admin-risk-control-view__heading-3">
-                                      {ui.text($.t('admin.riskControl.table.actionMeta'))}
-                                    </th>
-                                  }
-                                  {
-                                    <th className="views-admin-risk-control-view__heading-3">
-                                      {ui.text($.t('admin.riskControl.table.latency'))}
-                                    </th>
-                                  }
-                                  {
-                                    <th className="views-admin-risk-control-view__heading-3">
-                                      {ui.text($.t('admin.riskControl.table.input'))}
-                                    </th>
-                                  }
-                                </tr>
-                              }
-                            </thead>
-                          }
-                          {
-                            <tbody className="views-admin-risk-control-view__body">
-                              {$.logsLoading ? (
-                                <tr>
-                                  {
-                                    <td
-                                      {...ui.dom({
-                                        colSpan: '10',
-                                        className: 'views-admin-risk-control-view__cell',
-                                      })}
-                                    >
-                                      {ui.text($.t('common.loading'))}
-                                    </td>
-                                  }
-                                </tr>
-                              ) : $.logs.length === 0 ? (
-                                <tr>
-                                  {
-                                    <td
-                                      {...ui.dom({
-                                        colSpan: '10',
-                                        className: 'views-admin-risk-control-view__cell',
-                                      })}
-                                    >
-                                      {ui.text($.t('admin.riskControl.emptyLogs'))}
-                                    </td>
-                                  }
-                                </tr>
-                              ) : (
-                                ui.list($.logs, (row) => (
-                                  <tr key={row.id} className="views-admin-risk-control-view__row">
-                                    {
-                                      <td className="views-admin-risk-control-view__cell-2">
-                                        {ui.text($.formatDateTime(row.created_at))}
-                                      </td>
-                                    }
-                                    {
-                                      <td className="views-admin-risk-control-view__cell-2">
-                                        {ui.text(row.group_name || '-')}
-                                      </td>
-                                    }
-                                    {
-                                      <td className="views-admin-risk-control-view__cell-2">
-                                        {<div>{ui.text(row.user_email || '-')}</div>}
-                                        {row.user_id ? (
-                                          <div className="views-admin-risk-control-view__panel-46">
-                                            {'UID '}
-                                            {ui.text(row.user_id)}
-                                          </div>
-                                        ) : null}
-                                      </td>
-                                    }
-                                    {
-                                      <td className="views-admin-risk-control-view__cell-2">
-                                        {ui.text(row.api_key_name || '-')}
-                                      </td>
-                                    }
-                                    {
-                                      <td className="views-admin-risk-control-view__cell-2">
-                                        {<div>{ui.text(row.endpoint || '-')}</div>}
-                                        {
-                                          <div className="views-admin-risk-control-view__panel-46">
-                                            {ui.text(row.provider || '-')}
-                                            {' / '}
-                                            {ui.text(row.model || '-')}
-                                          </div>
-                                        }
-                                      </td>
-                                    }
-                                    {
-                                      <td className="views-admin-risk-control-view__cell-3">
-                                        {
-                                          <span
-                                            {...ui.dom({
-                                              className: [
-                                                'views-admin-risk-control-view__text-14',
-                                                $.resultBadgeClass(row),
-                                              ],
-                                            })}
-                                          >
-                                            {ui.text($.resultLabel(row))}
-                                          </span>
-                                        }
-                                      </td>
-                                    }
-                                    {
-                                      <td className="views-admin-risk-control-view__cell-2">
-                                        {<div>{ui.text(row.highest_category || '-')}</div>}
-                                        {
-                                          <div className="views-admin-risk-control-view__panel-46">
-                                            {ui.text($.percent(row.highest_score))}
-                                          </div>
-                                        }
-                                        {row.matched_keyword ? (
-                                          <div
-                                            {...ui.dom({
-                                              className: 'views-admin-risk-control-view__panel-47',
-                                              title:
-                                                $.t('admin.riskControl.matchedKeyword') +
-                                                ': ' +
-                                                row.matched_keyword,
-                                            })}
-                                          >
-                                            {ui.text($.t('admin.riskControl.matchedKeyword'))}
-                                            {': '}
-                                            {ui.text(row.matched_keyword)}
-                                          </div>
-                                        ) : null}
-                                      </td>
-                                    }
-                                    {
-                                      <td className="views-admin-risk-control-view__cell-2">
-                                        {<div>{ui.text($.violationCountText(row))}</div>}
-                                        {
-                                          <div className="views-admin-risk-control-view__panel-46">
-                                            {ui.text(
-                                              row.email_sent
-                                                ? $.t('admin.riskControl.emailSent')
-                                                : $.t('admin.riskControl.emailNotSent'),
-                                            )}{' '}
-                                            {row.auto_banned ? (
-                                              <span>
-                                                {' / '}
-                                                {ui.text($.t('admin.riskControl.autoBanned'))}
-                                              </span>
-                                            ) : null}
-                                          </div>
-                                        }
-                                        {$.canUnbanRow(row) ? (
-                                          <LiquidButton
-                                            {...ui.props({
-                                              variant: 'ghost',
-                                              type: 'button',
-                                              className: 'views-admin-risk-control-view__action-2',
-                                              disabled: $.unbanningUserID === row.user_id,
-                                              onClick: () => {
-                                                $.unbanUser(row)
-                                              },
-                                            })}
-                                          >
-                                            {
-                                              <Icon
-                                                {...ui.props({
-                                                  name: 'checkCircle',
-                                                  size: 'xs',
-                                                  className:
-                                                    $.unbanningUserID === row.user_id
-                                                      ? 'views-admin-risk-control-view__icon-7'
-                                                      : '',
-                                                })}
-                                              />
-                                            }{' '}
-                                            {ui.text(
-                                              $.unbanningUserID === row.user_id
-                                                ? $.t('common.processing')
-                                                : $.t('admin.riskControl.unbanUser'),
-                                            )}
-                                          </LiquidButton>
-                                        ) : null}
-                                      </td>
-                                    }
-                                    {
-                                      <td className="views-admin-risk-control-view__cell-2">
-                                        {<div>{ui.text($.latencyText(row.upstream_latency_ms))}</div>}
-                                        {row.queue_delay_ms !== null && row.queue_delay_ms !== undefined ? (
-                                          <div className="views-admin-risk-control-view__panel-46">
-                                            {ui.text(
-                                              $.t('admin.riskControl.queueDelay', {
-                                                ms: row.queue_delay_ms,
-                                              }),
-                                            )}
-                                          </div>
-                                        ) : null}
-                                      </td>
-                                    }
-                                    {
-                                      <td className="views-admin-risk-control-view__cell-4">
-                                        {
-                                          <LiquidButton
-                                            {...ui.props({
-                                              variant: 'ghost',
-                                              type: 'button',
-                                              className: 'views-admin-risk-control-view__action-3',
-                                              title: $.inputSummaryText(row),
-                                              onClick: () => {
-                                                $.openInputDetail(row)
-                                              },
-                                            })}
-                                          >
-                                            {
-                                              <span className="views-admin-risk-control-view__text-15">
-                                                {ui.text($.inputSummaryText(row))}
-                                              </span>
-                                            }
-                                            {
-                                              <Icon
-                                                {...ui.props({
-                                                  name: 'eye',
-                                                  size: 'xs',
-                                                  className: 'views-admin-risk-control-view__icon-2',
-                                                })}
-                                              />
-                                            }
-                                          </LiquidButton>
-                                        }
-                                      </td>
-                                    }
-                                  </tr>
-                                ))
-                              )}
-                            </tbody>
-                          }
-                        </table>
-                      }
-                    </div>
-                  }
-                  {$.pagination.total > 0 ? (
-                    <Pagination
-                      {...ui.props({
-                        page: $.pagination.page,
-                        total: $.pagination.total,
-                        pageSize: $.pagination.page_size,
-                        onUpdatePage: $.onPageChange,
-                        onUpdatePageSize: $.onPageSizeChange,
-                      })}
-                    />
-                  ) : null}
-                </div>
-              }
-            </>
-          )}
-          {
-            <BaseDialog
-              {...ui.props({
-                show: $.settingsOpen,
-                title: $.t('admin.riskControl.settingsTitle'),
-                width: 'extra-wide',
-                onClose: () => {
-                  $.settingsOpen = false
-                },
-                slots: {
-                  footer: () => (
-                    <div className="views-admin-risk-control-view__panel-105">
-                      {
-                        <LiquidButton
-                          {...ui.props({
-                            variant: 'outline',
-                            type: 'button',
-                            className: '',
-                            onClick: () => {
-                              $.settingsOpen = false
-                            },
-                          })}
-                        >
-                          {ui.text($.t('common.cancel'))}
-                        </LiquidButton>
-                      }
-                      {
-                        <LiquidButton
-                          {...ui.props({
-                            type: 'button',
-                            className: 'views-admin-risk-control-view__action',
-                            disabled: $.saving,
-                            onClick: $.saveConfig,
-                          })}
-                        >
-                          {$.saving ? (
-                            <Icon
-                              {...ui.props({
-                                name: 'refresh',
-                                size: 'sm',
-                                className: 'views-admin-risk-control-view__icon-7',
-                              })}
-                            />
-                          ) : (
-                            <Icon {...ui.props({ name: 'check', size: 'sm' })} />
-                          )}{' '}
-                          {ui.text($.saving ? $.t('common.saving') : $.t('admin.riskControl.saveConfig'))}
-                        </LiquidButton>
-                      }
-                    </div>
-                  ),
-                },
-              })}
-            >
-              {
-                <div className="views-admin-risk-control-view__panel">
-                  {
-                    <div className="views-admin-risk-control-view__panel-48">
-                      {ui.list($.settingsTabs, (tab) => (
-                        <LiquidButton
-                          key={tab.id}
-                          {...ui.props({
-                            variant: 'ghost',
-                            type: 'button',
-                            className: [
-                              'views-admin-risk-control-view__action-4',
-                              $.activeSettingsTab === tab.id
-                                ? 'views-admin-risk-control-view__action-15'
-                                : 'views-admin-risk-control-view__action-16',
-                            ],
-                            onClick: () => {
-                              $.activeSettingsTab = tab.id
-                            },
-                          })}
-                        >
-                          {ui.text(tab.label)}
-                        </LiquidButton>
-                      ))}
-                    </div>
-                  }
-                  {$.activeSettingsTab === 'basic' ? (
-                    <div className="views-admin-risk-control-view__panel-49">
-                      {
-                        <div className="views-admin-risk-control-view__panel-50">
-                          {
-                            <div className="views-admin-risk-control-view__panel-51">
-                              {
-                                <div>
-                                  {
-                                    <p className="views-admin-risk-control-view__description-12">
-                                      {ui.text($.t('admin.riskControl.enabled'))}
-                                    </p>
-                                  }
-                                  {
-                                    <p className="views-admin-risk-control-view__description-8">
-                                      {ui.text($.t('admin.riskControl.enabledHint'))}
-                                    </p>
-                                  }
-                                </div>
-                              }
-                              {
-                                <Toggle
-                                  {...ui.props({
-                                    modelValue: $.configForm.enabled,
-                                    onUpdateModelValue: ($next: any) => {
-                                      $.configForm.enabled = $next
-                                    },
-                                  })}
-                                />
-                              }
-                            </div>
-                          }
-                          {
-                            <div>
-                              {
-                                <label className="input-label">
-                                  {ui.text($.t('admin.riskControl.mode'))}
-                                </label>
-                              }
-                              {
-                                <Select
-                                  {...ui.props({
-                                    options: $.modeOptions,
-                                    modelValue: $.configForm.mode,
-                                    onUpdateModelValue: ($next: any) => {
-                                      $.configForm.mode = $next
-                                    },
-                                  })}
-                                />
-                              }
-                              {
-                                <p className="views-admin-risk-control-view__description-15">
-                                  {ui.text($.modeDescription($.configForm.mode))}
-                                </p>
-                              }
-                            </div>
-                          }
-                          {
-                            <div>
-                              {
-                                <label className="input-label">
-                                  {ui.text($.t('admin.riskControl.baseUrl'))}
-                                </label>
-                              }
-                              {
-                                <LiquidInput
-                                  {...ui.dom(
-                                    {
-                                      type: 'url',
-                                      className: 'input',
-                                      placeholder: 'https://api.openai.com',
-                                    },
-                                    ui.control(
-                                      'input',
-                                      'url',
-                                      $.configForm.base_url,
-                                      ($next: any) => {
-                                        $.configForm.base_url = $next
-                                      },
-                                      ['trim'],
-                                      undefined,
-                                    ),
-                                  )}
-                                />
-                              }
-                            </div>
-                          }
-                          {
-                            <div>
-                              {
-                                <label className="input-label">
-                                  {ui.text($.t('admin.riskControl.model'))}
-                                </label>
-                              }
-                              {
-                                <LiquidInput
-                                  {...ui.dom(
-                                    {
-                                      type: 'text',
-                                      className: 'input',
-                                      placeholder: 'omni-moderation-latest',
-                                    },
-                                    ui.control(
-                                      'input',
-                                      'text',
-                                      $.configForm.model,
-                                      ($next: any) => {
-                                        $.configForm.model = $next
-                                      },
-                                      ['trim'],
-                                      undefined,
-                                    ),
-                                  )}
-                                />
-                              }
-                            </div>
-                          }
-                          {
-                            <div>
-                              {
-                                <label className="input-label">
-                                  {ui.text($.t('admin.riskControl.timeoutMs'))}
-                                </label>
-                              }
-                              {
-                                <LiquidInput
-                                  {...ui.dom(
-                                    { type: 'number', min: '500', max: '30000', className: 'input' },
-                                    ui.control(
-                                      'input',
-                                      'number',
-                                      $.configForm.timeout_ms,
-                                      ($next: any) => {
-                                        $.configForm.timeout_ms = $next
-                                      },
-                                      ['number'],
-                                      undefined,
-                                    ),
-                                  )}
-                                />
-                              }
-                            </div>
-                          }
-                          {
-                            <div>
-                              {
-                                <label className="input-label">
-                                  {ui.text($.t('admin.riskControl.retryCount'))}
-                                </label>
-                              }
-                              {
-                                <LiquidInput
-                                  {...ui.dom(
-                                    { type: 'number', min: '0', max: '5', className: 'input' },
-                                    ui.control(
-                                      'input',
-                                      'number',
-                                      $.configForm.retry_count,
-                                      ($next: any) => {
-                                        $.configForm.retry_count = $next
-                                      },
-                                      ['number'],
-                                      undefined,
-                                    ),
-                                  )}
-                                />
-                              }
-                            </div>
-                          }
-                          {
-                            <div>
-                              {
-                                <label className="input-label">
-                                  {ui.text($.t('admin.riskControl.sampleRate'))}
+                                  {ui.text($.t('admin.riskControl.riskThresholdPercent'))}
                                 </label>
                               }
                               {
@@ -2698,18 +3888,20 @@ export default ui.view('RiskControlView', [], [], [], (_ctx) => {
                                     <LiquidInput
                                       {...ui.dom(
                                         {
+                                          id: `risk-threshold-${row.category}`,
+                                          'data-test': `risk-threshold-${row.category}`,
                                           type: 'number',
                                           min: '0',
                                           max: '100',
-                                          step: '1',
-                                          className: 'views-admin-risk-control-view__field input',
+                                          step: '0.1',
+                                          className: 'views-admin-risk-control-view__field-7 input',
                                         },
                                         ui.control(
                                           'input',
                                           'number',
-                                          $.configForm.sample_rate,
+                                          $.configForm.thresholds[row.category],
                                           ($next: any) => {
-                                            $.configForm.sample_rate = $next
+                                            $.configForm.thresholds[row.category] = $next
                                           },
                                           ['number'],
                                           undefined,
@@ -2722,1996 +3914,399 @@ export default ui.view('RiskControlView', [], [], [], (_ctx) => {
                               }
                             </div>
                           }
-                          {
-                            <div>
-                              {
-                                <label className="input-label">
-                                  {ui.text($.t('admin.riskControl.proxy'))}
-                                </label>
-                              }
-                              {
-                                <ProxySelector
-                                  {...ui.props({
-                                    proxies: $.proxies,
-                                    modelValue: $.configForm.proxy_id,
-                                    onUpdateModelValue: ($next: any) => {
-                                      $.configForm.proxy_id = $next
-                                    },
-                                  })}
-                                />
-                              }
-                              {
-                                <p className="views-admin-risk-control-view__description-15">
-                                  {ui.text($.t('admin.riskControl.proxyHint'))}
-                                </p>
-                              }
-                            </div>
-                          }
                         </div>
+                      ))}
+                    </div>
+                  }
+                </div>
+              ) : $.activeSettingsTab === 'keywords' ? (
+                <div className="views-admin-risk-control-view__panel-49">
+                  {
+                    <div
+                      {...ui.dom({
+                        className: ['views-admin-risk-control-view__panel-99', $.keywordNotice.toneClass],
+                      })}
+                    >
+                      {
+                        <Icon
+                          {...ui.props({
+                            name: $.keywordNotice.icon,
+                            size: 'md',
+                            className: $.keywordNotice.iconClass,
+                          })}
+                        />
                       }
                       {
-                        <div className="views-admin-risk-control-view__panel-53">
+                        <div className="views-admin-risk-control-view__panel-100">
                           {
-                            <div className="views-admin-risk-control-view__panel-54">
-                              {
-                                <div className="views-admin-risk-control-view__panel-55">
-                                  {
-                                    <span className="views-admin-risk-control-view__text-17">
-                                      {<Icon {...ui.props({ name: 'key', size: 'md' })} />}
-                                    </span>
-                                  }
-                                  {
-                                    <div>
-                                      {
-                                        <label className="views-admin-risk-control-view__text-6">
-                                          {ui.text($.t('admin.riskControl.apiKeys'))}
-                                        </label>
-                                      }
-                                      {
-                                        <p className="views-admin-risk-control-view__description-16">
-                                          {ui.text(
-                                            $.t('admin.riskControl.apiKeysHint', {
-                                              count: $.configForm.api_key_count,
-                                            }),
-                                          )}
-                                        </p>
-                                      }
-                                    </div>
-                                  }
-                                </div>
-                              }
-                              {
-                                <div className="views-admin-risk-control-view__panel-5">
-                                  {
-                                    <LiquidButton
-                                      {...ui.props({
-                                        variant: 'outline',
-                                        type: 'button',
-                                        className: 'views-admin-risk-control-view__action',
-                                        disabled:
-                                          $.apiKeyTesting ||
-                                          $.inputApiKeyCount === 0 ||
-                                          $.configForm.clear_api_key,
-                                        onClick: () => {
-                                          $.testApiKeys(true)
-                                        },
-                                      })}
-                                    >
-                                      {
-                                        <Icon
-                                          {...ui.props({
-                                            name: 'beaker',
-                                            size: 'sm',
-                                            className: $.apiKeyTesting
-                                              ? 'views-admin-risk-control-view__icon-8'
-                                              : '',
-                                          })}
-                                        />
-                                      }{' '}
-                                      {ui.text(
-                                        $.apiKeyTesting
-                                          ? $.t('admin.riskControl.testingApiKeys')
-                                          : $.t('admin.riskControl.testInputApiKeys'),
-                                      )}
-                                    </LiquidButton>
-                                  }
-                                  {
-                                    <LiquidButton
-                                      {...ui.props({
-                                        variant: 'outline',
-                                        type: 'button',
-                                        className: 'views-admin-risk-control-view__action',
-                                        disabled:
-                                          $.apiKeyTesting ||
-                                          $.effectiveStoredApiKeyCount === 0 ||
-                                          $.pendingDeletedApiKeyCount > 0 ||
-                                          $.configForm.clear_api_key ||
-                                          $.configForm.api_keys_mode === 'replace',
-                                        onClick: () => {
-                                          $.testApiKeys(false)
-                                        },
-                                      })}
-                                    >
-                                      {<Icon {...ui.props({ name: 'shield', size: 'sm' })} />}{' '}
-                                      {ui.text($.storedApiKeyTestButtonText)}
-                                    </LiquidButton>
-                                  }
-                                  {$.configForm.api_key_configured ? (
-                                    <LiquidButton
-                                      {...ui.props({
-                                        variant: 'outline',
-                                        type: 'button',
-                                        className: 'views-admin-risk-control-view__action',
-                                        onClick: $.toggleClearApiKey,
-                                      })}
-                                    >
-                                      {
-                                        <Icon
-                                          {...ui.props({
-                                            name: $.configForm.clear_api_key ? 'x' : 'trash',
-                                            size: 'sm',
-                                          })}
-                                        />
-                                      }{' '}
-                                      {ui.text(
-                                        $.configForm.clear_api_key
-                                          ? $.t('admin.riskControl.keepApiKey')
-                                          : $.t('admin.riskControl.clearApiKey'),
-                                      )}
-                                    </LiquidButton>
-                                  ) : null}
-                                </div>
-                              }
-                            </div>
+                            <p
+                              {...ui.dom({
+                                className: [
+                                  'views-admin-risk-control-view__text-10',
+                                  $.keywordNotice.titleClass,
+                                ],
+                              })}
+                            >
+                              {ui.text($.keywordNotice.title)}
+                            </p>
                           }
                           {
-                            <div className="views-admin-risk-control-view__panel-56">
-                              {
-                                <div className="views-admin-risk-control-view__panel-57">
-                                  {
-                                    <div className="views-admin-risk-control-view__panel-58">
-                                      {
-                                        <div className="views-admin-risk-control-view__panel-59">
-                                          {
-                                            <span className="views-admin-risk-control-view__text-18">
-                                              {ui.text($.t('admin.riskControl.apiKeysWriteMode'))}
-                                            </span>
-                                          }
-                                          {
-                                            <span className="views-admin-risk-control-view__text-19">
-                                              {ui.text($.apiKeysModeHint)}
-                                            </span>
-                                          }
-                                        </div>
-                                      }
-                                      {
-                                        <div className="views-admin-risk-control-view__panel-60">
-                                          {
-                                            <LiquidButton
-                                              {...ui.props({
-                                                variant: 'ghost',
-                                                type: 'button',
-                                                className: [
-                                                  'views-admin-risk-control-view__action-5',
-                                                  $.configForm.api_keys_mode === 'append'
-                                                    ? 'views-admin-risk-control-view__action-17'
-                                                    : 'views-admin-risk-control-view__action-18',
-                                                ],
-                                                disabled: $.configForm.clear_api_key,
-                                                onClick: () => {
-                                                  $.setAPIKeysMode('append')
-                                                },
-                                              })}
-                                            >
-                                              {ui.text($.t('admin.riskControl.apiKeysModeAppend'))}
-                                            </LiquidButton>
-                                          }
-                                          {
-                                            <LiquidButton
-                                              {...ui.props({
-                                                variant: 'ghost',
-                                                type: 'button',
-                                                className: [
-                                                  'views-admin-risk-control-view__action-5',
-                                                  $.configForm.api_keys_mode === 'replace'
-                                                    ? 'views-admin-risk-control-view__action-19'
-                                                    : 'views-admin-risk-control-view__action-18',
-                                                ],
-                                                disabled: $.configForm.clear_api_key,
-                                                onClick: () => {
-                                                  $.setAPIKeysMode('replace')
-                                                },
-                                              })}
-                                            >
-                                              {ui.text($.t('admin.riskControl.apiKeysModeReplace'))}
-                                            </LiquidButton>
-                                          }
-                                        </div>
-                                      }
-                                    </div>
-                                  }
-                                  {
-                                    <LiquidTextarea
-                                      {...ui.dom(
-                                        {
-                                          className: 'views-admin-risk-control-view__field-2 input',
-                                          placeholder: $.apiKeysPlaceholder,
-                                          autoComplete: 'new-password',
-                                          disabled: $.configForm.clear_api_key,
-                                        },
-                                        ui.control(
-                                          'textarea',
-                                          '',
-                                          $.configForm.api_keys_text,
-                                          ($next: any) => {
-                                            $.configForm.api_keys_text = $next
-                                          },
-                                          [],
-                                          undefined,
-                                        ),
-                                      )}
-                                    />
-                                  }
-                                  {
-                                    <div className="views-admin-risk-control-view__panel-61">
-                                      {
-                                        <span className="views-admin-risk-control-view__text-20">
-                                          {ui.text(
-                                            $.t('admin.riskControl.inputApiKeyCount', {
-                                              count: $.inputApiKeyCount,
-                                            }),
-                                          )}
-                                        </span>
-                                      }
-                                      {$.configForm.api_key_configured ? (
-                                        <span className="views-admin-risk-control-view__text-20">
-                                          {ui.text(
-                                            $.t('admin.riskControl.storedApiKeyCount', {
-                                              count: $.configForm.api_key_count,
-                                            }),
-                                          )}
-                                        </span>
-                                      ) : null}
-                                      {$.configForm.clear_api_key ? (
-                                        <span className="views-admin-risk-control-view__text-21">
-                                          {ui.text($.t('admin.riskControl.apiKeyWillClear'))}
-                                        </span>
-                                      ) : $.pendingDeletedApiKeyCount > 0 ? (
-                                        <span className="views-admin-risk-control-view__text-22">
-                                          {ui.text(
-                                            $.t('admin.riskControl.apiKeyPendingDeleteCount', {
-                                              count: $.pendingDeletedApiKeyCount,
-                                            }),
-                                          )}
-                                        </span>
-                                      ) : null}
-                                      {$.configForm.api_keys_mode === 'replace' ? (
-                                        <span className="views-admin-risk-control-view__text-22">
-                                          {ui.text($.t('admin.riskControl.apiKeysReplaceWarning'))}
-                                        </span>
-                                      ) : null}
-                                    </div>
-                                  }
-                                  {
-                                    <div
-                                      {...ui.dom({
-                                        className: 'views-admin-risk-control-view__panel-62',
-                                        onPaste: $.handleModerationImagePaste,
-                                      })}
-                                    >
-                                      {
-                                        <div className="views-admin-risk-control-view__panel-36">
-                                          {
-                                            <div>
-                                              {
-                                                <p className="views-admin-risk-control-view__text-6">
-                                                  {ui.text($.t('admin.riskControl.auditTestInput'))}
-                                                </p>
-                                              }
-                                              {
-                                                <p className="views-admin-risk-control-view__description-8">
-                                                  {ui.text($.t('admin.riskControl.auditTestInputHint'))}
-                                                </p>
-                                              }
-                                            </div>
-                                          }
-                                          {$.moderationTestPrompt ||
-                                          $.moderationTestImages.length > 0 ||
-                                          $.moderationTestResult ? (
-                                            <LiquidButton
-                                              {...ui.props({
-                                                variant: 'ghost',
-                                                type: 'button',
-                                                className: 'views-admin-risk-control-view__action-6',
-                                                onClick: $.clearModerationTestInput,
-                                              })}
-                                            >
-                                              {<Icon {...ui.props({ name: 'x', size: 'xs' })} />}{' '}
-                                              {ui.text($.t('admin.riskControl.clearAuditTest'))}
-                                            </LiquidButton>
-                                          ) : null}
-                                        </div>
-                                      }
-                                      {
-                                        <LiquidTextarea
-                                          {...ui.dom(
-                                            {
-                                              className: 'views-admin-risk-control-view__field-3 input',
-                                              placeholder: $.t(
-                                                'admin.riskControl.auditTestPromptPlaceholder',
-                                              ),
-                                            },
-                                            ui.control(
-                                              'textarea',
-                                              '',
-                                              $.moderationTestPrompt,
-                                              ($next: any) => {
-                                                $.moderationTestPrompt = $next
-                                              },
-                                              [],
-                                              undefined,
-                                            ),
-                                          )}
-                                        />
-                                      }
-                                      {
-                                        <div
-                                          {...ui.dom({
-                                            className: 'views-admin-risk-control-view__panel-63',
-                                            onDragOver: ui.event(['prevent'], () => {}),
-                                            onDrop: ui.event(['prevent'], $.handleModerationImageDrop),
-                                          })}
-                                        >
-                                          {
-                                            <div className="views-admin-risk-control-view__panel-64">
-                                              {
-                                                <div className="views-admin-risk-control-view__panel-65">
-                                                  {
-                                                    <Icon
-                                                      {...ui.props({
-                                                        name: 'upload',
-                                                        size: 'md',
-                                                        className: 'views-admin-risk-control-view__icon-3',
-                                                      })}
-                                                    />
-                                                  }
-                                                  {
-                                                    <div>
-                                                      {
-                                                        <p className="views-admin-risk-control-view__description-17">
-                                                          {ui.text($.t('admin.riskControl.auditTestImages'))}
-                                                        </p>
-                                                      }
-                                                      {
-                                                        <p className="views-admin-risk-control-view__description-8">
-                                                          {ui.text(
-                                                            $.t('admin.riskControl.auditTestImagesHint'),
-                                                          )}
-                                                        </p>
-                                                      }
-                                                    </div>
-                                                  }
-                                                </div>
-                                              }
-                                              {
-                                                <label className={buttonVariants({ variant: 'outline', className: 'views-admin-risk-control-view__label cursor-pointer' })}>
-                                                  {<Icon {...ui.props({ name: 'plus', size: 'sm' })} />}{' '}
-                                                  {ui.text($.t('admin.riskControl.addAuditTestImage'))}{' '}
-                                                  {
-                                                    <input
-                                                      {...ui.dom({
-                                                        type: 'file',
-                                                        accept: 'image/*',
-                                                        multiple: true,
-                                                        className: 'views-admin-risk-control-view__field-4',
-                                                        onNativeChange: $.handleModerationImageUpload,
-                                                      })}
-                                                    />
-                                                  }
-                                                </label>
-                                              }
-                                            </div>
-                                          }
-                                          {$.moderationTestImages.length > 0 ? (
-                                            <div className="views-admin-risk-control-view__panel-66">
-                                              {ui.list($.moderationTestImages, (image, index) => (
-                                                <div
-                                                  key={image.slice(0, 64) + index}
-                                                  className="views-admin-risk-control-view__panel-67"
-                                                >
-                                                  {
-                                                    <img
-                                                      {...ui.dom({
-                                                        src: image,
-                                                        alt: '',
-                                                        className: 'views-admin-risk-control-view__image',
-                                                      })}
-                                                    />
-                                                  }
-                                                  {
-                                                    <LiquidButton
-                                                      {...ui.props({
-                                                        variant: 'ghost',
-                                                        type: 'button',
-                                                        className: 'views-admin-risk-control-view__action-7',
-                                                        onClick: () => {
-                                                          $.removeModerationTestImage(index)
-                                                        },
-                                                      })}
-                                                    >
-                                                      {
-                                                        <Icon
-                                                          {...ui.props({
-                                                            name: 'x',
-                                                            size: 'xs',
-                                                            strokeWidth: 2,
-                                                          })}
-                                                        />
-                                                      }
-                                                    </LiquidButton>
-                                                  }
-                                                </div>
-                                              ))}
-                                            </div>
-                                          ) : null}
-                                        </div>
-                                      }
-                                    </div>
-                                  }
-                                </div>
-                              }
-                              {
-                                <div className="views-admin-risk-control-view__panel-62">
-                                  {
-                                    <div className="views-admin-risk-control-view__panel-68">
-                                      {
-                                        <div className="views-admin-risk-control-view__panel-21">
-                                          {
-                                            <p className="views-admin-risk-control-view__text-6">
-                                              {ui.text($.t('admin.riskControl.apiKeyHealth'))}
-                                            </p>
-                                          }
-                                          {
-                                            <p className="views-admin-risk-control-view__description-8">
-                                              {ui.text($.t('admin.riskControl.apiKeyFreezeRule'))}
-                                            </p>
-                                          }
-                                        </div>
-                                      }
-                                      {
-                                        <span className="views-admin-risk-control-view__text-23">
-                                          {ui.text(
-                                            $.t('admin.riskControl.apiKeyRows', {
-                                              count: $.apiKeyRows.length,
-                                            }),
-                                          )}
-                                        </span>
-                                      }
-                                    </div>
-                                  }
-                                  {$.apiKeyRows.length === 0 ? (
-                                    <div className="views-admin-risk-control-view__panel-69">
-                                      {
-                                        <Icon
-                                          {...ui.props({
-                                            name: 'infoCircle',
-                                            size: 'lg',
-                                            className: 'views-admin-risk-control-view__icon-4',
-                                          })}
-                                        />
-                                      }
-                                      {
-                                        <p className="views-admin-risk-control-view__description-18">
-                                          {ui.text($.t('admin.riskControl.apiKeyHealthEmpty'))}
-                                        </p>
-                                      }
-                                      {
-                                        <p className="views-admin-risk-control-view__description-8">
-                                          {ui.text($.t('admin.riskControl.apiKeyHealthEmptyHint'))}
-                                        </p>
-                                      }
-                                    </div>
-                                  ) : (
-                                    <div className="views-admin-risk-control-view__panel-70">
-                                      {
-                                        <div
-                                          {...ui.dom({
-                                            className: [
-                                              'views-admin-risk-control-view__panel-70',
-                                              $.apiKeyRowsExpanded
-                                                ? 'views-admin-risk-control-view__panel-112'
-                                                : '',
-                                            ],
-                                          })}
-                                        >
-                                          {ui.list($.visibleApiKeyRows, (row, index) => (
-                                            <div
-                                              key={$.apiKeyRowKey(row, index)}
-                                              {...ui.dom({
-                                                className: [
-                                                  'views-admin-risk-control-view__panel-71',
-                                                  $.isStoredApiKeyPendingDelete(row)
-                                                    ? 'views-admin-risk-control-view__panel-113'
-                                                    : 'views-admin-risk-control-view__panel-114',
-                                                ],
-                                              })}
-                                            >
-                                              {
-                                                <div className="views-admin-risk-control-view__panel-72">
-                                                  {
-                                                    <div className="views-admin-risk-control-view__panel-21">
-                                                      {
-                                                        <div className="views-admin-risk-control-view__panel-73">
-                                                          {
-                                                            <span className="views-admin-risk-control-view__text-24">
-                                                              {ui.text(row.masked || '-')}
-                                                            </span>
-                                                          }
-                                                          {
-                                                            <span
-                                                              {...ui.dom({
-                                                                className: [
-                                                                  'views-admin-risk-control-view__text-25',
-                                                                  row.configured
-                                                                    ? 'views-admin-risk-control-view__action-15'
-                                                                    : 'views-admin-risk-control-view__text-42',
-                                                                ],
-                                                              })}
-                                                            >
-                                                              {ui.text(
-                                                                $.isStoredApiKeyPendingDelete(row)
-                                                                  ? $.t(
-                                                                      'admin.riskControl.apiKeyPendingDelete',
-                                                                    )
-                                                                  : row.configured
-                                                                    ? $.t(
-                                                                        'admin.riskControl.apiKeyConfigured',
-                                                                      )
-                                                                    : $.t(
-                                                                        'admin.riskControl.apiKeyTemporary',
-                                                                      ),
-                                                              )}
-                                                            </span>
-                                                          }
-                                                        </div>
-                                                      }
-                                                      {
-                                                        <p className="views-admin-risk-control-view__description-19">
-                                                          {ui.text($.apiKeyStatusMeta(row))}
-                                                        </p>
-                                                      }
-                                                    </div>
-                                                  }
-                                                  {
-                                                    <div className="views-admin-risk-control-view__panel-74">
-                                                      {
-                                                        <span
-                                                          {...ui.dom({
-                                                            className: [
-                                                              'views-admin-risk-control-view__text-26',
-                                                              $.apiKeyStatusBadgeClass(row.status),
-                                                            ],
-                                                          })}
-                                                        >
-                                                          {
-                                                            <span
-                                                              {...ui.dom({
-                                                                className: [
-                                                                  'views-admin-risk-control-view__text-27',
-                                                                  $.apiKeyStatusDotClass(row.status),
-                                                                ],
-                                                              })}
-                                                            />
-                                                          }{' '}
-                                                          {ui.text($.apiKeyStatusLabel(row.status))}
-                                                        </span>
-                                                      }
-                                                      {row.configured && !$.configForm.clear_api_key ? (
-                                                        <LiquidButton
-                                                          {...ui.props({
-                                                            variant: 'ghost',
-                                                            type: 'button',
-                                                            className:
-                                                              'views-admin-risk-control-view__action-8',
-                                                            title: $.isStoredApiKeyPendingDelete(row)
-                                                              ? $.t('admin.riskControl.undoDeleteApiKey')
-                                                              : $.t('admin.riskControl.deleteApiKey'),
-                                                            onClick: () => {
-                                                              $.toggleDeleteStoredApiKey(row)
-                                                            },
-                                                          })}
-                                                        >
-                                                          {
-                                                            <Icon
-                                                              {...ui.props({
-                                                                name: $.isStoredApiKeyPendingDelete(row)
-                                                                  ? 'refresh'
-                                                                  : 'trash',
-                                                                size: 'xs',
-                                                              })}
-                                                            />
-                                                          }
-                                                        </LiquidButton>
-                                                      ) : null}
-                                                    </div>
-                                                  }
-                                                </div>
-                                              }
-                                              {row.last_error ? (
-                                                <p className="views-admin-risk-control-view__description-20">
-                                                  {ui.text(row.last_error)}
-                                                </p>
-                                              ) : null}
-                                            </div>
-                                          ))}
-                                        </div>
-                                      }
-                                      {$.canToggleApiKeyRows ? (
-                                        <div className="views-admin-risk-control-view__panel-75">
-                                          {
-                                            <span className="views-admin-risk-control-view__text-28">
-                                              {ui.text(
-                                                $.apiKeyRowsExpanded
-                                                  ? $.t('admin.riskControl.apiKeyRowsExpanded', {
-                                                      count: $.apiKeyRows.length,
-                                                    })
-                                                  : $.t('admin.riskControl.apiKeyRowsCollapsed', {
-                                                      count: $.hiddenApiKeyRowCount,
-                                                    }),
-                                              )}
-                                            </span>
-                                          }
-                                          {
-                                            <LiquidButton
-                                              {...ui.props({
-                                                variant: 'ghost',
-                                                type: 'button',
-                                                className: 'views-admin-risk-control-view__action-9',
-                                                onClick: () => {
-                                                  $.apiKeyRowsExpanded = !$.apiKeyRowsExpanded
-                                                },
-                                              })}
-                                            >
-                                              {
-                                                <Icon
-                                                  {...ui.props({
-                                                    name: $.apiKeyRowsExpanded ? 'chevronUp' : 'chevronDown',
-                                                    size: 'xs',
-                                                  })}
-                                                />
-                                              }{' '}
-                                              {ui.text(
-                                                $.apiKeyRowsExpanded
-                                                  ? $.t('admin.riskControl.collapseApiKeyRows')
-                                                  : $.t('admin.riskControl.expandApiKeyRows'),
-                                              )}
-                                            </LiquidButton>
-                                          }
-                                        </div>
-                                      ) : null}
-                                    </div>
-                                  )}
-                                  {$.moderationTestResult ? (
-                                    <div className="views-admin-risk-control-view__panel-76">
-                                      {
-                                        <div className="views-admin-risk-control-view__panel-77">
-                                          {
-                                            <div>
-                                              {
-                                                <p className="views-admin-risk-control-view__text-6">
-                                                  {ui.text($.t('admin.riskControl.auditTestResult'))}
-                                                </p>
-                                              }
-                                              {
-                                                <p className="views-admin-risk-control-view__description-8">
-                                                  {ui.text(
-                                                    $.t('admin.riskControl.auditTestHighest', {
-                                                      category:
-                                                        $.moderationTestResult.highest_category || '-',
-                                                      score: $.percent($.moderationTestResult.highest_score),
-                                                    }),
-                                                  )}
-                                                </p>
-                                              }
-                                            </div>
-                                          }
-                                          {
-                                            <span
-                                              {...ui.dom({
-                                                className: [
-                                                  'views-admin-risk-control-view__text-29',
-                                                  $.moderationTestResult.flagged
-                                                    ? 'views-admin-risk-control-view__text-43'
-                                                    : 'views-admin-risk-control-view__text-44',
-                                                ],
-                                              })}
-                                            >
-                                              {ui.text(
-                                                $.moderationTestResult.flagged
-                                                  ? $.t('admin.riskControl.auditTestFlagged')
-                                                  : $.t('admin.riskControl.auditTestPassed'),
-                                              )}
-                                            </span>
-                                          }
-                                        </div>
-                                      }
-                                      {
-                                        <div className="views-admin-risk-control-view__panel-78">
-                                          {
-                                            <div className="views-admin-risk-control-view__panel-79">
-                                              {
-                                                <span>
-                                                  {ui.text($.t('admin.riskControl.auditTestComposite'))}
-                                                </span>
-                                              }
-                                              {
-                                                <span className="views-admin-risk-control-view__text-30">
-                                                  {ui.text($.percent($.moderationTestResult.composite_score))}
-                                                </span>
-                                              }
-                                            </div>
-                                          }
-                                          {
-                                            <div className="views-admin-risk-control-view__panel-80">
-                                              {
-                                                <div
-                                                  {...ui.dom({
-                                                    className: [
-                                                      'views-admin-risk-control-view__panel-81',
-                                                      $.moderationTestResult.flagged
-                                                        ? 'views-admin-risk-control-view__panel-115'
-                                                        : 'views-admin-risk-control-view__panel-116',
-                                                    ],
-                                                    style: {
-                                                      width: $.percentWidth(
-                                                        $.moderationTestResult.composite_score,
-                                                      ),
-                                                    },
-                                                  })}
-                                                />
-                                              }
-                                            </div>
-                                          }
-                                        </div>
-                                      }
-                                      {
-                                        <div className="views-admin-risk-control-view__panel-82">
-                                          {ui.list($.moderationScoreRows, (score) => (
-                                            <div key={score.category}>
-                                              {
-                                                <div className="views-admin-risk-control-view__panel-83">
-                                                  {
-                                                    <span className="views-admin-risk-control-view__text-31">
-                                                      {ui.text(score.category)}
-                                                    </span>
-                                                  }
-                                                  {
-                                                    <span className="views-admin-risk-control-view__text-32">
-                                                      {ui.text($.percent(score.score))}
-                                                      {' / '}
-                                                      {ui.text($.percent(score.threshold))}
-                                                    </span>
-                                                  }
-                                                </div>
-                                              }
-                                              {
-                                                <div className="views-admin-risk-control-view__panel-84">
-                                                  {
-                                                    <div
-                                                      {...ui.dom({
-                                                        className: [
-                                                          'views-admin-risk-control-view__panel-81',
-                                                          score.hit
-                                                            ? 'views-admin-risk-control-view__panel-115'
-                                                            : 'views-admin-risk-control-view__panel-117',
-                                                        ],
-                                                        style: {
-                                                          width: $.percentWidth(score.score),
-                                                        },
-                                                      })}
-                                                    />
-                                                  }
-                                                </div>
-                                              }
-                                            </div>
-                                          ))}
-                                        </div>
-                                      }
-                                    </div>
-                                  ) : null}
-                                </div>
-                              }
-                            </div>
+                            <p className="views-admin-risk-control-view__description-8">
+                              {ui.text($.keywordNotice.description)}
+                            </p>
                           }
                         </div>
                       }
                     </div>
-                  ) : $.activeSettingsTab === 'scope' ? (
-                    <div className="views-admin-risk-control-view__panel-49">
+                  }
+                  {
+                    <div className="views-admin-risk-control-view__panel-70">
                       {
-                        <div className="views-admin-risk-control-view__panel-4">
-                          {
-                            <div>
-                              {
-                                <h3 className="views-admin-risk-control-view__heading-4">
-                                  {ui.text($.t('admin.riskControl.groupScope'))}
-                                </h3>
-                              }
-                              {
-                                <p className="views-admin-risk-control-view__description">
-                                  {ui.text($.t('admin.riskControl.groupScopeHint'))}
-                                </p>
-                              }
-                            </div>
-                          }
-                          {
-                            <div className="views-admin-risk-control-view__panel-85">
-                              {
-                                <LiquidButton
-                                  {...ui.props({
-                                    variant: 'ghost',
-                                    type: 'button',
-                                    className: [
-                                      'views-admin-risk-control-view__action-10',
-                                      $.configForm.all_groups
-                                        ? 'views-admin-risk-control-view__action-20'
-                                        : 'views-admin-risk-control-view__action-21',
-                                    ],
-                                    onClick: () => {
-                                      $.configForm.all_groups = true
-                                    },
-                                  })}
-                                >
-                                  {ui.text($.t('admin.riskControl.allGroups'))}
-                                </LiquidButton>
-                              }
-                              {
-                                <LiquidButton
-                                  {...ui.props({
-                                    variant: 'ghost',
-                                    type: 'button',
-                                    className: [
-                                      'views-admin-risk-control-view__action-10',
-                                      !$.configForm.all_groups
-                                        ? 'views-admin-risk-control-view__action-20'
-                                        : 'views-admin-risk-control-view__action-21',
-                                    ],
-                                    onClick: () => {
-                                      $.configForm.all_groups = false
-                                    },
-                                  })}
-                                >
-                                  {ui.text($.t('admin.riskControl.selectedGroups'))}
-                                </LiquidButton>
-                              }
-                            </div>
-                          }
-                        </div>
+                        <label className="input-label">
+                          {ui.text($.t('admin.riskControl.keywordBlockingMode'))}
+                        </label>
                       }
-                      {!$.configForm.all_groups ? (
-                        <div className="views-admin-risk-control-view__panel-28">
-                          {
-                            <div className="views-admin-risk-control-view__panel-52">
+                      {
+                        <div className="views-admin-risk-control-view__panel-101">
+                          {ui.list($.keywordBlockingModeOptions, (option) => (
+                            <LiquidButton
+                              key={option.value}
+                              {...ui.props({
+                                variant: 'ghost',
+                                type: 'button',
+                                className: [
+                                  'views-admin-risk-control-view__action-12',
+                                  $.configForm.keyword_blocking_mode === option.value
+                                    ? 'views-admin-risk-control-view__action-24'
+                                    : 'views-admin-risk-control-view__action-23',
+                                ],
+                                onClick: () => {
+                                  $.configForm.keyword_blocking_mode = option.value
+                                },
+                              })}
+                            >
                               {
-                                <Icon
-                                  {...ui.props({
-                                    name: 'search',
-                                    size: 'sm',
-                                    className: 'views-admin-risk-control-view__icon-5',
-                                  })}
-                                />
-                              }
-                              {
-                                <LiquidInput
-                                  {...ui.dom(
-                                    {
-                                      type: 'search',
-                                      className: 'views-admin-risk-control-view__field-5 input',
-                                      placeholder: $.t('admin.riskControl.searchGroups'),
-                                    },
-                                    ui.control(
-                                      'input',
-                                      'search',
-                                      $.groupSearch,
-                                      ($next: any) => {
-                                        $.groupSearch = $next
-                                      },
-                                      ['trim'],
-                                      undefined,
-                                    ),
-                                  )}
-                                />
-                              }
-                            </div>
-                          }
-                          {
-                            <div className="views-admin-risk-control-view__panel-86">
-                              {ui.list($.filteredGroups, (group) => (
-                                <LiquidButton
-                                  key={group.id}
-                                  {...ui.props({
-                                    variant: 'ghost',
-                                    type: 'button',
-                                    className: [
-                                      'views-admin-risk-control-view__action-11',
-                                      $.isGroupSelected(group.id)
-                                        ? 'views-admin-risk-control-view__action-22'
-                                        : 'views-admin-risk-control-view__action-23',
-                                    ],
-                                    onClick: () => {
-                                      $.toggleGroup(group.id)
-                                    },
-                                  })}
-                                >
+                                <div className="views-admin-risk-control-view__panel-90">
                                   {
-                                    <span className="views-admin-risk-control-view__panel-21">
-                                      {
-                                        <span className="views-admin-risk-control-view__text-33">
-                                          {ui.text(group.name)}
-                                        </span>
-                                      }
-                                      {
-                                        <span className="views-admin-risk-control-view__text-34">
-                                          {ui.text(group.platform)}
-                                        </span>
-                                      }
+                                    <span className="views-admin-risk-control-view__text-8">
+                                      {ui.text(option.label)}
                                     </span>
                                   }
                                   {
                                     <span
                                       {...ui.dom({
                                         className: [
-                                          'views-admin-risk-control-view__text-35',
-                                          $.isGroupSelected(group.id)
+                                          'views-admin-risk-control-view__text-37',
+                                          $.configForm.keyword_blocking_mode === option.value
                                             ? 'views-admin-risk-control-view__text-45'
                                             : 'views-admin-risk-control-view__text-46',
                                         ],
                                       })}
                                     >
-                                      {<Icon {...ui.props({ name: 'check', size: 'xs', strokeWidth: 2 })} />}
-                                    </span>
-                                  }
-                                </LiquidButton>
-                              ))}
-                              {$.filteredGroups.length === 0 ? (
-                                <p className="views-admin-risk-control-view__description-21">
-                                  {ui.text($.t('admin.riskControl.noGroups'))}
-                                </p>
-                              ) : null}
-                            </div>
-                          }
-                        </div>
-                      ) : null}
-                      {
-                        <div className="views-admin-risk-control-view__panel-87">
-                          {
-                            <div className="views-admin-risk-control-view__panel-88">
-                              {
-                                <div>
-                                  {
-                                    <h3 className="views-admin-risk-control-view__heading-4">
-                                      {ui.text($.t('admin.riskControl.modelFilter'))}
-                                    </h3>
-                                  }
-                                  {
-                                    <p className="views-admin-risk-control-view__description">
-                                      {ui.text($.t('admin.riskControl.modelFilterHint'))}
-                                    </p>
-                                  }
-                                </div>
-                              }
-                              {
-                                <span className="views-admin-risk-control-view__text-36">
-                                  {ui.text($.modelFilterSummary)}
-                                </span>
-                              }
-                            </div>
-                          }
-                          {
-                            <div className="views-admin-risk-control-view__panel-89">
-                              {ui.list($.modelFilterOptions, (option) => (
-                                <LiquidButton
-                                  key={option.value}
-                                  {...ui.props({
-                                    variant: 'ghost',
-                                    type: 'button',
-                                    className: [
-                                      'views-admin-risk-control-view__action-12',
-                                      $.configForm.model_filter_type === option.value
-                                        ? 'views-admin-risk-control-view__action-24'
-                                        : 'views-admin-risk-control-view__action-23',
-                                    ],
-                                    onClick: () => {
-                                      $.setModelFilterType(option.value)
-                                    },
-                                  })}
-                                >
-                                  {
-                                    <div className="views-admin-risk-control-view__panel-90">
-                                      {
-                                        <span className="views-admin-risk-control-view__text-8">
-                                          {ui.text(option.label)}
-                                        </span>
-                                      }
-                                      {
-                                        <span
-                                          {...ui.dom({
-                                            className: [
-                                              'views-admin-risk-control-view__text-37',
-                                              $.configForm.model_filter_type === option.value
-                                                ? 'views-admin-risk-control-view__text-45'
-                                                : 'views-admin-risk-control-view__text-46',
-                                            ],
-                                          })}
-                                        >
-                                          {
-                                            <Icon
-                                              {...ui.props({ name: 'check', size: 'xs', strokeWidth: 2 })}
-                                            />
-                                          }
-                                        </span>
-                                      }
-                                    </div>
-                                  }
-                                  {
-                                    <p className="views-admin-risk-control-view__description-19">
-                                      {ui.text(option.description)}
-                                    </p>
-                                  }
-                                </LiquidButton>
-                              ))}
-                            </div>
-                          }
-                          {$.configForm.model_filter_type !== 'all' ? (
-                            <div className="views-admin-risk-control-view__panel-70">
-                              {
-                                <label className="input-label">
-                                  {ui.text($.t('admin.riskControl.modelFilterModels'))}
-                                </label>
-                              }
-                              {
-                                <ModelWhitelistSelector
-                                  {...ui.props({
-                                    modelValue: $.configForm.model_filter_models,
-                                    onUpdateModelValue: ($next: any) => {
-                                      $.configForm.model_filter_models = $next
-                                    },
-                                  })}
-                                />
-                              }
-                              {
-                                <p className="views-admin-risk-control-view__description-5">
-                                  {ui.text(
-                                    $.t('admin.riskControl.modelFilterModelCount', {
-                                      count: $.modelFilterModelCount,
-                                    }),
-                                  )}
-                                </p>
-                              }
-                            </div>
-                          ) : null}
-                        </div>
-                      }
-                    </div>
-                  ) : $.activeSettingsTab === 'runtime' ? (
-                    <div className="views-admin-risk-control-view__panel-50">
-                      {
-                        <div>
-                          {
-                            <label className="input-label">
-                              {ui.text($.t('admin.riskControl.workerCount'))}
-                            </label>
-                          }
-                          {
-                            <LiquidInput
-                              {...ui.dom(
-                                { type: 'number', min: '1', max: '32', className: 'input' },
-                                ui.control(
-                                  'input',
-                                  'number',
-                                  $.configForm.worker_count,
-                                  ($next: any) => {
-                                    $.configForm.worker_count = $next
-                                  },
-                                  ['number'],
-                                  undefined,
-                                ),
-                              )}
-                            />
-                          }
-                        </div>
-                      }
-                      {
-                        <div>
-                          {
-                            <label className="input-label">
-                              {ui.text($.t('admin.riskControl.queueSize'))}
-                            </label>
-                          }
-                          {
-                            <LiquidInput
-                              {...ui.dom(
-                                { type: 'number', min: '100', max: '100000', className: 'input' },
-                                ui.control(
-                                  'input',
-                                  'number',
-                                  $.configForm.queue_size,
-                                  ($next: any) => {
-                                    $.configForm.queue_size = $next
-                                  },
-                                  ['number'],
-                                  undefined,
-                                ),
-                              )}
-                            />
-                          }
-                        </div>
-                      }
-                      {
-                        <div className="views-admin-risk-control-view__panel-91">
-                          {
-                            <div>
-                              {
-                                <p className="views-admin-risk-control-view__description-12">
-                                  {ui.text($.t('admin.riskControl.recordNonHits'))}
-                                </p>
-                              }
-                              {
-                                <p className="views-admin-risk-control-view__description-8">
-                                  {ui.text($.t('admin.riskControl.recordNonHitsHint'))}
-                                </p>
-                              }
-                            </div>
-                          }
-                          {
-                            <Toggle
-                              {...ui.props({
-                                modelValue: $.configForm.record_non_hits,
-                                onUpdateModelValue: ($next: any) => {
-                                  $.configForm.record_non_hits = $next
-                                },
-                              })}
-                            />
-                          }
-                        </div>
-                      }
-                      {
-                        <div className="views-admin-risk-control-view__panel-92">
-                          {
-                            <div className="views-admin-risk-control-view__panel-93">
-                              {
-                                <div>
-                                  {
-                                    <p className="views-admin-risk-control-view__description-12">
-                                      {ui.text($.t('admin.riskControl.preHashCheck'))}
-                                    </p>
-                                  }
-                                  {
-                                    <p className="views-admin-risk-control-view__description-8">
-                                      {ui.text($.t('admin.riskControl.preHashCheckHint'))}
-                                    </p>
-                                  }
-                                </div>
-                              }
-                              {
-                                <Toggle
-                                  {...ui.props({
-                                    modelValue: $.configForm.pre_hash_check_enabled,
-                                    onUpdateModelValue: ($next: any) => {
-                                      $.configForm.pre_hash_check_enabled = $next
-                                    },
-                                  })}
-                                />
-                              }
-                            </div>
-                          }
-                          {
-                            <div className="views-admin-risk-control-view__panel-94">
-                              {
-                                <div className="views-admin-risk-control-view__panel-95">
-                                  {
-                                    <div>
-                                      {
-                                        <p className="views-admin-risk-control-view__description-12">
-                                          {ui.text(
-                                            $.t('admin.riskControl.flaggedHashCount', {
-                                              count: $.formatNumber($.status?.flagged_hash_count ?? 0),
-                                            }),
-                                          )}
-                                        </p>
-                                      }
-                                      {
-                                        <p className="views-admin-risk-control-view__description-8">
-                                          {ui.text($.t('admin.riskControl.flaggedHashHint'))}
-                                        </p>
-                                      }
-                                    </div>
-                                  }
-                                  {
-                                    <LiquidButton
-                                      {...ui.props({
-                                        variant: 'outline',
-                                        type: 'button',
-                                        className:
-                                          'views-admin-risk-control-view__action-13',
-                                        disabled:
-                                          $.hashActionLoading || ($.status?.flagged_hash_count ?? 0) === 0,
-                                        onClick: $.clearFlaggedHashes,
-                                      })}
-                                    >
                                       {
                                         <Icon
-                                          {...ui.props({
-                                            name: 'trash',
-                                            size: 'sm',
-                                            className: $.hashActionLoading
-                                              ? 'views-admin-risk-control-view__icon-8'
-                                              : '',
-                                          })}
+                                          {...ui.props({ name: 'check', size: 'xs', strokeWidth: 2 })}
                                         />
-                                      }{' '}
-                                      {ui.text($.t('admin.riskControl.clearFlaggedHashes'))}
-                                    </LiquidButton>
-                                  }
-                                </div>
-                              }
-                              {
-                                <div className="views-admin-risk-control-view__panel-96">
-                                  {
-                                    <LiquidInput
-                                      {...ui.dom(
-                                        {
-                                          type: 'text',
-                                          className: 'views-admin-risk-control-view__field-6 input',
-                                          placeholder: $.t('admin.riskControl.flaggedHashPlaceholder'),
-                                        },
-                                        ui.control(
-                                          'input',
-                                          'text',
-                                          $.flaggedHashInput,
-                                          ($next: any) => {
-                                            $.flaggedHashInput = $next
-                                          },
-                                          ['trim'],
-                                          undefined,
-                                        ),
-                                      )}
-                                    />
-                                  }
-                                  {
-                                    <LiquidButton
-                                      {...ui.props({
-                                        variant: 'outline',
-                                        type: 'button',
-                                        className:
-                                          'views-admin-risk-control-view__action-14',
-                                        disabled: $.hashActionLoading || !$.isFlaggedHashInputValid,
-                                        onClick: $.deleteFlaggedHash,
-                                      })}
-                                    >
-                                      {<Icon {...ui.props({ name: 'trash', size: 'sm' })} />}{' '}
-                                      {ui.text($.t('admin.riskControl.deleteFlaggedHash'))}
-                                    </LiquidButton>
-                                  }
-                                </div>
-                              }
-                            </div>
-                          }
-                        </div>
-                      }
-                    </div>
-                  ) : $.activeSettingsTab === 'response' ? (
-                    <div className="views-admin-risk-control-view__panel-49">
-                      {
-                        <div className="views-admin-risk-control-view__panel-50">
-                          {
-                            <div>
-                              {
-                                <label className="input-label">
-                                  {ui.text($.t('admin.riskControl.blockStatus'))}
-                                </label>
-                              }
-                              {
-                                <LiquidInput
-                                  {...ui.dom(
-                                    { type: 'number', min: '400', max: '599', className: 'input' },
-                                    ui.control(
-                                      'input',
-                                      'number',
-                                      $.configForm.block_status,
-                                      ($next: any) => {
-                                        $.configForm.block_status = $next
-                                      },
-                                      ['number'],
-                                      undefined,
-                                    ),
-                                  )}
-                                />
-                              }
-                            </div>
-                          }
-                          {
-                            <div>
-                              {
-                                <label className="input-label">
-                                  {ui.text($.t('admin.riskControl.blockMessage'))}
-                                </label>
-                              }
-                              {
-                                <LiquidInput
-                                  {...ui.dom(
-                                    { type: 'text', className: 'input' },
-                                    ui.control(
-                                      'input',
-                                      'text',
-                                      $.configForm.block_message,
-                                      ($next: any) => {
-                                        $.configForm.block_message = $next
-                                      },
-                                      ['trim'],
-                                      undefined,
-                                    ),
-                                  )}
-                                />
-                              }
-                            </div>
-                          }
-                          {
-                            <div className="views-admin-risk-control-view__panel-51">
-                              {
-                                <div>
-                                  {
-                                    <p className="views-admin-risk-control-view__description-12">
-                                      {ui.text($.t('admin.riskControl.emailOnHit'))}
-                                    </p>
-                                  }
-                                  {
-                                    <p className="views-admin-risk-control-view__description-8">
-                                      {ui.text($.t('admin.riskControl.emailOnHitHint'))}
-                                    </p>
-                                  }
-                                </div>
-                              }
-                              {
-                                <Toggle
-                                  {...ui.props({
-                                    modelValue: $.configForm.email_on_hit,
-                                    onUpdateModelValue: ($next: any) => {
-                                      $.configForm.email_on_hit = $next
-                                    },
-                                  })}
-                                />
-                              }
-                            </div>
-                          }
-                          {
-                            <div className="views-admin-risk-control-view__panel-51">
-                              {
-                                <div>
-                                  {
-                                    <p className="views-admin-risk-control-view__description-12">
-                                      {ui.text($.t('admin.riskControl.autoBan'))}
-                                    </p>
-                                  }
-                                  {
-                                    <p className="views-admin-risk-control-view__description-8">
-                                      {ui.text($.t('admin.riskControl.autoBanHint'))}
-                                    </p>
-                                  }
-                                </div>
-                              }
-                              {
-                                <Toggle
-                                  {...ui.props({
-                                    modelValue: $.configForm.auto_ban_enabled,
-                                    onUpdateModelValue: ($next: any) => {
-                                      $.configForm.auto_ban_enabled = $next
-                                    },
-                                  })}
-                                />
-                              }
-                            </div>
-                          }
-                          {
-                            <div className="views-admin-risk-control-view__panel-91">
-                              {
-                                <div>
-                                  {
-                                    <p className="views-admin-risk-control-view__description-12">
-                                      {ui.text($.t('admin.riskControl.cyberPolicyExcludeBan'))}
-                                    </p>
-                                  }
-                                  {
-                                    <p className="views-admin-risk-control-view__description-8">
-                                      {ui.text($.t('admin.riskControl.cyberPolicyExcludeBanHint'))}
-                                    </p>
-                                  }
-                                </div>
-                              }
-                              {
-                                <Toggle
-                                  {...ui.props({
-                                    modelValue: $.configForm.cyber_policy_exclude_from_ban_count,
-                                    onUpdateModelValue: ($next: any) => {
-                                      $.configForm.cyber_policy_exclude_from_ban_count = $next
-                                    },
-                                  })}
-                                />
-                              }
-                            </div>
-                          }
-                          {
-                            <div>
-                              {
-                                <label className="input-label">
-                                  {ui.text($.t('admin.riskControl.banThreshold'))}
-                                </label>
-                              }
-                              {
-                                <LiquidInput
-                                  {...ui.dom(
-                                    { type: 'number', min: '1', max: '1000', className: 'input' },
-                                    ui.control(
-                                      'input',
-                                      'number',
-                                      $.configForm.ban_threshold,
-                                      ($next: any) => {
-                                        $.configForm.ban_threshold = $next
-                                      },
-                                      ['number'],
-                                      undefined,
-                                    ),
-                                  )}
-                                />
-                              }
-                            </div>
-                          }
-                          {
-                            <div>
-                              {
-                                <label className="input-label">
-                                  {ui.text($.t('admin.riskControl.violationWindowHours'))}
-                                </label>
-                              }
-                              {
-                                <LiquidInput
-                                  {...ui.dom(
-                                    { type: 'number', min: '1', max: '8760', className: 'input' },
-                                    ui.control(
-                                      'input',
-                                      'number',
-                                      $.configForm.violation_window_hours,
-                                      ($next: any) => {
-                                        $.configForm.violation_window_hours = $next
-                                      },
-                                      ['number'],
-                                      undefined,
-                                    ),
-                                  )}
-                                />
-                              }
-                            </div>
-                          }
-                        </div>
-                      }
-                    </div>
-                  ) : $.activeSettingsTab === 'riskThresholds' ? (
-                    <div className="views-admin-risk-control-view__panel-49">
-                      {
-                        <div className="views-admin-risk-control-view__panel-40">
-                          {
-                            <div>
-                              {
-                                <h3 className="views-admin-risk-control-view__heading-4">
-                                  {ui.text($.t('admin.riskControl.riskThresholds'))}
-                                </h3>
-                              }
-                              {
-                                <p className="views-admin-risk-control-view__description">
-                                  {ui.text($.t('admin.riskControl.riskThresholdsHint'))}
-                                </p>
-                              }
-                            </div>
-                          }
-                          {
-                            <LiquidButton
-                              {...ui.props({
-                                variant: 'outline',
-                                type: 'button',
-                                className: 'views-admin-risk-control-view__action-14',
-                                onClick: $.resetRiskThresholds,
-                              })}
-                            >
-                              {<Icon {...ui.props({ name: 'refresh', size: 'sm' })} />}{' '}
-                              {ui.text($.t('admin.riskControl.riskThresholdReset'))}
-                            </LiquidButton>
-                          }
-                        </div>
-                      }
-                      {
-                        <div className="views-admin-risk-control-view__panel-97">
-                          {ui.list($.riskThresholdRows, (row) => (
-                            <div key={row.category} className="views-admin-risk-control-view__panel-98">
-                              {
-                                <div className="views-admin-risk-control-view__panel-77">
-                                  {
-                                    <div className="views-admin-risk-control-view__panel-21">
-                                      {
-                                        <label
-                                          {...ui.dom({
-                                            className: 'views-admin-risk-control-view__text-33',
-                                            htmlFor: `risk-threshold-${row.category}`,
-                                          })}
-                                        >
-                                          {ui.text(row.category)}
-                                        </label>
                                       }
-                                      {
-                                        <p className="views-admin-risk-control-view__description-8">
-                                          {ui.text(
-                                            $.t('admin.riskControl.riskThresholdDefault', {
-                                              value: $.formatThresholdPercent(row.defaultValue),
-                                            }),
-                                          )}
-                                        </p>
-                                      }
-                                    </div>
-                                  }
-                                  {
-                                    <span className="views-admin-risk-control-view__text-38">
-                                      {ui.text($.formatThresholdPercent(row.value))}
                                     </span>
                                   }
                                 </div>
                               }
                               {
-                                <div className="views-admin-risk-control-view__panel-78">
-                                  {
-                                    <label
-                                      {...ui.dom({
-                                        className: 'views-admin-risk-control-view__field-4',
-                                        htmlFor: `risk-threshold-${row.category}`,
-                                      })}
-                                    >
-                                      {ui.text($.t('admin.riskControl.riskThresholdPercent'))}
-                                    </label>
-                                  }
-                                  {
-                                    <div className="views-admin-risk-control-view__panel-52">
-                                      {
-                                        <LiquidInput
-                                          {...ui.dom(
-                                            {
-                                              id: `risk-threshold-${row.category}`,
-                                              'data-test': `risk-threshold-${row.category}`,
-                                              type: 'number',
-                                              min: '0',
-                                              max: '100',
-                                              step: '0.1',
-                                              className: 'views-admin-risk-control-view__field-7 input',
-                                            },
-                                            ui.control(
-                                              'input',
-                                              'number',
-                                              $.configForm.thresholds[row.category],
-                                              ($next: any) => {
-                                                $.configForm.thresholds[row.category] = $next
-                                              },
-                                              ['number'],
-                                              undefined,
-                                            ),
-                                          )}
-                                        />
-                                      }
-                                      {<span className="views-admin-risk-control-view__text-16">{'%'}</span>}
-                                    </div>
-                                  }
-                                </div>
+                                <p className="views-admin-risk-control-view__description-19">
+                                  {ui.text(option.description)}
+                                </p>
                               }
-                            </div>
+                            </LiquidButton>
                           ))}
                         </div>
                       }
                     </div>
-                  ) : $.activeSettingsTab === 'keywords' ? (
-                    <div className="views-admin-risk-control-view__panel-49">
+                  }
+                  {
+                    <div>
                       {
-                        <div
-                          {...ui.dom({
-                            className: ['views-admin-risk-control-view__panel-99', $.keywordNotice.toneClass],
-                          })}
-                        >
+                        <div className="views-admin-risk-control-view__panel-102">
+                          {
+                            <label className="views-admin-risk-control-view__label-2 input-label">
+                              {ui.text($.t('admin.riskControl.blockedKeywords'))}
+                            </label>
+                          }
+                          {
+                            <span className="views-admin-risk-control-view__text-39">
+                              {ui.text(
+                                $.t('admin.riskControl.blockedKeywordCount', {
+                                  count: $.blockedKeywordCount,
+                                }),
+                              )}
+                            </span>
+                          }
+                        </div>
+                      }
+                      {
+                        <LiquidTextarea
+                          {...ui.dom(
+                            {
+                              className: 'views-admin-risk-control-view__field-8 input',
+                              placeholder: $.t('admin.riskControl.blockedKeywordsPlaceholder'),
+                              disabled: $.configForm.keyword_blocking_mode === 'api_only',
+                            },
+                            ui.control(
+                              'textarea',
+                              '',
+                              $.configForm.blocked_keywords_text,
+                              ($next: any) => {
+                                $.configForm.blocked_keywords_text = $next
+                              },
+                              [],
+                              undefined,
+                            ),
+                          )}
+                        />
+                      }
+                      {
+                        <p className="views-admin-risk-control-view__description-22">
+                          {ui.text(
+                            $.t('admin.riskControl.blockedKeywordsLimit', {
+                              max: $.blockedKeywordMax,
+                            }),
+                          )}
+                        </p>
+                      }
+                    </div>
+                  }
+                </div>
+              ) : (
+                <div className="views-admin-risk-control-view__panel-50">
+                  {
+                    <div>
+                      {
+                        <label className="input-label">
+                          {ui.text($.t('admin.riskControl.hitRetentionDays'))}
+                        </label>
+                      }
+                      {
+                        <LiquidInput
+                          {...ui.dom(
+                            { type: 'number', min: '1', max: '3650', className: 'input' },
+                            ui.control(
+                              'input',
+                              'number',
+                              $.configForm.hit_retention_days,
+                              ($next: any) => {
+                                $.configForm.hit_retention_days = $next
+                              },
+                              ['number'],
+                              undefined,
+                            ),
+                          )}
+                        />
+                      }
+                    </div>
+                  }
+                  {
+                    <div>
+                      {
+                        <label className="input-label">
+                          {ui.text($.t('admin.riskControl.nonHitRetentionDays'))}
+                        </label>
+                      }
+                      {
+                        <LiquidInput
+                          {...ui.dom(
+                            { type: 'number', min: '1', max: '3', className: 'input' },
+                            ui.control(
+                              'input',
+                              'number',
+                              $.configForm.non_hit_retention_days,
+                              ($next: any) => {
+                                $.configForm.non_hit_retention_days = $next
+                              },
+                              ['number'],
+                              undefined,
+                            ),
+                          )}
+                        />
+                      }
+                    </div>
+                  }
+                  {
+                    <div className="views-admin-risk-control-view__panel-103">
+                      {
+                        <div className="views-admin-risk-control-view__panel-104">
                           {
                             <Icon
                               {...ui.props({
-                                name: $.keywordNotice.icon,
+                                name: 'database',
                                 size: 'md',
-                                className: $.keywordNotice.iconClass,
+                                className: 'views-admin-risk-control-view__icon-6',
                               })}
                             />
                           }
                           {
-                            <div className="views-admin-risk-control-view__panel-100">
-                              {
-                                <p
-                                  {...ui.dom({
-                                    className: [
-                                      'views-admin-risk-control-view__text-10',
-                                      $.keywordNotice.titleClass,
-                                    ],
-                                  })}
-                                >
-                                  {ui.text($.keywordNotice.title)}
-                                </p>
-                              }
-                              {
-                                <p className="views-admin-risk-control-view__description-8">
-                                  {ui.text($.keywordNotice.description)}
-                                </p>
-                              }
-                            </div>
-                          }
-                        </div>
-                      }
-                      {
-                        <div className="views-admin-risk-control-view__panel-70">
-                          {
-                            <label className="input-label">
-                              {ui.text($.t('admin.riskControl.keywordBlockingMode'))}
-                            </label>
-                          }
-                          {
-                            <div className="views-admin-risk-control-view__panel-101">
-                              {ui.list($.keywordBlockingModeOptions, (option) => (
-                                <LiquidButton
-                                  key={option.value}
-                                  {...ui.props({
-                                    variant: 'ghost',
-                                    type: 'button',
-                                    className: [
-                                      'views-admin-risk-control-view__action-12',
-                                      $.configForm.keyword_blocking_mode === option.value
-                                        ? 'views-admin-risk-control-view__action-24'
-                                        : 'views-admin-risk-control-view__action-23',
-                                    ],
-                                    onClick: () => {
-                                      $.configForm.keyword_blocking_mode = option.value
-                                    },
-                                  })}
-                                >
-                                  {
-                                    <div className="views-admin-risk-control-view__panel-90">
-                                      {
-                                        <span className="views-admin-risk-control-view__text-8">
-                                          {ui.text(option.label)}
-                                        </span>
-                                      }
-                                      {
-                                        <span
-                                          {...ui.dom({
-                                            className: [
-                                              'views-admin-risk-control-view__text-37',
-                                              $.configForm.keyword_blocking_mode === option.value
-                                                ? 'views-admin-risk-control-view__text-45'
-                                                : 'views-admin-risk-control-view__text-46',
-                                            ],
-                                          })}
-                                        >
-                                          {
-                                            <Icon
-                                              {...ui.props({ name: 'check', size: 'xs', strokeWidth: 2 })}
-                                            />
-                                          }
-                                        </span>
-                                      }
-                                    </div>
-                                  }
-                                  {
-                                    <p className="views-admin-risk-control-view__description-19">
-                                      {ui.text(option.description)}
-                                    </p>
-                                  }
-                                </LiquidButton>
-                              ))}
-                            </div>
-                          }
-                        </div>
-                      }
-                      {
-                        <div>
-                          {
-                            <div className="views-admin-risk-control-view__panel-102">
-                              {
-                                <label className="views-admin-risk-control-view__label-2 input-label">
-                                  {ui.text($.t('admin.riskControl.blockedKeywords'))}
-                                </label>
-                              }
-                              {
-                                <span className="views-admin-risk-control-view__text-39">
-                                  {ui.text(
-                                    $.t('admin.riskControl.blockedKeywordCount', {
-                                      count: $.blockedKeywordCount,
-                                    }),
-                                  )}
-                                </span>
-                              }
-                            </div>
-                          }
-                          {
-                            <LiquidTextarea
-                              {...ui.dom(
-                                {
-                                  className: 'views-admin-risk-control-view__field-8 input',
-                                  placeholder: $.t('admin.riskControl.blockedKeywordsPlaceholder'),
-                                  disabled: $.configForm.keyword_blocking_mode === 'api_only',
-                                },
-                                ui.control(
-                                  'textarea',
-                                  '',
-                                  $.configForm.blocked_keywords_text,
-                                  ($next: any) => {
-                                    $.configForm.blocked_keywords_text = $next
-                                  },
-                                  [],
-                                  undefined,
-                                ),
-                              )}
-                            />
-                          }
-                          {
-                            <p className="views-admin-risk-control-view__description-22">
+                            <span>
                               {ui.text(
-                                $.t('admin.riskControl.blockedKeywordsLimit', {
-                                  max: $.blockedKeywordMax,
+                                $.t('admin.riskControl.cleanupStats', {
+                                  hit: $.status?.last_cleanup_deleted_hit ?? 0,
+                                  nonHit: $.status?.last_cleanup_deleted_non_hit ?? 0,
                                 }),
                               )}
-                            </p>
-                          }
-                        </div>
-                      }
-                    </div>
-                  ) : (
-                    <div className="views-admin-risk-control-view__panel-50">
-                      {
-                        <div>
-                          {
-                            <label className="input-label">
-                              {ui.text($.t('admin.riskControl.hitRetentionDays'))}
-                            </label>
-                          }
-                          {
-                            <LiquidInput
-                              {...ui.dom(
-                                { type: 'number', min: '1', max: '3650', className: 'input' },
-                                ui.control(
-                                  'input',
-                                  'number',
-                                  $.configForm.hit_retention_days,
-                                  ($next: any) => {
-                                    $.configForm.hit_retention_days = $next
-                                  },
-                                  ['number'],
-                                  undefined,
-                                ),
-                              )}
-                            />
-                          }
-                        </div>
-                      }
-                      {
-                        <div>
-                          {
-                            <label className="input-label">
-                              {ui.text($.t('admin.riskControl.nonHitRetentionDays'))}
-                            </label>
-                          }
-                          {
-                            <LiquidInput
-                              {...ui.dom(
-                                { type: 'number', min: '1', max: '3', className: 'input' },
-                                ui.control(
-                                  'input',
-                                  'number',
-                                  $.configForm.non_hit_retention_days,
-                                  ($next: any) => {
-                                    $.configForm.non_hit_retention_days = $next
-                                  },
-                                  ['number'],
-                                  undefined,
-                                ),
-                              )}
-                            />
-                          }
-                        </div>
-                      }
-                      {
-                        <div className="views-admin-risk-control-view__panel-103">
-                          {
-                            <div className="views-admin-risk-control-view__panel-104">
-                              {
-                                <Icon
-                                  {...ui.props({
-                                    name: 'database',
-                                    size: 'md',
-                                    className: 'views-admin-risk-control-view__icon-6',
-                                  })}
-                                />
-                              }
-                              {
-                                <span>
-                                  {ui.text(
-                                    $.t('admin.riskControl.cleanupStats', {
-                                      hit: $.status?.last_cleanup_deleted_hit ?? 0,
-                                      nonHit: $.status?.last_cleanup_deleted_non_hit ?? 0,
-                                    }),
-                                  )}
-                                </span>
-                              }
-                            </div>
-                          }
-                        </div>
-                      }
-                    </div>
-                  )}
-                </div>
-              }
-            </BaseDialog>
-          }
-          {
-            <BaseDialog
-              {...ui.props({
-                show: $.inputDetailRow !== null,
-                title: $.t('admin.riskControl.inputDetailTitle'),
-                width: 'wide',
-                onClose: $.closeInputDetail,
-                slots: {
-                  footer: () => (
-                    <div className="views-admin-risk-control-view__panel-111">
-                      {
-                        <LiquidButton
-                          {...ui.props({
-                            variant: 'outline',
-                            type: 'button',
-                            className: '',
-                            onClick: $.closeInputDetail,
-                          })}
-                        >
-                          {ui.text($.t('common.close'))}
-                        </LiquidButton>
-                      }
-                    </div>
-                  ),
-                },
-              })}
-            >
-              {$.inputDetailRow ? (
-                <div className="views-admin-risk-control-view__panel-49">
-                  {
-                    <div className="views-admin-risk-control-view__panel-106">
-                      {
-                        <div className="views-admin-risk-control-view__panel-107">
-                          {
-                            <p className="views-admin-risk-control-view__description-23">
-                              {ui.text($.t('admin.riskControl.table.time'))}
-                            </p>
-                          }
-                          {
-                            <p className="views-admin-risk-control-view__description-24">
-                              {ui.text($.formatDateTime($.inputDetailRow.created_at))}
-                            </p>
-                          }
-                        </div>
-                      }
-                      {
-                        <div className="views-admin-risk-control-view__panel-107">
-                          {
-                            <p className="views-admin-risk-control-view__description-23">
-                              {ui.text($.t('admin.riskControl.table.user'))}
-                            </p>
-                          }
-                          {
-                            <p className="views-admin-risk-control-view__description-24">
-                              {ui.text($.inputDetailRow.user_email || '-')}
-                            </p>
-                          }
-                        </div>
-                      }
-                      {
-                        <div className="views-admin-risk-control-view__panel-107">
-                          {
-                            <p className="views-admin-risk-control-view__description-23">
-                              {ui.text($.t('admin.riskControl.table.result'))}
-                            </p>
-                          }
-                          {
-                            <span
-                              {...ui.dom({
-                                className: [
-                                  'views-admin-risk-control-view__text-40',
-                                  $.resultBadgeClass($.inputDetailRow),
-                                ],
-                              })}
-                            >
-                              {ui.text($.resultLabel($.inputDetailRow))}
                             </span>
                           }
                         </div>
                       }
+                    </div>
+                  }
+                </div>
+              )}
+            </div>
+          }
+        </BaseDialog>
+      }
+      {
+        <BaseDialog
+          {...ui.props({
+            show: $.inputDetailRow !== null,
+            title: $.t('admin.riskControl.inputDetailTitle'),
+            width: 'wide',
+            onClose: $.closeInputDetail,
+            slots: {
+              footer: () => (
+                <div className="views-admin-risk-control-view__panel-111">
+                  {
+                    <LiquidButton
+                      {...ui.props({
+                        variant: 'outline',
+                        type: 'button',
+                        className: '',
+                        onClick: $.closeInputDetail,
+                      })}
+                    >
+                      {ui.text($.t('common.close'))}
+                    </LiquidButton>
+                  }
+                </div>
+              ),
+            },
+          })}
+        >
+          {$.inputDetailRow ? (
+            <div className="views-admin-risk-control-view__panel-49">
+              {
+                <div className="views-admin-risk-control-view__panel-106">
+                  {
+                    <div className="views-admin-risk-control-view__panel-107">
                       {
-                        <div className="views-admin-risk-control-view__panel-107">
+                        <p className="views-admin-risk-control-view__description-23">
+                          {ui.text($.t('admin.riskControl.table.time'))}
+                        </p>
+                      }
+                      {
+                        <p className="views-admin-risk-control-view__description-24">
+                          {ui.text($.formatDateTime($.inputDetailRow.created_at))}
+                        </p>
+                      }
+                    </div>
+                  }
+                  {
+                    <div className="views-admin-risk-control-view__panel-107">
+                      {
+                        <p className="views-admin-risk-control-view__description-23">
+                          {ui.text($.t('admin.riskControl.table.user'))}
+                        </p>
+                      }
+                      {
+                        <p className="views-admin-risk-control-view__description-24">
+                          {ui.text($.inputDetailRow.user_email || '-')}
+                        </p>
+                      }
+                    </div>
+                  }
+                  {
+                    <div className="views-admin-risk-control-view__panel-107">
+                      {
+                        <p className="views-admin-risk-control-view__description-23">
+                          {ui.text($.t('admin.riskControl.table.result'))}
+                        </p>
+                      }
+                      {
+                        <LiquidBadge variant={resultVariant($.inputDetailRow)} size="sm">{resultLabel($.inputDetailRow)}</LiquidBadge>
+                      }
+                    </div>
+                  }
+                  {
+                    <div className="views-admin-risk-control-view__panel-107">
+                      {
+                        <p className="views-admin-risk-control-view__description-23">
+                          {ui.text($.t('admin.riskControl.table.highest'))}
+                        </p>
+                      }
+                      {
+                        <p className="views-admin-risk-control-view__description-24">
+                          {ui.text($.inputDetailRow.highest_category || '-')}
+                          {' / '}
+                          {ui.text($.percent($.inputDetailRow.highest_score))}
+                        </p>
+                      }
+                    </div>
+                  }
+                  {$.inputDetailRow.matched_keyword ? (
+                    <div className="views-admin-risk-control-view__panel-108">
+                      {
+                        <p className="views-admin-risk-control-view__description-25">
+                          {ui.text($.t('admin.riskControl.matchedKeyword'))}
+                        </p>
+                      }
+                      {
+                        <p
+                          {...ui.dom({
+                            className: 'views-admin-risk-control-view__description-26',
+                            title: $.inputDetailRow.matched_keyword,
+                          })}
+                        >
+                          {ui.text($.inputDetailRow.matched_keyword)}
+                        </p>
+                      }
+                    </div>
+                  ) : null}
+                </div>
+              }
+              {
+                <div className="views-admin-risk-control-view__panel-109">
+                  {
+                    <div className="views-admin-risk-control-view__panel-110">
+                      {
+                        <div>
                           {
-                            <p className="views-admin-risk-control-view__description-23">
-                              {ui.text($.t('admin.riskControl.table.highest'))}
+                            <p className="views-admin-risk-control-view__text-6">
+                              {ui.text($.t('admin.riskControl.inputDetailContent'))}
                             </p>
                           }
                           {
-                            <p className="views-admin-risk-control-view__description-24">
-                              {ui.text($.inputDetailRow.highest_category || '-')}
+                            <p className="views-admin-risk-control-view__description-8">
+                              {ui.text($.inputDetailRow.endpoint || '-')}
+                              {' · '}
+                              {ui.text($.inputDetailRow.provider || '-')}
                               {' / '}
-                              {ui.text($.percent($.inputDetailRow.highest_score))}
+                              {ui.text($.inputDetailRow.model || '-')}
                             </p>
                           }
                         </div>
                       }
-                      {$.inputDetailRow.matched_keyword ? (
-                        <div className="views-admin-risk-control-view__panel-108">
-                          {
-                            <p className="views-admin-risk-control-view__description-25">
-                              {ui.text($.t('admin.riskControl.matchedKeyword'))}
-                            </p>
-                          }
-                          {
-                            <p
-                              {...ui.dom({
-                                className: 'views-admin-risk-control-view__description-26',
-                                title: $.inputDetailRow.matched_keyword,
-                              })}
-                            >
-                              {ui.text($.inputDetailRow.matched_keyword)}
-                            </p>
-                          }
-                        </div>
+                      {$.inputDetailRow.group_name ? (
+                        <span className="views-admin-risk-control-view__text-41">
+                          {ui.text($.inputDetailRow.group_name)}
+                        </span>
                       ) : null}
                     </div>
                   }
-                  {
-                    <div className="views-admin-risk-control-view__panel-109">
-                      {
-                        <div className="views-admin-risk-control-view__panel-110">
-                          {
-                            <div>
-                              {
-                                <p className="views-admin-risk-control-view__text-6">
-                                  {ui.text($.t('admin.riskControl.inputDetailContent'))}
-                                </p>
-                              }
-                              {
-                                <p className="views-admin-risk-control-view__description-8">
-                                  {ui.text($.inputDetailRow.endpoint || '-')}
-                                  {' · '}
-                                  {ui.text($.inputDetailRow.provider || '-')}
-                                  {' / '}
-                                  {ui.text($.inputDetailRow.model || '-')}
-                                </p>
-                              }
-                            </div>
-                          }
-                          {$.inputDetailRow.group_name ? (
-                            <span className="views-admin-risk-control-view__text-41">
-                              {ui.text($.inputDetailRow.group_name)}
-                            </span>
-                          ) : null}
-                        </div>
-                      }
-                      {<pre className="views-admin-risk-control-view__pre">{ui.text($.inputDetailText)}</pre>}
-                    </div>
-                  }
+                  {<pre className="views-admin-risk-control-view__pre">{ui.text($.inputDetailText)}</pre>}
                 </div>
-              ) : null}
-            </BaseDialog>
-          }
-        </div>
-      </AdminPageLayout>
+              }
+            </div>
+          ) : null}
+        </BaseDialog>
+      }
     </AppLayout>
   )
 })

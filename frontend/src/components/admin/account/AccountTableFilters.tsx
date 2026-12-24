@@ -1,5 +1,6 @@
 import { computed, ref, watch } from '@/ui/state'
 import { useI18n } from '@/i18n'
+import { ListFilterButton } from '@/components/layout/ListPage'
 import Select from '@/components/common/Select'
 import SearchInput from '@/components/common/SearchInput'
 import type { AdminGroup } from '@/types'
@@ -63,6 +64,7 @@ export default ui.view(
     const sOpts = computed(() => [
       { value: '', label: t('admin.accounts.allStatus') },
       { value: 'active', label: t('admin.accounts.status.active') },
+      { value: 'cooldown', label: t('admin.accounts.monitor.cooldown') },
       { value: 'inactive', label: t('admin.accounts.status.inactive') },
       { value: 'error', label: t('admin.accounts.status.error') },
       { value: 'rate_limited', label: t('admin.accounts.status.rateLimited') },
@@ -93,133 +95,33 @@ export default ui.view(
       { immediate: true },
     )
 
-    const $ = ui.bindings({
-      t,
-      pOpts,
-      updatePlatform,
-      tierOpts,
-      loadingTiers,
-      updateSubscriptionTier,
-      tOpts,
-      updateType,
-      expiryOpts,
-      updateExpiryStatus,
-      sOpts,
-      updateStatus,
-      gOpts,
-      updateGroup,
-    })
+    const expanded = ref(false)
+    const extraCount = computed(() => ['platform', 'subscription_tier', 'type', 'expiry_status']
+      .filter(key => Boolean(props.filters[key])).length)
+    const change = () => emit('change')
+
     return () => (
-      <div data-s-1ad5edd21="" className="account-filters toolbar-surface">
-        {
-          <div data-s-1ad5edd21="" className="account-filters__search-row">
-            {
-              <SearchInput
-                {...ui.props({
-                  'data-s-1ad5edd21': '',
-                  modelValue: ctx.props.searchQuery,
-                  placeholder: $.t('admin.accounts.searchAccounts'),
-                  className: 'account-filters__search',
-                  onUpdateModelValue: ($event: any) => {
-                    ctx.emit('update:searchQuery', $event)
-                  },
-                  onSearch: () => {
-                    ctx.emit('change')
-                  },
-                })}
-              />
-            }
+      <div className="account-filters">
+        <SearchInput modelValue={props.searchQuery} placeholder={t('admin.accounts.searchAccounts')}
+          className="account-filters__search" onUpdateModelValue={value => emit('update:searchQuery', value)}
+          onSearch={change} />
+        <Select ariaLabel={sOpts.value[0].label} modelValue={props.filters.status}
+          options={sOpts.value} onUpdateModelValue={updateStatus} onChange={change} />
+        <Select ariaLabel={t('admin.accounts.allGroups')} modelValue={props.filters.group}
+          options={gOpts.value} onUpdateModelValue={updateGroup} onChange={change} />
+        <ListFilterButton expanded={expanded.value} count={extraCount.value} onClick={() => { expanded.value = !expanded.value }} />
+        {expanded.value && (
+          <div className="account-filters__extra">
+            <Select ariaLabel={t('admin.accounts.allPlatforms')} modelValue={props.filters.platform}
+              options={pOpts.value} onUpdateModelValue={updatePlatform} onChange={change} />
+            <Select ariaLabel={t('admin.accounts.allSubscriptionTiers')} modelValue={props.filters.subscription_tier}
+              options={tierOpts.value} disabled={loadingTiers.value} onUpdateModelValue={updateSubscriptionTier} onChange={change} />
+            <Select ariaLabel={t('admin.accounts.allTypes')} modelValue={props.filters.type}
+              options={tOpts.value} onUpdateModelValue={updateType} onChange={change} />
+            <Select ariaLabel={t('admin.accounts.allExpiryStatuses')} modelValue={props.filters.expiry_status}
+              options={expiryOpts.value} onUpdateModelValue={updateExpiryStatus} onChange={change} />
           </div>
-        }
-        {
-          <div data-s-1ad5edd21="" className="account-filters__grid">
-            {
-              <Select
-                {...ui.props({
-                  'data-s-1ad5edd21': '',
-                  modelValue: ctx.props.filters.platform,
-                  className: 'account-filters__field',
-                  options: $.pOpts,
-                  onUpdateModelValue: $.updatePlatform,
-                  onChange: () => {
-                    ctx.emit('change')
-                  },
-                })}
-              />
-            }
-            {
-              <Select
-                {...ui.props({
-                  'data-s-1ad5edd21': '',
-                  modelValue: ctx.props.filters.subscription_tier,
-                  className: 'account-filters__field',
-                  options: $.tierOpts,
-                  disabled: $.loadingTiers,
-                  onUpdateModelValue: $.updateSubscriptionTier,
-                  onChange: () => {
-                    ctx.emit('change')
-                  },
-                })}
-              />
-            }
-            {
-              <Select
-                {...ui.props({
-                  'data-s-1ad5edd21': '',
-                  modelValue: ctx.props.filters.type,
-                  className: 'account-filters__field',
-                  options: $.tOpts,
-                  onUpdateModelValue: $.updateType,
-                  onChange: () => {
-                    ctx.emit('change')
-                  },
-                })}
-              />
-            }
-            {
-              <Select
-                {...ui.props({
-                  'data-s-1ad5edd21': '',
-                  modelValue: ctx.props.filters.expiry_status,
-                  className: 'account-filters__field',
-                  options: $.expiryOpts,
-                  onUpdateModelValue: $.updateExpiryStatus,
-                  onChange: () => {
-                    ctx.emit('change')
-                  },
-                })}
-              />
-            }
-            {
-              <Select
-                {...ui.props({
-                  'data-s-1ad5edd21': '',
-                  modelValue: ctx.props.filters.status,
-                  className: 'account-filters__field',
-                  options: $.sOpts,
-                  onUpdateModelValue: $.updateStatus,
-                  onChange: () => {
-                    ctx.emit('change')
-                  },
-                })}
-              />
-            }
-            {
-              <Select
-                {...ui.props({
-                  'data-s-1ad5edd21': '',
-                  modelValue: ctx.props.filters.group,
-                  className: 'account-filters__field',
-                  options: $.gOpts,
-                  onUpdateModelValue: $.updateGroup,
-                  onChange: () => {
-                    ctx.emit('change')
-                  },
-                })}
-              />
-            }
-          </div>
-        }
+        )}
       </div>
     )
   },

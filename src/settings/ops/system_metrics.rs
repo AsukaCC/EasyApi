@@ -22,7 +22,7 @@ async fn queue_depth(store: &Store, now: i64) -> Result<i64, sqlx::Error> {
     }
     sqlx::query_scalar("SELECT coalesce(sum(w.value),0) FROM json_each(?1) w
         JOIN upstream_account_data d ON d.account_id=w.key JOIN upstream_accounts a ON a.id=d.account_id
-        WHERE a.deleted_at IS NULL AND d.status='active' AND d.schedulable
+        WHERE a.deleted_at IS NULL AND d.status='active' AND d.schedulable AND d.fingerprint_cooldown_until_us IS NULL
         AND (NOT d.auto_pause OR d.expires_at IS NULL OR d.expires_at>?2)
         AND (d.temp_unschedulable_until IS NULL OR d.temp_unschedulable_until<=?2)
         AND (d.overload_until IS NULL OR d.overload_until<=?2)

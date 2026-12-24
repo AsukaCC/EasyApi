@@ -158,14 +158,9 @@ fn strip_none_effort(account: &Account, payload: &mut Map<String, Value>) {
 // An explicit service rejection may be retried after empty lifecycle frames. Usage,
 // tool items, or any other event makes provider execution ambiguous.
 pub(super) fn unbilled_prelude(kind: &str, event: &Value) -> bool {
-    matches!(
-        kind,
-        "response.created"
-            | "response.queued"
-            | "response.in_progress"
-            | "error"
-            | "response.failed"
-    ) && no_meter_or_output(event)
+    (super::codex_adapter::is_replaceable_response_prelude(kind, event)
+        || matches!(kind, "response.queued" | "error" | "response.failed"))
+        && no_meter_or_output(event)
 }
 
 pub(in crate::personal_keys::gateway) fn no_meter_or_output(event: &Value) -> bool {
@@ -192,7 +187,7 @@ async fn send(
     account: &Account,
     mut payload: Map<String, Value>,
     turn_state: Option<&HeaderValue>,
-    grok_beta: Option<&HeaderValue>,
+    request_headers: HeaderMap,
 ) -> Result<reqwest::Response> {
     for field in ["type", "generate", "previous_response_id"] {
         payload.remove(field);
@@ -204,17 +199,19 @@ async fn send(
     let destination = &account.destination;
     let url = &destination.url;
     let addresses = destination.addresses().await.map_err(|_| upstream())?;
-    let headers = if account.platform == "grok" {
-        let mut client = HeaderMap::new();
-        if let Some(beta) = grok_beta {
-            client.insert("openai-beta", beta.clone());
-        }
-        let mut headers = super::http::grok::headers(&client, account, None);
+    let mut headers = if account.platform == "grok" {
+        let mut headers = super::http::grok::headers(&request_headers, account, None);
         if let Some(id) = payload.get("prompt_cache_key").and_then(Value::as_str) {
             headers.insert(
                 "x-grok-conv-id",
                 HeaderValue::from_str(id).map_err(|_| upstream())?,
             );
+        }
+        headers
+    } else if super::codex_adapter::is_codex(account) {
+        let mut headers = request_headers;
+        if let Some(state) = turn_state {
+            headers.insert(super::turn_state::HEADER, state.clone());
         }
         headers
     } else {
@@ -238,6 +235,13 @@ async fn send(
         headers
     };
     let body = Bytes::from(serde_json::to_vec(&payload)?);
+    let body = if super::codex_adapter::is_codex(account) {
+        super::codex_adapter::encode(url, &mut headers, body)
+            .await
+            .map_err(|_| upstream())?
+    } else {
+        body
+    };
     let response = if let (Some(proxy), Some(ip)) = (&account.proxy, addresses.first()) {
         proxy
             .pinned_post(url, *ip, headers, body)
@@ -266,7 +270,7 @@ impl Events {
         account: &Account,
         payload: Map<String, Value>,
         turn_state: Option<&HeaderValue>,
-        grok_beta: Option<&HeaderValue>,
+        request_headers: HeaderMap,
         caller_key: &str,
         session: Option<&encrypted::Session>,
     ) -> Result<Start> {
@@ -277,16 +281,12 @@ impl Events {
             .get("input")
             .map(encrypted::History::digests)
             .unwrap_or_default();
-        let grok_beta = grok_beta.filter(|value| {
-            value
-                .to_str()
-                .ok()
-                .is_some_and(|v| !v.contains(caller_key) && !account.echoes_credential(v))
-        });
-        let mut response =
-            tokio::time::timeout(timeout, send(g, account, payload, turn_state, grok_beta))
-                .await
-                .map_err(|_| upstream())??;
+        let mut response = tokio::time::timeout(
+            timeout,
+            send(g, account, payload, turn_state, request_headers),
+        )
+        .await
+        .map_err(|_| upstream())??;
         let status = response.status();
         if !status.is_success() {
             if !status.is_client_error() && !status.is_server_error() {
@@ -307,7 +307,7 @@ impl Events {
                 g.openai.ws.history.remember(
                     session.ok_or_else(upstream)?,
                     input_digests,
-                    g.store.8.session_ttl(),
+                    g.store.gateway_session_ttl(),
                 );
             }
             let error =
@@ -379,21 +379,35 @@ impl Events {
             g.store
                 .log_warning("gateway.grok", "Grok quota observation could not be saved");
         }
-        Ok(Start::Streaming(Self {
-            grok: account.platform == "grok",
+        Ok(Start::Streaming(Self::from_response(
+            response,
+            input_digests,
+            account.platform == "grok",
+            g.store.8.sse_limits,
+        )))
+    }
+
+    fn from_response(
+        response: reqwest::Response,
+        input_digests: std::collections::HashSet<encrypted::Hash>,
+        grok: bool,
+        limits: crate::gemini_config::SseLimits,
+    ) -> Self {
+        Self {
+            grok,
             ended: false,
             response,
             input_digests,
             chunk: Bytes::new(),
-            frame: Some(EventBuffer::new(g.store.8.sse_limits)),
-        }))
+            frame: Some(EventBuffer::new(limits)),
+        }
     }
 
     pub(super) fn mark_rejected_input(&mut self, g: &Gateway, session: &encrypted::Session) {
         g.openai.ws.history.remember(
             session,
             std::mem::take(&mut self.input_digests),
-            g.store.8.session_ttl(),
+            g.store.gateway_session_ttl(),
         );
     }
 
@@ -460,3 +474,6 @@ impl Events {
         }
     }
 }
+
+#[cfg(test)]
+mod codex_transport_tests;

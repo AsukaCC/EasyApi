@@ -23,8 +23,7 @@ pub(super) async fn post(
     if input.order_id.is_empty() || input.message.is_empty() {
         return Err(Error::Protected("", "Invalid request"));
     }
-    let (enabled, payment) = creation_flags(&mut tx, true).await?;
-    if !enabled || !payment {
+    if !crate::user_directory::payment_configured(&mut tx).await? {
         return Err(Error::OrderCreate(
             StatusCode::FORBIDDEN,
             "SUPPORT_TICKET_REFUND_DISABLED",

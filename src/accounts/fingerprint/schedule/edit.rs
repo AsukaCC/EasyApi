@@ -1,6 +1,6 @@
 use super::*;
 use crate::accounts::fingerprint::{Actor, private};
-use crate::{accounts::models::fingerprint as picker, personal_keys::fingerprint::selected};
+use crate::accounts::models::fingerprint as picker;
 use axum::{Json, extract::rejection::JsonRejection};
 
 #[derive(Default, Deserialize)]
@@ -45,7 +45,6 @@ pub(in crate::accounts::fingerprint) async fn put(
             &store,
             editor,
             &id,
-            &options.api_key_id,
             Some((&options.model_id, &options.protocol)),
         )
         .await?;
@@ -63,14 +62,6 @@ pub(in crate::accounts::fingerprint) async fn put(
         .owner(&mut tx, &id, crate::accounts::fingerprint::now(), true)
         .await?;
     if let Some(catalog) = catalog {
-        selected(
-            &mut tx,
-            &owner,
-            &id,
-            &options.api_key_id,
-            crate::accounts::fingerprint::now(),
-        )
-        .await?;
         catalog.recheck(&mut tx, &id).await?;
     }
     let stored = Stored {

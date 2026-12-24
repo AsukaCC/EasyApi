@@ -3,6 +3,58 @@ use super::*;
 const PATH: &str = "admin/users/point-changes";
 
 #[tokio::test]
+async fn short_decimal_events_exclude_zero_buckets_before_pagination() {
+    let (_dir, app, db) = fixture().await;
+    let admin = login(&app, "a").await;
+    let jwt = admin["access_token"].as_str();
+    sqlx::raw_sql(
+        "INSERT INTO installation(singleton,native_dispatch) VALUES(1,1);
+         INSERT INTO users(id,email,role,password_hash) VALUES('owner','owner@example.test','user','fixture');
+         INSERT INTO admin_wallet_events VALUES
+         ('one','owner','actor','credit','12','12','0','0','12','0','0','ref','',1),
+         ('two','owner','actor','debit','-0.25','-0.25','0.0','12','11.75','0','0','ref','',2),
+         ('three','owner','actor','credit','0.00000001','-0.00','0.00000001','11.75','11.75','0','0.00000001','ref','',3);",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    let (status, page) = api(
+        &app,
+        "GET",
+        &format!("{PATH}?page_size=1&page=2"),
+        None,
+        jwt,
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(page["data"]["total"], 3);
+    let row = &page["data"]["items"][0];
+    assert_eq!(row["id"], "two:recharge");
+    assert_eq!(row["amount"].to_string(), "-0.25000000");
+    assert_eq!(row["balance_before"].to_string(), "12.00000000");
+    assert_eq!(row["balance_after"].to_string(), "11.75000000");
+    let (status, page) = api(
+        &app,
+        "GET",
+        &format!("{PATH}?point_type=bonus&direction=increase"),
+        None,
+        jwt,
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(page["data"]["total"], 1);
+    assert_eq!(
+        page["data"]["items"][0]["balance_after"].to_string(),
+        "11.75000001"
+    );
+    sqlx::query("UPDATE admin_wallet_events SET recharge_amount='0.000000001' WHERE id='two'")
+        .execute(&db)
+        .await
+        .unwrap();
+    assert_eq!(api(&app, "GET", PATH, None, jwt).await.0, 503);
+}
+
+#[tokio::test]
 async fn point_changes_requires_admin_then_valid_filters_and_reconciled_source() {
     let (_dir, app, db) = fixture().await;
     let admin = login(&app, "a").await;
@@ -138,10 +190,14 @@ async fn point_changes_filters_split_rows_and_checks_bucket_snapshots_exactly() 
         .execute(&db)
         .await
         .unwrap();
-        let mut q =
-            sqlx::query("INSERT INTO legacy_point_details VALUES(?,'fixture',?,?,?,?,?,?,?)")
-                .bind(tx)
-                .bind(version);
+        let mut q = sqlx::query("INSERT INTO legacy_point_details VALUES(?,?,?,?,?,?,?,?,?)")
+            .bind(tx)
+            .bind(if tx == "y" {
+                "subscription_order"
+            } else {
+                "fixture"
+            })
+            .bind(version);
         for v in vals {
             q = q.bind(v);
         }
@@ -150,6 +206,14 @@ async fn point_changes_filters_split_rows_and_checks_bucket_snapshots_exactly() 
     for (query, total) in [
         ("", 6),
         ("point_type=bonus", 3),
+        ("source_type=subscription_order", 2),
+        (
+            "source_type=subscription_order&point_type=bonus&direction=decrease",
+            1,
+        ),
+        ("source_type=subscription_order&direction=increase", 0),
+        ("source_type=fixture&page_size=1&page=2", 4),
+        ("source_type=unknown", 0),
         ("direction=increase", 2),
         ("direction=decrease", 3),
         ("keyword=%20SaMe%20", 6),

@@ -1,6 +1,8 @@
-import { LiquidButton, LiquidSwitch, LiquidInput, LiquidTextarea, LiquidCheckboxField } from '@/components/liquid'
+import { RouterLink } from '@/router/navigation'
+import { gatewayPaths } from '@/router/gateway'
+import { buttonVariants, LiquidButton, LiquidSwitch, LiquidInput, LiquidTextarea, LiquidCheckboxField } from '@/components/liquid'
 import { Badge } from '@asukacc/liquid-sc/badge'
-import { GroupColorField, GroupSwatch, groupColor, nextGroupColor } from '@/components/admin/group/GroupColor'
+import { GroupColorField, GroupColorPicker, groupColor, nextGroupColor } from '@/components/admin/group/GroupColor'
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -48,15 +50,13 @@ import {
 } from './groupsMessagesDispatch'
 import {
   buildModelsListConfig,
+  buildModelsListPatch,
   createModelsListState as createInitialModelsListState,
   invertModelsListSelection,
   moveModelsListItem,
   selectAllModelsListItems,
   setModelsListCandidates,
 } from './groupsModelsList'
-import GroupModelForwardingFields from '@/components/admin/group/GroupModelForwardingFields'
-import type { ModelMappingEntry } from '@/composables/useModelWhitelist'
-import { isValidModelForwarding } from '@/utils/modelForwarding'
 import { createModelsListCandidatesTracker } from './groupsModelsListCandidates'
 import { normalizeGroupOpenAIFast, supportsGroupOpenAIFast } from './groupsOpenAIFast'
 import './GroupsView.css'
@@ -64,7 +64,7 @@ import './GroupsView.css'
 import * as ui from '@/ui/view'
 
 export default ui.view('GroupsView', [], [], [], () => {
-  const { t } = useI18n()
+  const { t, locale } = useI18n()
   const appStore = useAppStore()
   const onboardingStore = useOnboardingStore()
 
@@ -81,7 +81,7 @@ export default ui.view('GroupsView', [], [], [], () => {
 
   const allColumns = computed<Column[]>(() => [
     { key: 'name', label: t('admin.groups.columns.name'), sortable: true },
-    { key: 'color', label: t('admin.groups.columns.color'), sortable: false },
+    { key: 'color', label: t('admin.groups.columns.color'), align: 'center', width: '4rem', sortable: false },
     { key: 'id', label: t('admin.groups.columns.id'), sortable: true },
     {
       key: 'rate_multiplier',
@@ -307,6 +307,7 @@ export default ui.view('GroupsView', [], [], [], () => {
   const deletingGroup = ref<AdminGroup | null>(null)
   const duplicatingGroupIds = reactive(new Set<string>())
   const togglingStatusIds = reactive(new Set<string>())
+  const savingColorIds = reactive(new Set<string>())
   const showDynamicRatesModal = ref(false)
   const dynamicRatesGroup = ref<AdminGroup | null>(null)
   const showRPMOverridesModal = ref(false)
@@ -315,8 +316,8 @@ export default ui.view('GroupsView', [], [], [], () => {
   const createMessagesDispatchDefaults = createDefaultMessagesDispatchFormState()
   const editMessagesDispatchDefaults = createDefaultMessagesDispatchFormState()
   const createModelsListState = reactive(createInitialModelsListState())
-  const editModelForwarding = ref<ModelMappingEntry[]>([])
   const editModelsListState = reactive(createInitialModelsListState())
+  let editListCandidates: string[] = []
   const createModelsListLoading = ref(false)
   const editModelsListLoading = ref(false)
   const modelsListCandidatesTracker = createModelsListCandidatesTracker()
@@ -399,6 +400,7 @@ export default ui.view('GroupsView', [], [], [], () => {
       if (!modelsListCandidatesTracker.isCurrent(requestID, request)) {
         return
       }
+      if (mode === 'edit') editListCandidates = models
       setModelsListCandidates(state, models)
     } catch (error) {
       if (!modelsListCandidatesTracker.isCurrent(requestID, request)) {
@@ -820,10 +822,7 @@ export default ui.view('GroupsView', [], [], [], () => {
     editForm.free_openai_fast = supportsGroupOpenAIFast(group.platform)
       ? (group.free_openai_fast ?? false)
       : false
-    editModelForwarding.value = Object.entries(group.model_forwarding ?? {}).map(([from, to]) => ({
-      from,
-      to,
-    }))
+    editListCandidates = []
     resetModelsListState(editModelsListState, group.models_list_config)
     loadModelsListCandidates('edit', group.id, group.platform)
     showEditModal.value = true
@@ -843,7 +842,6 @@ export default ui.view('GroupsView', [], [], [], () => {
     resetMessagesDispatchFormState(editForm)
     editForm.allow_live = false
     editForm.ccs_codex_ws_enabled = false
-    editModelForwarding.value = []
     resetModelsListState(editModelsListState)
   }
 
@@ -853,24 +851,17 @@ export default ui.view('GroupsView', [], [], [], () => {
       appStore.showError(t('admin.groups.nameRequired'))
       return
     }
-    if (!isValidModelForwarding(editModelForwarding.value)) {
-      appStore.showError(t('admin.groups.modelForwardingInvalid'))
-      return
-    }
     submitting.value = true
     try {
       const payload = {
         ...editForm,
+        ...buildModelsListPatch(editModelsListState, editingGroup.value.models_list_config, editListCandidates),
         force_openai_fast: normalizeGroupOpenAIFast(editForm.platform, editForm.force_openai_fast),
         force_openai_ultrafast: normalizeGroupOpenAIFast(editForm.platform, editForm.force_openai_ultrafast),
         free_openai_fast: normalizeGroupOpenAIFast(editForm.platform, editForm.free_openai_fast),
         daily_limit_points: normalizeOptionalLimit(editForm.daily_limit_points as number | string | null),
         weekly_limit_points: normalizeOptionalLimit(editForm.weekly_limit_points as number | string | null),
         monthly_limit_points: normalizeOptionalLimit(editForm.monthly_limit_points as number | string | null),
-        model_forwarding: Object.fromEntries(
-          editModelForwarding.value.map((row) => [row.from.trim(), row.to.trim()]),
-        ),
-        models_list_config: buildModelsListConfig(editModelsListState),
         messages_dispatch_model_config: messagesDispatchFormStateToConfig({
           allow_messages_dispatch: editForm.allow_messages_dispatch,
           opus_mapped_model: editForm.opus_mapped_model,
@@ -893,8 +884,9 @@ export default ui.view('GroupsView', [], [], [], () => {
       closeEditModal()
       loadGroups()
     } catch (error: any) {
-      appStore.showError(error.response?.data?.detail || t('admin.groups.failedToUpdate'))
-      console.error('Error updating group:', error)
+      appStore.showError(error.status === 409 && error.reason === 'MODEL_SETTINGS_CHANGED'
+        ? (locale.value === 'zh' ? '模型展示列表已更新，请刷新分组后重试。' : 'The model list changed. Reload groups and try again.')
+        : error.response?.data?.detail || t('admin.groups.failedToUpdate'))
     } finally {
       submitting.value = false
     }
@@ -944,6 +936,26 @@ export default ui.view('GroupsView', [], [], [], () => {
       appStore.showError(extractApiErrorMessage(error, t('admin.groups.duplicateFailed')))
     } finally {
       duplicatingGroupIds.delete(group.id)
+    }
+  }
+
+  const saveGroupColor = async (id: string, color: string) => {
+    if (savingColorIds.has(id)) return false
+    savingColorIds.add(id)
+    try {
+      const updated = await adminAPI.groups.update(id, { color })
+      const current = groups.value.find(group => group.id === id)
+      if (current) {
+        current.color = updated.color ?? color
+        current.updated_at = updated.updated_at
+      }
+      appStore.showSuccess(t('admin.groups.colorUpdated'))
+      return true
+    } catch (error: unknown) {
+      appStore.showError(extractApiErrorMessage(error, t('admin.groups.failedToUpdate')))
+      return false
+    } finally {
+      savingColorIds.delete(id)
     }
   }
 
@@ -1066,6 +1078,8 @@ export default ui.view('GroupsView', [], [], [], () => {
     duplicatingGroupIds,
     handleDuplicate,
     togglingStatusIds,
+    savingColorIds,
+    saveGroupColor,
     handleToggleStatus,
     handleDynamicRates,
     handleRPMOverrides,
@@ -1096,7 +1110,6 @@ export default ui.view('GroupsView', [], [], [], () => {
     copyAccountsGroupOptionsForEdit,
     editStatusOptions,
     editModelsListState,
-    editModelForwarding,
     editModelsListSelectedCount,
     editModelsListLoading,
     moveEditModelsListItem,
@@ -1277,10 +1290,8 @@ export default ui.view('GroupsView', [], [], [], () => {
                         </div>
                       ),
                       'cell-color': ({ row }: { row: AdminGroup }) => (
-                        <span className="inline-flex items-center gap-2 whitespace-nowrap">
-                          <GroupSwatch group={row} />
-                          <span className="font-mono text-xs text-muted-foreground">{groupColor(row)}</span>
-                        </span>
+                        <GroupColorPicker key={row.id} name={row.name} value={groupColor(row)}
+                          saving={$.savingColorIds.has(row.id)} onSave={color => $.saveGroupColor(row.id, color)} />
                       ),
                       'cell-id': ({ value }: any) => (
                         <span className="font-mono text-xs text-muted-foreground">
@@ -1439,6 +1450,7 @@ export default ui.view('GroupsView', [], [], [], () => {
                                     variant="ghost"
                                     size="icon-sm"
                                     aria-label={$.t('common.edit')}
+                                    disabled={$.savingColorIds.has(row.id)}
                                     onClick={() => $.handleEdit(row)}
                                     className="text-muted-foreground hover:text-primary"
                                   />
@@ -1448,6 +1460,19 @@ export default ui.view('GroupsView', [], [], [], () => {
                               </TooltipTrigger>
                               <TooltipContent>{$.t('common.edit')}</TooltipContent>
                             </Tooltip>
+
+                            {row.platform === 'openai' && <Tooltip>
+                              <TooltipTrigger render={
+                                <RouterLink
+                                  to={{ path: gatewayPaths.models, query: { group: row.id } }}
+                                  aria-label={$.t('nav.gatewayModels')}
+                                  className={buttonVariants({ variant: 'ghost', size: 'icon-sm' })}
+                                />
+                              }>
+                                <Icon name="link" size="sm" />
+                              </TooltipTrigger>
+                              <TooltipContent>{$.t('nav.gatewayModels')}</TooltipContent>
+                            </Tooltip>}
 
                             <Tooltip>
                               <TooltipTrigger
@@ -1563,19 +1588,18 @@ export default ui.view('GroupsView', [], [], [], () => {
                   })}
                 />
               ),
-              pagination: () =>
-                $.pagination.total > 0 ? (
-                  <Pagination
-                    {...ui.props({
-                      'data-s-cf547b76d': '',
-                      page: $.pagination.page,
-                      total: $.pagination.total,
-                      pageSize: $.pagination.page_size,
-                      onUpdatePage: $.handlePageChange,
-                      onUpdatePageSize: $.handlePageSizeChange,
-                    })}
-                  />
-                ) : null,
+              pagination: () => (
+                <Pagination
+                  {...ui.props({
+                    'data-s-cf547b76d': '',
+                    page: $.pagination.page,
+                    total: $.pagination.total,
+                    pageSize: $.pagination.page_size,
+                    onUpdatePage: $.handlePageChange,
+                    onUpdatePageSize: $.handlePageSizeChange,
+                  })}
+                />
+              ),
             },
           })}
         />
@@ -3036,19 +3060,6 @@ export default ui.view('GroupsView', [], [], [], () => {
                     />
                   }
                 </div>
-              }
-              {
-                <GroupModelForwardingFields
-                  {...ui.props({
-                    'data-s-cf547b76d': '',
-                    className: 'group-form__section',
-                    candidates: $.editModelsListState.items.map((item) => item.id),
-                    modelValue: $.editModelForwarding,
-                    onUpdateModelValue: ($next: any) => {
-                      $.editModelForwarding = $next
-                    },
-                  })}
-                />
               }
               {
                 <div data-s-cf547b76d="" className="group-form__section">

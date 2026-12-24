@@ -22,6 +22,7 @@ export interface PointChangeQuery {
   keyword?: string
   user_id?: string
   point_type?: string
+  source_type?: string
   direction?: string
   start_time?: string
   end_time?: string

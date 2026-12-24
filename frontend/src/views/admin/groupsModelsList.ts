@@ -106,6 +106,24 @@ export const buildModelsListConfig = (state: ModelsListState): ModelsListConfig 
     : [...state.savedModels],
 })
 
+// Candidate discovery preselects models even for an unconfigured list. Compare
+// against that same initial selection, not the raw config from the API.
+export function buildModelsListPatch(
+  state: ModelsListState,
+  saved: ModelsListConfig | undefined,
+  candidates: string[],
+) {
+  const initial = buildModelsListConfig(hydrateModelsListState(saved, candidates))
+  const current = buildModelsListConfig(state)
+  if (initial.enabled === current.enabled && JSON.stringify(initial.models) === JSON.stringify(current.models)) {
+    return {}
+  }
+  return {
+    models_list_config: current,
+    expected_model_settings: { models_list_config: saved ?? null },
+  }
+}
+
 const normalizeModels = (models: string[]): string[] => {
   const seen = new Set<string>()
   const out: string[] = []

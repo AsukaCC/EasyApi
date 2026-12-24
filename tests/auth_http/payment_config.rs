@@ -1,8 +1,8 @@
 use super::*;
 
 #[tokio::test]
-async fn support_ticket_settings_preserve_categories_and_public_visibility() {
-    let (_dir, app, _db) = fixture().await;
+async fn support_ticket_settings_are_read_only_and_follow_payment_availability() {
+    let (_dir, app, _db) = native_fixture().await;
     let admin = login(&app, "a").await;
     let member = login(&app, "b").await;
     let edit = json!({"support_tickets_enabled":true,"support_tickets_user_visible":false,"support_ticket_account_enabled":false,"support_ticket_refund_enabled":true});
@@ -22,24 +22,21 @@ async fn support_ticket_settings_preserve_categories_and_public_visibility() {
     let (status, saved) = api(&app, "PUT", "admin/settings", Some(edit), token).await;
     assert_eq!(status, 200);
     assert_eq!(saved["data"]["support_tickets_enabled"], true);
-    for (patch, visible) in [
-        (None, false),
-        (Some(json!({"support_tickets_user_visible":true})), true),
-        (Some(json!({"support_tickets_enabled":false})), false),
+    for patch in [
+        json!({"support_tickets_user_visible":true}),
+        json!({"support_tickets_enabled":false}),
     ] {
-        if let Some(patch) = patch {
-            assert_eq!(
-                api(&app, "PUT", "admin/settings", Some(patch), token)
-                    .await
-                    .0,
-                200
-            );
-        }
+        assert_eq!(
+            api(&app, "PUT", "admin/settings", Some(patch), token)
+                .await
+                .0,
+            200
+        );
         let (code, body) = api(&app, "GET", "settings/public", None, None).await;
         assert_eq!(code, 200);
-        assert_eq!(body["data"]["support_tickets_enabled"], visible);
-        assert_eq!(body["data"]["support_ticket_account_enabled"], false);
-        assert_eq!(body["data"]["support_ticket_refund_enabled"], true);
+        assert_eq!(body["data"]["support_tickets_enabled"], true);
+        assert_eq!(body["data"]["support_ticket_account_enabled"], true);
+        assert_eq!(body["data"]["support_ticket_refund_enabled"], false);
     }
 }
 
@@ -486,7 +483,7 @@ async fn stripe_invalid_return_page_preserves_failed_order() {
 }
 
 #[tokio::test]
-async fn payment_feature_controls_member_access_and_checkout_policy() {
+async fn legacy_payment_switches_cannot_publish_unconfigured_checkout() {
     let (_dir, app, db) = fixture().await;
     let admin = login(&app, "a").await;
     let member = login(&app, "b").await;
@@ -497,42 +494,33 @@ async fn payment_feature_controls_member_access_and_checkout_policy() {
         .execute(&db)
         .await
         .unwrap();
-    let show = json!({"payment_user_visible":true});
+    let show = json!({"payment_enabled":true, "payment_user_visible":true});
     assert_eq!(
         api(&app, "PUT", path, Some(show.clone()), member).await.0,
         403
     );
-    assert_eq!(
-        api(&app, "PUT", path, Some(show.clone()), admin).await.0,
-        400
-    );
-    for (patch, enabled, visible) in [
-        (
-            json!({"payment_enabled":true,"payment_user_visible":false}),
-            true,
-            false,
-        ),
-        (show, true, true),
-        (json!({"payment_enabled":false}), false, false),
-        (json!({"payment_enabled":true}), true, false),
+    for patch in [
+        show,
+        json!({"payment_enabled":false}),
+        json!({"payment_user_visible":true}),
     ] {
-        let (s, saved) = api(&app, "PUT", path, Some(patch), admin).await;
-        assert_eq!(s, 200);
-        assert_eq!(saved["data"]["payment_enabled"], enabled);
-        assert_eq!(saved["data"]["payment_user_visible"], visible);
+        let (status, saved) = api(&app, "PUT", path, Some(patch), admin).await;
+        assert_eq!(status, 200);
+        assert_eq!(saved["data"]["payment_enabled"], false);
+        assert_eq!(saved["data"]["payment_user_visible"], false);
         assert_eq!(
             api(&app, "GET", "settings/public", None, None).await.1["data"]["payment_enabled"],
-            visible
+            false
         );
         assert_eq!(
             api(&app, "GET", "admin/payment/config", None, admin)
                 .await
                 .1["data"]["enabled"],
-            enabled
+            false
         );
         assert_eq!(
             api(&app, "GET", "payment/config", None, member).await.0,
-            if visible { 200 } else { 404 }
+            404
         );
     }
 }
@@ -1902,7 +1890,7 @@ async fn airwallex_activation_requires_official_endpoint_and_masks_secrets() {
             member["access_token"].as_str(),
         )
         .await;
-        assert_eq!(status, 200);
+        assert_eq!(status, if enabled { 200 } else { 404 });
         let method = &checkout["data"]["methods"]["airwallex"];
         if enabled {
             assert_eq!(method["single_min"].as_f64(), Some(6.0));
@@ -1976,7 +1964,7 @@ async fn official_alipay_activation_preserves_masked_keys_and_checkout_limits() 
             member["access_token"].as_str(),
         )
         .await;
-        assert_eq!(status, 200);
+        assert_eq!(status, if enabled { 200 } else { 404 });
         let method = &checkout["data"]["methods"]["alipay"];
         if enabled {
             assert_eq!(method["currency"], "CNY");
@@ -2370,23 +2358,26 @@ async fn recharge_orders_resolve_stripe_aliases_and_reject_unusable_currencies()
     .await
     .unwrap();
     let channel = |c| json!({"provider":"stripe","types":["card","link"],"currency":c,"names":{},"limits":{}});
+    // Keep checkout open with a distinct CNY method so that failures exercise
+    // Stripe-specific validation, including the missing and mixed currency cases.
+    let alternate = json!({"provider":"airwallex","types":["airwallex"],"currency":"CNY","names":{},"limits":{}});
     for (channels, method, status, reason, metadata) in [
         (
-            json!([]),
+            json!([alternate]),
             " card ",
             503,
             "PAYMENT_GATEWAY_ERROR",
             json!({"payment_type":"stripe"}),
         ),
         (
-            json!([channel("USD")]),
+            json!([alternate, channel("USD")]),
             "link",
             400,
             "UNSUPPORTED_RECHARGE_CURRENCY",
             json!({"currency":"USD"}),
         ),
         (
-            json!([channel("USD"), channel("CNY")]),
+            json!([alternate, channel("USD"), channel("CNY")]),
             "stripe",
             503,
             "PAYMENT_METHOD_CURRENCY_CONFLICT",
@@ -2889,7 +2880,7 @@ async fn native_public_payment_disabled_and_unproven_legacy_not_certified() {
 }
 
 #[tokio::test]
-async fn certified_switches_preserve_null_tiers_and_fail_closed_on_conflicting_evidence() {
+async fn certified_import_preserves_null_tiers_and_requires_usable_payment_methods() {
     let (_dir, app, db) = fixture().await;
     let admin = login(&app, "a").await;
     let bearer = admin["access_token"].as_str();
@@ -2906,13 +2897,13 @@ async fn certified_switches_preserve_null_tiers_and_fail_closed_on_conflicting_e
     assert_eq!(body["data"].get("recharge_bonus_tiers"), Some(&Value::Null));
     assert_eq!(
         api(&app, "GET", "settings/public", None, None).await.1["data"]["payment_enabled"],
-        true
+        false
     );
     let (s, _) = api(
         &app,
         "PUT",
         "admin/settings",
-        Some(json!({"payment_user_visible":false})),
+        Some(json!({"payment_user_visible":true})),
         bearer,
     )
     .await;
@@ -2954,11 +2945,8 @@ async fn certified_switches_preserve_null_tiers_and_fail_closed_on_conflicting_e
     ] {
         sqlx::raw_sql(change).execute(&db).await.unwrap();
         assert_eq!(api(&app, "GET", path, None, bearer).await.0, 503);
-        assert!(
-            api(&app, "GET", "settings/public", None, None).await.1["data"]
-                .get("payment_enabled")
-                .is_none()
-        );
+        let (_, public) = api(&app, "GET", "settings/public", None, None).await;
+        assert_eq!(public["data"]["payment_enabled"], false);
     }
 }
 #[tokio::test]

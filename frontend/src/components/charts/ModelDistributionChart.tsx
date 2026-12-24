@@ -10,7 +10,7 @@ import Icon from '@/components/icons/Icon'
 import UserBreakdownSubTable from './UserBreakdownSubTable'
 import type { ModelStat, UserSpendingRankingItem, UserBreakdownItem } from '@/types'
 import { getUserBreakdown } from '@/api/admin/dashboard'
-import { formatPoints } from '@/utils/format'
+import { formatUsagePoints } from '@/utils/format'
 import './ModelDistributionChart.css'
 
 import * as ui from '@/ui/view'
@@ -448,7 +448,7 @@ export default ui.view(
                       </TableCell>
                       <TableCell>{formatNumber(model.requests)}</TableCell>
                       <TableCell>{formatTokens(model.total_tokens)}</TableCell>
-                      <TableCell>{formatPoints(model.actual_cost)}</TableCell>
+                      <TableCell>{formatUsagePoints(model.actual_cost)}</TableCell>
                       {showAccountCost.value && <TableCell>${formatCost(model.account_cost)}</TableCell>}
                       <TableCell>${formatCost(model.cost)}</TableCell>
                     </TableRow>
@@ -488,7 +488,7 @@ export default ui.view(
                   </TableCell>
                   <TableCell>{formatNumber(item.requests)}</TableCell>
                   <TableCell>{formatTokens(item.tokens)}</TableCell>
-                  <TableCell>{formatPoints(item.actual_cost)}</TableCell>
+                  <TableCell>{formatUsagePoints(item.actual_cost)}</TableCell>
                 </TableRow>
               ))}
             </TableBody>

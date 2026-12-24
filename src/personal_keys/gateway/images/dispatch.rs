@@ -223,7 +223,7 @@ impl Call {
             observer,
             routing,
         };
-        engine::execute(&g.store.8.openai_gateway, provider, selected).await
+        engine::execute(&g.store.gateway_policy(), provider, selected).await
     }
 }
 
@@ -370,7 +370,7 @@ impl<S: Send + Sync + 'static> engine::Provider for OpenAiImages<'_, S> {
                 }
                 Err(e) if e.0 == 503 && e.no_image_accounts() => {
                     // A revoked account may disappear while the same-account delay elapses.
-                    if retry_same && execution.unavailable(&g.store.8.openai_gateway, &failure) {
+                    if retry_same && execution.unavailable(&g.store.gateway_policy(), &failure) {
                         retry_same = false;
                         continue;
                     }

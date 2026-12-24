@@ -13,7 +13,7 @@ import * as ui from '@/ui/view'
 
 export default ui.view(
   'UsageFilters',
-  ['modelValue', 'exporting', 'startDate', 'endDate', 'showActions', 'mode', 'apiBasePath'],
+  ['modelValue', 'exporting', 'startDate', 'endDate', 'showActions', 'allowCleanup', 'expanded', 'mode', 'modelOptions', 'apiBasePath', 'systemOnly'],
   ['onUpdateModelValue', 'onChange', 'onRefresh', 'onReset', 'onExport', 'onCleanup'],
   ['exporting'],
   (ctx) => {
@@ -25,6 +25,8 @@ export default ui.view(
       startDate: string
       endDate: string
       showActions?: boolean
+      allowCleanup?: boolean
+      expanded?: boolean
       modelOptions?: string[]
       /**
        * errors 模式:隐藏用量专属字段/按钮,显示错误类型+状态码(错误请求 tab 用)
@@ -33,10 +35,13 @@ export default ui.view(
       mode?: 'usage' | 'errors' | 'ranking'
       /** Base path for role-scoped user and API key lookup endpoints. */
       apiBasePath?: string
+      systemOnly?: boolean
     }
 
     const props = ctx.defaults<Props>({
       showActions: true,
+      allowCleanup: true,
+      expanded: true,
       mode: 'usage',
       apiBasePath: '/admin/usage',
     })
@@ -55,7 +60,7 @@ export default ui.view(
     let userSearchTimeout: ReturnType<typeof setTimeout> | null = null
     let userSearchSequence = 0
 
-    const apiKeyKeyword = ref('')
+    const apiKeyKeyword = ref<string>(filters.value.api_key_id || '')
     const apiKeyResults = ref<SimpleApiKey[]>([])
     const showApiKeyDropdown = ref(false)
     let apiKeySearchTimeout: ReturnType<typeof setTimeout> | null = null
@@ -64,14 +69,15 @@ export default ui.view(
       id: string
       name: string
     }
-    const accountKeyword = ref('')
+    const accountKeyword = ref<string>(filters.value.account_id || '')
     const accountResults = ref<SimpleAccount[]>([])
     const showAccountDropdown = ref(false)
     let accountSearchTimeout: ReturnType<typeof setTimeout> | null = null
 
     const modelOptions = computed<SelectOption[]>(() => [
       { value: null, label: t('admin.usage.allModels') },
-      ...(props.modelOptions ?? []).map((m) => ({ value: m, label: m })),
+      ...Array.from(new Set<string>([...(props.modelOptions ?? []), filters.value.model].filter(Boolean)))
+        .map(m => ({ value: m, label: m })),
     ])
     const groupOptions = ref<SelectOption[]>([{ value: null, label: t('admin.usage.allGroups') }])
 
@@ -406,10 +412,9 @@ export default ui.view(
     return Object.assign(
       () => (
       <div className="page-stack filter-toolbar">
-        <AdminToolbar filters={<>
-          {ctx.slot('before-filters', {})}
-          <div className="admin-row items-end">
-                  {
+        <AdminToolbar filters={ctx.slot('before-filters', {})}
+          expanded={ctx.props.expanded && <div className="admin-row items-end">
+                  {!props.systemOnly && (
                     <div
                       {...ui.dom({
                         ref: ctx.attach('userSearchRef', userSearchRef),
@@ -487,8 +492,8 @@ export default ui.view(
                         </div>
                       ) : null}
                     </div>
-                  }
-                  {
+                  )}
+                  {!props.systemOnly && (
                     <div
                       {...ui.dom({
                         ref: ctx.attach('apiKeySearchRef', apiKeySearchRef),
@@ -559,7 +564,7 @@ export default ui.view(
                         </div>
                       ) : null}
                     </div>
-                  }
+                  )}
                   {
                     <div className="components-admin-usage-usage-filters__panel-5">
                       {<label className="input-label">{ui.text($.t('usage.model'))}</label>}
@@ -651,7 +656,7 @@ export default ui.view(
                       ) : null}
                     </div>
                   }
-                  {ctx.props.mode !== 'errors' ? (
+                  {ctx.props.mode !== 'errors' && !props.systemOnly ? (
                     <div className="components-admin-usage-usage-filters__panel-7">
                       {<label className="input-label">{ui.text($.t('usage.type'))}</label>}
                       {
@@ -669,7 +674,7 @@ export default ui.view(
                       }
                     </div>
                   ) : null}
-                  {ctx.props.mode !== 'errors' ? (
+                  {ctx.props.mode !== 'errors' && !props.systemOnly ? (
                     <div className="components-admin-usage-usage-filters__panel-7">
                       {<label className="input-label">{ui.text($.t('usage.compactionFilter'))}</label>}
                       {
@@ -686,7 +691,7 @@ export default ui.view(
                       }
                     </div>
                   ) : null}
-                  {ctx.props.mode !== 'errors' ? (
+                  {ctx.props.mode !== 'errors' && !props.systemOnly ? (
                     <div className="components-admin-usage-usage-filters__panel-8">
                       {<label className="input-label">{ui.text($.t('admin.usage.billingType'))}</label>}
                       {
@@ -704,7 +709,7 @@ export default ui.view(
                       }
                     </div>
                   ) : null}
-                  {ctx.props.mode !== 'errors' ? (
+                  {ctx.props.mode !== 'errors' && !props.systemOnly ? (
                     <div className="components-admin-usage-usage-filters__panel-8">
                       {<label className="input-label">{ui.text($.t('admin.usage.billingMode'))}</label>}
                       {
@@ -817,42 +822,19 @@ export default ui.view(
                       }
                     </div>
                   }
-          </div>
-        </>} actions={ctx.props.showActions && (
+          </div>}
+        actions={ctx.props.showActions && (
           <>
             {ctx.slot('before-actions', {})}
-                  {
-                    <LiquidButton
-                      {...ui.props({
-                        variant: 'outline',
-                        type: 'button',
-                        onClick: () => {
-                          ctx.emit('refresh')
-                        },
-                        className: '',
-                      })}
-                    >
-                      {ui.text($.t('common.refresh'))}
-                    </LiquidButton>
-                  }
-                  {
-                    <LiquidButton
-                      {...ui.props({
-                        variant: 'outline',
-                        type: 'button',
-                        onClick: () => {
-                          ctx.emit('reset')
-                        },
-                        className: '',
-                      })}
-                    >
-                      {ui.text($.t('common.reset'))}
-                    </LiquidButton>
-                  }
-                  {ctx.slot('after-reset', {})}
+            <LiquidButton type="button" variant="outline" size="icon-sm" aria-label={t('common.refresh')}
+              title={t('common.refresh')} onClick={() => ctx.emit('refresh')}>
+              <Icon name="refresh" size="sm" />
+            </LiquidButton>
+            <LiquidButton type="button" variant="outline" onClick={() => ctx.emit('reset')}>{t('common.reset')}</LiquidButton>
+            {ctx.slot('after-reset', {})}
                   {ctx.props.mode === 'usage' ? (
                     <>
-                      {
+                      {ctx.props.allowCleanup && (
                         <LiquidButton
                           {...ui.props({
                             variant: 'destructive',
@@ -865,7 +847,7 @@ export default ui.view(
                         >
                           {ui.text($.t('admin.usage.cleanup.button'))}
                         </LiquidButton>
-                      }
+                      )}
                       {
                         <LiquidButton
                           {...ui.props({

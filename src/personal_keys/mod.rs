@@ -2,7 +2,6 @@ mod admin_groups;
 mod crypto;
 pub(crate) use crypto::{matches_fragment, owner_matches};
 mod dto;
-pub(crate) mod fingerprint;
 pub(crate) mod gateway;
 #[cfg(feature = "legacy-postgres")]
 pub(crate) mod legacy;

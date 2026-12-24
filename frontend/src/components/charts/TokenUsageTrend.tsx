@@ -5,7 +5,7 @@ import D3LineChart from '@/components/charts/d3/D3LineChart'
 import { useThemeColors } from '@/composables/useThemeColors'
 import { chartPalette } from './d3/chartPalette'
 import type { TrendDataPoint } from '@/types'
-import { formatPoints } from '@/utils/format'
+import { formatUsagePoints } from '@/utils/format'
 import './TokenUsageTrend.css'
 
 import * as ui from '@/ui/view'
@@ -113,7 +113,7 @@ export default ui.view('TokenUsageTrend', ['trendData', 'loading'], [], ['loadin
             const dataIndex = tooltipItems[0]?.dataIndex
             if (dataIndex !== undefined && props.trendData[dataIndex]) {
               const data = props.trendData[dataIndex]
-              return `Actual: ${formatPoints(data.actual_cost)} | Standard: $${formatCost(data.cost)}`
+              return `Actual: ${formatUsagePoints(data.actual_cost)} | Standard: $${formatCost(data.cost)}`
             }
             return ''
           },

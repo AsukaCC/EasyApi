@@ -96,6 +96,9 @@ export const i18n = {
     locale,
     t: translate,
     te: (k: string) => lookup(k, locale.value) != null,
+    getLocaleMessage(lang: LocaleCode): Readonly<LocaleMessages> {
+      return dictionary[lang]
+    },
     mergeLocaleMessage(lang: LocaleCode, source: LocaleMessages) {
       merge(dictionary[lang], source)
       version.value++
@@ -119,6 +122,8 @@ function namespacesForPath(path: string): LocaleNamespace[] {
     namespaces.add('admin')
     namespaces.add('adminAccessKeys')
   }
+  // The personal usage view shares filters, columns and chart labels with traffic reports.
+  if (path === '/usage') namespaces.add('admin')
   if (isMonitor) {
     namespaces.add('app')
     namespaces.add('monitor')

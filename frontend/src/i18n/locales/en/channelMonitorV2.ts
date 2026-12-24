@@ -113,13 +113,13 @@ export default {
       saveSuccess: 'Passive monitoring settings saved',
       saveFailed: 'Failed to save passive monitoring settings',
       modeBanner:
-        'System mode is currently {mode}. V2 minute aggregation will not run; this config can be prepared now and takes effect after switching to {modeV2}. Change mode under System Settings → Feature switches.',
+        'System mode is currently {mode}. V2 minute aggregation will not run. Settings take effect after switching to {modeV2}.',
       modeClosed: 'Channel monitor disabled',
       modeV1: 'V1 active probes',
       modeV2: 'V2 passive monitoring',
       enableTitle: 'Enable V2 aggregation',
       enableHint:
-        'Applies when system mode is V2. Turning this off only stops this config’s aggregation; the system mode switch remains under Feature switches.',
+        'Applies when system mode is V2. Turning this off stops aggregation for this configuration.',
       refreshTitle: 'Aggregation interval',
       refreshHint: 'Controls trend granularity and page refresh cadence',
       refreshAria: 'Aggregation interval',

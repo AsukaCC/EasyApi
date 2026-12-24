@@ -158,7 +158,18 @@ async fn write(
         }
     };
     tx.commit().await?;
-    Ok(probe_result(s3::check(&settings, kind).await))
+    use crate::system_tests::{Outcome, Purpose, Request};
+    let ticket = Request::new(match kind {
+        Kind::Backup => Purpose::Storage,
+        Kind::Image => Purpose::ImageStorage,
+    })
+    .start(&store)
+    .await?;
+    let result = s3::check(&settings, kind).await;
+    ticket
+        .finish(&store, Outcome::from_success(result.is_ok()))
+        .await?;
+    Ok(probe_result(result))
 }
 
 fn probe_result(result: Result<(), String>) -> Response {

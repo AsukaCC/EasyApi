@@ -1,7 +1,6 @@
 import { defineStore } from '@/ui/state'
 import { ref } from '@/ui/state'
 import { clearAdminSettingsMemoryCache, settingsAPI, type SystemSettings } from '@/api/admin/settings'
-import { adminPaymentAPI } from '@/api/admin/payment'
 import type { CustomMenuItem } from '@/types'
 
 export const useAdminSettingsStore = defineStore('adminSettings', () => {
@@ -49,11 +48,11 @@ export const useAdminSettingsStore = defineStore('adminSettings', () => {
   const opsMonitoringEnabled = ref(readCachedBool('ops_monitoring_enabled_cached', true))
   const opsRealtimeMonitoringEnabled = ref(readCachedBool('ops_realtime_monitoring_enabled_cached', true))
   const opsQueryModeDefault = ref(readCachedString('ops_query_mode_default_cached', 'auto'))
-  const paymentEnabled = ref(readCachedBool('payment_enabled_cached', false))
-  const availableChannelsEnabled = ref(readCachedBool('available_channels_enabled_admin_cached', false))
-  const riskControlEnabled = ref(readCachedBool('risk_control_enabled_admin_cached', false))
-  const affiliateEnabled = ref(readCachedBool('affiliate_enabled_admin_cached', false))
-  const supportTicketsEnabled = ref(readCachedBool('support_tickets_enabled_admin_cached', false))
+  const paymentEnabled = ref(false)
+  const availableChannelsEnabled = ref(false)
+  const riskControlEnabled = ref(false)
+  const affiliateEnabled = ref(false)
+  const supportTicketsEnabled = ref(false)
   const customMenuItems = ref<CustomMenuItem[]>([])
   let fetchTask: Promise<void> | null = null
   let fetchGeneration = 0
@@ -98,10 +97,7 @@ export const useAdminSettingsStore = defineStore('adminSettings', () => {
   }
 
   async function loadAndApply(force: boolean, generation: number): Promise<void> {
-      const [settings, paymentConfigResp] = await Promise.all([
-        loadSettings(force),
-        adminPaymentAPI.getConfig()
-      ])
+      const settings = await loadSettings(force)
       if (generation !== fetchGeneration) return
       opsMonitoringEnabled.value = settings.ops_monitoring_enabled ?? true
       writeCachedBool('ops_monitoring_enabled_cached', opsMonitoringEnabled.value)
@@ -114,17 +110,12 @@ export const useAdminSettingsStore = defineStore('adminSettings', () => {
 
       customMenuItems.value = Array.isArray(settings.custom_menu_items) ? settings.custom_menu_items : []
 
-      paymentEnabled.value = paymentConfigResp.data?.enabled ?? false
-      writeCachedBool('payment_enabled_cached', paymentEnabled.value)
+      paymentEnabled.value = settings.payment_enabled === true
 
       availableChannelsEnabled.value = settings.available_channels_enabled ?? false
       riskControlEnabled.value = settings.risk_control_enabled ?? false
       affiliateEnabled.value = settings.affiliate_enabled ?? false
       supportTicketsEnabled.value = settings.support_tickets_enabled ?? false
-      writeCachedBool('available_channels_enabled_admin_cached', availableChannelsEnabled.value)
-      writeCachedBool('risk_control_enabled_admin_cached', riskControlEnabled.value)
-      writeCachedBool('affiliate_enabled_admin_cached', affiliateEnabled.value)
-      writeCachedBool('support_tickets_enabled_admin_cached', supportTicketsEnabled.value)
   }
 
   function setOpsMonitoringEnabledLocal(value: boolean) {
@@ -136,28 +127,6 @@ export const useAdminSettingsStore = defineStore('adminSettings', () => {
   function setOpsRealtimeMonitoringEnabledLocal(value: boolean) {
     opsRealtimeMonitoringEnabled.value = value
     writeCachedBool('ops_realtime_monitoring_enabled_cached', value)
-    loaded.value = true
-  }
-
-  function setPaymentEnabledLocal(value: boolean) {
-    paymentEnabled.value = value
-    writeCachedBool('payment_enabled_cached', value)
-    loaded.value = true
-  }
-
-  function setFeatureEnabledLocal(feature: 'availableChannels' | 'riskControl' | 'affiliate', value: boolean) {
-    const refs = {
-      availableChannels: availableChannelsEnabled,
-      riskControl: riskControlEnabled,
-      affiliate: affiliateEnabled,
-    }
-    const cacheKeys = {
-      availableChannels: 'available_channels_enabled_admin_cached',
-      riskControl: 'risk_control_enabled_admin_cached',
-      affiliate: 'affiliate_enabled_admin_cached',
-    }
-    refs[feature].value = value
-    writeCachedBool(cacheKeys[feature], value)
     loaded.value = true
   }
 
@@ -208,8 +177,6 @@ export const useAdminSettingsStore = defineStore('adminSettings', () => {
     invalidate,
     setOpsMonitoringEnabledLocal,
     setOpsRealtimeMonitoringEnabledLocal,
-    setPaymentEnabledLocal,
-    setFeatureEnabledLocal,
     setOpsQueryModeDefaultLocal
   }
 })

@@ -1,4 +1,5 @@
-import { LiquidButton, LiquidInput } from '@/components/liquid'
+import { LiquidButton } from '@/components/liquid'
+import { InputGroup, InputGroupAddon, InputGroupInput } from '@asukacc/liquid-sc/input-group'
 import { computed, onMounted, ref } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import AppLayout from '@/components/layout/AppLayout'
@@ -42,13 +43,22 @@ export default ui.view('AvailableChannelsView', [], [], [], (_ctx) => {
       .map((ch) => {
         const nameHit = ch.name.toLowerCase().includes(q)
         const descHit = (ch.description || '').toLowerCase().includes(q)
-        if (nameHit || descHit) return ch
-        const matchingSections = ch.platforms.filter(
-          (p) =>
-            p.platform.toLowerCase().includes(q) ||
-            p.groups.some((g) => g.name.toLowerCase().includes(q)) ||
-            p.supported_models.some((m) => m.name.toLowerCase().includes(q)),
-        )
+        const matchingSections = ch.platforms.flatMap((section) => {
+          // Keep matches in the two-line preview and preserve the source order on reset.
+          const exact = [], partial = [], rest = []
+          for (const model of section.supported_models) {
+            const name = model.name.toLowerCase()
+            if (name === q) exact.push(model)
+            else if (name.includes(q)) partial.push(model)
+            else rest.push(model)
+          }
+          if (exact.length || partial.length) {
+            return [{ ...section, supported_models: [...exact, ...partial, ...rest] }]
+          }
+          const sectionHit = section.platform.toLowerCase().includes(q) ||
+            section.groups.some(group => group.name.toLowerCase().includes(q))
+          return nameHit || descHit || sectionHit ? [section] : []
+        })
         if (matchingSections.length === 0) return null
         return { ...ch, platforms: matchingSections }
       })
@@ -78,98 +88,29 @@ export default ui.view('AvailableChannelsView', [], [], [], (_ctx) => {
 
   onMounted(loadChannels)
 
-  const $ = ui.bindings({
-    loadChannels,
-    loading,
-    t,
-    searchQuery,
-    columnLabels,
-    filteredChannels,
-    userGroupRates,
-  })
   return () => (
     <AppLayout>
-      {
-        <TablePageLayout
-          {...ui.props({
-            slots: {
-              actions: () => (
-                <LiquidButton
-                  {...ui.props({
-                    variant: 'outline',
-                    onClick: $.loadChannels,
-                    disabled: $.loading,
-                    className: '',
-                    title: $.t('common.refresh', 'Refresh'),
-                  })}
-                >
-                  {
-                    <Icon
-                      {...ui.props({
-                        name: 'refresh',
-                        size: 'md',
-                        className: $.loading ? 'views-user-available-channels-view__icon-2' : '',
-                      })}
-                    />
-                  }
-                </LiquidButton>
-              ),
-              filters: () => (
-                <div className="toolbar-surface toolbar-row">
-                  {
-                    <div className="views-user-available-channels-view__panel-3 toolbar-group--grow">
-                      {
-                        <Icon
-                          {...ui.props({
-                            name: 'search',
-                            size: 'md',
-                            className: 'views-user-available-channels-view__icon',
-                          })}
-                        />
-                      }
-                      {
-                        <LiquidInput
-                          {...ui.dom(
-                            {
-                              type: 'text',
-                              placeholder: $.t('availableChannels.searchPlaceholder'),
-                              className: 'views-user-available-channels-view__field input',
-                            },
-                            ui.control(
-                              'input',
-                              'text',
-                              $.searchQuery,
-                              ($next: any) => {
-                                $.searchQuery = $next
-                              },
-                              [],
-                              undefined,
-                            ),
-                          )}
-                        />
-                      }
-                    </div>
-                  }
-                </div>
-              ),
-              table: () => (
-                <AvailableChannelsTable
-                  {...ui.props({
-                    columns: $.columnLabels,
-                    rows: $.filteredChannels,
-                    loading: $.loading,
-                    userGroupRates: $.userGroupRates,
-                    pricingKeyPrefix: 'availableChannels.pricing',
-                    noPricingLabel: $.t('availableChannels.noPricing'),
-                    noModelsLabel: $.t('availableChannels.noModels'),
-                    emptyLabel: $.t('availableChannels.empty'),
-                  })}
-                />
-              ),
-            },
-          })}
-        />
-      }
+      <TablePageLayout slots={{
+        filters: () => (
+          <InputGroup className="w-full sm:max-w-80">
+            <InputGroupAddon align="inline-start"><Icon name="search" size="sm" /></InputGroupAddon>
+            <InputGroupInput type="search" value={searchQuery.value} aria-label={t('availableChannels.searchPlaceholder')}
+              placeholder={t('availableChannels.searchPlaceholder')} onChange={event => { searchQuery.value = event.currentTarget.value }} />
+          </InputGroup>
+        ),
+        actions: () => (
+          <LiquidButton type="button" variant="outline" size="icon-sm" disabled={loading.value}
+            aria-label={t('common.refresh')} title={t('common.refresh')} onClick={loadChannels}>
+            <Icon name="refresh" size="sm" className={loading.value ? 'animate-spin' : ''} />
+          </LiquidButton>
+        ),
+        table: () => (
+          <AvailableChannelsTable columns={columnLabels.value} rows={filteredChannels.value} loading={loading.value}
+            userGroupRates={userGroupRates.value} pricingKeyPrefix="availableChannels.pricing"
+            noPricingLabel={t('availableChannels.noPricing')} noModelsLabel={t('availableChannels.noModels')}
+            emptyLabel={t('availableChannels.empty')} />
+        ),
+      }} />
     </AppLayout>
   )
 })

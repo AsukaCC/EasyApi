@@ -1,13 +1,11 @@
 //! The account snapshot tracks job progress. Only finished test results enter history.
+mod cooldown;
 pub(super) mod queue;
 mod sampler;
 mod state;
 mod wire;
 use super::{Actor, Error, Options, Store, account_id, now, picker, writer};
-use crate::{
-    accounts::dispatch, auth::scoped::AdminCredential, personal_keys::fingerprint::selected,
-    proxies,
-};
+use crate::{accounts::dispatch, auth::scoped::AdminCredential, proxies};
 use axum::{
     Json,
     extract::{Path, State, rejection::JsonRejection},
@@ -60,16 +58,17 @@ pub(super) async fn submit(
         let at = now();
         let owner = actor.owner(&mut tx, id, at, true).await?;
         let account = Account::load(&mut tx, store, id, at).await?;
+        if account.cooling() {
+            return Err(super::cooling_error().into());
+        }
         options.validate_start_model()?;
         let reason = account.reason(store, id, at);
-        let group = match selected(&mut tx, &owner, id, &options.api_key_id, at).await {
-            Ok(group) => Some(group),
-            Err(_) if scheduled => {
-                preparation_failed = true;
-                None
-            }
-            Err(e) => return Err(e.into()),
-        };
+        if !super::authorized(&mut tx, &owner).await? {
+            return Err(Error::Denied.into());
+        }
+        let group = crate::system_tests::reporting_group(&mut tx, id)
+            .await
+            .map_err(Error::from)?;
         if state::leased(&account.current(), at)? {
             return Err(Error::ProxyFailure(
                 StatusCode::CONFLICT,
@@ -93,7 +92,6 @@ pub(super) async fn submit(
                     store,
                     actor,
                     id,
-                    &options.api_key_id,
                     Some((&options.model_id, &options.protocol)),
                 )
                 .await
@@ -194,15 +192,11 @@ impl Options {
         let mut snapshot = json!({
             "id":job,"model":self.model_id,"status":"queued","queue_reason":reason.unwrap_or("workers_busy"),
             "sampling_mode":"independent","total":crate::modeltrace::QUERY_COUNT,"completed":0,"valid":0,"started_at":at,"expires_at":at+Duration::hours(24),
-            "user_id":owner,"reasoning_effort":self.reasoning_effort,
+            "user_id":crate::system_tests::ID, "operator_id":owner, "system_test":true,"reasoning_effort":self.reasoning_effort,
             "protocol":if self.protocol.is_empty(){"auto"}else{&self.protocol}
         });
         if let Some(group) = group {
             snapshot["group_id"] = group.into();
-            snapshot["api_key_id"] = uuid::Uuid::parse_str(&self.api_key_id)
-                .map_err(|_| Error::Storage)?
-                .to_string()
-                .into();
         }
         if scheduled {
             snapshot["source"] = "scheduled".into()
@@ -226,14 +220,13 @@ pub(super) async fn running_owner(
     id: &str,
     job: &str,
     owner: &str,
-    key: &str,
     at: chrono::DateTime<chrono::Utc>,
 ) -> Result<String> {
     let snapshot = Account::load(db, store, id, at).await?.current();
     if snapshot["status"] != "running"
         || snapshot["id"] != job
-        || snapshot["user_id"] != owner
-        || snapshot["api_key_id"] != key
+        || super::operator(&snapshot) != owner
+        || !super::authorized(db, owner).await?
         || !state::leased(&snapshot, at)?
     {
         return Err(changed().into());

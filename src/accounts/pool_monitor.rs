@@ -34,14 +34,17 @@ pub(super) async fn status(State(store): State<Store>, admin: FullAdmin) -> Resu
     let last: Inspection = sqlx::query_as("SELECT * FROM account_pool_monitor WHERE singleton=1")
         .fetch_one(&mut *tx)
         .await?;
-    let (total, available, errors, inactive): (i64, i64, i64, i64) = sqlx::query_as(
+    let (total, available, errors, inactive, cooling): (i64, i64, i64, i64, i64) = sqlx::query_as(
         "SELECT count(*),
           count(*) FILTER (WHERE d.status='active' AND d.schedulable
+            AND d.fingerprint_cooldown_until_us IS NULL
             AND coalesce(d.rate_limit_reset_at,0)<=unixepoch()
             AND coalesce(d.temp_unschedulable_until,0)<=unixepoch()
             AND coalesce(d.overload_until,0)<=unixepoch()
             AND (d.expires_at IS NULL OR d.expires_at>unixepoch() OR NOT d.auto_pause)),
-          count(*) FILTER (WHERE d.status='error'),count(*) FILTER (WHERE d.status='inactive')
+          count(*) FILTER (WHERE d.status='error' AND d.fingerprint_cooldown_until_us IS NULL),
+          count(*) FILTER (WHERE d.status='inactive' AND d.fingerprint_cooldown_until_us IS NULL),
+          count(*) FILTER (WHERE d.fingerprint_cooldown_until_us IS NOT NULL)
          FROM managed_upstream_accounts a JOIN upstream_account_data d ON d.account_id=a.id
          WHERE a.deleted_at IS NULL",
     )
@@ -49,7 +52,7 @@ pub(super) async fn status(State(store): State<Store>, admin: FullAdmin) -> Resu
     .await?;
     tx.commit().await?;
     Ok(success(json!({
-        "total":total,"available":available,"errors":errors,"inactive":inactive,
+        "total":total,"available":available,"errors":errors,"inactive":inactive,"cooldown":cooling,
         "enabled":last.enabled,"running":last.running || last.requested,
         "finished_at":last.finished_at,"inspected":last.inspected,
         "repaired":last.repaired,"failed":last.failed
@@ -105,6 +108,7 @@ pub(super) async fn check_target(db: &mut SqliteConnection, id: &str) -> Result<
          JOIN upstream_account_data d ON d.account_id=a.id
          WHERE a.id=? AND a.account_type='oauth' AND a.parent_account_id IS NULL
            AND a.deleted_at IS NULL AND d.status='error' AND d.schedulable=1
+           AND d.fingerprint_cooldown_until_us IS NULL
            AND (d.expires_at IS NULL OR d.expires_at>unixepoch() OR NOT d.auto_pause)
            AND coalesce(d.rate_limit_reset_at,0)<=unixepoch())",
     )
@@ -119,7 +123,7 @@ pub(super) async fn check_target(db: &mut SqliteConnection, id: &str) -> Result<
 
 async fn scan(store: &Store) -> Result<()> {
     let rows: Vec<(String, String, String, bool)> = sqlx::query_as(
-        "SELECT a.id,a.account_type,d.status,a.parent_account_id IS NULL AND d.schedulable
+        "SELECT a.id,a.account_type,d.status,a.parent_account_id IS NULL AND d.schedulable AND d.fingerprint_cooldown_until_us IS NULL
          FROM managed_upstream_accounts a JOIN upstream_account_data d ON d.account_id=a.id
          WHERE a.deleted_at IS NULL",
     )

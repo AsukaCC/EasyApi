@@ -157,7 +157,7 @@ impl Session {
     pub(super) fn from_seed(g: &Gateway, seed: &str) -> Option<Self> {
         let seed = seed.trim();
         (!seed.is_empty()).then(|| Self {
-            mode: g.store.8.openai_gateway.affinity,
+            mode: g.store.gateway_policy().affinity,
             // Keep the digest domain used by existing search session bindings.
             tag: crate::personal_keys::crypto::digest(
                 &g.store.1,
@@ -191,14 +191,14 @@ impl Session {
             "SELECT s.account_id,EXISTS(
                 SELECT 1 FROM managed_upstream_accounts a JOIN upstream_account_data d ON d.account_id=a.id
                 WHERE a.id=s.account_id AND a.deleted_at IS NULL AND a.platform='openai'
-                AND d.status='active' AND d.schedulable AND coalesce(d.rate_limit_reset_at,0)<=?3
+                AND d.status='active' AND d.schedulable AND d.fingerprint_cooldown_until_us IS NULL AND coalesce(d.rate_limit_reset_at,0)<=?3
                 AND coalesce(d.overload_until,0)<=?3 AND coalesce(d.temp_unschedulable_until,0)<=?3
                 AND (NOT d.auto_pause OR d.expires_at IS NULL OR d.expires_at>?3)
                 AND (?4 OR EXISTS(SELECT 1 FROM upstream_account_groups b
                                   WHERE b.account_id=a.id AND b.group_id=s.group_id))),
                 EXISTS(SELECT 1 FROM managed_upstream_accounts a JOIN upstream_account_data d ON d.account_id=a.id
                  WHERE a.id=s.account_id AND a.deleted_at IS NULL AND a.platform='openai'
-                 AND d.status='active' AND d.schedulable AND coalesce(d.rate_limit_reset_at,0)<=?3+300 AND coalesce(d.temp_unschedulable_until,0)<=?3+300 AND coalesce(d.overload_until,0)<=?3+300 AND (NOT d.auto_pause OR d.expires_at IS NULL OR d.expires_at>?3)
+                 AND d.status='active' AND d.schedulable AND d.fingerprint_cooldown_until_us IS NULL AND coalesce(d.rate_limit_reset_at,0)<=?3+300 AND coalesce(d.temp_unschedulable_until,0)<=?3+300 AND coalesce(d.overload_until,0)<=?3+300 AND (NOT d.auto_pause OR d.expires_at IS NULL OR d.expires_at>?3)
                  AND (?4 OR EXISTS(SELECT 1 FROM upstream_account_groups b WHERE b.account_id=a.id AND b.group_id=s.group_id)))
              FROM openai_search_sessions s WHERE s.group_id=?1 AND s.session_tag=?2 AND s.expires_at>?3",
         )
@@ -240,7 +240,7 @@ impl Session {
         let tag = self.scoped(&auth.row.id);
         let now = auth.now.timestamp();
         let priority_until = now.saturating_add(1800);
-        let ttl = i64::try_from(g.store.8.session_ttl().as_secs()).unwrap_or(i64::MAX);
+        let ttl = i64::try_from(g.store.gateway_session_ttl().as_secs()).unwrap_or(i64::MAX);
         sqlx::query("DELETE FROM openai_search_sessions WHERE (group_id,session_tag) IN
             (SELECT group_id,session_tag FROM openai_search_sessions WHERE expires_at<=? ORDER BY expires_at LIMIT 64)")
         .bind(now).execute(&mut *auth.tx).await?;

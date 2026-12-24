@@ -38,8 +38,7 @@ impl Route {
             .is_none_or(|rules| rules.is_empty())
             && !multiple
             && !matches!(platform.as_str(), "typesafe")
-            && !(endpoint == "messages" && platform == "antigravity")
-            && !(endpoint == "count_tokens" && compatible(platform, endpoint).is_some())
+            && !(endpoint == "count_tokens" && compatible(platform).is_some())
         {
             return Ok(None);
         }
@@ -64,13 +63,11 @@ impl Route {
         let forward = crate::groups::forwarded_model(&self.forwarding, model).unwrap_or(model);
         let platform = self.platform.as_str();
         check_text_platform(platform, attempt)?;
-        let platform = compatible(platform, endpoint);
+        let platform = compatible(platform);
         let name = forward.to_owned();
         Ok(platform.map(|platform| Target {
             platform,
-            model: if platform == "antigravity"
-                || matches!(endpoint, "chat_completions" | "responses")
-            {
+            model: if matches!(endpoint, "chat_completions" | "responses") {
                 name
             } else {
                 crate::accounts::model_names::without_long_context_suffix(&name).to_owned()
@@ -89,19 +86,6 @@ pub(in crate::personal_keys::gateway) struct Target {
     pub forwarded: bool,
     pub exact_owner: bool,
 }
-fn compatible(platform: &str, endpoint: &str) -> Option<&'static str> {
-    if platform == "antigravity" && matches!(endpoint, "messages" | "count_tokens") {
-        return Some("antigravity");
-    }
-    [
-        "openai",
-        "grok",
-        "deepseek",
-        "kimi",
-        "minimax",
-        "zhipu",
-        "opencode_go",
-    ]
-    .into_iter()
-    .find(|&p| p == platform)
+fn compatible(platform: &str) -> Option<&'static str> {
+    (platform == super::super::openai::NAME).then_some(super::super::openai::NAME)
 }

@@ -2,44 +2,52 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { resetStores } from '@/ui/state'
 import { useAdminSettingsStore } from '../adminSettings'
 
-const mocks = vi.hoisted(() => ({ getSettings: vi.fn(), getConfig: vi.fn() }))
+const mocks = vi.hoisted(() => ({ getSettings: vi.fn() }))
 vi.mock('@/api/admin/settings', () => ({ settingsAPI: { getSettings: mocks.getSettings } }))
-vi.mock('@/api/admin/payment', () => ({ adminPaymentAPI: { getConfig: mocks.getConfig } }))
 beforeEach(() => {
   vi.clearAllMocks()
   localStorage.clear()
   resetStores()
-  mocks.getSettings.mockResolvedValue({ ops_monitoring_enabled: true, custom_menu_items: [{ id: 'custom', title: 'Custom' }] })
-  mocks.getConfig.mockResolvedValue({ data: { enabled: true } })
+  mocks.getSettings.mockResolvedValue({ ops_monitoring_enabled: true, payment_enabled: true, custom_menu_items: [{ id: 'custom', title: 'Custom' }] })
   vi.spyOn(console, 'error').mockImplementation(() => {})
 })
 afterEach(() => { vi.restoreAllMocks(); localStorage.clear() })
 
 describe('admin settings fetch retry', () => {
-  it.each(['settings', 'payment'])('retries a failed initial %s request without forcing a refresh', async (source) => {
-    const request = source === 'settings' ? mocks.getSettings : mocks.getConfig
-    request.mockRejectedValueOnce(new Error('Temporarily unavailable'))
+  it('retries the availability snapshot after an initial failure', async () => {
+    mocks.getSettings.mockRejectedValueOnce(new Error('Temporarily unavailable'))
     const store = useAdminSettingsStore()
     await store.fetch()
     expect(store.loaded).toBe(false)
     expect(store.loading).toBe(false)
     await store.fetch()
     expect(mocks.getSettings).toHaveBeenCalledTimes(2)
-    expect(mocks.getConfig).toHaveBeenCalledTimes(2)
     expect(store.loaded).toBe(true)
     expect(store.paymentEnabled).toBe(true)
     expect(store.customMenuItems).toEqual([{ id: 'custom', title: 'Custom' }])
   })
 
-  it('keeps cached values visible when the initial request fails', async () => {
-    localStorage.setItem('ops_monitoring_enabled_cached', 'false')
+  it('does not re-publish cached services without a confirmed configuration', async () => {
     localStorage.setItem('payment_enabled_cached', 'true')
+    localStorage.setItem('affiliate_enabled_admin_cached', 'true')
     mocks.getSettings.mockRejectedValueOnce(new Error('Offline'))
     const store = useAdminSettingsStore()
     await store.fetch()
-    expect(store.opsMonitoringEnabled).toBe(false)
+    expect(store.paymentEnabled).toBe(false)
+    expect(store.affiliateEnabled).toBe(false)
+  })
+
+  it('updates availability in both directions and keeps valid data during a transient failure', async () => {
+    const store = useAdminSettingsStore()
+    await store.fetch()
     expect(store.paymentEnabled).toBe(true)
-    expect(localStorage.getItem('payment_enabled_cached')).toBe('true')
+    mocks.getSettings.mockRejectedValueOnce(new Error('Offline'))
+    await store.fetch(true)
+    expect(store.paymentEnabled).toBe(true)
+    mocks.getSettings.mockResolvedValueOnce({ payment_enabled: false, affiliate_enabled: true })
+    await store.fetch(true)
+    expect(store.paymentEnabled).toBe(false)
+    expect(store.affiliateEnabled).toBe(true)
   })
 
   it('shares one in-flight fetch across callers', async () => {
@@ -56,7 +64,6 @@ describe('admin settings fetch retry', () => {
     await Promise.resolve()
     expect(secondFinished).toBe(false)
     expect(mocks.getSettings).toHaveBeenCalledTimes(1)
-    expect(mocks.getConfig).toHaveBeenCalledTimes(1)
     resolveSettings({ ops_monitoring_enabled: true, custom_menu_items: [] })
     await Promise.all([first, second])
     expect(store.loaded).toBe(true)
@@ -67,6 +74,5 @@ describe('admin settings fetch retry', () => {
     await store.fetch()
     await store.fetch()
     expect(mocks.getSettings).toHaveBeenCalledTimes(1)
-    expect(mocks.getConfig).toHaveBeenCalledTimes(1)
   })
 })

@@ -2,10 +2,8 @@ import { ref, computed } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import DataTable from '@/components/common/DataTable'
 import EmptyState from '@/components/common/EmptyState'
-import Pagination from '@/components/common/Pagination'
 import UserErrorDetailModal from '@/components/user/UserErrorDetailModal'
 import IpGeoCell from '@/components/common/IpGeoCell'
-import IpGeoBatchToolbar from '@/components/common/IpGeoBatchToolbar'
 import { formatDateTime } from '@/utils/format'
 import {
   mapErrorSortKey,
@@ -21,24 +19,18 @@ import * as ui from '@/ui/view'
 
 export default ui.view(
   'UserErrorRequestsTable',
-  ['rows', 'total', 'loading', 'page', 'pageSize', 'visibleColumnKeys'],
-  ['onUpdatePage', 'onUpdatePageSize', 'onIpGeoBatchFailed', 'onSort'],
+  ['rows', 'loading', 'visibleColumnKeys'],
+  ['onSort'],
   ['loading'],
   (ctx) => {
     const props = ctx.inputs<{
       rows: UserErrorRequest[]
-      total: number
       loading: boolean
-      page: number
-      pageSize: number
       /** 列设置:仅显示这些 key 的列;不传则全显(key 须与 allColumns 一致) */
       visibleColumnKeys?: string[]
     }>()
 
     const emit = ctx.events<{
-      (e: 'update:page', v: number): void
-      (e: 'update:pageSize', v: number): void
-      (e: 'ipGeoBatchFailed'): void
       (e: 'sort', sortBy: string, sortOrder: 'asc' | 'desc'): void
     }>()
 
@@ -88,7 +80,6 @@ export default ui.view(
     const statusClass = statusCodeBadgeClass
 
     const $ = ui.bindings({
-      emit,
       columns,
       onSort,
       openDetail,
@@ -100,19 +91,9 @@ export default ui.view(
       showDetail,
     })
     return () => (
-      <div className="components-user-user-error-requests-table__panel">
+      <div className="list-table">
         {
-          <div className="components-user-user-error-requests-table__panel-2 card">
-            {
-              <IpGeoBatchToolbar
-                {...ui.props({
-                  ips: ctx.props.rows.map((r: any) => r.client_ip),
-                  onFailed: () => {
-                    $.emit('ipGeoBatchFailed')
-                  },
-                })}
-              />
-            }
+          <div className="list-table__rows">
             {
               <DataTable
                 {...ui.props({
@@ -264,25 +245,6 @@ export default ui.view(
                 })}
               />
             }
-          </div>
-        }
-        {
-          <div className="components-user-user-error-requests-table__panel-6">
-            {ctx.props.total > 0 ? (
-              <Pagination
-                {...ui.props({
-                  page: ctx.props.page,
-                  pageSize: ctx.props.pageSize,
-                  total: ctx.props.total,
-                  onUpdatePage: ($event: any) => {
-                    ctx.emit('update:page', $event)
-                  },
-                  onUpdatePageSize: ($event: any) => {
-                    ctx.emit('update:pageSize', $event)
-                  },
-                })}
-              />
-            ) : null}
           </div>
         }
         {

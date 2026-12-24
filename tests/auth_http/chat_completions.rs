@@ -422,42 +422,14 @@ async fn unprobed_key_bridges_chat_to_responses_and_returns_chat_in_both_modes()
 
 #[tokio::test]
 async fn openai_group_messages_dispatch_uses_group_for_selection_and_account_for_egress() {
-    async fn chat(
-        axum::extract::State(failovers): axum::extract::State<
-            std::sync::Arc<std::sync::atomic::AtomicUsize>,
-        >,
-        headers: HeaderMap,
-        Json(body): Json<Value>,
-    ) -> axum::response::Response {
-        if headers["authorization"] == "Bearer synthetic-subscription"
-            && body.to_string().contains("switch-fixture")
-        {
-            failovers.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            return (
-                StatusCode::SERVICE_UNAVAILABLE,
-                Json(json!({"error":{"message":"unavailable"}})),
-            )
-                .into_response();
-        }
-        assert_eq!(body["model"], "gpt-4.1");
-        assert_eq!(body["reasoning_effort"], "low");
-        if body["stream"] == true {
-            assert_eq!(body["stream_options"]["include_usage"], true);
-            let delta = json!({"id":"chatcmpl-openai","model":body["model"],"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]});
-            let usage = json!({"id":"chatcmpl-openai","model":body["model"],"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":2,"total_tokens":12}});
-            return (
-                [("content-type", "text/event-stream")],
-                format!("data: {delta}\n\ndata: {usage}\n\ndata: [DONE]\n\n"),
-            )
-                .into_response();
-        }
-        Json(
-            json!({"id":"chatcmpl-openai","model":body["model"],"choices":[{"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":2}}),
-        ).into_response()
-    }
     async fn responses(Json(body): Json<Value>) -> impl IntoResponse {
-        assert_eq!(body["model"], "gpt-4.1-mini");
-        assert_eq!(body["reasoning"]["effort"], "medium");
+        // Both group destinations now use the supported Responses transport.
+        // Explicit effort must survive without a group-specific effort mapping.
+        match body["model"].as_str() {
+            Some("gpt-4.1") => assert_eq!(body["reasoning"]["effort"], "low"),
+            Some("gpt-4.1-mini") => assert_eq!(body["reasoning"]["effort"], "medium"),
+            _ => panic!("Unexpected dispatch model"),
+        }
         assert_eq!(body["stream"], true);
         let start = json!({"type":"response.created","response":{"id":"resp_openai","model":body["model"]}});
         let text = json!({"type":"response.output_text.delta","delta":"ok","output_index":0});
@@ -486,8 +458,6 @@ async fn openai_group_messages_dispatch_uses_group_for_selection_and_account_for
     let (dir, _, db) = native_fixture().await;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let origin = format!("http://{}", listener.local_addr().unwrap());
-    let failovers = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let upstream_failovers = failovers.clone();
     let server = tokio::spawn(async move {
         axum::serve(
             listener,
@@ -496,9 +466,7 @@ async fn openai_group_messages_dispatch_uses_group_for_selection_and_account_for
                     "/v1/responses/input_tokens",
                     axum::routing::post(input_tokens),
                 )
-                .route("/v1/chat/completions", axum::routing::post(chat))
-                .route("/v1/responses", axum::routing::post(responses))
-                .with_state(upstream_failovers),
+                .route("/v1/responses", axum::routing::post(responses)),
         )
         .await
         .unwrap()
@@ -573,21 +541,19 @@ async fn openai_group_messages_dispatch_uses_group_for_selection_and_account_for
     )
     .await;
     assert_eq!(status, 200, "{result}");
-    for (name, mode, rules) in [
-        (
-            "chat",
-            "force_chat_completions",
-            json!({"gpt-4.1":"gpt-4.1-mini","claude-opus-custom":"gpt-4.1"}),
-        ),
-        (
-            "responses",
-            "force_responses",
-            json!({"gpt-4.1-mini":"gpt-4.1"}),
-        ),
-    ] {
-        let (status,result)=api(&app,"POST","admin/accounts",Some(json!({"platform":"openai","type":"apikey","name":name,"group_ids":[group],"extra":{"openai_responses_mode":mode},"credentials":{"base_url":origin,"api_key":"synthetic-provider","model_mapping":rules}})),token).await;
-        assert_eq!(status, 200, "{result}");
-    }
+    let (status, result) = api(
+        &app,
+        "POST",
+        "admin/accounts",
+        Some(json!({
+            "platform":"openai","type":"apikey","name":"responses","group_ids":[group],
+            "credentials":{"base_url":origin,"api_key":"synthetic-provider",
+                "model_mapping":{"gpt-4.1":"gpt-4.1","gpt-4.1-mini":"gpt-4.1-mini"}}
+        })),
+        token,
+    )
+    .await;
+    assert_eq!(status, 200, "{result}");
     for (text, status) in [("hello", 200), ("missing", 502), ("unsupported", 404)] {
         let body = json!({"model":"claude-opus-custom","max_tokens":100,"messages":[{"role":"user","content":text}]});
         let (actual, value) = count_tokens::count(&app, count_key, &body.to_string()).await;
@@ -621,7 +587,7 @@ async fn openai_group_messages_dispatch_uses_group_for_selection_and_account_for
         404
     );
     for (model, endpoint, effort) in [
-        ("claude-opus-custom", "/v1/chat/completions", Some("low")),
+        ("claude-opus-custom", "/v1/responses", Some("low")),
         ("claude-opus-other", "/v1/responses", None),
     ] {
         for stream in [false, true] {
@@ -663,176 +629,16 @@ async fn openai_group_messages_dispatch_uses_group_for_selection_and_account_for
             );
         }
     }
-    // The primary group grants access. The selected account and its eligible billing group price the turn.
-    let secondary = uuid::Uuid::now_v7().to_string();
-    sqlx::query(
-        "INSERT INTO groups(id,name,platform,subscription_type,rate_units,config,admin_config)
-        SELECT ?,'Messages subscription','openai','subscription',5000,
-          json_set(config,'$.daily_limit_usd',1),admin_config FROM groups WHERE id=?",
+    // Only ordinary groups participate in live routing. A replay cannot create
+    // a second debit even when the client changes the response encoding.
+    let counts: (i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM native_usage_history WHERE state='settled'),
+         (SELECT count(*) FROM wallet_usage_debits)",
     )
-    .bind(&secondary)
-    .bind(group)
-    .execute(&db)
+    .fetch_one(&db)
     .await
     .unwrap();
-    sqlx::query(
-        "INSERT INTO user_subscriptions(id,user_id,group_id,starts_at_us,expires_at_us,daily_usage)
-        VALUES('compat-sub','b',?,unixepoch()*1000000,(unixepoch()+86400)*1000000,'0')",
-    )
-    .bind(&secondary)
-    .execute(&db)
-    .await
-    .unwrap();
-    let path = format!("admin/api-keys/{}", key["data"]["id"].as_str().unwrap());
-    assert_eq!(
-        api(
-            &app,
-            "PUT",
-            &path,
-            Some(json!({"group_ids":[group,secondary]})),
-            token
-        )
-        .await
-        .0,
-        200
-    );
-    sqlx::query("UPDATE upstream_account_data SET schedulable=0")
-        .execute(&db)
-        .await
-        .unwrap();
-    for (name, pool, credential) in [
-        ("wallet", group, "synthetic-wallet"),
-        ("subscription", &secondary, "synthetic-subscription"),
-    ] {
-        assert_eq!(api(&app,"POST","admin/accounts",Some(json!({"platform":"openai","type":"apikey","name":name,"group_ids":[pool],
-            "extra":{"openai_responses_mode":"force_chat_completions"},"credentials":{"base_url":origin,"api_key":credential}})),token).await.0,200);
-    }
-    for (id, expected_group, sub, rate) in [
-        (
-            "single-binding",
-            secondary.as_str(),
-            Some("compat-sub"),
-            50_000_000_i64,
-        ),
-        (
-            "ranked-fixture",
-            secondary.as_str(),
-            Some("compat-sub"),
-            50_000_000_i64,
-        ),
-        (
-            "cross-platform",
-            secondary.as_str(),
-            Some("compat-sub"),
-            50_000_000,
-        ),
-        ("switch-fixture", group, None, 100_000_000),
-        ("expired-fixture", group, None, 100_000_000),
-    ] {
-        if matches!(id, "single-binding" | "ranked-fixture") {
-            let bindings = if id == "single-binding" {
-                json!([secondary])
-            } else {
-                json!([group, secondary])
-            };
-            sqlx::query("UPDATE personal_keys SET group_id=?,ordered_groups=? WHERE id=?")
-                .bind(group)
-                .bind(bindings.to_string())
-                .bind(key["data"]["id"].as_str().unwrap())
-                .execute(&db)
-                .await
-                .unwrap();
-        }
-        if id == "cross-platform" || id == "switch-fixture" {
-            sqlx::query("UPDATE groups SET platform=? WHERE id=?")
-                .bind(if id == "cross-platform" {
-                    "kimi"
-                } else {
-                    "openai"
-                })
-                .bind(group)
-                .execute(&db)
-                .await
-                .unwrap();
-        }
-        if id == "expired-fixture" {
-            sqlx::query("UPDATE user_subscriptions SET expires_at_us=unixepoch()*1000000 WHERE id='compat-sub'").execute(&db).await.unwrap();
-        }
-        let chat_path = if id == "single-binding" {
-            "/chat/completions"
-        } else {
-            "/v1/chat/completions"
-        };
-        for path in ["/v1/responses", chat_path, "/v1/messages"] {
-            let is_messages = path == "/v1/messages";
-            let body = if is_messages {
-                json!({"model":"gpt-4.1","max_tokens":16,"messages":[{"role":"user","content":id}],
-                    "output_config":{"effort":"low"}})
-            } else if path == chat_path {
-                json!({"model":"gpt-4.1","max_tokens":16,"messages":[{"role":"user","content":id}],
-                    "reasoning_effort":"low"})
-            } else {
-                json!({"model":"gpt-4.1","max_output_tokens":16,"input":id,
-                    "reasoning":{"effort":"low"}})
-            };
-            let request = || {
-                Request::post(path)
-                    .header("x-api-key", count_key)
-                    .header(
-                        "idempotency-key",
-                        format!("{id}-{}", path.rsplit('/').next().unwrap()),
-                    )
-                    .body(Body::from(body.to_string()))
-                    .unwrap()
-            };
-            let ledger_counts = || {
-                sqlx::query_as::<_, (i64, i64, i64)>(
-                    "SELECT (SELECT count(*) FROM wallet_usage_debits),
-                        (SELECT count(*) FROM subscription_usage_charges),
-                        (SELECT count(*) FROM native_usage_history)",
-                )
-                .fetch_one(&db)
-            };
-            let before = if id == "cross-platform" {
-                Some(ledger_counts().await.unwrap())
-            } else {
-                None
-            };
-            let res = app.clone().oneshot(request()).await.unwrap();
-            if let Some(before) = before {
-                assert_eq!(res.status(), 403, "{path}");
-                assert_eq!(ledger_counts().await.unwrap(), before, "{path}");
-                continue;
-            }
-            assert_eq!(res.status(), 200, "{id}");
-            let receipt = res.headers()["x-client-request-id"].to_str().unwrap();
-            let (actual_group, subscription, multiplier, account, charges, debits): (String, Option<String>, i64, String, i64, i64) = sqlx::query_as(
-                "SELECT m.group_id,m.subscription_id,m.rate_e8,a.name,
-                 (SELECT count(*) FROM subscription_usage_charges WHERE receipt_id=m.id),
-                 (SELECT count(*) FROM wallet_usage_debits d WHERE d.key_id=m.key_id AND d.request_tag=m.request_tag)
-                 FROM native_usage_history m JOIN upstream_accounts a ON a.id=m.account_id
-                 WHERE m.id=? AND m.provider_messages=?",
-            ).bind(receipt).bind(is_messages).fetch_one(&db).await.unwrap();
-            assert_eq!(
-                (actual_group.as_str(), subscription.as_deref(), multiplier),
-                (expected_group, sub, rate)
-            );
-            assert_eq!(
-                account,
-                if sub.is_some() {
-                    "subscription"
-                } else {
-                    "wallet"
-                }
-            );
-            assert_eq!(
-                (charges, debits),
-                if sub.is_some() { (1, 0) } else { (0, 1) }
-            );
-            assert_eq!(app.clone().oneshot(request()).await.unwrap().status(), 409);
-        }
-    }
-    assert!(failovers.load(std::sync::atomic::Ordering::Relaxed) > 0);
+    assert_eq!(counts, (4, 4));
     server.abort();
 }
 
@@ -1050,29 +856,27 @@ async fn openai_count_messages_chat_and_responses_share_affinity_and_paid_calls_
         };
         Json(json!({"input_tokens":n}))
     }
-    async fn chat(Json(body): Json<Value>) -> axum::response::Response {
-        let usage = json!({"prompt_tokens":10,"completion_tokens":2,"total_tokens":12});
+    async fn responses(Json(body): Json<Value>) -> axum::response::Response {
+        assert_eq!(body["model"], MODEL);
+        let response = json!({"id":"resp_scheduling","model":MODEL,"object":"response","status":"completed",
+            "output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":"ok"}]}],
+            "usage":{"input_tokens":10,"output_tokens":2,"total_tokens":12}});
         if body["stream"] == true {
-            let delta = json!({"id":"chatcmpl-schedule","model":MODEL,"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]});
-            let end = json!({"id":"chatcmpl-schedule","model":MODEL,"choices":[],"usage":usage});
+            let delta = json!({"type":"response.output_text.delta","delta":"ok","output_index":0});
+            let end = json!({"type":"response.completed","response":response});
             return (
                 [("content-type", "text/event-stream")],
-                format!("data: {delta}\n\ndata: {end}\n\ndata: [DONE]\n\n"),
+                format!("data: {delta}\n\ndata: {end}\n\n"),
             )
                 .into_response();
         }
-        Json(
-            json!({"id":"chatcmpl-schedule","model":MODEL,"object":"chat.completion",
-            "choices":[{"message":{"role":"assistant","content":"ok"},"finish_reason":"stop"}],
-            "usage":usage}),
-        )
-        .into_response()
+        Json(response).into_response()
     }
     let (dir, _, db) = native_fixture().await;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let origin = format!("http://{}", listener.local_addr().unwrap());
     let upstream = Router::new()
-        .route("/v1/chat/completions", axum::routing::post(chat))
+        .route("/v1/responses", axum::routing::post(responses))
         .route("/v1/responses/input_tokens", axum::routing::post(count));
     let server = tokio::spawn(async move { axum::serve(listener, upstream).await.unwrap() });
     let store = easyapi::Store::open(&dir.path().join("app.sqlite"))
@@ -1094,17 +898,37 @@ async fn openai_count_messages_chat_and_responses_share_affinity_and_paid_calls_
     for (name, priority, rate) in [("first", 1, 2.0), ("cheap", 20, 0.1)] {
         let (status, account) = api(&app, "POST", "admin/accounts", Some(json!({
             "name":name,"platform":"openai","type":"apikey","concurrency":2,"priority":priority,
-            "rate_multiplier":rate,"group_ids":[GROUP],"extra":{"openai_responses_mode":"force_chat_completions",
-                "privacy_mode":if name == "cheap" { "training_off" } else { "unset" }},
+            "rate_multiplier":rate,"group_ids":[GROUP],"extra":{"privacy_mode":if name == "cheap" { "training_off" } else { "unset" }},
             "credentials":{"api_key":format!("synthetic-{name}"),"base_url":origin}
         })), admin["access_token"].as_str()).await;
         assert_eq!(status, 200, "{account}");
     }
-    let (status, settings) = api(&app,"PUT","admin/settings",Some(json!({
-        "openai_advanced_scheduler_enabled":true,"openai_advanced_scheduler_lb_top_k":"1",
-        "openai_advanced_scheduler_weight_upstream_cost":"20","openai_advanced_scheduler_weight_priority":"1",
-        "openai_advanced_scheduler_weight_error_rate":"0","openai_advanced_scheduler_weight_ttft":"0"
-    })),admin["access_token"].as_str()).await;
+    let token = admin["access_token"].as_str();
+    assert_eq!(
+        api(
+            &app,
+            "PUT",
+            "admin/settings",
+            Some(json!({"openai_advanced_scheduler_enabled":true})),
+            token
+        )
+        .await
+        .0,
+        400
+    );
+    let endpoint = "admin/gateway/policy";
+    let (_, doc) = api(&app, "GET", endpoint, None, token).await;
+    let mut policy = doc["data"]["policy"].clone();
+    policy["strategy"] = "round_robin".into();
+    policy["affinity"] = "preferred".into();
+    let (status, settings) = api(
+        &app,
+        "PUT",
+        endpoint,
+        Some(json!({"revision":doc["data"]["revision"], "policy":policy})),
+        token,
+    )
+    .await;
     assert_eq!(status, 200, "{settings}");
     let (status, key) = api(
         &app,
@@ -1122,6 +946,10 @@ async fn openai_count_messages_chat_and_responses_share_affinity_and_paid_calls_
         count_tokens::count(&app, key, &count_body.to_string()).await,
         (200, json!({"input_tokens":13}))
     );
+    // New sessions use the best priority. The existing count session stays
+    // pinned to the account chosen before this priority change.
+    sqlx::query("UPDATE upstream_account_data SET priority=0 WHERE account_id=(SELECT id FROM upstream_accounts WHERE name='cheap')")
+        .execute(&db).await.unwrap();
     let chat_body = json!({"model":MODEL,"messages":[first,{"role":"assistant","content":"ok"},
         {"role":"user","content":"follow-up"}],"max_completion_tokens":8});
     let mut costs = Vec::new();
@@ -1167,8 +995,8 @@ async fn openai_count_messages_chat_and_responses_share_affinity_and_paid_calls_
         costs.push(cost);
     }
     assert!(costs.iter().all(|cost| cost == &costs[0]));
-    // The content-derived session belongs to "first". Mark its two deadlines
-    // so a replacement that silently renews either is observable.
+    // Changing account cost and archived profit controls must not override
+    // affinity. Explicit expiry and disabling the bound account still reselect.
     let (tag, priority, expiry): (Vec<u8>, i64, i64) = sqlx::query_as(
         "UPDATE openai_search_sessions SET priority_until=unixepoch()+900,expires_at=unixepoch()+1000
          WHERE group_id=? AND account_id=(SELECT id FROM upstream_accounts WHERE name='first')
@@ -1182,7 +1010,7 @@ async fn openai_count_messages_chat_and_responses_share_affinity_and_paid_calls_
         '$.profit_control_enabled',json('true'),'$.profit_min_margin',0,'$.profit_safety_buffer',0) WHERE id=?")
         .bind(GROUP).execute(&db).await.unwrap();
     for (request, first_rate, expected) in [
-        ("over-ceiling", 20000, "cheap"),
+        ("archived-profit-gate", 20000, "first"),
         ("price-recovered", 2000, "first"),
         ("binding-expired", 20000, "cheap"),
         ("bound-disabled", 2000, "first"),
@@ -1220,7 +1048,7 @@ async fn openai_count_messages_chat_and_responses_share_affinity_and_paid_calls_
         .fetch_one(&db)
         .await
         .unwrap();
-        assert_eq!((served.as_str(), debits), (expected, 1));
+        assert_eq!((served.as_str(), debits), (expected, 1), "{request}");
         let (bound, short, long): (String, i64, i64) = sqlx::query_as(
             "SELECT a.name,s.priority_until,s.expires_at FROM openai_search_sessions s
              JOIN upstream_accounts a ON a.id=s.account_id WHERE group_id=? AND session_tag=?",
@@ -1230,12 +1058,8 @@ async fn openai_count_messages_chat_and_responses_share_affinity_and_paid_calls_
         .fetch_one(&db)
         .await
         .unwrap();
-        if request == "over-ceiling" {
-            assert_eq!((bound.as_str(), short, long), ("first", priority, expiry));
-        } else {
-            assert_eq!(bound, expected);
-            assert!(short > priority && long > expiry);
-        }
+        assert_eq!(bound, expected, "{request}");
+        assert!(short > priority && long > expiry, "{request}");
     }
     sqlx::query("UPDATE upstream_account_data SET schedulable=1 WHERE account_id=(SELECT id FROM upstream_accounts WHERE name='cheap')")
         .execute(&db).await.unwrap();
@@ -1253,6 +1077,29 @@ async fn openai_count_messages_chat_and_responses_share_affinity_and_paid_calls_
     .await
     .unwrap();
     body.as_object_mut().unwrap().remove("prompt_cache_key");
+    // A retired group field cannot reroute a previously bound content session.
+    assert_eq!(
+        count_tokens::count(&app, key, &body.to_string()).await,
+        (200, json!({"input_tokens":13}))
+    );
+    // Changing the live policy affects the next count, without a restart.
+    // In relaxed mode the previous binding no longer masks account priority.
+    let mut relaxed = settings["data"]["policy"].clone();
+    relaxed["affinity"] = "relaxed".into();
+    assert_eq!(
+        api(
+            &app,
+            "PUT",
+            endpoint,
+            Some(json!({
+                "revision":settings["data"]["revision"],"policy":relaxed
+            })),
+            token
+        )
+        .await
+        .0,
+        200
+    );
     assert_eq!(
         count_tokens::count(&app, key, &body.to_string()).await,
         (200, json!({"input_tokens":17}))

@@ -251,7 +251,9 @@ impl Turn {
     }
 
     pub(super) fn requires_passthrough(&self) -> bool {
-        !self.passthrough_fields.is_empty()
+        self.passthrough_fields
+            .keys()
+            .any(|key| !super::codex_adapter::codex_option(key))
             || self.store == Some(Value::Bool(true))
             || self
                 .input_items()
@@ -388,18 +390,51 @@ impl Turn {
         seed: Option<&super::http::grok::Seed>,
         headers: &axum::http::HeaderMap,
         key_id: &str,
+        changed_account: bool,
     ) -> Result<PreparedTurn> {
         let mut payload = self.payload(&account.model);
+        let mut codex_context = super::codex_adapter::is_codex(account)
+            .then(|| super::codex_adapter::Context::new(account, headers, changed_account));
+        let shared_responses = super::codex_adapter::uses_adapter(account);
+        if codex_context.is_none()
+            && self.passthrough_fields.keys().any(|key| {
+                super::codex_adapter::codex_option(key)
+                    && !(shared_responses
+                        && matches!(key.as_str(), "max_tokens" | "max_completion_tokens"))
+            })
+        {
+            return Err(invalid());
+        }
         if account.platform == "openai" {
             super::astra::prepare(&mut payload, &account.model).map_err(|_| invalid())?;
             if account.oauth.is_some() {
-                super::astra::codex_input(&mut payload);
                 if account.upstream_settings.guardian_review
-                    && headers.get("x-codex-guardian").is_some_and(|v| v == "reviewer") {
+                    && headers
+                        .get("x-codex-guardian")
+                        .is_some_and(|v| v == "reviewer")
+                {
                     payload.insert("model".into(), Value::String("codex-auto-review".into()));
                 }
             }
-            account.upstream_settings.apply_body(&mut payload)
+            if let Some(context) = &mut codex_context {
+                context.project(&mut payload);
+            }
+            if shared_responses && !bridge && self.stream.is_none() {
+                payload.remove("stream");
+            }
+            if codex_context.is_some() {
+                let lite = if account.overrides.contains_key(super::lite::HEADER) {
+                    super::lite::header(&account.overrides)
+                } else {
+                    super::lite::header(headers) || super::lite::marked(&payload)
+                };
+                super::codex_adapter::normalize(&mut payload, lite);
+            } else if shared_responses {
+                super::codex_adapter::public_body(&mut payload);
+            }
+            account
+                .upstream_settings
+                .apply_body(&mut payload)
                 .map_err(|reason| Error::new(400, "privacy_policy", reason))?;
         }
         let mut names = super::http::ToolNames::default();
@@ -414,7 +449,12 @@ impl Turn {
         Ok(PreparedTurn {
             binary: false,
             grok_effort,
-            grok_beta: headers.get("openai-beta").cloned(),
+            bridge_headers: if bridge {
+                headers.clone()
+            } else {
+                Default::default()
+            },
+            codex_context,
             bridge,
             turn: self,
             payload,
@@ -443,7 +483,8 @@ impl Turn {
 pub(super) struct PreparedTurn {
     binary: bool,
     grok_effort: Option<&'static str>,
-    grok_beta: Option<axum::http::HeaderValue>,
+    bridge_headers: axum::http::HeaderMap,
+    codex_context: Option<super::codex_adapter::Context>,
     bridge: bool,
     turn: Turn,
     payload: Map<String, Value>,
@@ -451,12 +492,17 @@ pub(super) struct PreparedTurn {
 }
 
 impl PreparedTurn {
-    pub(super) fn keep_client_fields(&mut self, original: &Map<String, Value>, binary: bool) {
+    pub(super) fn keep_client_fields(
+        &mut self,
+        original: &Map<String, Value>,
+        binary: bool,
+        keep_default_store: bool,
+    ) {
         self.binary = binary;
         // Pooling forces stateless storage and streaming. A private websocket
         // already streams and belongs to this client for its entire lifetime.
         for field in ["store", "stream"] {
-            if !original.contains_key(field) {
+            if !original.contains_key(field) && !(keep_default_store && field == "store") {
                 self.payload.remove(field);
             }
         }
@@ -476,7 +522,11 @@ impl PreparedTurn {
         let tariff = Tariff::responses(&account.model).ok_or_else(invalid)?;
         let limits = tariff.limits().ok_or_else(invalid)?;
         let max = limits
-            .output_cap(self.turn.max_output_tokens)
+            .output_cap(
+                self.payload
+                    .get("max_output_tokens")
+                    .and_then(Value::as_u64),
+            )
             .ok_or_else(invalid)?;
         let size = serde_json::to_vec(&self.payload)?.len();
         let tier = self
@@ -967,6 +1017,11 @@ fn measure_response(
         });
     }
     if account.platform == "openai" {
+        if super::codex_adapter::uses_adapter(account)
+            && !super::codex_adapter::complete_usage(&response["usage"])
+        {
+            return Err(upstream());
+        }
         return meter(
             response,
             claim.max,
@@ -1582,7 +1637,8 @@ pub(super) async fn forward(
         binary,
         turn,
         mut payload,
-        grok_beta,
+        bridge_headers,
+        codex_context,
         names,
         ..
     } = prepared;
@@ -1592,7 +1648,11 @@ pub(super) async fn forward(
         .active()
         .then(|| super::http::Restorer::new(&names, g.store.8.sse_limits.event()));
     let mut bridge = if let Some(native) = &mut live.native {
-        let body = serde_json::to_string(&payload)?;
+        let body = if super::codex_adapter::uses_adapter(&route.account) {
+            super::codex_adapter::websocket_frame(&payload)?
+        } else {
+            serde_json::to_string(&payload)?
+        };
         timeout(
             write,
             native.remote.send(super::passthrough::frame(body, binary)),
@@ -1603,12 +1663,30 @@ pub(super) async fn forward(
         route.account.started(&g.openai.ws.transient);
         None
     } else {
+        let mut headers = axum::http::HeaderMap::new();
+        if let Some(context) = &codex_context {
+            headers = super::http::request_headers(
+                &bridge_headers,
+                &route.account,
+                caller_key,
+                false,
+                false,
+            );
+            context.headers(&mut headers, &claim.id);
+        } else if route.account.platform == "grok"
+            && let Some(beta) = bridge_headers.get("openai-beta")
+            && let Ok(value) = beta.to_str()
+            && !value.contains(caller_key)
+            && !route.account.echoes_credential(value)
+        {
+            headers.insert("openai-beta", beta.clone());
+        }
         let opened = super::http_bridge::Events::start(
             g,
             &live.route.account,
             payload,
             live.turn_state.current.as_ref(),
-            grok_beta.as_ref(),
+            headers,
             caller_key,
             live.encrypted_session.as_ref(),
         )

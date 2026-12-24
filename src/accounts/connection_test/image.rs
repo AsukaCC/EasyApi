@@ -29,6 +29,7 @@ pub(super) fn payload(model: &str, text: &str, extra: Option<&Object>) -> Value 
 
 #[derive(Deserialize)]
 struct Images {
+    usage: Option<Value>,
     data: Option<Vec<Option<Item>>>,
 }
 
@@ -42,10 +43,14 @@ pub(super) async fn forward(
     response: reqwest::Response,
     limit: usize,
     sender: &Sender<Value>,
+    meter: &mut crate::system_tests::Meter,
 ) -> Result<(), &'static str> {
     let result: Option<Images> = oauth_response::read_json(response, limit)
         .await
         .map_err(|e| e.message())?;
+    if let Some(usage) = result.as_ref().and_then(|result| result.usage.as_ref()) {
+        meter.observe(&json!({"usage":usage}), |_| false);
+    }
     let images = result
         .and_then(|r| r.data)
         .filter(|items| !items.is_empty())

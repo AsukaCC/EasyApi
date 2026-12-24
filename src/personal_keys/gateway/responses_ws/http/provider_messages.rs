@@ -218,12 +218,7 @@ pub(super) fn wire(
         &body,
         &headers,
         model_limits(account)?,
-        messages::PayloadPolicy::Messages {
-            direct_oauth: false,
-            vertex: false,
-            between_tools: false,
-        },
-        false,
+        messages::PayloadPolicy::Messages,
     )?;
     Ok((
         serde_json::to_vec(&body)?,

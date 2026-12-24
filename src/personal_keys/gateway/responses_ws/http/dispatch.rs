@@ -1,6 +1,6 @@
 //! Rebuild each attempt from the client payload and transfer the same receipt under a write lock.
-use super::super::lite;
 use super::super::{Account, RequestAdmission, Turn, select_turn};
+use super::super::{codex_adapter, lite};
 use super::*;
 use crate::accounts::openai_ws::Protocol;
 use crate::personal_keys::gateway::error_events::Provider;
@@ -41,6 +41,7 @@ pub(super) struct Call {
 
 pub(super) struct Dispatch {
     omit_lite_header: bool,
+    codex_context: Option<codex_adapter::Context>,
     account_slot: Option<crate::load::Lease>,
     continuation: Option<messages_session::Turn>,
     full_replay: Option<Bytes>,
@@ -574,6 +575,10 @@ impl Call {
             let path = format!("{}{}", url.path().trim_end_matches('/'), compact.suffix);
             url.set_path(&path);
         }
+        let shared_responses =
+            codex_adapter::uses_adapter(&account) && !embeddings && !search && !systemone;
+        let mut codex_context = (shared_responses && account.oauth.is_some())
+            .then(|| codex_adapter::Context::new(&account, &self.headers, !excluded.is_empty()));
         let mut body: std::collections::BTreeMap<&str, &Value> =
             source.iter().map(|(k, v)| (k.as_str(), v)).collect();
         let wire_tier = effective_tier.map(|v| json!(v));
@@ -644,10 +649,14 @@ impl Call {
             if account.stateless_responses {
                 body.insert("store", &Value::Bool(false));
             }
-            if self.normalize_limits && !account.transform_oauth {
+            if self.normalize_limits && !shared_responses && !account.transform_oauth {
                 parameters::normalize(&mut body);
             }
-            text = parameters::filtered_text(&account.model, self.original.get("text"));
+            text = if shared_responses {
+                None
+            } else {
+                parameters::filtered_text(&account.model, self.original.get("text"))
+            };
             if let Some(text) = &text {
                 body.insert("text", text);
             }
@@ -669,7 +678,7 @@ impl Call {
                     g.openai
                         .ws
                         .history
-                        .filter(session, input, g.store.8.session_ttl())
+                        .filter(session, input, g.store.gateway_session_ttl())
                 });
             let input = filtered.as_ref().unwrap_or(input);
             namespaced = repair::strip_input_namespaces(
@@ -688,7 +697,10 @@ impl Call {
         } else {
             model_limits(&account)?
         };
-        if self.inbound != Inbound::Messages && limits.output_cap(self.max).is_none() {
+        if self.inbound != Inbound::Messages
+            && !shared_responses
+            && limits.output_cap(self.max).is_none()
+        {
             return Err(invalid("Invalid max_output_tokens"));
         }
         let models = [
@@ -754,7 +766,7 @@ impl Call {
                 g.openai
                     .ws
                     .history
-                    .filter(session, &wire["input"], g.store.8.session_ttl())
+                    .filter(session, &wire["input"], g.store.gateway_session_ttl())
             }) {
                 if filtered.is_null() {
                     wire.as_object_mut()
@@ -876,7 +888,24 @@ impl Call {
             || account.protocol == Protocol::Messages
         {
             let cursor = !self.original.contains_key("messages");
-            let (mut wire, max) = if cursor {
+            // The public endpoint still accepts legacy function messages. All standard
+            // Chat requests use the fixed upstream's direct Chat -> Responses converter.
+            let direct_chat = shared_responses
+                && !cursor
+                && self.inbound == Inbound::Chat
+                && !body.contains_key("functions")
+                && !body.contains_key("function_call")
+                && !body
+                    .get("messages")
+                    .and_then(|m| m.as_array())
+                    .is_some_and(|messages| {
+                        messages
+                            .iter()
+                            .any(|m| m["role"] == "function" || !m["function_call"].is_null())
+                    });
+            let (mut wire, max) = if direct_chat {
+                (codex_adapter::translate_chat(&body).map_err(invalid)?, None)
+            } else if cursor {
                 for key in [
                     "metadata",
                     "stream_options",
@@ -925,6 +954,18 @@ impl Call {
                         .then_some("high")
                     });
                 (serde_json::to_vec(&wire)?, limit, effective)
+            } else if direct_chat {
+                let fields = wire
+                    .as_object()
+                    .expect("converted chat request")
+                    .iter()
+                    .map(|(key, value)| (key.as_str(), value))
+                    .collect();
+                (
+                    serde_json::to_vec(&wire)?,
+                    None,
+                    super::super::effort::http(&fields, &models),
+                )
             } else if account.transform_oauth && cursor {
                 let fields = wire
                     .as_object()
@@ -942,6 +983,17 @@ impl Call {
                     super::super::effort::http(&body, &models),
                 )
             }
+        } else if shared_responses
+            && !body.contains_key("functions")
+            && !body.contains_key("function_call")
+        {
+            // Native Responses already has the upstream shape. Avoid rewriting replay IDs or
+            // copying system messages into instructions before the Codex projection.
+            (
+                serde_json::to_vec(&body)?,
+                None,
+                super::super::effort::http(&body, &models),
+            )
         } else if account.transform_oauth {
             let routed = selected
                 .channel_model
@@ -949,13 +1001,6 @@ impl Call {
                 .or(selected.forwarded_model.as_ref())
                 .unwrap_or(&self.model);
             oauth::body(body, routed, compact, self.normalize_limits, &models)?
-        } else if account.oauth.is_some() {
-            let effective = super::super::effort::http(&body, &models[..1]);
-            (
-                parameters::codex_wire(body, compact, true)?,
-                self.max,
-                effective,
-            )
         } else {
             (
                 serde_json::to_vec(&body)?,
@@ -1003,30 +1048,63 @@ impl Call {
                 wire = serde_json::to_vec(&doc)?;
             }
         }
-        if account.platform == "openai" && account.protocol == Protocol::Responses && !embeddings && !search {
+        // Apply the selected account to both projections. Privacy rules run after the
+        // protocol supplied its defaults, so a removed field cannot be put back.
+        if account.platform == "openai"
+            && account.protocol == Protocol::Responses
+            && !embeddings
+            && !search
+            && !systemone
+        {
             let settings = &account.upstream_settings;
-            let review = settings.guardian_review && account.oauth.is_some()
-                && self.headers.get("x-codex-guardian").is_some_and(|v| v == "reviewer");
-            if settings.modifies_body() || review {
-                let apply = |bytes: &[u8]| -> Result<Vec<u8>> {
+            let review = settings.guardian_review
+                && codex_context.is_some()
+                && self
+                    .headers
+                    .get("x-codex-guardian")
+                    .is_some_and(|v| v == "reviewer");
+            if shared_responses || settings.modifies_body() {
+                let mut project = |bytes: &[u8]| -> Result<_> {
                     let mut fields: Map<String, Value> = serde_json::from_slice(bytes)?;
-                    settings.apply_body(&mut fields).map_err(invalid)?;
                     if review {
                         fields.insert("model".into(), Value::String("codex-auto-review".into()));
                     }
-                    Ok(serde_json::to_vec(&fields)?)
+                    let aliases = if let Some(context) = &mut codex_context {
+                        context.project(&mut fields);
+                        codex_adapter::http_body(
+                            &mut fields,
+                            final_lite,
+                            compact,
+                            self.inbound == Inbound::Chat,
+                        )
+                    } else if shared_responses {
+                        codex_adapter::public_http_body(
+                            &mut fields,
+                            compact,
+                            self.inbound == Inbound::Chat,
+                        )
+                    } else {
+                        Default::default()
+                    };
+                    settings.apply_body(&mut fields).map_err(invalid)?;
+                    Ok((serde_json::to_vec(&fields)?, aliases))
                 };
-                wire = apply(&wire)?;
+                (wire, tools.aliases) = project(&wire)?;
                 if let Some(replay) = &mut full_replay {
-                    *replay = Bytes::from(apply(replay)?);
+                    let (bytes, aliases) = project(replay)?;
+                    *replay = Bytes::from(bytes);
                     replay_estimate = replay_estimate.max(replay.len());
+                    tools.aliases.extend(aliases);
                 }
             }
         }
+        // Codex drops the requested limit, so the reservation must use the model ceiling.
+        let max = if shared_responses { None } else { max };
         let max = limits
             .output_cap(max)
             .ok_or_else(|| invalid("Invalid max_output_tokens"))?;
-        let estimated_input = if attempt_body.is_some()
+        let estimated_input = if shared_responses
+            || attempt_body.is_some()
             || compact && account.platform == "grok"
             || final_lite
             || account.transform_oauth
@@ -1170,6 +1248,7 @@ impl Call {
         Ok((
             Dispatch {
                 omit_lite_header,
+                codex_context,
                 account_slot: Some(account_slot),
                 continuation,
                 full_replay,
@@ -1216,7 +1295,7 @@ impl Call {
             start: Instant::now(),
             ticks,
         };
-        let result = engine::execute(&g.store.8.openai_gateway, provider, selected).await;
+        let result = engine::execute(&g.store.gateway_policy(), provider, selected).await;
         match result {
             Err(mut error) if out.started() => {
                 if !out.finished() && self.inbound == Inbound::Chat {
@@ -1542,12 +1621,21 @@ impl Dispatch {
                 request_headers(
                     &call.headers,
                     &self.account,
+                    &call.key,
                     call.native_compaction_v2,
                     call.compact.is_some(),
                 )
             };
-            if self.account.platform == "openai" && self.account.oauth.is_some() {
-                self.account.upstream_settings.apply_headers(&mut headers, Some(&call.headers));
+            if self.codex_context.is_none()
+                && self.account.platform == "openai"
+                && self.account.oauth.is_some()
+            {
+                self.account
+                    .upstream_settings
+                    .apply_headers(&mut headers, Some(&call.headers));
+            }
+            if let Some(context) = &self.codex_context {
+                context.headers(&mut headers, &self.claim.id);
             }
             if call.inbound == Inbound::Responses
                 && self.account.protocol == Protocol::Responses
@@ -1555,7 +1643,8 @@ impl Dispatch {
             {
                 if self.omit_lite_header {
                     headers.remove(lite::HEADER);
-                } else if !self.account.overrides.contains_key(lite::HEADER)
+                } else if !codex_adapter::uses_adapter(&self.account)
+                    && !self.account.overrides.contains_key(lite::HEADER)
                     && let Some(value) = call.headers.get(lite::HEADER)
                 {
                     headers.insert(lite::HEADER, value.clone());
@@ -1574,6 +1663,8 @@ impl Dispatch {
                 headers.insert(
                     if self.account.platform == "grok" {
                         "x-grok-conv-id"
+                    } else if self.account.oauth.is_some() {
+                        "session-id"
                     } else {
                         "session_id"
                     },
@@ -1588,11 +1679,18 @@ impl Dispatch {
             {
                 headers.insert("x-codex-turn-state", state.clone());
             }
+            let body = if self.codex_context.is_some() {
+                codex_adapter::encode(&destination.url, &mut headers, self.body.clone())
+                    .await
+                    .map_err(|_| upstream())?
+            } else {
+                self.body.clone()
+            };
             let request = client
                 .client
                 .post(destination.url.clone())
                 .headers(headers)
-                .body(self.body.clone())
+                .body(body)
                 .build()
                 .map_err(|_| upstream())?;
             let upstream_start = Instant::now();
@@ -1913,7 +2011,7 @@ impl Dispatch {
                                     Some(session) => g.openai.ws.history.repair(
                                         session,
                                         &self.body,
-                                        g.store.8.session_ttl(),
+                                        g.store.gateway_session_ttl(),
                                     )?,
                                     None => None,
                                 }

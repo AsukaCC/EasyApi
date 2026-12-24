@@ -5,7 +5,7 @@ use axum::http::StatusCode;
 use serde_json::{Map, Value, json};
 use sqlx::{QueryBuilder, Sqlite, SqliteConnection};
 
-const ROW: &str = "SELECT a.id,a.name,a.platform,a.account_type AS kind,d.envelope,d.status,d.schedulable,
+const ROW: &str = "SELECT a.id,a.name,a.platform,a.account_type AS kind,d.envelope,d.status,d.schedulable AND d.fingerprint_cooldown_until_us IS NULL AS schedulable,
     d.priority,d.concurrency,d.created_at,d.expires_at,d.rate_limit_reset_at,d.overload_until,d.temp_unschedulable_until,
     (SELECT json_group_array(group_id ORDER BY priority,group_id) FROM upstream_account_groups WHERE account_id=a.id) AS memberships";
 pub(in crate::accounts) const MISSING: Error =

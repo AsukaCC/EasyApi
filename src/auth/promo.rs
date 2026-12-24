@@ -37,7 +37,7 @@ async fn preview(db: &mut SqliteConnection, code: &str) -> Result<Value, Error> 
         Ok(promo) => promo,
         Err(reason) => return Ok(invalid(reason)),
     };
-    let amount = Amount::parse(&promo.bonus_amount).ok_or(Error::Unavailable)?;
+    let amount = Amount::from_decimal_text(&promo.bonus_amount).ok_or(Error::Unavailable)?;
     let mut data = json!({"valid":true});
     if amount != Amount::default() {
         data["bonus_amount"] = Value::Number(amount.number());

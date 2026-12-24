@@ -102,7 +102,7 @@ impl Component {
                 data: component,
                 users: None,
             };
-            payload.save(cache, self.key)?;
+            payload.save(Some((cache, self.key)))?;
             if present {
                 data[self.field] = payload.data[self.field].take();
             }
@@ -119,9 +119,11 @@ pub(super) struct Payload {
 }
 
 impl Payload {
-    pub fn save(&self, cache: &QueryCache, key: Key) -> Result<Bytes> {
+    pub fn save(&self, target: Option<(&QueryCache, Key)>) -> Result<Bytes> {
         let bytes = Bytes::from(serde_json::to_vec(self).map_err(|_| Error::Storage)?);
-        cache.results.insert(key, bytes.clone(), Instant::now());
+        if let Some((cache, key)) = target {
+            cache.results.insert(key, bytes.clone(), Instant::now());
+        }
         Ok(bytes)
     }
 }

@@ -1,0 +1,88 @@
+// Adapted from Codex Proxy RS 63955e6d (Apache-2.0), modified for EasyApi.
+/// 只用于请求方向，不影响上游响应中的代理诊断信息
+#[must_use]
+pub fn is_transport_managed_request_header(name: &str) -> bool {
+    name.starts_with("sec-websocket-")
+        || matches!(
+            name,
+            "connection"
+                | "keep-alive"
+                | "proxy-connection"
+                | "proxy-authenticate"
+                | "proxy-authorization"
+                | "te"
+                | "trailer"
+                | "transfer-encoding"
+                | "upgrade"
+                | "host"
+                | "content-length"
+                // 请求实体与响应压缩能力属于各段 transport，不能继承下游协商
+                | "content-encoding"
+                | "accept-encoding"
+                // 网关中间件也会生成该链路诊断 ID，不作为业务上下文转发
+                | "x-request-id"
+        )
+}
+
+/// 判断小写请求头是否描述下游反代、浏览器或 SDK 环境
+///
+/// 仅提供分类，由 Provider 决定是否过滤，不加入 API 的通用传输头过滤
+/// 不包含厂商身份、会话别名或业务字段，也不检查请求正文
+#[must_use]
+pub fn is_downstream_environment_request_header(name: &str) -> bool {
+    // 反代来源信息只描述客户端到网关这一段，cf-* 还可能携带 Access 认证
+    name.starts_with("cf-")
+        || name.starts_with("x-forwarded-")
+        || matches!(
+            name,
+            "forwarded" | "via" | "cdn-loop" | "x-real-ip" | "true-client-ip"
+        )
+        // SDK、浏览器与页面来源不代表网关连接上游时的环境
+        || name.starts_with("x-stainless-")
+        || name.starts_with("sec-ch-ua")
+        || name.starts_with("sec-fetch-")
+        || matches!(name, "origin" | "referer")
+}
+
+/// 判断响应头是否满足 HTTP 传输和通用鉴权材料的转发边界
+///
+/// `connection_options` 来自同一响应的 `Connection` 字段，调用方应先按逗号拆分并
+/// 转成小写
+/// 此函数拒绝逐跳头、实体 framing 和通用认证材料
+/// 平台专属账号身份由调用边界组合对应协议规则过滤
+#[must_use]
+pub fn response_header_is_forwardable(name: &str, connection_options: &[String]) -> bool {
+    let name = name.trim().to_ascii_lowercase();
+    if connection_options
+        .iter()
+        .any(|option| option.eq_ignore_ascii_case(&name))
+        || name.starts_with("sec-websocket-")
+    {
+        return false;
+    }
+
+    !matches!(
+        name.as_str(),
+        "connection"
+            | "keep-alive"
+            | "proxy-connection"
+            | "te"
+            | "trailer"
+            | "transfer-encoding"
+            | "upgrade"
+            | "content-length"
+            | "content-type"
+            | "content-encoding"
+            | "authorization"
+            | "x-api-key"
+            | "www-authenticate"
+            | "authentication-info"
+            | "proxy-authenticate"
+            | "proxy-authorization"
+            | "proxy-authentication-info"
+            | "cookie"
+            | "cookie2"
+            | "set-cookie"
+            | "set-cookie2"
+    )
+}

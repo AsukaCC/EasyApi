@@ -1,5 +1,5 @@
 WITH scoped AS (
-  SELECT a.id,a.name,a.platform,d.concurrency,d.status,d.schedulable,
+  SELECT a.id,a.name,a.platform,d.concurrency,d.status,d.schedulable AND d.fingerprint_cooldown_until_us IS NULL AS schedulable,
     d.status='error' AS has_error,
     CASE WHEN d.status<>'error' AND d.rate_limit_reset_at>?1 THEN d.rate_limit_reset_at END AS rate_reset,
     CASE WHEN d.status<>'error' AND d.overload_until>?1 THEN d.overload_until END AS overload,

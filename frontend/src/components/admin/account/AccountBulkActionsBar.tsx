@@ -35,7 +35,7 @@ export default ui.view(
     return () => (
       <div className="admin-row justify-between">
         {
-          <div className="components-admin-account-account-bulk-actions-bar__panel-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-2 text-sm">
             {ctx.props.allResultsSelected ? (
               <span className="components-admin-account-account-bulk-actions-bar__text">
                 {ui.text(
@@ -118,7 +118,7 @@ export default ui.view(
           </div>
         }
         {
-          <div className="components-admin-account-account-bulk-actions-bar__panel-3">
+          <div className="ms-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
             {ctx.props.selectedIds.length > 0 ? (
               <>
                 {

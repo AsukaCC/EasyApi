@@ -474,10 +474,8 @@ export default {
       failedToLoadUsages: 'Failed to load usage records'
     },
 
-    // Usage Records
+    // Traffic · Request records
     usage: {
-      title: 'Usage Records',
-      description: 'View and manage all user usage records',
       userFilter: 'User',
       searchUserPlaceholder: 'Search user by email...',
       searchApiKeyPlaceholder: 'Search API key by name...',
@@ -506,7 +504,6 @@ export default {
       cacheCreation5mTokens: 'Cache Write',
       cacheCreation1hTokens: 'Cache Write',
       cacheReadTokens: 'Cache Read Tokens',
-      failedToLoad: 'Failed to load usage records',
       billingType: 'Billing Type',
       allBillingTypes: 'All Billing Types',
       billingTypeBalance: 'Platform Points',
@@ -527,7 +524,7 @@ export default {
       userDeletedBadge: 'Deleted',
       tokenRanking: {
         subtitle: 'Per-user token usage for the current filters and time range',
-        rowHint: "Click to view this user's usage details",
+        rowHint: "View this user's request records",
         userCount: '{count} users',
         columns: {
           user: 'User',
@@ -541,7 +538,7 @@ export default {
       },
       cleanup: {
         button: 'Cleanup',
-        title: 'Cleanup Usage Records',
+        title: 'Clean up request records',
         warning: 'Cleanup is irreversible and will affect historical stats.',
         submit: 'Submit Cleanup',
         submitting: 'Submitting...',

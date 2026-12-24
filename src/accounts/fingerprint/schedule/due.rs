@@ -26,7 +26,8 @@ impl Due {
              WHERE s.account_id=? AND s.id=? AND s.enabled AND s.options=? AND s.user_id=?
                AND s.next_run_us=? AND s.next_run_us<=?
                AND u.role='admin' AND u.status='active' AND u.deleted_at IS NULL
-               AND a.deleted_at IS NULL AND d.status='active' AND (d.expires_at IS NULL OR d.expires_at>?))"
+               AND a.deleted_at IS NULL AND d.status='active' AND d.fingerprint_cooldown_until_us IS NULL
+               AND (d.expires_at IS NULL OR d.expires_at>?))"
         ).bind(id).bind(&self.id).bind(&self.options).bind(&self.user_id).bind(self.next_run_us)
             .bind(at.timestamp_micros()).bind(at.timestamp()).fetch_one(db).await.map_err(Error::from)?;
         if !eligible {
@@ -93,6 +94,7 @@ pub(in crate::accounts) async fn scan(store: &Store) -> crate::accounts::Result<
              JOIN managed_upstream_accounts a ON a.id=s.account_id JOIN upstream_account_data d ON d.account_id=a.id
              JOIN users u ON u.id=s.user_id WHERE s.enabled=1 AND s.next_run_us<=?
                AND (s.next_run_us,s.account_id)>(?,?) AND a.deleted_at IS NULL AND d.status='active'
+               AND d.fingerprint_cooldown_until_us IS NULL
                AND (d.expires_at IS NULL OR d.expires_at>?) AND u.role='admin' AND u.status='active' AND u.deleted_at IS NULL
              ORDER BY s.next_run_us,s.account_id LIMIT 100"
         ).bind(at.timestamp_micros()).bind(cursor.0).bind(&cursor.1).bind(at.timestamp()).fetch_all(&store.0).await?;
@@ -141,7 +143,7 @@ pub(in crate::accounts) async fn scan(store: &Store) -> crate::accounts::Result<
 mod tests {
     use super::*;
     #[tokio::test]
-    async fn two_scans_record_one_missing_key_failure_and_advance_one_slot() {
+    async fn two_scans_ignore_an_obsolete_key_and_skip_an_invalid_target_once() {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::open(&dir.path().join("app.sqlite")).await.unwrap();
         let id = uuid::Uuid::now_v7().to_string();

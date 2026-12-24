@@ -122,26 +122,57 @@ fn context(id: &str) -> String {
     format!("model-fingerprint-schedule/{id}")
 }
 
+// A successful release must not immediately run another test from a missed slot.
+pub(super) async fn skip_missed(
+    db: &mut SqliteConnection,
+    store: &Store,
+    account: &str,
+    at: DateTime<Utc>,
+) -> crate::accounts::Result<()> {
+    let plan: Option<(String, Vec<u8>)> = sqlx::query_as(
+        "SELECT id,options FROM model_fingerprint_schedules
+         WHERE account_id=? AND enabled AND next_run_us<=?",
+    )
+    .bind(account)
+    .bind(at.timestamp_micros())
+    .fetch_optional(&mut *db)
+    .await?;
+    let Some((id, blob)) = plan else {
+        return Ok(());
+    };
+    // A damaged optional plan must never keep an account in cooldown.
+    let Ok(stored) = crypto::open_json::<Stored>(&store.1, &context(&id), &blob) else {
+        return Ok(());
+    };
+    let window = stored
+        .time_window
+        .unwrap_or_else(|| Window::full_day(chrono_tz::UTC));
+    if let Ok(next) = window.next(at, stored.tests_per_day) {
+        sqlx::query("UPDATE model_fingerprint_schedules SET next_run_us=? WHERE id=?")
+            .bind(next.timestamp_micros())
+            .bind(id)
+            .execute(db)
+            .await?;
+    }
+    Ok(())
+}
+
 async fn read(
     db: &mut SqliteConnection,
     store: &Store,
     id: &str,
     zone: Tz,
     now: DateTime<Utc>,
-    restricted_owner: Option<&str>,
 ) -> crate::accounts::Result<serde_json::Value> {
-    let row: Option<(String, bool, Vec<u8>, i64, String)> = sqlx::query_as(
-        "SELECT id,enabled,options,next_run_us,user_id FROM model_fingerprint_schedules WHERE account_id=?",
+    let row: Option<(String, bool, Vec<u8>, i64)> = sqlx::query_as(
+        "SELECT id,enabled,options,next_run_us FROM model_fingerprint_schedules WHERE account_id=?",
     )
     .bind(id)
     .fetch_optional(db)
     .await?;
     let (enabled, stored, mut next) = match row {
-        Some((id, enabled, blob, us, user_id)) => {
-            let mut stored = crypto::open_json::<Stored>(&store.1, &context(&id), &blob)?;
-            if restricted_owner.is_some_and(|owner| owner != user_id) {
-                stored.options.api_key_id.clear();
-            }
+        Some((id, enabled, blob, us)) => {
+            let stored = crypto::open_json::<Stored>(&store.1, &context(&id), &blob)?;
             (
                 enabled,
                 stored,
@@ -188,16 +219,8 @@ pub(super) async fn get(
 ) -> Result<Response> {
     let mut tx = store.0.begin().await.map_err(Error::from)?;
     let id = super::account_id(&raw).map_err(|_| Error::Bad("Invalid account ID"))?;
-    let (owner, restricted) = super::access(&mut tx, &actor, &id, false).await?;
-    let data = read(
-        &mut tx,
-        &store,
-        &id,
-        zone,
-        super::now(),
-        restricted.then_some(owner.as_str()),
-    )
-    .await?;
+    super::access(&mut tx, &actor, &id, false).await?;
+    let data = read(&mut tx, &store, &id, zone, super::now()).await?;
     tx.commit().await.map_err(Error::from)?;
     Ok(super::private(data))
 }

@@ -772,6 +772,8 @@ impl Identity {
     }
     async fn profile(&self, conn: &mut sqlx::SqliteConnection) -> Result<Value, Error> {
         let mut wallet = repo::wallet_summary(conn, &self.id).await?;
+        wallet["has_available_channels"] =
+            json!(crate::settings::available_channels::configured_for(conn, Some(&self.id)).await?);
         let fields = json!({"id":self.id,"email":self.email,"role":self.role,"status":self.status,"username":self.username,"concurrency":self.concurrency,"rpm_limit":self.rpm_limit,"created_at":self.created_at,"updated_at":self.updated_at});
         wallet
             .as_object_mut()

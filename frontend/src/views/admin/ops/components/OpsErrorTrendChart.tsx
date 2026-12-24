@@ -1,9 +1,11 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidCard } from '@/components/liquid'
 import { computed } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import type { OpsErrorTrendPoint } from '@/api/admin/ops'
 import type { ChartState } from '../types'
 import { formatHistoryLabel, sumNumbers } from '../utils/opsFormatters'
+import Icon from '@/components/icons/Icon'
+import LoadingState from '@/components/common/LoadingState'
 import HelpTooltip from '@/components/common/HelpTooltip'
 import EmptyState from '@/components/common/EmptyState'
 import D3LineChart from '@/components/charts/d3/D3LineChart'
@@ -158,95 +160,35 @@ export default ui.view(
       }
     })
 
-    const $ = ui.bindings({ t, hasRequestErrors, emit, hasUpstreamErrors, chartData, options, state })
     return () => (
-      <div className="views-admin-ops-components-ops-error-trend-chart__panel card-body">
-        {
-          <div className="views-admin-ops-components-ops-error-trend-chart__panel-2">
-            {
-              <h3 className="views-admin-ops-components-ops-error-trend-chart__heading">
-                {
-                  <svg
-                    className="views-admin-ops-components-ops-error-trend-chart__icon"
-                    fill="none"
-                    viewBox="0 0 24 24"
-                    stroke="currentColor"
-                  >
-                    {
-                      <path
-                        {...ui.dom({
-                          strokeLinecap: 'round',
-                          strokeLinejoin: 'round',
-                          strokeWidth: '2',
-                          d: 'M13 17h8m0 0V9m0 8l-8-8-4 4-6-6',
-                        })}
-                      />
-                    }
-                  </svg>
-                }{' '}
-                {ui.text($.t('admin.ops.errorTrend'))}{' '}
-                {<HelpTooltip {...ui.props({ content: $.t('admin.ops.tooltips.errorTrend') })} />}
-              </h3>
-            }
-            {
-              <div className="views-admin-ops-components-ops-error-trend-chart__panel-3">
-                {
-                  <LiquidButton
-                    {...ui.props({
-                      variant: 'ghost',
-                      type: 'button',
-                      className: 'views-admin-ops-components-ops-error-trend-chart__action',
-                      disabled: !$.hasRequestErrors,
-                      onClick: () => {
-                        $.emit('openRequestErrors')
-                      },
-                    })}
-                  >
-                    {ui.text($.t('admin.ops.errorDetails.requestErrors'))}
-                  </LiquidButton>
-                }
-                {
-                  <LiquidButton
-                    {...ui.props({
-                      variant: 'ghost',
-                      type: 'button',
-                      className: 'views-admin-ops-components-ops-error-trend-chart__action',
-                      disabled: !$.hasUpstreamErrors,
-                      onClick: () => {
-                        $.emit('openUpstreamErrors')
-                      },
-                    })}
-                  >
-                    {ui.text($.t('admin.ops.errorDetails.upstreamErrors'))}
-                  </LiquidButton>
-                }
-              </div>
-            }
+      <LiquidCard glass={false} className="gap-4 p-4 sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="flex items-center gap-2 text-sm font-semibold">
+            <Icon name="chart" className="text-destructive" size="sm" />
+            {t('admin.ops.errorTrend')}
+            <HelpTooltip content={t('admin.ops.tooltips.errorTrend')} />
+          </h3>
+          <div className="flex min-w-0 flex-wrap items-center gap-1">
+            <LiquidButton variant="ghost" size="sm" disabled={!hasRequestErrors.value}
+              onClick={() => emit('openRequestErrors')}>
+              {t('admin.ops.errorDetails.requestErrors')}
+            </LiquidButton>
+            <LiquidButton variant="ghost" size="sm" disabled={!hasUpstreamErrors.value}
+              onClick={() => emit('openUpstreamErrors')}>
+              {t('admin.ops.errorDetails.upstreamErrors')}
+            </LiquidButton>
           </div>
-        }
-        {
-          <div className="views-admin-ops-components-ops-error-trend-chart__panel-4">
-            {$.state === 'ready' && $.chartData ? (
-              <D3LineChart {...ui.props({ data: $.chartData, options: $.options })} />
-            ) : (
-              <div className="views-admin-ops-components-ops-error-trend-chart__panel-5">
-                {$.state === 'loading' ? (
-                  <div className="views-admin-ops-components-ops-error-trend-chart__panel-6">
-                    {ui.text($.t('common.loading'))}
-                  </div>
-                ) : (
-                  <EmptyState
-                    {...ui.props({
-                      title: $.t('common.noData'),
-                      description: $.t('admin.ops.charts.emptyError'),
-                    })}
-                  />
-                )}
-              </div>
-            )}
-          </div>
-        }
-      </div>
+        </div>
+        <div className="grid h-56 min-w-0 items-center sm:h-64">
+          {state.value === 'ready' && chartData.value ? (
+            <D3LineChart data={chartData.value} options={options.value} ariaLabel={t('admin.ops.errorTrend')} />
+          ) : state.value === 'loading' ? (
+            <LoadingState variant="section" />
+          ) : (
+            <EmptyState title={t('common.noData')} description={t('admin.ops.charts.emptyError')} />
+          )}
+        </div>
+      </LiquidCard>
     )
   },
 )

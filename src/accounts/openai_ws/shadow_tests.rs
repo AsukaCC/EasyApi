@@ -102,6 +102,71 @@ async fn rejection(store: &Store, account: &Account, status: u16, body: Value) -
     .unwrap()
 }
 
+#[test]
+fn fingerprint_history_does_not_disable_http_chat_or_socket_dispatch() {
+    let mut extra = json!({"upstream_model_catalog":{"catalog":{"models":["gpt-6.2-sol"]}}});
+    let fields = extra.as_object_mut().unwrap();
+    assert!(http_mode(fields, false));
+    for result in [
+        json!({"status":"completed","result":{"decision":"reject"}}),
+        json!({"status":"failed","error":"insufficient_samples"}),
+        json!({"status":"completed","result":{"decision":"accept","accepted_model":"gpt-6.2-sol"}}),
+    ] {
+        fields.insert("model_fingerprint".into(), result);
+        assert!(http_mode(fields, false));
+        assert!(known_policy(fields, true, "openai", false));
+        assert!(known_policy(fields, false, "openai", true));
+    }
+    fields.insert("unknown_transport_policy".into(), Value::Bool(true));
+    assert!(!http_mode(fields, false));
+    fields.remove("unknown_transport_policy");
+    fields.insert("upstream_model_catalog".into(), Value::Bool(true));
+    assert!(!http_mode(fields, false));
+}
+
+#[tokio::test]
+async fn fingerprint_hold_is_checked_even_when_due_for_retest() {
+    let (_dir, store) = fixture(
+        json!({"access_token":"synthetic-access","chatgpt_account_id":"synthetic-workspace"}),
+    )
+    .await;
+    let socket = |continuation| Transport::WebSocket {
+        require_passthrough: false,
+        allow_http_bridge: false,
+        origin: None,
+        excluded: &[],
+        held_slot: continuation,
+        continuation,
+    };
+    assert!(route(&store, MODEL).await.is_some());
+    assert!(
+        route_for(&store, MODEL, socket(Some("child")))
+            .await
+            .is_some()
+    );
+    sqlx::query(
+        "UPDATE upstream_account_data SET fingerprint_cooldown_until_us=1 WHERE account_id='child'",
+    )
+    .execute(&store.0)
+    .await
+    .unwrap();
+    assert!(route(&store, MODEL).await.is_none());
+    assert!(route_for(&store, MODEL, socket(None)).await.is_none());
+    assert!(
+        route_for(&store, MODEL, socket(Some("child")))
+            .await
+            .is_none()
+    );
+    sqlx::query("UPDATE upstream_account_data SET fingerprint_cooldown_until_us=NULL WHERE account_id='child'")
+        .execute(&store.0).await.unwrap();
+    assert!(route(&store, MODEL).await.is_some());
+    assert!(
+        route_for(&store, MODEL, socket(Some("child")))
+            .await
+            .is_some()
+    );
+}
+
 #[tokio::test]
 async fn child_routes_using_parent_identity_and_survives_global_rate_limit() {
     let (_dir, store) = fixture(

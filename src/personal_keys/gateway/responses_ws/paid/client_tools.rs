@@ -38,7 +38,10 @@ pub(super) fn choice(value: &Value, image: bool) -> bool {
 }
 
 pub(super) fn history(item: &Value) -> bool {
-    if item["type"] == "item_reference" {
+    if matches!(
+        item["type"].as_str(),
+        Some("item_reference" | "web_search_call")
+    ) {
         return true;
     }
     if matches!(

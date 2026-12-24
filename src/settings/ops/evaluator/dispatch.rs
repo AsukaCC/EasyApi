@@ -1,4 +1,4 @@
-use super::{Rule, Scope, Store, monitoring, now_us};
+use super::{Rule, Scope, Store, now_us};
 use serde_json::{Map, Value};
 pub(super) enum Change {
     Fired(String, String),
@@ -15,9 +15,6 @@ pub(super) async fn apply(
     lease: Option<(&str, &str)>,
 ) -> Result<Change, sqlx::Error> {
     let mut tx = store.0.begin_with("BEGIN IMMEDIATE").await?;
-    if !monitoring(&mut tx).await? {
-        return Ok(Change::None);
-    }
     if let Some((key,owner))=lease && !sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM ops_evaluator_leases WHERE name=? AND owner=? AND expires_us>?)")
         .bind(key).bind(owner).bind(now_us()).fetch_one(&mut *tx).await?{return Ok(Change::None)}
     let current: bool = sqlx::query_scalar(

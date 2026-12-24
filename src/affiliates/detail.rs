@@ -1,4 +1,4 @@
-use super::{code, progress::timestamp, reward_config};
+use super::{code, policy, progress::timestamp, reward_config};
 use crate::{Store, auth::Error, wallet::Amount};
 use axum::{
     Extension, Json,
@@ -175,17 +175,9 @@ pub(super) async fn read(
     }
     let row = ensure_profile(db, user, now_us).await?;
     let available = available_quota(db, user, &row.aff_quota).await?;
-    let global: Option<String> =
-        sqlx::query_scalar("SELECT value FROM affiliate_reward_settings WHERE name=?")
-            .bind(Store::AFFILIATE_RATE)
-            .fetch_optional(&mut *db)
-            .await?;
-    let rate = [row.aff_rebate_rate_percent, global]
-        .into_iter()
-        .flatten()
-        .find_map(|s| s.trim().parse::<f64>().ok().filter(|v| v.is_finite()))
-        .unwrap_or(20.0)
-        .clamp(0.0, 100.0);
+    let rate = policy::read(db)
+        .await?
+        .effective_rate(row.aff_rebate_rate_percent.as_deref());
     let (_, reset) = code::month(now)?;
     let same_month = row
         .regeneration_period_us
@@ -201,7 +193,7 @@ pub(super) async fn read(
     let mut detail = json!({"user_id":user,"aff_code":row.aff_code,"can_bind_inviter":row.inviter_id.is_none(),
         "aff_count":row.aff_count,"aff_quota":available.max(Amount::default()).number(),
         "aff_frozen_quota":amount(&row.aff_frozen_quota)?.number(),"aff_history_quota":amount(&row.aff_history_quota)?.number(),
-        "effective_rebate_rate_percent":rate,"rebate_recipient":"inviter","code_regeneration_limit":code::LIMIT,
+        "effective_rebate_rate_percent":rate.number(),"rebate_recipient":"inviter","code_regeneration_limit":code::LIMIT,
         "code_regeneration_used":used,"code_regeneration_remaining":code::LIMIT-used,"code_regeneration_reset_at":reset,
         "invitees":invitees(db,user).await?,"invitee_binding_reward_points":Amount::from_units(points).ok_or(Error::Unavailable)?.number(),
         "invitee_binding_reward_validity_days":days});

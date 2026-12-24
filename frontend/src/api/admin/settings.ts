@@ -551,9 +551,6 @@ export interface SystemSettings {
   google_oauth_frontend_redirect_url: string;
 
   // Model fallback configuration
-  enable_model_fallback: boolean;
-  fallback_model_anthropic: string;
-  fallback_model_openai: string;
 
   // Per-platform account auto-pause thresholds (100 = disabled)
   account_scheduling_thresholds: AccountSchedulingThresholdsMap;
@@ -565,30 +562,15 @@ export interface SystemSettings {
   ops_metrics_interval_seconds: number;
 
   // Claude Code version check
-  min_claude_code_version: string;
-  max_claude_code_version: string;
 
   // 分组隔离
   allow_ungrouped_key_scheduling: boolean;
 
   // Gateway forwarding behavior
   openai_ttft_mode: OpenAITTFTMode;
-  enable_fingerprint_unification: boolean;
-  enable_metadata_passthrough: boolean;
-  enable_cch_signing: boolean;
-  enable_claude_oauth_system_prompt_injection: boolean;
-  claude_oauth_system_prompt: string;
-  claude_oauth_system_prompt_blocks: string;
-  enable_anthropic_cache_ttl_1h_injection: boolean;
-  rewrite_message_cache_control: boolean;
-  enable_client_dateline_normalization: boolean;
-  openai_codex_user_agent: string;
   openai_codex_client_version: string;
   openai_codex_client_version_synced: string;
   openai_codex_version_auto_sync_enabled: boolean;
-  claude_code_client_version: string;
-  claude_code_client_version_synced: string;
-  claude_code_version_auto_sync_enabled: boolean;
   // codex_cli_only 加固
   min_codex_version: string;
   max_codex_version: string;
@@ -596,7 +578,6 @@ export interface SystemSettings {
   codex_cli_only_whitelist: string;
   codex_cli_only_allow_app_server_clients: boolean;
   codex_cli_only_engine_fingerprint_signals: string;
-  web_search_emulation_enabled?: boolean;
 
   // Payment configuration
   payment_enabled: boolean;
@@ -634,33 +615,6 @@ export interface SystemSettings {
   payment_visible_method_wxpay_source?: string;
   payment_visible_method_alipay_enabled?: boolean;
   payment_visible_method_wxpay_enabled?: boolean;
-  openai_low_upstream_rate_priority_enabled?: boolean;
-  openai_oauth_scheduling_rate_multiplier?: number;
-  openai_advanced_scheduler_enabled?: boolean;
-  openai_advanced_scheduler_sticky_weighted_enabled?: boolean;
-  openai_advanced_scheduler_subscription_priority_enabled?: boolean;
-  openai_advanced_scheduler_lb_top_k?: string;
-  openai_advanced_scheduler_weight_priority?: string;
-  openai_advanced_scheduler_weight_load?: string;
-  openai_advanced_scheduler_weight_queue?: string;
-  openai_advanced_scheduler_weight_error_rate?: string;
-  openai_advanced_scheduler_weight_ttft?: string;
-  openai_advanced_scheduler_weight_reset?: string;
-  openai_advanced_scheduler_weight_quota_headroom?: string;
-  openai_advanced_scheduler_weight_upstream_cost?: string;
-  openai_advanced_scheduler_weight_previous_response?: string;
-  openai_advanced_scheduler_weight_session_sticky?: string;
-  openai_advanced_scheduler_effective_lb_top_k?: string;
-  openai_advanced_scheduler_effective_weight_priority?: string;
-  openai_advanced_scheduler_effective_weight_load?: string;
-  openai_advanced_scheduler_effective_weight_queue?: string;
-  openai_advanced_scheduler_effective_weight_error_rate?: string;
-  openai_advanced_scheduler_effective_weight_ttft?: string;
-  openai_advanced_scheduler_effective_weight_reset?: string;
-  openai_advanced_scheduler_effective_weight_quota_headroom?: string;
-  openai_advanced_scheduler_effective_weight_upstream_cost?: string;
-  openai_advanced_scheduler_effective_weight_previous_response?: string;
-  openai_advanced_scheduler_effective_weight_session_sticky?: string;
 
   // 余额、订阅到期与账号限额通知
   balance_low_notify_enabled: boolean;
@@ -872,32 +826,14 @@ export interface UpdateSettingsRequest {
   google_oauth_client_secret?: string;
   google_oauth_redirect_url?: string;
   google_oauth_frontend_redirect_url?: string;
-  enable_model_fallback?: boolean;
-  fallback_model_anthropic?: string;
-  fallback_model_openai?: string;
   account_scheduling_thresholds?: AccountSchedulingThresholdsMap;
-  ops_monitoring_enabled?: boolean;
   ops_realtime_monitoring_enabled?: boolean;
   ops_query_mode_default?: "auto" | "raw" | "preagg" | string;
   ops_metrics_interval_seconds?: number;
-  min_claude_code_version?: string;
-  max_claude_code_version?: string;
   allow_ungrouped_key_scheduling?: boolean;
   openai_ttft_mode?: OpenAITTFTMode;
-  enable_fingerprint_unification?: boolean;
-  enable_metadata_passthrough?: boolean;
-  enable_cch_signing?: boolean;
-  enable_claude_oauth_system_prompt_injection?: boolean;
-  claude_oauth_system_prompt?: string;
-  claude_oauth_system_prompt_blocks?: string;
-  enable_anthropic_cache_ttl_1h_injection?: boolean;
-  rewrite_message_cache_control?: boolean;
-  enable_client_dateline_normalization?: boolean;
-  openai_codex_user_agent?: string;
   openai_codex_client_version?: string;
   openai_codex_version_auto_sync_enabled?: boolean;
-  claude_code_client_version?: string;
-  claude_code_version_auto_sync_enabled?: boolean;
   // codex_cli_only 加固
   min_codex_version?: string;
   max_codex_version?: string;
@@ -906,9 +842,6 @@ export interface UpdateSettingsRequest {
   codex_cli_only_allow_app_server_clients?: boolean;
   codex_cli_only_engine_fingerprint_signals?: string;
   // Payment configuration
-  payment_enabled?: boolean;
-  payment_user_visible?: boolean;
-  risk_control_enabled?: boolean;
 
   // Cyber session block
   cyber_session_block_enabled?: boolean;
@@ -939,22 +872,6 @@ export interface UpdateSettingsRequest {
   payment_visible_method_wxpay_source?: string;
   payment_visible_method_alipay_enabled?: boolean;
   payment_visible_method_wxpay_enabled?: boolean;
-  openai_low_upstream_rate_priority_enabled?: boolean;
-  openai_oauth_scheduling_rate_multiplier?: number;
-  openai_advanced_scheduler_enabled?: boolean;
-  openai_advanced_scheduler_sticky_weighted_enabled?: boolean;
-  openai_advanced_scheduler_subscription_priority_enabled?: boolean;
-  openai_advanced_scheduler_lb_top_k?: string;
-  openai_advanced_scheduler_weight_priority?: string;
-  openai_advanced_scheduler_weight_load?: string;
-  openai_advanced_scheduler_weight_queue?: string;
-  openai_advanced_scheduler_weight_error_rate?: string;
-  openai_advanced_scheduler_weight_ttft?: string;
-  openai_advanced_scheduler_weight_reset?: string;
-  openai_advanced_scheduler_weight_quota_headroom?: string;
-  openai_advanced_scheduler_weight_upstream_cost?: string;
-  openai_advanced_scheduler_weight_previous_response?: string;
-  openai_advanced_scheduler_weight_session_sticky?: string;
   // 余额、订阅到期与账号限额通知
   balance_low_notify_enabled?: boolean;
   balance_low_notify_threshold?: number;
@@ -971,21 +888,6 @@ export interface UpdateSettingsRequest {
   channel_monitor_show_quota?: boolean;
   channel_monitor_hide_user_ranking?: boolean;
 
-  // Available Channels feature switch
-  available_channels_enabled?: boolean;
-  available_channels_user_visible?: boolean;
-
-
-
-  // Affiliate (邀请返利) feature switch
-  affiliate_enabled?: boolean;
-  affiliate_user_visible?: boolean;
-
-  support_tickets_enabled?: boolean;
-  support_tickets_user_visible?: boolean;
-  support_ticket_account_enabled?: boolean;
-  support_ticket_refund_enabled?: boolean;
-
   // OpenAI fast/flex policy
   openai_fast_policy_settings?: OpenAIFastPolicySettings;
 
@@ -996,7 +898,6 @@ const adminSettingsMemoryCache = createSettingsMemoryCache<SystemSettings>();
 
 export function clearAdminSettingsMemoryCache(): void {
   adminSettingsMemoryCache.clear();
-  webSearchEmulationMemoryCache.clear();
 }
 
 /**
@@ -1439,45 +1340,6 @@ export async function updateStreamTimeoutSettings(
   return data;
 }
 
-// ==================== Rectifier Settings ====================
-
-/**
- * Rectifier settings interface
- */
-export interface RectifierSettings {
-  enabled: boolean;
-  thinking_signature_enabled: boolean;
-  thinking_budget_enabled: boolean;
-  apikey_signature_enabled: boolean;
-  apikey_signature_patterns: string[];
-}
-
-/**
- * Get rectifier settings
- * @returns Rectifier settings
- */
-export async function getRectifierSettings(): Promise<RectifierSettings> {
-  const { data } = await apiClient.get<RectifierSettings>(
-    "/admin/settings/rectifier",
-  );
-  return data;
-}
-
-/**
- * Update rectifier settings
- * @param settings - Rectifier settings to update
- * @returns Updated settings
- */
-export async function updateRectifierSettings(
-  settings: RectifierSettings,
-): Promise<RectifierSettings> {
-  const { data } = await apiClient.put<RectifierSettings>(
-    "/admin/settings/rectifier",
-    settings,
-  );
-  return data;
-}
-
 // ==================== OpenAI Fast Policy Settings ====================
 
 /**
@@ -1500,123 +1362,6 @@ export interface OpenAIFastPolicyRule {
  */
 export interface OpenAIFastPolicySettings {
   rules: OpenAIFastPolicyRule[];
-}
-
-// ==================== Beta Policy Settings ====================
-
-/**
- * Beta policy rule interface
- */
-export interface BetaPolicyRule {
-  beta_token: string;
-  action: "pass" | "filter" | "block";
-  scope: "all" | "oauth" | "apikey" | "bedrock";
-  error_message?: string;
-  model_whitelist?: string[];
-  fallback_action?: "pass" | "filter" | "block";
-  fallback_error_message?: string;
-}
-
-/**
- * Beta policy settings interface
- */
-export interface BetaPolicySettings {
-  rules: BetaPolicyRule[];
-}
-
-/**
- * Get beta policy settings
- * @returns Beta policy settings
- */
-export async function getBetaPolicySettings(): Promise<BetaPolicySettings> {
-  const { data } = await apiClient.get<BetaPolicySettings>(
-    "/admin/settings/beta-policy",
-  );
-  return data;
-}
-
-/**
- * Update beta policy settings
- * @param settings - Beta policy settings to update
- * @returns Updated settings
- */
-export async function updateBetaPolicySettings(
-  settings: BetaPolicySettings,
-): Promise<BetaPolicySettings> {
-  const { data } = await apiClient.put<BetaPolicySettings>(
-    "/admin/settings/beta-policy",
-    settings,
-  );
-  return data;
-}
-
-// --- Web Search Emulation Config ---
-
-export interface WebSearchProviderConfig {
-  type: "brave" | "tavily";
-  api_key: string;
-  api_key_configured: boolean;
-  quota_limit: number | null;
-  subscribed_at: number | null;
-  quota_used?: number;
-  proxy_id: string | null;
-  expires_at: number | null;
-}
-
-export interface WebSearchEmulationConfig {
-  enabled: boolean;
-  providers: WebSearchProviderConfig[];
-}
-
-export interface WebSearchTestResult {
-  provider: string;
-  results: { url: string; title: string; snippet: string; page_age?: string }[];
-  query: string;
-}
-
-const webSearchEmulationMemoryCache =
-  createSettingsMemoryCache<WebSearchEmulationConfig>();
-
-export async function getWebSearchEmulationConfig(options?: {
-  force?: boolean;
-}): Promise<WebSearchEmulationConfig> {
-  return webSearchEmulationMemoryCache.load(options?.force === true, async () => {
-    const { data } = await apiClient.get<WebSearchEmulationConfig>(
-      "/admin/settings/web-search-emulation",
-    );
-    return data;
-  });
-}
-
-export async function updateWebSearchEmulationConfig(
-  config: WebSearchEmulationConfig,
-): Promise<WebSearchEmulationConfig> {
-  const { data } = await apiClient.put<WebSearchEmulationConfig>(
-    "/admin/settings/web-search-emulation",
-    config,
-  );
-  webSearchEmulationMemoryCache.clear();
-  return data;
-}
-
-export async function testWebSearchEmulation(
-  query: string,
-): Promise<WebSearchTestResult> {
-  const { data } = await apiClient.post<WebSearchTestResult>(
-    "/admin/settings/web-search-emulation/test",
-    { query },
-  );
-  return data;
-}
-
-export async function resetWebSearchUsage(payload: {
-  provider_type: string;
-}): Promise<void> {
-  await apiClient.post(
-    "/admin/settings/web-search-emulation/reset-usage",
-    payload,
-  );
-  webSearchEmulationMemoryCache.clear();
 }
 
 export const settingsAPI = {
@@ -1645,14 +1390,6 @@ export const settingsAPI = {
   updatePanelRateLimitSettings,
   getStreamTimeoutSettings,
   updateStreamTimeoutSettings,
-  getRectifierSettings,
-  updateRectifierSettings,
-  getBetaPolicySettings,
-  updateBetaPolicySettings,
-  getWebSearchEmulationConfig,
-  updateWebSearchEmulationConfig,
-  testWebSearchEmulation,
-  resetWebSearchUsage,
 };
 
 export default settingsAPI;
