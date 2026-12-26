@@ -1,6 +1,5 @@
 import { shallowRef as handleRef } from '@/ui/state'
-import { LiquidButton, LiquidInput } from '@/components/liquid'
-import LoadingButtonContent from '@/components/common/LoadingButtonContent'
+import { AuthField, AuthSubmit } from '@/components/auth/AuthForm'
 import { computed, ref, reactive, onMounted, watch } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import { AuthLayout } from '@/components/layout'
@@ -9,7 +8,6 @@ import TurnstileWidget from '@/components/CaptchaChallenge'
 import { useAppStore } from '@/stores'
 import { forgotPassword } from '@/api/auth'
 import { RouterLink } from '@/router/navigation'
-import './ForgotPasswordView.css'
 
 import * as ui from '@/ui/view'
 
@@ -224,229 +222,78 @@ export default ui.view('ForgotPasswordView', [], [], [], (ctx) => {
     captchaEnabled,
     turnstileToken,
   })
+
   return () => (
     <AuthLayout
-      {...ui.props({
-        'data-s-cad6b059c': '',
-        slots: {
-          footer: () => (
-            <p data-s-cad6b059c="" className="views-auth-forgot-password-view__description-3">
-              {ui.text($.t('auth.rememberedPassword'))}{' '}
-              {
-                <RouterLink
-                  {...ui.props({
-                    'data-s-cad6b059c': '',
-                    to: '/login',
-                    className: 'views-auth-forgot-password-view__router-link-2',
-                  })}
-                >
-                  {ui.text($.t('auth.signIn'))}
-                </RouterLink>
-              }
-            </p>
-          ),
-        },
-      })}
+      slots={{
+        footer: $.isSubmitted ? undefined : () => (
+          <p>
+            {$.t('auth.rememberedPassword')}{' '}
+            <RouterLink className="auth-link" to="/login">{$.t('auth.signIn')}</RouterLink>
+          </p>
+        ),
+      }}
     >
-      {
-        <div data-s-cad6b059c="" className="views-auth-forgot-password-view__panel">
-          {
-            <div data-s-cad6b059c="" className="views-auth-forgot-password-view__panel-2">
-              {
-                <h2 data-s-cad6b059c="" className="views-auth-forgot-password-view__heading">
-                  {ui.text($.t('auth.forgotPasswordTitle'))}
-                </h2>
-              }
-              {
-                <p data-s-cad6b059c="" className="views-auth-forgot-password-view__description">
-                  {ui.text($.t('auth.forgotPasswordHint'))}
-                </p>
-              }
-            </div>
-          }
-          {$.isSubmitted ? (
-            <div data-s-cad6b059c="" className="views-auth-forgot-password-view__panel">
-              {
-                <div data-s-cad6b059c="" className="views-auth-forgot-password-view__panel-3 card-body">
-                  {
-                    <div data-s-cad6b059c="" className="views-auth-forgot-password-view__panel-4">
-                      {
-                        <div data-s-cad6b059c="" className="views-auth-forgot-password-view__panel-5">
-                          {
-                            <Icon
-                              {...ui.props({
-                                'data-s-cad6b059c': '',
-                                name: 'checkCircle',
-                                size: 'lg',
-                                className: 'views-auth-forgot-password-view__icon',
-                              })}
-                            />
-                          }
-                        </div>
-                      }
-                      {
-                        <div data-s-cad6b059c="">
-                          {
-                            <h3 data-s-cad6b059c="" className="views-auth-forgot-password-view__heading-2">
-                              {ui.text($.t('auth.resetEmailSent'))}
-                            </h3>
-                          }
-                          {
-                            <p data-s-cad6b059c="" className="views-auth-forgot-password-view__description-2">
-                              {ui.text($.t('auth.resetEmailSentHint'))}
-                            </p>
-                          }
-                        </div>
-                      }
-                    </div>
-                  }
-                </div>
-              }
-              {
-                <div data-s-cad6b059c="" className="views-auth-forgot-password-view__panel-2">
-                  {
-                    <RouterLink
-                      {...ui.props({
-                        'data-s-cad6b059c': '',
-                        to: '/login',
-                        className: 'views-auth-forgot-password-view__router-link',
-                      })}
-                    >
-                      {<Icon {...ui.props({ 'data-s-cad6b059c': '', name: 'arrowLeft', size: 'sm' })} />}{' '}
-                      {ui.text($.t('auth.backToLogin'))}
-                    </RouterLink>
-                  }
-                </div>
-              }
-            </div>
-          ) : (
-            <form
-              {...ui.dom({
-                'data-s-cad6b059c': '',
-                onSubmit: ui.event(['prevent'], $.handleSubmit),
-                className: 'views-auth-forgot-password-view__form',
-              })}
-            >
-              {
-                <div data-s-cad6b059c="">
-                  {
-                    <label data-s-cad6b059c="" htmlFor="email" className="input-label">
-                      {ui.text($.t('auth.emailLabel'))}
-                    </label>
-                  }
-                  {
-                    <div data-s-cad6b059c="" className="views-auth-forgot-password-view__panel-6">
-                      {
-                        <div data-s-cad6b059c="" className="views-auth-forgot-password-view__panel-7">
-                          {
-                            <Icon
-                              {...ui.props({
-                                'data-s-cad6b059c': '',
-                                name: 'mail',
-                                size: 'md',
-                                className: 'views-auth-forgot-password-view__icon-2',
-                              })}
-                            />
-                          }
-                        </div>
-                      }
-                      {
-                        <LiquidInput
-                          {...ui.dom(
-                            {
-                              'data-s-cad6b059c': '',
-                              id: 'email',
-                              type: 'email',
-                              required: true,
-                              autoFocus: true,
-                              autoComplete: 'email',
-                              disabled: $.isLoading,
-                              className: [
-                                'views-auth-forgot-password-view__field input',
-                                {
-                                  'input-error': $.errors.email,
-                                },
-                              ],
-                              placeholder: $.t('auth.emailPlaceholder'),
-                            },
-                            ui.control(
-                              'input',
-                              'email',
-                              $.formData.email,
-                              ($next: any) => {
-                                $.formData.email = $next
-                              },
-                              [],
-                              undefined,
-                            ),
-                          )}
-                        />
-                      }
-                    </div>
-                  }
-                </div>
-              }
-              {$.captchaEnabled ? (
-                <div data-s-cad6b059c="">
-                  {
-                    <TurnstileWidget
-                      {...ui.props({
-                        'data-s-cad6b059c': '',
-                        ref: ctx.attach('turnstileRef', turnstileRef),
-                        turnstileEnabled: $.turnstileEnabled,
-                        turnstileSiteKey: $.turnstileSiteKey,
-                        tencentEnabled: $.tencentCaptchaEnabled,
-                        tencentAppId: $.tencentCaptchaAppId,
-                        tencentRegion: $.tencentCaptchaRegion,
-                        aliyunEnabled: $.aliyunCaptchaEnabled,
-                        aliyunSceneId: $.aliyunCaptchaSceneId,
-                        aliyunPrefix: $.aliyunCaptchaPrefix,
-                        aliyunRegion: $.aliyunCaptchaRegion,
-                        onVerify: $.onTurnstileVerify,
-                        onExpire: $.onTurnstileExpire,
-                        onError: $.onTurnstileError,
-                      })}
-                    />
-                  }
-                </div>
-              ) : null}
-              {
-                <LiquidButton
-                  {...ui.props({
-                    'data-s-cad6b059c': '',
-                    'aria-busy': $.isLoading,
-                    type: 'submit',
-                    disabled: $.isLoading || ($.turnstileEnabled && !$.turnstileToken),
-                    className: 'views-auth-forgot-password-view__action',
-                  })}
-                >
-                  {
-                    <LoadingButtonContent
-                      {...ui.props({
-                        'data-s-cad6b059c': '',
-                        loading: $.isLoading,
-                        loadingText: $.t('auth.sendingResetLink'),
-                      })}
-                    >
-                      {
-                        <Icon
-                          {...ui.props({
-                            'data-s-cad6b059c': '',
-                            name: 'mail',
-                            size: 'md',
-                            className: 'views-auth-forgot-password-view__icon-4',
-                          })}
-                        />
-                      }{' '}
-                      {ui.text($.t('auth.sendResetLink'))}
-                    </LoadingButtonContent>
-                  }
-                </LiquidButton>
-              }
-            </form>
-          )}
+      <div className="grid gap-2 text-center">
+        <h2 className="text-xl font-semibold text-foreground">{$.t('auth.forgotPasswordTitle')}</h2>
+        {!$.isSubmitted && (
+          <p className="text-sm leading-relaxed text-muted-foreground">{$.t('auth.forgotPasswordHint')}</p>
+        )}
+      </div>
+
+      {$.isSubmitted ? (
+        <div className="grid justify-items-center gap-3 text-center" role="status">
+          <Icon name="checkCircle" size="lg" className="text-success" />
+          <h3 className="font-semibold">{$.t('auth.resetEmailSent')}</h3>
+          <p className="text-sm text-muted-foreground">{$.t('auth.resetEmailSentHint')}</p>
+          <RouterLink className="auth-link inline-flex items-center gap-2" to="/login">
+            <Icon name="arrowLeft" size="sm" />
+            {$.t('auth.backToLogin')}
+          </RouterLink>
         </div>
-      }
+      ) : (
+        <form className="auth-form" onSubmit={ui.event(['prevent'], $.handleSubmit)}>
+          <AuthField
+            id="email"
+            icon="mail"
+            label={$.t('auth.emailLabel')}
+            type="email"
+            autoFocus
+            autoComplete="email"
+            required
+            disabled={$.isLoading}
+            aria-invalid={Boolean($.errors.email)}
+            placeholder={$.t('auth.emailPlaceholder')}
+            value={$.formData.email}
+            onChange={(event) => { $.formData.email = event.currentTarget.value }}
+          />
+          {$.captchaEnabled && (
+            <TurnstileWidget
+              ref={ctx.attach('turnstileRef', turnstileRef)}
+              turnstileEnabled={$.turnstileEnabled}
+              turnstileSiteKey={$.turnstileSiteKey}
+              tencentEnabled={$.tencentCaptchaEnabled}
+              tencentAppId={$.tencentCaptchaAppId}
+              tencentRegion={$.tencentCaptchaRegion}
+              aliyunEnabled={$.aliyunCaptchaEnabled}
+              aliyunSceneId={$.aliyunCaptchaSceneId}
+              aliyunPrefix={$.aliyunCaptchaPrefix}
+              aliyunRegion={$.aliyunCaptchaRegion}
+              onVerify={$.onTurnstileVerify}
+              onExpire={$.onTurnstileExpire}
+              onError={$.onTurnstileError}
+            />
+          )}
+          <AuthSubmit
+            icon="mail"
+            loading={$.isLoading}
+            loadingText={$.t('auth.sendingResetLink')}
+            disabled={$.isLoading || ($.turnstileEnabled && !$.turnstileToken)}
+          >
+            {$.t('auth.sendResetLink')}
+          </AuthSubmit>
+        </form>
+      )}
     </AuthLayout>
   )
 })

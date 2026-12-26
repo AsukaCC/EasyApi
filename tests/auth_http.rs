@@ -17,6 +17,8 @@ mod account_connection;
 mod account_delete;
 #[path = "auth_http/account_export.rs"]
 mod account_export;
+#[path = "auth_http/account_export_selected.rs"]
+mod account_export_selected;
 #[path = "auth_http/account_fingerprint.rs"]
 mod account_fingerprint;
 #[path = "auth_http/account_recovery.rs"]
@@ -83,8 +85,6 @@ mod dashboard_quotas;
 mod dashboard_users;
 #[path = "auth_http/data_management.rs"]
 mod data_management;
-#[path = "auth_http/dingtalk.rs"]
-mod dingtalk;
 #[path = "auth_http/email_oauth.rs"]
 mod email_oauth;
 #[path = "auth_http/embeddings.rs"]
@@ -145,8 +145,6 @@ mod mixed_history;
 mod my_orders;
 #[path = "auth_http/object_storage.rs"]
 mod object_storage;
-#[path = "auth_http/oidc.rs"]
-mod oidc;
 #[path = "auth_http/payment_config.rs"]
 mod payment_config;
 #[path = "auth_http/payment_dashboard.rs"]
@@ -218,8 +216,6 @@ mod user_directory;
 mod user_grants;
 #[path = "auth_http/user_levels.rs"]
 mod user_levels;
-#[path = "auth_http/wechat_oauth.rs"]
-mod wechat_oauth;
 
 #[tokio::test]
 async fn profile_wallet_preserves_points_and_separates_users() {
@@ -284,12 +280,14 @@ async fn legacy_shadow_id(
     let (status, result) = api(app, "POST", "admin/accounts", Some(row), jwt).await;
     assert_eq!(status, 200);
     let child = result["data"]["id"].as_str().unwrap();
-    sqlx::query("UPDATE upstream_accounts SET parent_account_id=?, quota_dimension='spark' WHERE id=?")
-        .bind(parent)
-        .bind(child)
-        .execute(db)
-        .await
-        .unwrap();
+    sqlx::query(
+        "UPDATE upstream_accounts SET parent_account_id=?, quota_dimension='spark' WHERE id=?",
+    )
+    .bind(parent)
+    .bind(child)
+    .execute(db)
+    .await
+    .unwrap();
     child.to_owned()
 }
 
@@ -863,7 +861,7 @@ async fn panel_activity_preserves_login_and_ignores_public_admin_and_revoked_req
     assert_eq!(activity("a").await.unwrap(), old);
     assert_eq!(activity("b").await.unwrap(), old);
 
-    assert_eq!(api(&app, "GET", "user/passkeys", None, jwt).await.0, 403);
+    assert_eq!(api(&app, "GET", "user/totp/status", None, jwt).await.0, 200);
     let first = activity("b").await.unwrap();
     assert!(
         chrono::DateTime::parse_from_rfc3339(&first).unwrap()
@@ -913,7 +911,7 @@ async fn activity_write_failure_allows_the_profile_request() {
 }
 
 #[tokio::test]
-async fn unconfigured_passkey_management_validates_auth_and_input_in_upstream_order() {
+async fn retired_sign_in_methods_are_unavailable_and_absent_from_settings() {
     let (_dir, app, _db) = fixture().await;
     let session = login(&app, "b").await;
     let token = session["access_token"].as_str();
@@ -924,36 +922,44 @@ async fn unconfigured_passkey_management_validates_auth_and_input_in_upstream_or
     assert_eq!(public["aliyun_captcha_region"], "cn");
     assert!(public.get("aliyun_captcha_access_key_id").is_none());
     assert!(public.get("turnstile_secret_key_configured").is_none());
-    let (status, err) = api(&app, "POST", "auth/passkey/login/begin", None, None).await;
-    assert_eq!(status, 403);
-    assert_eq!(err["reason"], "PASSKEY_DISABLED");
-    let invalid = "user/passkeys/not-a-uuid";
-    let valid = "user/passkeys/00000000-0000-0000-0000-000000000001";
-    assert_eq!(api(&app, "GET", "user/passkeys", None, None).await.0, 401);
-    for route in [
-        "user/passkeys/register/begin",
-        "user/passkeys/register/finish",
+    for method in [
+        "passkey_enabled",
+        "oidc_oauth_enabled",
+        "dingtalk_oauth_enabled",
+        "wechat_oauth_enabled",
     ] {
-        let (status, error) = api(&app, "POST", route, Some(json!({})), token).await;
-        assert_eq!(status, 403);
-        assert_eq!(error["reason"], "PASSKEY_DISABLED");
+        assert!(public.get(method).is_none(), "{method}");
     }
-    let (status, error) = api(&app, "GET", "user/passkeys", None, token).await;
-    assert_eq!(status, 403);
-    assert_eq!(error["reason"], "PASSKEY_DISABLED");
-    let (status, error) = api(&app, "DELETE", invalid, None, token).await;
-    assert_eq!(status, 400);
-    assert_eq!(error, json!({"code":400,"message":"Invalid passkey ID"}));
-    let (status, error) = api(&app, "PATCH", valid, Some(json!({"name":" "})), token).await;
-    assert_eq!(status, 400);
-    assert_eq!(
-        error,
-        json!({"code":400,"message":"Passkey name is required"})
-    );
-    assert_eq!(
-        api(&app, "DELETE", valid, None, token).await.1["reason"],
-        "PASSKEY_DISABLED"
-    );
+    for (verb, path) in [
+        ("POST", "auth/passkey/login/begin"),
+        ("GET", "user/passkeys"),
+        ("POST", "user/passkeys/register/begin"),
+        ("GET", "auth/oauth/oidc/start"),
+        ("GET", "auth/oauth/wechat/start"),
+        ("GET", "auth/oauth/dingtalk/start"),
+        ("POST", "auth/oauth/bind-token"),
+    ] {
+        assert_eq!(api(&app, verb, path, None, token).await.0, 404, "{path}");
+    }
+    let admin = login(&app, "a").await;
+    let settings = api(
+        &app,
+        "GET",
+        "admin/settings",
+        None,
+        admin["access_token"].as_str(),
+    )
+    .await;
+    assert_eq!(settings.0, 200);
+    for name in settings.1["data"].as_object().unwrap().keys() {
+        assert!(
+            !name.starts_with("passkey_")
+                && !name.starts_with("oidc_")
+                && !name.starts_with("dingtalk_")
+                && !name.starts_with("totp_"),
+            "{name}"
+        );
+    }
 }
 
 // Materialize the empty schema once per HTTP test process. Every test still
@@ -1101,222 +1107,76 @@ async fn login_with_address(app: &Router, id: &str, address: &str) -> Value {
 }
 
 #[tokio::test]
-async fn public_oidc_settings_follow_stored_overrides_without_exposing_private_fields() {
-    let (_dir, app, db) = fixture().await;
-    let read = || api(&app, "GET", "settings/public", None, None);
-    let initial = read().await.1;
-    assert!(initial["data"]["oidc_oauth_enabled"].is_boolean());
-    assert!(initial["data"]["oidc_oauth_provider_name"].is_string());
-    for enabled in [true, false] {
-        sqlx::query("UPDATE panel_settings SET oidc_connect_enabled=?,oidc_connect_provider_name='  Example Identity  ' WHERE singleton=1")
-            .bind(enabled).execute(&db).await.unwrap();
-        let (status, response) = read().await;
-        assert_eq!(status, 200);
-        assert_eq!(response["data"]["oidc_oauth_enabled"], enabled);
-        assert_eq!(
-            response["data"]["oidc_oauth_provider_name"],
-            "Example Identity"
-        );
-        assert!(response["data"].get("oidc_connect_client_secret").is_none());
-    }
-}
-
-#[tokio::test]
-async fn binding_preparation_requires_current_session_and_keeps_local_redirect() {
+async fn google_profile_binding_requires_auth_configuration_and_a_local_return_path() {
     let (_dir, app, _) = fixture().await;
-    let auth = login_only(&app, "b").await;
-    let jwt = auth["access_token"].as_str();
+    let session = login(&app, "b").await;
+    let token = session["access_token"].as_str();
     let path = "user/auth-identities/bind/start";
-    assert_eq!(api(&app, "POST", path, None, None).await.0, 401);
-    for provider in ["oidc", "wechat", "dingtalk"] {
-        let (status, value) = api(
-            &app,
-            "POST",
-            path,
-            Some(json!({"provider":provider.to_uppercase(),"redirect_to":" /profile?a=~* &b=1 "})),
-            jwt,
-        )
-        .await;
-        assert_eq!(status, 200);
-        assert_eq!(
-            value["data"],
-            json!({"provider":provider,"method":"GET","use_browser_redirect":true,
-            "authorize_url":format!("/api/v1/auth/oauth/{provider}/bind/start?intent=bind_current_user&redirect=%2Fprofile%3Fa%3D~%2A+%26b%3D1")})
-        );
-    }
-    let default = api(
-        &app,
-        "POST",
-        path,
-        Some(json!({"provider":"wechat","redirect_to":null})),
-        jwt,
-    )
-    .await;
-    assert!(
-        default.1["data"]["authorize_url"]
-            .as_str()
-            .unwrap()
-            .ends_with("redirect=%2Fsettings%2Fprofile")
-    );
-    for (body, reason) in [
-        (json!({"provider":"email"}), "IDENTITY_PROVIDER_INVALID"),
-        (json!({"provider":"linuxdo"}), "IDENTITY_PROVIDER_INVALID"),
-        (
-            json!({"provider":"oidc","redirect_to":"//example.test"}),
-            "IDENTITY_REDIRECT_INVALID",
-        ),
-        (
-            json!({"provider":"oidc","redirect_to":format!("/{}","é".repeat(1024))}),
-            "IDENTITY_REDIRECT_INVALID",
-        ),
-    ] {
-        let (status, result) = api(&app, "POST", path, Some(body), jwt).await;
-        assert_eq!(status, 400);
-        assert_eq!(result["reason"], reason);
-    }
-}
-
-#[tokio::test]
-async fn binding_cookie_is_scoped_and_cleared_on_logout() {
-    let (_dir, app, _) = fixture().await;
-    let auth = login_only(&app, "b").await;
-    let token = auth["access_token"].as_str().unwrap();
-    let send = |path: &'static str, proto: &'static str, body: Body| {
-        app.clone().oneshot(
-            Request::post(path)
-                .header("authorization", format!("Bearer {token}"))
-                .header("x-forwarded-proto", proto)
-                .body(body)
-                .unwrap(),
-        )
-    };
-    let path = "/api/v1/auth/oauth/bind-token";
-    for (proto, secure) in [("http", false), ("HTTPS", true)] {
-        let r = send(path, proto, Body::empty()).await.unwrap();
-        assert_eq!(r.status(), 204);
-        let cookie = r.headers()["set-cookie"].to_str().unwrap();
-        assert!(cookie.split(';').next() == Some(&format!("oauth_bind_access_token={token}")));
-        for attr in [
-            "Path=/api/v1/auth/oauth",
-            "Max-Age=600",
-            "HttpOnly",
-            "SameSite=Lax",
-        ] {
-            assert!(cookie.split("; ").any(|v| v == attr));
-        }
-        assert_eq!(cookie.split("; ").any(|v| v == "Secure"), secure);
-        assert!(to_bytes(r.into_body(), 128).await.unwrap().is_empty());
-    }
-    let r = send(
-        "/api/v1/auth/logout",
-        "https",
-        Body::from(json!({"refresh_token":auth["refresh_token"]}).to_string()),
-    )
-    .await
-    .unwrap();
-    assert_eq!(r.status(), 200);
-    let cleared = r.headers()["set-cookie"].to_str().unwrap();
-    assert!(cleared.starts_with("oauth_bind_access_token=;"));
-    assert!(cleared.contains("Max-Age=0"));
-    let r = send(path, "https", Body::empty()).await.unwrap();
-    assert_eq!(r.status(), 401);
-    assert!(!r.headers().contains_key("set-cookie"));
-}
-
-#[tokio::test]
-async fn profile_sources_follow_primary_identity_and_current_values() {
-    let (_dir, app, db) = fixture().await;
-    let login = login_only(&app, "b").await;
-    let jwt = login["access_token"].as_str();
-    use sha2::{Digest, Sha256};
-    for (id, owner, provider, key, time, name, url) in [
-        (
-            "old",
-            "b",
-            "oidc",
-            "a",
-            5,
-            "Old",
-            "https://example.test/old",
-        ),
-        ("current", "b", "oidc", "a", 6, "Shared", ""),
-        (
-            "tie",
-            "b",
-            "oidc",
-            "b",
-            6,
-            "Different",
-            "https://example.test/current",
-        ),
-        (
-            "chat",
-            "b",
-            "wechat",
-            "w",
-            1,
-            "Shared",
-            "https://example.test/current",
-        ),
-        (
-            "foreign",
-            "a",
-            "oidc",
-            "a",
-            7,
-            "Different",
-            "https://example.test/current",
-        ),
-    ] {
-        sqlx::query("INSERT INTO profile_identity_sources VALUES(?,?,?,?,?,?,?)")
-            .bind(id)
-            .bind(owner)
-            .bind(provider)
-            .bind(key)
-            .bind(time)
-            .bind(Sha256::digest(name).to_vec())
-            .bind(Sha256::digest(url).to_vec())
-            .execute(&db)
+    let start = |provider: &str, to: &str| Some(json!({"provider":provider,"redirect_to":to}));
+    assert_eq!(
+        api(&app, "POST", path, start("google", "/profile"), None)
             .await
-            .unwrap();
-    }
-    let profile = api(
-        &app,
-        "PUT",
-        "user",
-        Some(json!({"username":"Shared","avatar_url":"https://example.test/current"})),
-        jwt,
-    )
-    .await
-    .1;
-    let data = &profile["data"];
-    let oidc = json!({"provider":"oidc","source":"oidc"});
-    let wechat = json!({"provider":"wechat","source":"wechat"});
-    assert_eq!(data["avatar_source"], wechat);
-    assert_eq!(data["profile_sources"]["avatar"], wechat);
-    for key in ["username", "display_name", "nickname"] {
-        assert_eq!(data[format!("{key}_source")], oidc);
-        assert_eq!(data["profile_sources"][key], oidc);
-    }
-    let changed = api(
-        &app,
-        "PUT",
-        "user",
-        Some(json!({"username":"Different","avatar_url":""})),
-        jwt,
-    )
-    .await
-    .1;
-    assert_eq!(changed["data"]["username"], "Different");
-    for key in [
-        "profile_sources",
-        "avatar_source",
-        "display_name_source",
-        "nickname_source",
-        "username_source",
-    ] {
-        assert!(changed["data"].get(key).is_none());
-    }
+            .0,
+        401
+    );
+    assert_eq!(
+        api(&app, "POST", path, start("oidc", "/profile"), token)
+            .await
+            .0,
+        400
+    );
+    assert_eq!(
+        api(&app, "POST", path, start("google", "//example.test"), token)
+            .await
+            .0,
+        400
+    );
+    assert_ne!(
+        api(&app, "POST", path, start("google", "/profile"), token)
+            .await
+            .0,
+        200
+    );
+    let admin = login(&app, "a").await;
+    let save = api(&app, "PUT", "admin/settings", Some(json!({
+        "google_oauth_enabled":true, "google_oauth_client_id":"fixture",
+        "google_oauth_client_secret":"synthetic-only", "google_oauth_redirect_url":"https://panel.example.test/api/v1/auth/oauth/google/callback"
+    })),admin["access_token"].as_str()).await;
+    assert_eq!(save.0, 200);
+    let started = api(&app, "POST", "auth/oauth/google/start", None, None).await;
+    assert_eq!(started.0, 200);
+    let login_url =
+        reqwest::Url::parse(started.1["data"]["authorize_url"].as_str().unwrap()).unwrap();
+    assert!(
+        login_url
+            .query_pairs()
+            .any(|(key, value)| key == "code_challenge_method" && value == "S256")
+    );
+    assert!(
+        login_url
+            .query_pairs()
+            .any(|(key, value)| key == "code_challenge" && value.len() == 43)
+    );
+    assert!(
+        !login_url
+            .query_pairs()
+            .any(|(key, _)| key == "code_verifier" || key == "client_secret")
+    );
+    let profile = api(&app, "GET", "user/profile", None, token).await;
+    assert_eq!(
+        profile.1["data"]["auth_bindings"]["google"]["can_bind"],
+        true
+    );
+    let response = api(&app, "POST", path, start("google", "/profile"), token).await;
+    assert_eq!(response.0, 200);
+    let url = reqwest::Url::parse(response.1["data"]["authorize_url"].as_str().unwrap()).unwrap();
+    assert_eq!(url.host_str(), Some("accounts.google.com"));
+    let query = url
+        .query_pairs()
+        .collect::<std::collections::HashMap<_, _>>();
+    assert_eq!(query["code_challenge_method"], "S256");
+    assert!(query["state"].starts_with("link."));
+    assert!(query.get("client_secret").is_none());
 }
 
 #[tokio::test]
@@ -1394,92 +1254,53 @@ async fn email_binding_summary_uses_owner_records_and_legacy_fallback() {
 }
 
 #[tokio::test]
-async fn profile_avatar_write_read_replace_and_clear() {
-    use base64::{Engine, engine::general_purpose::STANDARD};
-    let (_dir, app, db) = fixture().await;
-    let member = login_only(&app, "b").await;
-    let admin = login_only(&app, "a").await;
-    let jwt = member["access_token"].as_str();
-    let save = |v| api(&app, "PUT", "user", Some(v), jwt);
-    let inline = "data:image/png;base64,YWJj";
-    let mut png = std::io::Cursor::new(Vec::new());
-    let mut state = 1u32;
-    image::RgbImage::from_fn(130, 130, |_, _| {
-        state = state.wrapping_mul(1664525).wrapping_add(1013904223);
-        let [r, g, b, _] = state.to_be_bytes();
-        image::Rgb([r, g, b])
-    })
-    .write_to(&mut png, image::ImageFormat::Png)
-    .unwrap();
-    assert!((20481..=102400).contains(&png.get_ref().len()));
-    let compressed = save(
-        json!({"avatar_url":format!("data:image/png;base64,{}",STANDARD.encode(png.into_inner()))}),
-    )
-    .await;
-    assert_eq!(compressed.0, 200);
-    let jpeg = STANDARD
-        .decode(
-            compressed.1["data"]["avatar_url"]
-                .as_str()
-                .unwrap()
-                .strip_prefix("data:image/jpeg;base64,")
-                .unwrap(),
-        )
-        .unwrap();
-    assert!(jpeg.len() <= 20480 && image::load_from_memory(&jpeg).is_ok());
-    let large = save(
-        json!({"avatar_url":format!("data:image/png;base64,{}",STANDARD.encode(vec![0;102401]))}),
-    )
-    .await;
-    assert_eq!(large.1["reason"], "AVATAR_TOO_LARGE");
-    assert_eq!(
-        save(json!({"avatar_url":inline})).await.1["data"]["avatar_url"],
-        inline
-    );
-    let metadata: (String, i64, String) = sqlx::query_as(
-        "SELECT content_type,byte_size,storage_provider FROM user_avatars WHERE user_id='b'",
-    )
-    .fetch_one(&db)
-    .await
-    .unwrap();
-    assert_eq!(metadata, ("image/png".into(), 3, "inline".into()));
-    assert!(
-        api(&app, "GET", "auth/me", None, admin["access_token"].as_str())
+async fn profile_does_not_accept_or_return_photos_and_totp_is_open_to_members() {
+    let (_dir, app, _) = fixture().await;
+    for id in ["a", "b"] {
+        let session = login_only(&app, id).await;
+        let token = session["access_token"].as_str();
+        for path in ["auth/me", "user/profile"] {
+            let (code, data) = api(&app, "GET", path, None, token).await;
+            assert_eq!(code, 200);
+            for key in [
+                "avatar_url",
+                "avatar_source",
+                "profile_sources",
+                "oidc_bound",
+                "wechat_bound",
+            ] {
+                assert!(data["data"].get(key).is_none(), "{key}");
+            }
+        }
+        assert_eq!(
+            api(
+                &app,
+                "PUT",
+                "user",
+                Some(json!({"avatar_url":"removed"})),
+                token
+            )
             .await
-            .1["data"]
-            .get("avatar_url")
-            .is_none()
-    );
-    for (url, reason) in [
-        ("data:text/plain;base64,YWJj", "AVATAR_NOT_IMAGE"),
-        ("file:///tmp/avatar", "AVATAR_INVALID"),
-    ] {
-        let bad = save(json!({"avatar_url":url,"username":"must-rollback"})).await;
-        assert_eq!(bad.0, 400);
-        assert_eq!(bad.1["reason"], reason);
+            .0,
+            400
+        );
+        assert_eq!(
+            api(
+                &app,
+                "PUT",
+                "user",
+                Some(json!({"username":"Fixture"})),
+                token
+            )
+            .await
+            .0,
+            200
+        );
+        let status = api(&app, "GET", "user/totp/status", None, token).await;
+        assert_eq!(status.0, 200);
+        assert_eq!(status.1["data"]["feature_enabled"], true);
+        assert_eq!(status.1["data"]["enabled"], false);
     }
-    let kept = save(json!({"avatar_url":null})).await;
-    assert_eq!(kept.1["data"]["avatar_url"], inline);
-    assert_ne!(kept.1["data"]["username"], "must-rollback");
-    let remote = "https://example.test/photo.png";
-    assert_eq!(
-        save(json!({"avatar_url":remote})).await.1["data"]["avatar_url"],
-        remote
-    );
-    assert_eq!(
-        api(&app, "GET", "user/profile", None, jwt).await.1["data"]["avatar_url"],
-        remote
-    );
-    assert!(
-        save(json!({"avatar_url":""})).await.1["data"]
-            .get("avatar_url")
-            .is_none()
-    );
-    assert!(
-        api(&app, "GET", "auth/me", None, jwt).await.1["data"]
-            .get("avatar_url")
-            .is_none()
-    );
 }
 
 #[tokio::test]
@@ -1797,14 +1618,14 @@ async fn credentials_status_mfa_and_expiry_fail_closed() {
 
 #[tokio::test]
 async fn totp_password_binding_contract() {
-    let (_dir, app, db) = fixture().await;
+    let (_dir, app, _db) = fixture().await;
     let admin = login(&app, "a").await;
     let jwt = admin["access_token"].as_str();
     let status = api(&app, "GET", "user/totp/status", None, jwt).await;
     assert_eq!(status.0, 200);
     assert_eq!(
         status.1["data"],
-        json!({"feature_enabled":false,"enabled":false})
+        json!({"feature_enabled":true,"enabled":false})
     );
     assert_eq!(
         api(&app, "GET", "user/totp/verification-method", None, jwt)
@@ -1812,13 +1633,6 @@ async fn totp_password_binding_contract() {
             .1["data"],
         json!({"method":"password"})
     );
-    assert_eq!(
-        api(&app, "POST", "user/totp/setup", Some(json!({})), jwt)
-            .await
-            .1["reason"],
-        "TOTP_NOT_ENABLED"
-    );
-    mfa::seed_enabled_totp_policy(&db).await;
     assert_eq!(
         api(&app, "POST", "user/totp/setup", Some(json!({})), jwt)
             .await

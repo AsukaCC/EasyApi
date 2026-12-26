@@ -1,3 +1,6 @@
+import Pagination from '@/components/common/Pagination'
+import { useLocalPagination } from '@/composables/useLocalPagination'
+import { useListColumns } from '@/composables/useListColumns'
 import { LiquidBadge, LiquidButton, LiquidInput, LiquidCheckboxField } from '@/components/liquid'
 import { computed, onMounted, ref } from '@/ui/state'
 import DataTable from '@/components/common/DataTable'
@@ -408,20 +411,22 @@ export default ui.view('OpsAlertRulesCard', ['ruleId'], [], [], (ctx) => {
     pendingDelete.value = null
   }
 
-  const columns = computed<Column[]>(() => [
+  const allColumns = computed<Column[]>(() => [
     { key: 'name', label: t('admin.ops.alertRules.table.name') },
     { key: 'metric_type', label: t('admin.ops.alertRules.table.metric') },
     { key: 'severity', label: t('admin.ops.alertRules.table.severity') },
     { key: 'enabled', label: t('admin.ops.alertRules.table.enabled') },
-    { key: 'actions', label: t('admin.ops.alertRules.table.actions'), align: 'end' },
+    { key: 'actions', label: t('admin.ops.alertRules.table.actions') },
   ])
+  const columnSettings = useListColumns('alert-rules', () => allColumns.value)
+  const { columns } = columnSettings
 
+  const paging = useLocalPagination(() => sortedRules.value)
   const $ = ui.bindings({
     t,
     loading,
     openCreate,
     load,
-    sortedRules,
     columns,
     showEditor,
     editingId,
@@ -461,6 +466,7 @@ export default ui.view('OpsAlertRulesCard', ['ruleId'], [], [], (ctx) => {
           }
           {
             <div className="views-admin-ops-components-ops-alert-rules-card__panel-3">
+              {columnSettings.picker()}
               {
                 <LiquidButton
                   {...ui.props({
@@ -515,11 +521,11 @@ export default ui.view('OpsAlertRulesCard', ['ruleId'], [], [], (ctx) => {
           }
         </div>
       }
-      <div className="max-h-[520px] overflow-auto">
+      <div className="max-h-[520px] overflow-auto" key={paging.page.value + '-' + paging.pageSize.value}>
         <DataTable
           className="md:max-h-[520px]"
           columns={$.columns}
-          data={$.sortedRules}
+          data={paging.rows.value}
           loading={$.loading}
           rowKey="id"
           stickyFirstColumn={false}
@@ -567,6 +573,10 @@ export default ui.view('OpsAlertRulesCard', ['ruleId'], [], [], (ctx) => {
           }}
         />
       </div>
+      {paging.total.value > 0 && (
+        <Pagination total={paging.total.value} page={paging.page.value} pageSize={paging.pageSize.value}
+          onUpdatePage={paging.updatePage} onUpdatePageSize={paging.updateSize} />
+      )}
       {($.showEditor && $.draft) && (
         <BaseDialog
           {...ui.props({

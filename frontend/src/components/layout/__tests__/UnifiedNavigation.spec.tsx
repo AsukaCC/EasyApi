@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { TooltipProvider } from '@asukacc/liquid-sc/tooltip'
-import { runInAction } from 'mobx'
+import { observable, runInAction } from 'mobx'
 import type { ComponentProps } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useAppStore } from '@/stores'
@@ -9,6 +9,7 @@ import AppSidebar from '../AppSidebar'
 const state = vi.hoisted(() => ({
   auth: { user: { id: 'sample-user', username: 'Demo', has_available_channels: false }, isAdmin: false, isSimpleMode: false },
   route: { path: '/keys', fullPath: '/keys' },
+  push: vi.fn(),
   admin: vi.fn(), personal: vi.fn(), settings: { fetch: vi.fn() }, loadVersion: vi.fn(), checkVersion: vi.fn(),
 }))
 
@@ -43,7 +44,7 @@ vi.mock('@/i18n', () => ({
 vi.mock('@/utils/format', () => ({ formatPoints: String }))
 vi.mock('@/router/navigation', () => ({
   useRoute: () => state.route,
-  useRouter: () => ({}),
+  useRouter: () => ({ push: state.push }),
   RouterLink: ({ to, onClick, ...props }: ComponentProps<'a'> & { to: string }) =>
     <a {...props} href={to} onClick={event => { onClick?.(event); event.preventDefault() }} />,
 }))
@@ -56,7 +57,13 @@ function resize(next: number) {
 }
 
 function mount() {
-  return render(<TooltipProvider><AppSidebar pageTitle="Example" /></TooltipProvider>)
+  const view = render(<TooltipProvider><AppSidebar pageTitle="Example" /></TooltipProvider>)
+  return {
+    ...view,
+    visit(path: string) {
+      act(() => runInAction(() => { state.route.path = state.route.fullPath = path }))
+    },
+  }
 }
 
 function asAdmin() {
@@ -75,7 +82,7 @@ beforeEach(() => {
   Object.assign(useAppStore().cachedPublicSettings!, { available_channels_enabled: false })
   state.auth.isAdmin = false
   state.auth.isSimpleMode = false
-  state.route.path = state.route.fullPath = '/keys'
+  state.route = observable({ path: '/keys', fullPath: '/keys' })
   state.personal.mockResolvedValue({ data: { total: 1, unread: 1, feature_enabled: false } })
   state.admin.mockResolvedValue({ data: { total: 6, unread: 4 } })
   state.checkVersion.mockResolvedValue({ current_version: '1.2.3', latest_version: '1.2.3', build_type: 'source' })
@@ -91,17 +98,38 @@ afterEach(() => {
 })
 
 describe('unified navigation', () => {
-  it.each([true, false])('shows only profile and configured documentation links in the account menu (admin=%s)', async isAdmin => {
+  it.each([true, false])('keeps profile in the sidebar and configured documentation in the account menu (admin=%s)', async isAdmin => {
     if (isAdmin) asAdmin()
     const docUrl = 'https://docs.example.test/guide'
     Object.assign(useAppStore(), { docUrl, contactInfo: 'Example support' })
     mount()
-    fireEvent.click(await screen.findByRole('button', { name: 'common.userMenu' }))
+    const profile = await screen.findByRole('link', { name: 'nav.profile' })
+    expect(profile.getAttribute('href')).toBe('/profile')
+    expect(profile.closest('nav')).toBe(screen.getByRole('navigation'))
+    expect(profile.closest('section')?.getAttribute('aria-label')).toBe(isAdmin ? 'nav.systemManagement' : 'nav.workspace')
+    expect(document.querySelector('.nav-footer a')).toBeNull()
+    expect(profile.hasAttribute('aria-current')).toBe(false)
+    fireEvent.click(button('common.userMenu'))
     const menu = within(await screen.findByRole('dialog'))
-    expect(menu.getAllByRole('link').map(link => link.getAttribute('href'))).toEqual(['/profile', docUrl])
+    expect(menu.getAllByRole('link').map(link => link.getAttribute('href'))).toEqual([docUrl])
     expect(menu.getByText('Example support')).toBeTruthy()
     expect(Boolean(menu.queryByRole('button', { name: 'onboarding.restartTour' }))).toBe(isAdmin)
     expect(menu.getByRole('button', { name: 'nav.logout' })).toBeTruthy()
+  })
+
+  it('keeps the active profile link accessible in both sidebar widths', async () => {
+    const view = mount()
+    view.visit('/profile')
+    const current = () => screen.getByRole('link', { name: 'nav.profile' })
+    await waitFor(() => expect(current().getAttribute('aria-current')).toBe('page'))
+    expect(current().textContent).toContain('nav.profile')
+    fireEvent.click(button('nav.collapseSidebar'))
+    expect(current().getAttribute('aria-current')).toBe('page')
+    expect(current().querySelector('.nav-label')).toBeNull()
+    expect(current().closest('nav')).toBe(screen.getByRole('navigation'))
+    expect(button('common.userMenu').hasAttribute('data-selected')).toBe(false)
+    view.visit('/keys')
+    await waitFor(() => expect(current().hasAttribute('aria-current')).toBe(false))
   })
 
   it('only shows channels when the current user has an accessible group', async () => {
@@ -129,6 +157,8 @@ describe('unified navigation', () => {
     const updates = button('nav.settingsUpdates')
     const name = screen.getByText('EasyApi')
     expect(logo.textContent).toBe('')
+    expect(logo.querySelector('img')?.getAttribute('src')).toBe('/logo.svg')
+    expect(logo.querySelector('img')?.className).not.toContain('rounded')
     expect(logo.getAttribute('href')).toBe('/admin/dashboard')
     expect(logo.nextElementSibling).toBe(name.parentElement)
     expect(name.closest('a,button')).toBeNull()
@@ -212,10 +242,15 @@ describe('unified navigation', () => {
   it('retains the admin shortcut across workspace switches and closes the phone drawer on activation', async () => {
     asAdmin()
     width = 390
-    mount()
+    const view = mount()
+    fireEvent.click(button('nav.openSidebar'))
+    const adminMenu = within(await screen.findByRole('dialog'))
+    fireEvent.click(adminMenu.getByRole('button', { name: 'nav.personalWorkspace' }))
+    expect(state.push).toHaveBeenCalledWith('/dashboard')
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    view.visit('/dashboard')
     fireEvent.click(button('nav.openSidebar'))
     const menu = within(await screen.findByRole('dialog'))
-    fireEvent.click(menu.getByRole('button', { name: 'nav.personalWorkspace' }))
     expect(menu.getByRole('link', { name: 'nav.goToDashboard' }).getAttribute('href')).toBe('/dashboard')
     fireEvent.click(menu.getByText('EasyApi'))
     expect(useAppStore().mobileOpen).toBe(true)
@@ -260,20 +295,42 @@ describe('unified navigation', () => {
     expect(state.personal).toHaveBeenCalledTimes(2)
   })
 
-  it('switches only the menu and keeps ticket totals and selected links separate', async () => {
+  it('opens the dashboard for each workspace and follows history without leaking menu state', async () => {
     asAdmin()
-    mount()
+    state.route.fullPath = '/admin/gateway?filter=test#list'
+    const view = mount()
     await screen.findByText('4')
     fireEvent.click(button('nav.personalWorkspace'))
+    expect(state.push).toHaveBeenCalledWith('/dashboard')
+    expect(button('nav.adminWorkspace').getAttribute('aria-pressed')).toBe('true')
+    view.visit('/dashboard')
     expect(screen.getByText('1')).toBeTruthy()
     expect(screen.queryByText('4')).toBeNull()
-    expect(screen.queryByRole('link', { current: 'page' })).toBeNull()
-    expect(state.route.path).toBe('/admin/gateway')
+    const active = () => screen.getByRole('link', { current: 'page' }).getAttribute('href')
+    expect(active()).toBe('/dashboard')
+    expect(screen.getByRole('navigation').firstElementChild?.querySelector('h2')).toBeNull()
+    expect(screen.getByRole('navigation').firstElementChild?.querySelector('a')?.getAttribute('href')).toBe('/dashboard')
     fireEvent.click(button('nav.adminWorkspace'))
-    expect(screen.getByRole('link', { current: 'page' }).getAttribute('href')).toBe('/admin/gateway')
+    expect(state.push).toHaveBeenLastCalledWith('/admin/dashboard')
+    view.visit('/admin/dashboard')
+    expect(active()).toBe('/admin/dashboard')
+    fireEvent.click(button('nav.adminWorkspace'))
+    expect(state.push).toHaveBeenCalledTimes(2)
+    view.visit('/dashboard')
+    expect(active()).toBe('/dashboard')
+    expect(button('nav.personalWorkspace').getAttribute('aria-pressed')).toBe('true')
     expect(state.settings.fetch).toHaveBeenCalledOnce()
     expect(state.admin).toHaveBeenCalledOnce()
     expect(state.personal).toHaveBeenCalledOnce()
+  })
+
+  it('can return to the current workspace dashboard from a compact menu', async () => {
+    asAdmin()
+    width = 820
+    mount()
+    await waitFor(() => expect(state.admin).toHaveBeenCalledOnce())
+    fireEvent.click(button('nav.adminWorkspace'))
+    expect(state.push).toHaveBeenCalledWith('/admin/dashboard')
   })
 
   it('preserves the desktop collapse preference while switching between layout sizes', async () => {
@@ -291,14 +348,14 @@ describe('unified navigation', () => {
     expect(button('nav.collapseSidebar').getAttribute('aria-expanded')).toBe('true')
   })
 
-  it('opens a single mobile drawer and closes it after following a link', async () => {
+  it.each(['nav.usage', 'nav.profile'])('closes the single mobile drawer after following %s', async label => {
     width = 390
     mount()
     await waitFor(() => expect(button('nav.openSidebar').hasAttribute('aria-description')).toBe(true))
     fireEvent.click(button('nav.openSidebar'))
     const dialog = await screen.findByRole('dialog')
     expect(within(dialog).getAllByRole('navigation')).toHaveLength(1)
-    fireEvent.click(within(dialog).getByRole('link', { name: 'nav.usage' }))
+    fireEvent.click(within(dialog).getByRole('link', { name: label }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   })
 
@@ -310,6 +367,7 @@ describe('unified navigation', () => {
     fireEvent(window, new CustomEvent('app:open-personal-menu', { detail: '[data-tour="sidebar-my-keys"]' }))
     expect(document.querySelector('[data-tour="sidebar-my-keys"]')?.getAttribute('href')).toBe('/keys')
     fireEvent(window, new Event('app:finish-menu-guide'))
+    expect(state.push).not.toHaveBeenCalled()
     expect(button('nav.expandSidebar').getAttribute('aria-expanded')).toBe('false')
     expect(button('nav.adminWorkspace').getAttribute('aria-pressed')).toBe('true')
   })

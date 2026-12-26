@@ -1,29 +1,11 @@
 //! Best-effort model catalog observation after a successful explicit quota query.
 use super::*;
-use crate::accounts::grok_quota::diagnostics;
-use crate::accounts::{
-    dispatch, models,
-    oauth_response::{self, ReadError},
-    probe_account,
-};
-use reqwest::Url;
+use crate::accounts::dispatch;
 use std::collections::BTreeSet;
 
 pub(in crate::accounts) const KEY: &str = "grok_observed_models";
-fn endpoint(source: &Source, store: &Store, default: &str) -> Result<Url> {
-    diagnostics::models_url(store, "oauth", &source.fields.credentials, default).ok_or(CHANGED)
-}
 fn time(v: &Value) -> Option<DateTime<Utc>> {
     v.as_str()?.parse().ok()
-}
-fn fresh(previous: &Value, scope: &Value, now: DateTime<Utc>) -> bool {
-    previous["scope"]["fingerprint"] == scope["fingerprint"]
-        && previous["models"].as_array().is_some_and(|ids| {
-            ids.iter()
-                .any(|v| v.as_str().is_some_and(|s| !s.trim().is_empty()))
-        })
-        && time(&previous["fetched_at"])
-            .is_some_and(|at| at <= now && (now - at).num_seconds() < 6 * 3600)
 }
 
 #[derive(Deserialize)]
@@ -112,101 +94,6 @@ pub(in crate::accounts) fn model_ids(
         return Err("empty_catalog");
     }
     Ok(ids)
-}
-
-async fn read(
-    store: &Store,
-    source: &Source,
-    url: &Url,
-) -> std::result::Result<BTreeSet<String>, &'static str> {
-    let (client, headers) = http::client(store, source, url, "application/json")
-        .await
-        .map_err(|_| "configuration")?;
-    let res = client
-        .get(url.clone())
-        .send()
-        .await
-        .map_err(|_| "transport")?;
-    if !res.status().is_success() {
-        return Err("http_error");
-    }
-    let value = oauth_response::read_json(res, models::model_list_limit())
-        .await
-        .map_err(|err| match err {
-            ReadError::Transport => "transport",
-            ReadError::TooLarge => "too_large",
-            ReadError::InvalidJson => "invalid_response",
-        })?;
-    model_ids(&value, |id| {
-        probe_account::echoes_secret(
-            &source.fields.credentials,
-            Some(url),
-            source.proxy.as_ref(),
-            &headers,
-            id,
-        )
-    })
-}
-
-async fn sync(store: Store, actor: AdminCredential, id: String, version: String) -> Result<Value> {
-    let _slot = tokio::time::timeout(Duration::from_secs(15), store.7.slots.acquire())
-        .await
-        .map_err(|_| Error::Storage)?
-        .map_err(|_| Error::Storage)?;
-    let mut tx = store.0.begin().await?;
-    active::authorize(&mut tx, &actor).await?;
-    let before = Source::load(&store, &mut tx, &actor, &id).await?;
-    if before.version() != version {
-        return Err(CHANGED);
-    }
-    let default = crate::settings::grok::default_endpoint(&mut tx).await?;
-    tx.commit().await?;
-    let started = DateTime::<Utc>::from(SystemTime::now());
-    let url = endpoint(&before, &store, default).ok();
-    let scope = url.as_ref().map(|u| diagnostics::scope(&id, "oauth", u));
-    let result = if let (Some(url), Some(scope)) = (&url, &scope) {
-        if before
-            .fields
-            .extra
-            .as_ref()
-            .and_then(|e| e.get(KEY))
-            .is_some_and(|v| fresh(v, scope, started))
-        {
-            return Ok(Value::Null);
-        }
-        tokio::time::timeout(Duration::from_secs(15), read(&store, &before, url))
-            .await
-            .unwrap_or(Err("transport"))
-    } else {
-        Err("configuration")
-    };
-    let finished = DateTime::<Utc>::from(SystemTime::now()).max(started);
-    let mut tx = store.0.begin_with("BEGIN IMMEDIATE").await?;
-    active::authorize(&mut tx, &actor).await?;
-    let mut current = Source::load(&store, &mut tx, &actor, &id).await?;
-    let default = crate::settings::grok::default_endpoint(&mut tx).await?;
-    if current.version() != version || endpoint(&current, &store, default).ok() != url {
-        return Err(CHANGED);
-    }
-    let observation = match &result {
-        Ok(ids) => Observation::Success(ids),
-        Err(code) => Observation::Failure(code),
-    };
-    if !observation.merge(&mut current.fields, started, finished, scope.as_ref()) {
-        return Ok(Value::Null);
-    }
-
-    save_fields(&store, &mut tx, &id, &current.fields).await?;
-    tx.commit().await?;
-    Ok(Value::Null)
-}
-
-pub(super) fn schedule(store: &Store, actor: &AdminCredential, id: &str, version: String) {
-    let key = format!("grok-catalog:{id}:{version}");
-    drop(store.7.subscribe(
-        &key,
-        sync(store.clone(), actor.clone(), id.to_owned(), version),
-    ));
 }
 
 pub(in crate::accounts) enum Observation<'a> {

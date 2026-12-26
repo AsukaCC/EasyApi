@@ -1,6 +1,5 @@
 //! Personal-key HTTP authentication is separate from panel JWT authentication.
 mod abuse;
-mod admission;
 mod api;
 mod auth_health;
 mod billing_keys;
@@ -30,7 +29,6 @@ mod recovery;
 mod response_model;
 mod responses_ws;
 mod tariff;
-mod warmup;
 pub(crate) use crate::settings::fast_policy::ServiceTier;
 pub use responses_ws::OpenAiWsConfig;
 pub(crate) use tariff::Tariff;

@@ -42,10 +42,18 @@ async fn pending_choice_requires_the_selected_users_credentials() {
             .0,
         401
     );
-    let (status, wrong_provider) =
-        post(&app, "wechat/create-account", "browser", selected.clone()).await;
-    assert_eq!(status, 400);
-    assert!(wrong_provider.get("reason").is_none());
+    assert_eq!(
+        api(
+            &app,
+            "POST",
+            "auth/oauth/wechat/create-account",
+            Some(selected.clone()),
+            None
+        )
+        .await
+        .0,
+        404
+    );
     let (_, choice) = post(
         &app,
         "pending/send-verify-code",
@@ -170,7 +178,6 @@ async fn pending_signup_consumes_code_and_session_only_when_creation_commits() {
 async fn binding_with_totp_defers_identity_and_consumes_once() {
     let (_dir, app, db) = fixture().await;
     pending(&db).await;
-    mfa::seed_enabled_totp_policy(&db).await;
     let user = login_only(&app, "b").await;
     let otp = mfa::bind(&app, &db, user["access_token"].as_str().unwrap()).await;
     sqlx::query("UPDATE totp_factors SET last_step=last_step-4")

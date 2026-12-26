@@ -77,14 +77,8 @@ impl Setup {
             return Err(SetupError::Invalid("Invalid admin email format"));
         }
         let password = zeroize::Zeroizing::new(password);
-        if password.len() < 8 {
-            return Err(SetupError::Invalid(
-                "password must be at least 8 characters",
-            ));
-        }
-        if password.len() > 72 {
-            return Err(SetupError::Invalid("password must be at most 72 bytes"));
-        }
+        crate::auth::validate_new_password(&password)
+            .map_err(|issue| SetupError::Invalid(issue.message))?;
         let hash = tokio::task::spawn_blocking(move || {
             bcrypt::hash(password.as_bytes(), bcrypt::DEFAULT_COST)
         })

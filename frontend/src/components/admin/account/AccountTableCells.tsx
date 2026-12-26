@@ -25,7 +25,7 @@ const tierColors: Record<string, string> = {
   unknown: 'bg-zinc-500/15 text-zinc-800 dark:text-zinc-300',
 }
 
-function SubscriptionTierBadge({ tier }: { tier: string }) {
+export function SubscriptionTierBadge({ tier }: { tier: string }) {
   const color = tierColors[openAIPlanTypeKey(tier)] ?? tierColors.unknown
   return (
     <LiquidBadge size="sm" variant="secondary" className={color} title={tier}>

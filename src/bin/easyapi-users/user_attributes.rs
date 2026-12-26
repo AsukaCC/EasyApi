@@ -11,7 +11,7 @@ use std::path::Path;
 use zeroize::Zeroizing;
 
 // PostgreSQL JSONB fields travel as text so SQL NULL and JSON null remain distinct.
-const TABLES: [(&str, &str, &str); 6] = [
+const TABLES: [(&str, &str, &str); 5] = [
     (
         "user_attribute_definitions",
         "id,key,name,type,description,options,required,validation,placeholder,display_order,enabled,created_us,updated_us,deleted_us",
@@ -26,11 +26,6 @@ const TABLES: [(&str, &str, &str); 6] = [
         "mcp_oauth_grants",
         "id,client_id,client_name,user_id,token_version,resource,scope,read_only,created_at_us,expires_at_us,last_used_at_us,revoked_at_us",
         "id,client_id,client_name,user_id::text,token_version,resource,scope,read_only::int,(extract(epoch FROM created_at)*1000000)::bigint,(extract(epoch FROM expires_at)*1000000)::bigint,(extract(epoch FROM last_used_at)*1000000)::bigint,(extract(epoch FROM revoked_at)*1000000)::bigint",
-    ),
-    (
-        "user_avatars",
-        "source_id,user_id,storage_provider,storage_key,url,content_type,byte_size,sha256,created_at,updated_at",
-        "id::text,user_id::text,storage_provider,storage_key,url,content_type,byte_size,sha256,to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'),to_char(updated_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"')",
     ),
     (
         "announcements",
@@ -48,7 +43,7 @@ impl Stage {
     pub(super) async fn collect_directory_records(
         &mut self,
         pg: &mut PgConnection,
-        expected: [i64; 6],
+        expected: [i64; 5],
     ) -> Result<()> {
         let shape: bool = sqlx::query_scalar("SELECT count(*) FILTER (WHERE table_name='user_attribute_definitions')=14 AND count(*) FILTER (WHERE table_name='user_attribute_values')=6 FROM information_schema.columns WHERE table_schema='public' AND ((table_name='user_attribute_definitions' AND ((column_name='id' AND data_type='uuid') OR (column_name IN ('key','name','type','placeholder') AND data_type='character varying') OR (column_name='description' AND data_type='text') OR (column_name IN ('options','validation') AND data_type='jsonb') OR (column_name IN ('required','enabled') AND data_type='boolean') OR (column_name='display_order' AND data_type='integer') OR (column_name IN ('created_at','updated_at','deleted_at') AND data_type='timestamp with time zone'))) OR (table_name='user_attribute_values' AND ((column_name IN ('id','user_id','attribute_id') AND data_type='uuid') OR (column_name='value' AND data_type='text') OR (column_name IN ('created_at','updated_at') AND data_type='timestamp with time zone'))))").fetch_one(&mut *pg).await?;
         ensure!(shape, "unsupported user attribute schema");

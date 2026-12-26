@@ -226,7 +226,7 @@ function OpenAISettings({ copy }: { copy: Copy }) {
             {draft.identity === 'custom' && <>
               {textField('user_agent', 'User-Agent', '', true)}
               {textField('originator', 'Originator')}
-              {textField('version', copy('客户端版本', 'Client version'))}
+              {textField('version', copy('上游请求头 Version', 'Upstream Version header'))}
             </>}
           </div>
         </Section>

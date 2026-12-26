@@ -82,8 +82,6 @@ impl Event {
             USERS,
             PANEL_RATE_LIMIT,
             BACKUPS,
-            crate::affiliates::PREVIEW,
-            crate::affiliates::BACKFILL,
         ]
         .into_iter()
         .find(|root| path.starts_with(root))?;
@@ -104,6 +102,7 @@ impl Event {
             (ACCOUNTS, &Method::GET, "/{id}/login-credentials") => {
                 "admin.accounts.login_credentials.read"
             }
+            (USERS, &Method::PUT, "/{id}/inviter") => "admin.users.inviter.update",
             (USERS, &Method::POST, "/{id}/auth-identities") => "admin.users.auth_identities.create",
             (BACKUPS, &Method::PUT, "/schedule") => "admin.backups.schedule.update",
             (BACKUPS, &Method::POST, "/{id}/restore") => "admin.backups.restore",
@@ -131,12 +130,6 @@ impl Event {
             (PROMOS, &Method::PUT, "/{id}") => "admin.promo_codes.update",
             (PROMOS, &Method::DELETE, "/{id}") => "admin.promo_codes.delete",
             (PANEL_RATE_LIMIT, &Method::PUT, "") => "admin.settings.panel_rate_limit.update",
-            (crate::affiliates::BACKFILL, &Method::POST, "") => {
-                "admin.affiliates.reward_backfill.start"
-            }
-            (crate::affiliates::PREVIEW, &Method::GET, "") => {
-                "admin.affiliates.reward_backfill.preview"
-            }
             _ => return None,
         };
         let params = req
@@ -217,23 +210,11 @@ impl Event {
         res: &mut Response,
     ) -> Result<(), sqlx::Error> {
         let mut extra = Map::new();
-        if let Some(run) = res
-            .extensions_mut()
-            .remove::<crate::affiliates::CreatedRun>()
-        {
-            extra.insert("run_id".into(), json!(run.0));
-        }
         if let Some(query) = self.query {
             extra.insert("query".into(), json!(query));
         }
         if let Some(id) = self.params {
             extra.insert("params".into(), json!({"id":id}));
-        }
-        if let Some(count) = res
-            .extensions_mut()
-            .remove::<crate::affiliates::EligibleRelations>()
-        {
-            extra.insert("eligible_relations".into(), json!(count.0));
         }
         if let Some(change) = res.extensions_mut().remove::<KeyChange>() {
             extra.insert("admin_key_id".into(), json!(change.id));

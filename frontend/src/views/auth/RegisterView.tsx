@@ -1,20 +1,18 @@
+import PasswordStrength from '@/components/auth/PasswordStrength'
+import { passwordIssue } from '@/utils/passwordPolicy'
 import { shallowRef as handleRef } from '@/ui/state'
-import { LiquidButton, LiquidInput } from '@/components/liquid'
-import LoadingButtonContent from '@/components/common/LoadingButtonContent'
-import LoadingSpinner from '@/components/common/LoadingSpinner'
+import { AuthDivider, AuthField, AuthSubmit } from '@/components/auth/AuthForm'
+import { siteDisplayName } from '@/utils/siteName'
 import { computed, ref, reactive, onMounted, onUnmounted, watch } from '@/ui/state'
-import { useRouter, useRoute } from '@/router/navigation'
+import { RouterLink, useRouter, useRoute } from '@/router/navigation'
 import { useI18n } from '@/i18n'
 import { AuthLayout } from '@/components/layout'
-import OidcOAuthSection from '@/components/auth/OidcOAuthSection'
-import WechatOAuthSection from '@/components/auth/WechatOAuthSection'
 import EmailOAuthButtons from '@/components/auth/EmailOAuthButtons'
 import Icon from '@/components/icons/Icon'
 import TurnstileWidget from '@/components/CaptchaChallenge'
 import { useAuthStore, useAppStore } from '@/stores'
 import {
   buildOAuthLoginStartURL,
-  isWeChatWebOAuthEnabled,
   startOAuthLogin,
   type OAuthLoginStart,
   validatePromoCode,
@@ -32,8 +30,6 @@ import {
   loadAffiliateReferralCode,
   resolveAffiliateReferralCode,
 } from '@/utils/oauthAffiliate'
-import { RouterLink } from '@/router/navigation'
-import './RegisterView.css'
 
 import * as ui from '@/ui/view'
 
@@ -52,7 +48,6 @@ export default ui.view('RegisterView', [], [], [], (ctx) => {
   const isLoading = ref<boolean>(false)
   const settingsLoaded = ref<boolean>(false)
   const errorMessage = ref<string>('')
-  const showPassword = ref<boolean>(false)
 
   // Public settings
   const registrationEnabled = ref<boolean>(true)
@@ -69,10 +64,6 @@ export default ui.view('RegisterView', [], [], [], (ctx) => {
   const aliyunCaptchaSceneId = ref<string>('')
   const aliyunCaptchaPrefix = ref<string>('')
   const aliyunCaptchaRegion = ref<string>('cn')
-  const siteName = ref<string>('EasySub2api')
-  const wechatOAuthEnabled = ref<boolean>(false)
-  const oidcOAuthEnabled = ref<boolean>(false)
-  const oidcOAuthProviderName = ref<string>('OIDC')
   const githubOAuthEnabled = ref<boolean>(false)
   const googleOAuthEnabled = ref<boolean>(false)
   const registrationEmailSuffixWhitelist = ref<string[]>([])
@@ -112,6 +103,15 @@ export default ui.view('RegisterView', [], [], [], (ctx) => {
     aff_code: '',
   })
 
+  // Keep the confirmation out of registration payloads and the email-verification handoff.
+  const confirmPassword = ref('')
+  const confirmationTouched = ref(false)
+  const confirmationError = computed(() => {
+    if (!confirmationTouched.value) return ''
+    if (!confirmPassword.value) return t('auth.confirmPasswordRequired')
+    return formData.password === confirmPassword.value ? '' : t('auth.passwordsDoNotMatch')
+  })
+
   const errors = reactive({
     email: '',
     password: '',
@@ -131,8 +131,6 @@ export default ui.view('RegisterView', [], [], [], (ctx) => {
 
   const showOAuthLogin = computed(
     () =>
-      wechatOAuthEnabled.value ||
-      oidcOAuthEnabled.value ||
       githubOAuthEnabled.value ||
       googleOAuthEnabled.value,
   )
@@ -180,10 +178,6 @@ export default ui.view('RegisterView', [], [], [], (ctx) => {
       aliyunCaptchaSceneId.value = settings.aliyun_captcha_scene_id || ''
       aliyunCaptchaPrefix.value = settings.aliyun_captcha_prefix || ''
       aliyunCaptchaRegion.value = settings.aliyun_captcha_region || 'cn'
-      siteName.value = settings.site_name || 'EasySub2api'
-      wechatOAuthEnabled.value = isWeChatWebOAuthEnabled(settings)
-      oidcOAuthEnabled.value = settings.oidc_oauth_enabled
-      oidcOAuthProviderName.value = settings.oidc_oauth_provider_name || 'OIDC'
       githubOAuthEnabled.value = settings.github_oauth_enabled
       googleOAuthEnabled.value = settings.google_oauth_enabled
       registrationEmailSuffixWhitelist.value = normalizeRegistrationEmailSuffixWhitelist(
@@ -423,13 +417,14 @@ export default ui.view('RegisterView', [], [], [], (ctx) => {
     }
 
     // Password validation
-    if (!formData.password) {
-      errors.password = t('auth.passwordRequired')
-      isValid = false
-    } else if (formData.password.length < 6) {
-      errors.password = t('auth.passwordMinLength')
+    const issue = formData.password ? passwordIssue(formData.password) : 'auth.passwordRequired'
+    if (issue) {
+      errors.password = t(issue)
       isValid = false
     }
+
+    confirmationTouched.value = true
+    if (confirmationError.value) isValid = false
 
     if (invitationCodeRequired.value) {
       const affiliateCode = formData.aff_code.trim() || loadAffiliateReferralCode()
@@ -451,6 +446,7 @@ export default ui.view('RegisterView', [], [], [], (ctx) => {
   // ==================== Form Handlers ====================
 
   async function handleRegister(): Promise<void> {
+    if (registrationActionDisabled.value || !registrationEnabled.value) return
     // Clear previous error
     errorMessage.value = ''
 
@@ -473,13 +469,11 @@ export default ui.view('RegisterView', [], [], [], (ctx) => {
       }
     }
 
-    if (!(await acquireActionProof())) {
-      return
-    }
-
     isLoading.value = true
 
     try {
+      if (!(await acquireActionProof())) return
+
       const affCode = formData.aff_code.trim() || loadAffiliateReferralCode()
       if (affCode) {
         formData.aff_code = affCode
@@ -521,7 +515,7 @@ export default ui.view('RegisterView', [], [], [], (ctx) => {
       clearAffiliateReferralCode()
 
       // Show success toast
-      appStore.showSuccess(t('auth.accountCreatedSuccess', { siteName: siteName.value }))
+      appStore.showSuccess(t('auth.accountCreatedSuccess', { siteName: siteDisplayName(appStore.siteName) }))
 
       // Redirect to dashboard
       await router.push('/dashboard')
@@ -562,14 +556,15 @@ export default ui.view('RegisterView', [], [], [], (ctx) => {
 
   const $ = ui.bindings({
     t,
-    siteName,
     registrationEnabled,
     settingsLoaded,
     handleRegister,
     registrationActionDisabled,
+    confirmPassword,
+    confirmationTouched,
+    confirmationError,
     errors,
     formData,
-    showPassword,
     invitationCodeRequired,
     affiliateEnabled,
     promoValidation,
@@ -596,554 +591,180 @@ export default ui.view('RegisterView', [], [], [], (ctx) => {
     githubOAuthEnabled,
     googleOAuthEnabled,
     handleOAuthStart,
-    wechatOAuthEnabled,
-    oidcOAuthProviderName,
-    oidcOAuthEnabled,
     showOAuthLogin,
   })
+
   return () => (
     <AuthLayout
-      {...ui.props({
-        'data-s-0d297e62f': '',
-        slots: {
-          footer: () => (
-            <p data-s-0d297e62f="" className="views-auth-register-view__description-3">
-              {ui.text($.t('auth.alreadyHaveAccount'))}{' '}
-              {
-                <RouterLink
-                  {...ui.props({
-                    'data-s-0d297e62f': '',
-                    to: '/login',
-                    className: 'views-auth-register-view__router-link',
-                  })}
-                >
-                  {ui.text($.t('auth.signIn'))}
-                </RouterLink>
-              }
-            </p>
-          ),
-        },
-      })}
+      slots={{
+        footer: () => (
+          <p>
+            {$.t('auth.alreadyHaveAccount')}{' '}
+            <RouterLink className="auth-link" to="/login">{$.t('auth.signIn')}</RouterLink>
+          </p>
+        ),
+      }}
     >
-      {
-        <div data-s-0d297e62f="" className="views-auth-register-view__panel">
-          {
-            <div data-s-0d297e62f="" className="views-auth-register-view__panel-2">
-              {
-                <h2 data-s-0d297e62f="" className="views-auth-register-view__heading">
-                  {ui.text($.t('auth.createAccount'))}
-                </h2>
-              }
-            </div>
-          }
-          {!$.registrationEnabled && $.settingsLoaded ? (
-            <div data-s-0d297e62f="" className="views-auth-register-view__panel-3">
-              {
-                <div data-s-0d297e62f="" className="views-auth-register-view__panel-4">
-                  {
-                    <div data-s-0d297e62f="" className="views-auth-register-view__panel-5">
-                      {
-                        <Icon
-                          {...ui.props({
-                            'data-s-0d297e62f': '',
-                            name: 'exclamationCircle',
-                            size: 'md',
-                            className: 'views-auth-register-view__icon',
-                          })}
-                        />
-                      }
-                    </div>
-                  }
-                  {
-                    <p data-s-0d297e62f="" className="views-auth-register-view__description-2">
-                      {ui.text($.t('auth.registrationDisabled'))}
-                    </p>
-                  }
-                </div>
-              }
-            </div>
-          ) : (
-            <form
-              {...ui.dom({
-                'data-s-0d297e62f': '',
-                onSubmit: ui.event(['prevent'], $.handleRegister),
-                className: 'views-auth-register-view__form',
-              })}
+      <h2 className="text-center text-xl font-semibold text-foreground">{$.t('auth.createAccount')}</h2>
+      {!$.registrationEnabled && $.settingsLoaded ? (
+        <p className="flex items-center justify-center gap-2 text-sm text-muted-foreground" role="status">
+          <Icon name="exclamationCircle" size="sm" />
+          {$.t('auth.registrationDisabled')}
+        </p>
+      ) : (
+        <form className="auth-form" onSubmit={ui.event(['prevent'], $.handleRegister)}>
+          <AuthField
+            id="email"
+            icon="mail"
+            label={$.t('auth.emailLabel')}
+            type="email"
+            autoFocus
+            autoComplete="email"
+            required
+            disabled={$.registrationActionDisabled}
+            aria-invalid={Boolean($.errors.email)}
+            placeholder={$.t('auth.emailPlaceholder')}
+            value={$.formData.email}
+            onChange={(event) => { $.formData.email = event.currentTarget.value }}
+          />
+          <div className="grid gap-1.5">
+            <AuthField
+              id="password"
+              icon="lock"
+              label={$.t('auth.passwordLabel')}
+              type="password"
+              autoComplete="new-password"
+              required
+              disabled={$.registrationActionDisabled}
+              aria-invalid={Boolean($.formData.password && passwordIssue($.formData.password))}
+              aria-describedby="password-hint"
+              placeholder={$.t('auth.createPasswordPlaceholder')}
+              value={$.formData.password}
+              onChange={(event) => { $.formData.password = event.currentTarget.value }}
+            />
+            <PasswordStrength id="password-hint" value={$.formData.password} />
+          </div>
+          <div className="grid gap-1.5">
+            <AuthField
+              id="confirmPassword"
+              icon="lock"
+              label={$.t('auth.confirmPassword')}
+              type="password"
+              autoComplete="new-password"
+              required
+              disabled={$.registrationActionDisabled}
+              aria-invalid={Boolean($.confirmationError)}
+              aria-describedby={$.confirmationError ? 'confirm-password-error' : undefined}
+              placeholder={$.t('auth.confirmPasswordPlaceholder')}
+              value={$.confirmPassword}
+              onChange={event => { $.confirmPassword = event.currentTarget.value }}
+              onBlur={() => { $.confirmationTouched = true }}
+              onInvalid={() => { $.confirmationTouched = true }}
+            />
+            {$.confirmationError && (
+              <p id="confirm-password-error" className="text-xs text-destructive" role="alert">
+                {$.confirmationError}
+              </p>
+            )}
+          </div>
+          {($.affiliateEnabled || $.invitationCodeRequired) && (
+            <div
+              className="grid gap-1.5"
+              data-testid={$.invitationCodeRequired ? 'invitation-code-field' : 'affiliate-invitation-field'}
             >
-              {
-                <div data-s-0d297e62f="">
-                  {
-                    <label data-s-0d297e62f="" htmlFor="email" className="input-label">
-                      {ui.text($.t('auth.emailLabel'))}
-                    </label>
-                  }
-                  {
-                    <div data-s-0d297e62f="" className="views-auth-register-view__panel-6">
-                      {
-                        <div data-s-0d297e62f="" className="views-auth-register-view__panel-7">
-                          {
-                            <Icon
-                              {...ui.props({
-                                'data-s-0d297e62f': '',
-                                name: 'mail',
-                                size: 'md',
-                                className: 'views-auth-register-view__icon-2',
-                              })}
-                            />
-                          }
-                        </div>
-                      }
-                      {
-                        <LiquidInput
-                          {...ui.dom(
-                            {
-                              'data-s-0d297e62f': '',
-                              id: 'email',
-                              type: 'email',
-                              required: true,
-                              autoFocus: true,
-                              autoComplete: 'email',
-                              disabled: $.registrationActionDisabled,
-                              className: [
-                                'views-auth-register-view__field input',
-                                {
-                                  'input-error': $.errors.email,
-                                },
-                              ],
-                              placeholder: $.t('auth.emailPlaceholder'),
-                            },
-                            ui.control(
-                              'input',
-                              'email',
-                              $.formData.email,
-                              ($next: any) => {
-                                $.formData.email = $next
-                              },
-                              [],
-                              undefined,
-                            ),
-                          )}
-                        />
-                      }
-                    </div>
-                  }
-                </div>
-              }
-              {
-                <div data-s-0d297e62f="">
-                  {
-                    <label data-s-0d297e62f="" htmlFor="password" className="input-label">
-                      {ui.text($.t('auth.passwordLabel'))}
-                    </label>
-                  }
-                  {
-                    <div data-s-0d297e62f="" className="views-auth-register-view__panel-6">
-                      {
-                        <div data-s-0d297e62f="" className="views-auth-register-view__panel-7">
-                          {
-                            <Icon
-                              {...ui.props({
-                                'data-s-0d297e62f': '',
-                                name: 'lock',
-                                size: 'md',
-                                className: 'views-auth-register-view__icon-2',
-                              })}
-                            />
-                          }
-                        </div>
-                      }
-                      {
-                        <LiquidInput passwordToggle={false}
-                          {...ui.dom(
-                            {
-                              'data-s-0d297e62f': '',
-                              id: 'password',
-                              type: $.showPassword ? 'text' : 'password',
-                              required: true,
-                              autoComplete: 'new-password',
-                              disabled: $.registrationActionDisabled,
-                              className: [
-                                'views-auth-register-view__field-2 input',
-                                {
-                                  'input-error': $.errors.password,
-                                },
-                              ],
-                              placeholder: $.t('auth.createPasswordPlaceholder'),
-                            },
-                            ui.control(
-                              'input',
-                              $.showPassword ? 'text' : 'password',
-                              $.formData.password,
-                              ($next: any) => {
-                                $.formData.password = $next
-                              },
-                              [],
-                              undefined,
-                            ),
-                          )}
-                        />
-                      }
-                      {
-                        <LiquidButton
-                          {...ui.props({
-                            'data-s-0d297e62f': '',
-                            variant: 'ghost',
-                            type: 'button',
-                            disabled: $.registrationActionDisabled,
-                            onClick: () => {
-                              $.showPassword = !$.showPassword
-                            },
-                            className: 'views-auth-register-view__action',
-                          })}
-                        >
-                          {$.showPassword ? (
-                            <Icon {...ui.props({ 'data-s-0d297e62f': '', name: 'eyeOff', size: 'md' })} />
-                          ) : (
-                            <Icon {...ui.props({ 'data-s-0d297e62f': '', name: 'eye', size: 'md' })} />
-                          )}
-                        </LiquidButton>
-                      }
-                    </div>
-                  }
-                  {
-                    <p data-s-0d297e62f="" className="input-hint">
-                      {ui.text($.t('auth.passwordHint'))}
-                    </p>
-                  }
-                </div>
-              }
-              {$.affiliateEnabled || $.invitationCodeRequired ? (
-                <div
-                  {...ui.dom({
-                    'data-s-0d297e62f': '',
-                    'data-testid': $.invitationCodeRequired
-                      ? 'invitation-code-field'
-                      : 'affiliate-invitation-field',
-                  })}
-                >
-                  {
-                    <label
-                      {...ui.dom({
-                        'data-s-0d297e62f': '',
-                        htmlFor: $.invitationCodeRequired ? 'invitation_code' : 'affiliate_code',
-                        className: 'input-label',
-                      })}
-                    >
-                      {ui.text($.t('auth.invitationCodeLabel'))}{' '}
-                      {!$.invitationCodeRequired ? (
-                        <span data-s-0d297e62f="" className="views-auth-register-view__text-2">
-                          {' ('}
-                          {ui.text($.t('common.optional'))}
-                          {') '}
-                        </span>
-                      ) : null}
-                    </label>
-                  }
-                  {
-                    <div data-s-0d297e62f="" className="views-auth-register-view__panel-6">
-                      {
-                        <div data-s-0d297e62f="" className="views-auth-register-view__panel-7">
-                          {
-                            <Icon
-                              {...ui.props({
-                                'data-s-0d297e62f': '',
-                                name: 'key',
-                                size: 'md',
-                                className: 'views-auth-register-view__icon-2',
-                              })}
-                            />
-                          }
-                        </div>
-                      }
-                      {
-                        <LiquidInput
-                          {...ui.dom(
-                            {
-                              'data-s-0d297e62f': '',
-                              id: $.invitationCodeRequired ? 'invitation_code' : 'affiliate_code',
-                              type: 'text',
-                              required: $.invitationCodeRequired,
-                              disabled: $.registrationActionDisabled,
-                              className: [
-                                'views-auth-register-view__field input',
-                                {
-                                  'input-error': $.errors.affCode,
-                                },
-                              ],
-                              'aria-invalid': Boolean($.errors.affCode),
-                              placeholder: $.t('auth.invitationCodePlaceholder'),
-                            },
-                            ui.control(
-                              'input',
-                              'text',
-                              $.formData.aff_code,
-                              ($next: any) => {
-                                $.formData.aff_code = $next
-                              },
-                              [],
-                              undefined,
-                            ),
-                          )}
-                        />
-                      }
-                    </div>
-                  }
-                  {$.errors.affCode ? (
-                    <p data-s-0d297e62f="" className="input-error-message" role="alert">
-                      {ui.text($.errors.affCode)}
-                    </p>
-                  ) : null}
-                </div>
-              ) : null}
-              {$.promoCodeEnabled ? (
-                <div data-s-0d297e62f="">
-                  {
-                    <label data-s-0d297e62f="" htmlFor="promo_code" className="input-label">
-                      {ui.text($.t('auth.promoCodeLabel'))}{' '}
-                      {
-                        <span data-s-0d297e62f="" className="views-auth-register-view__text-2">
-                          {'('}
-                          {ui.text($.t('common.optional'))}
-                          {')'}
-                        </span>
-                      }
-                    </label>
-                  }
-                  {
-                    <div data-s-0d297e62f="" className="views-auth-register-view__panel-6">
-                      {
-                        <div data-s-0d297e62f="" className="views-auth-register-view__panel-7">
-                          {
-                            <Icon
-                              {...ui.props({
-                                'data-s-0d297e62f': '',
-                                name: 'gift',
-                                size: 'md',
-                                className: $.promoValidation.valid
-                                  ? 'views-auth-register-view__icon-4'
-                                  : 'views-auth-register-view__icon-2',
-                              })}
-                            />
-                          }
-                        </div>
-                      }
-                      {
-                        <LiquidInput
-                          {...ui.dom(
-                            {
-                              'data-s-0d297e62f': '',
-                              id: 'promo_code',
-                              type: 'text',
-                              disabled: $.registrationActionDisabled,
-                              className: [
-                                'views-auth-register-view__field-3 input',
-                                {
-                                  'views-auth-register-view__field-4': $.promoValidation.valid,
-                                  'views-auth-register-view__field-5': $.promoValidation.invalid,
-                                },
-                              ],
-                              placeholder: $.t('auth.promoCodePlaceholder'),
-                              onInput: $.handlePromoCodeInput,
-                            },
-                            ui.control(
-                              'input',
-                              'text',
-                              $.formData.promo_code,
-                              ($next: any) => {
-                                $.formData.promo_code = $next
-                              },
-                              [],
-                              undefined,
-                            ),
-                          )}
-                        />
-                      }
-                      {$.promoValidating ? (
-                        <div data-s-0d297e62f="" className="views-auth-register-view__panel-8">
-                          {
-                            <LoadingSpinner
-                              {...ui.props({
-                                'data-s-0d297e62f': '',
-                                size: 'sm',
-                                color: 'inherit',
-                                decorative: true,
-                              })}
-                            />
-                          }
-                        </div>
-                      ) : $.promoValidation.valid ? (
-                        <div data-s-0d297e62f="" className="views-auth-register-view__panel-8">
-                          {
-                            <Icon
-                              {...ui.props({
-                                'data-s-0d297e62f': '',
-                                name: 'checkCircle',
-                                size: 'md',
-                                className: 'views-auth-register-view__icon-4',
-                              })}
-                            />
-                          }
-                        </div>
-                      ) : $.promoValidation.invalid ? (
-                        <div data-s-0d297e62f="" className="views-auth-register-view__panel-8">
-                          {
-                            <Icon
-                              {...ui.props({
-                                'data-s-0d297e62f': '',
-                                name: 'exclamationCircle',
-                                size: 'md',
-                                className: 'views-auth-register-view__icon-5',
-                              })}
-                            />
-                          }
-                        </div>
-                      ) : null}
-                    </div>
-                  }
-                  {
-                    <ui.Transition {...ui.props({ 'data-s-0d297e62f': '', name: 'fade' })}>
-                      {$.promoValidation.valid ? (
-                        <div data-s-0d297e62f="" className="views-auth-register-view__panel-9">
-                          {
-                            <Icon
-                              {...ui.props({
-                                'data-s-0d297e62f': '',
-                                name: 'gift',
-                                size: 'sm',
-                                className: 'views-auth-register-view__icon-6',
-                              })}
-                            />
-                          }
-                          {
-                            <span data-s-0d297e62f="" className="views-auth-register-view__text">
-                              {ui.text(
-                                $.t('auth.promoCodeValid', {
-                                  amount: $.formatPoints($.promoValidation.bonusAmount),
-                                }),
-                              )}
-                            </span>
-                          }
-                        </div>
-                      ) : null}
-                    </ui.Transition>
-                  }
-                </div>
-              ) : null}
-              {$.captchaEnabled ? (
-                <div data-s-0d297e62f="" data-testid="registration-turnstile">
-                  {
-                    <TurnstileWidget
-                      {...ui.props({
-                        'data-s-0d297e62f': '',
-                        ref: ctx.attach('turnstileRef', turnstileRef),
-                        turnstileEnabled: $.turnstileEnabled,
-                        turnstileSiteKey: $.turnstileSiteKey,
-                        tencentEnabled: $.tencentCaptchaEnabled,
-                        tencentAppId: $.tencentCaptchaAppId,
-                        tencentRegion: $.tencentCaptchaRegion,
-                        aliyunEnabled: $.aliyunCaptchaEnabled,
-                        aliyunSceneId: $.aliyunCaptchaSceneId,
-                        aliyunPrefix: $.aliyunCaptchaPrefix,
-                        aliyunRegion: $.aliyunCaptchaRegion,
-                        onVerify: $.onTurnstileVerify,
-                        onExpire: $.onTurnstileExpire,
-                        onError: $.onTurnstileError,
-                      })}
-                    />
-                  }
-                </div>
-              ) : null}
-              {
-                <LiquidButton
-                  {...ui.props({
-                    'data-s-0d297e62f': '',
-                    'aria-busy': $.isLoading,
-                    type: 'submit',
-                    disabled: $.registrationActionDisabled || ($.turnstileEnabled && !$.turnstileToken),
-                    className: 'views-auth-register-view__action-2',
-                  })}
-                >
-                  {
-                    <LoadingButtonContent
-                      {...ui.props({
-                        'data-s-0d297e62f': '',
-                        loading: $.isLoading,
-                        loadingText: $.t('auth.processing'),
-                      })}
-                    >
-                      {
-                        <Icon
-                          {...ui.props({
-                            'data-s-0d297e62f': '',
-                            name: 'userPlus',
-                            size: 'md',
-                            className: 'views-auth-register-view__icon-8',
-                          })}
-                        />
-                      }{' '}
-                      {ui.text($.emailVerifyEnabled ? $.t('auth.continue') : $.t('auth.createAccount'))}
-                    </LoadingButtonContent>
-                  }
-                </LiquidButton>
-              }
-            </form>
-          )}
-          {$.showOAuthLogin ? (
-            <div data-s-0d297e62f="" className="views-auth-register-view__panel-10">
-              {
-                <div data-s-0d297e62f="" className="views-auth-register-view__panel-11">
-                  {<div data-s-0d297e62f="" className="views-auth-register-view__panel-12" />}
-                  {
-                    <span data-s-0d297e62f="" className="views-auth-register-view__text-3">
-                      {ui.text($.t('auth.oauthOrContinue'))}
-                    </span>
-                  }
-                  {<div data-s-0d297e62f="" className="views-auth-register-view__panel-12" />}
-                </div>
-              }
-              {
-                <EmailOAuthButtons
-                  {...ui.props({
-                    'data-s-0d297e62f': '',
-                    disabled: $.registrationActionDisabled,
-                    affCode: $.formData.aff_code,
-                    promoCode: $.formData.promo_code,
-                    githubEnabled: $.githubOAuthEnabled,
-                    googleEnabled: $.googleOAuthEnabled,
-                    showDivider: false,
-                    onStart: $.handleOAuthStart,
-                  })}
-                />
-              }
-              {$.wechatOAuthEnabled ? (
-                <WechatOAuthSection
-                  {...ui.props({
-                    'data-s-0d297e62f': '',
-                    disabled: $.registrationActionDisabled,
-                    affCode: $.formData.aff_code,
-                    promoCode: $.formData.promo_code,
-                    showDivider: false,
-                    onStart: $.handleOAuthStart,
-                  })}
-                />
-              ) : null}
-              {$.oidcOAuthEnabled ? (
-                <OidcOAuthSection
-                  {...ui.props({
-                    'data-s-0d297e62f': '',
-                    disabled: $.registrationActionDisabled,
-                    providerName: $.oidcOAuthProviderName,
-                    affCode: $.formData.aff_code,
-                    promoCode: $.formData.promo_code,
-                    showDivider: false,
-                    onStart: $.handleOAuthStart,
-                  })}
-                />
-              ) : null}
+              <AuthField
+                id={$.invitationCodeRequired ? 'invitation_code' : 'affiliate_code'}
+                icon="key"
+                label={
+                  <>
+                    {$.t('auth.invitationCodeLabel')}
+                    {!$.invitationCodeRequired && <span className="text-muted-foreground">({$.t('common.optional')})</span>}
+                  </>
+                }
+                type="text"
+                required={$.invitationCodeRequired}
+                disabled={$.registrationActionDisabled}
+                aria-invalid={Boolean($.errors.affCode)}
+                aria-describedby={$.errors.affCode ? 'invitation-error' : undefined}
+                placeholder={$.t('auth.invitationCodePlaceholder')}
+                value={$.formData.aff_code}
+                onChange={(event) => { $.formData.aff_code = event.currentTarget.value }}
+              />
+              {$.errors.affCode && <p className="text-xs text-destructive" id="invitation-error">{$.errors.affCode}</p>}
             </div>
-          ) : null}
+          )}
+          {$.promoCodeEnabled && (
+            <div className="grid gap-1.5">
+              <AuthField
+                id="promo_code"
+                icon="gift"
+                label={<>{$.t('auth.promoCodeLabel')} <span className="text-muted-foreground">({$.t('common.optional')})</span></>}
+                type="text"
+                disabled={$.registrationActionDisabled}
+                aria-invalid={$.promoValidation.invalid}
+                placeholder={$.t('auth.promoCodePlaceholder')}
+                value={$.formData.promo_code}
+                onChange={(event) => {
+                  $.formData.promo_code = event.currentTarget.value
+                  $.handlePromoCodeInput()
+                }}
+                loading={$.promoValidating}
+                endAddon={!$.promoValidating && ($.promoValidation.valid ? (
+                  <Icon name="checkCircle" size="sm" className="text-success" />
+                ) : $.promoValidation.invalid ? (
+                  <Icon name="exclamationCircle" size="sm" className="text-destructive" />
+                ) : null)}
+              />
+              {$.promoValidation.valid && (
+                <p className="flex items-center gap-1 text-xs text-success" role="status">
+                  <Icon name="gift" size="sm" />
+                  {$.t('auth.promoCodeValid', { amount: $.formatPoints($.promoValidation.bonusAmount) })}
+                </p>
+              )}
+            </div>
+          )}
+          {$.captchaEnabled && (
+            <TurnstileWidget
+              ref={ctx.attach('turnstileRef', turnstileRef)}
+              turnstileEnabled={$.turnstileEnabled}
+              turnstileSiteKey={$.turnstileSiteKey}
+              tencentEnabled={$.tencentCaptchaEnabled}
+              tencentAppId={$.tencentCaptchaAppId}
+              tencentRegion={$.tencentCaptchaRegion}
+              aliyunEnabled={$.aliyunCaptchaEnabled}
+              aliyunSceneId={$.aliyunCaptchaSceneId}
+              aliyunPrefix={$.aliyunCaptchaPrefix}
+              aliyunRegion={$.aliyunCaptchaRegion}
+              onVerify={$.onTurnstileVerify}
+              onExpire={$.onTurnstileExpire}
+              onError={$.onTurnstileError}
+            />
+          )}
+          <AuthSubmit
+            icon="userPlus"
+            loading={$.isLoading}
+            loadingText={$.t('auth.processing')}
+            disabled={$.registrationActionDisabled || Boolean(passwordIssue($.formData.password)) ||
+                ($.turnstileEnabled && !$.turnstileToken)}
+          >
+            {$.emailVerifyEnabled ? $.t('auth.continue') : $.t('auth.createAccount')}
+          </AuthSubmit>
+        </form>
+      )}
+      {$.showOAuthLogin && (
+        <div className="grid min-w-0 grid-cols-1 gap-3">
+          <AuthDivider>{$.t('auth.oauthOrContinue')}</AuthDivider>
+          <EmailOAuthButtons
+            disabled={$.registrationActionDisabled}
+            affCode={$.formData.aff_code}
+            promoCode={$.formData.promo_code}
+            githubEnabled={$.githubOAuthEnabled}
+            googleEnabled={$.googleOAuthEnabled}
+            showDivider={false}
+            onStart={$.handleOAuthStart}
+          />
         </div>
-      }
+      )}
     </AuthLayout>
   )
 })

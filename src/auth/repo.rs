@@ -224,7 +224,6 @@ impl Store {
         claims: &super::Claims,
         changes: &super::profile::ProfileChanges,
         threshold: Option<Option<String>>,
-        avatar: Option<super::avatar::Avatar>,
     ) -> Result<serde_json::Value, Error> {
         let mut tx = self.0.begin_with("BEGIN IMMEDIATE").await?;
         let mut user = Self::access_on(&mut tx, claims).await?;
@@ -232,26 +231,6 @@ impl Store {
             return Err(Error::BackendSelfService);
         }
         let notice_changed = changes.balance_notify_enabled.is_some() || threshold.is_some();
-        match avatar {
-            Some(super::avatar::Avatar::Clear) => {
-                sqlx::query("DELETE FROM user_avatars WHERE user_id=?")
-                    .bind(&user.id)
-                    .execute(&mut *tx)
-                    .await?;
-            }
-            Some(super::avatar::Avatar::Save {
-                provider,
-                url,
-                mime,
-                bytes,
-                sha,
-            }) => {
-                sqlx::query("INSERT INTO user_avatars(user_id,storage_provider,url,content_type,byte_size,sha256) VALUES(?,?,?,?,?,?)
-                    ON CONFLICT(user_id) DO UPDATE SET storage_provider=excluded.storage_provider,storage_key='',url=excluded.url,content_type=excluded.content_type,byte_size=excluded.byte_size,sha256=excluded.sha256,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')")
-                    .bind(&user.id).bind(provider).bind(url).bind(mime).bind(bytes).bind(sha).execute(&mut *tx).await?;
-            }
-            None => {}
-        }
         if notice_changed {
             let updated = sqlx::query("UPDATE user_directory_profiles SET notify_enabled=coalesce(?,notify_enabled),threshold_value=CASE WHEN ? THEN ? ELSE threshold_value END WHERE user_id=?")
                 .bind(changes.balance_notify_enabled).bind(threshold.is_some()).bind(threshold.flatten()).bind(&user.id)
@@ -320,25 +299,8 @@ impl Store {
         user: &Identity,
     ) -> Result<serde_json::Value, Error> {
         let mut profile = user.profile(db).await?;
-        for provider in [
-            super::connect_profile::BindingProvider::Wechat,
-            super::connect_profile::BindingProvider::Oidc,
-            super::connect_profile::BindingProvider::Dingtalk,
-        ] {
-            self.add_connect_summary(db, user, &mut profile, provider)
-                .await?;
-        }
         super::email_summary::add(db, &user.id, &user.email, &mut profile).await?;
-        if let Some(url) = sqlx::query_scalar::<_, String>(
-            "SELECT url FROM user_avatars WHERE user_id=? AND url<>''",
-        )
-        .bind(&user.id)
-        .fetch_optional(&mut *db)
-        .await?
-        {
-            profile["avatar_url"] = url.into();
-        }
-        super::profile_sources::add(db, &user.id, &user.username, &mut profile).await?;
+        super::binding::add_google_summary(db, user, &mut profile).await?;
         // Older migrated installations may predate the directory projection.
         if let Some(notices) = crate::user_directory::NoticePreferences::for_owner(db, &user.id)
             .await

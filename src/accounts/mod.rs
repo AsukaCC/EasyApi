@@ -1,6 +1,5 @@
 mod anthropic_apikey;
 mod archive;
-mod pool_monitor;
 pub(crate) mod availability;
 mod batch_credential_field;
 mod batch_ids;
@@ -9,6 +8,7 @@ mod batch_reset;
 mod billing_probe;
 mod browser_sessions;
 pub(crate) mod ops_stats;
+mod pool_monitor;
 pub(crate) use billing_probe::ProbeFlights;
 pub use billing_probe::run_billing_probes;
 #[cfg(test)]
@@ -26,6 +26,7 @@ mod claude_reset;
 mod claude_usage;
 mod cloud_editor;
 mod cn_protocol;
+#[cfg(test)]
 mod usage_cache;
 pub(crate) use cn_protocol::is_cn_or_opencode;
 pub(crate) mod codex_catalog;
@@ -39,8 +40,8 @@ mod dto;
 mod edit;
 mod export;
 mod fingerprint;
-pub(crate) mod gemini_directory;
 mod gemini_oauth;
+#[cfg(test)]
 mod gemini_request;
 pub(crate) mod go_json;
 mod model_forwarding;
@@ -82,10 +83,10 @@ pub(crate) mod ws_handshake;
 pub(crate) use models::{
     CatalogLoads, check_destination, claude_effort_id, default_model_rows, group_catalog,
 };
+mod portable;
 mod privacy;
 mod probe_settings;
 pub(crate) mod profit_control;
-mod retired_fields;
 mod proxy_change;
 mod proxy_fallback;
 mod proxy_selection;
@@ -94,6 +95,7 @@ mod reauthorize;
 mod recovery;
 mod refresh;
 mod responses_probe;
+mod retired_fields;
 mod schedulable;
 mod scheduling_fields;
 pub(crate) mod scheduling_threshold;
@@ -154,22 +156,6 @@ async fn notify_bulk_change(db: &mut sqlx::SqliteConnection, ids: &[String]) -> 
     Ok(())
 }
 
-/// Ownership is an exact key with a nonblank mapped value, not the display catalog.
-pub(crate) fn claims_model(
-    keys: &crate::auth::keys::Keys,
-    id: &str,
-    envelope: &[u8],
-    model: &str,
-) -> Result<bool> {
-    let fields = crypto::open(keys, id, envelope)?;
-    Ok(fields
-        .credentials
-        .get("model_mapping")
-        .and_then(|m| m.get(model))
-        .and_then(serde_json::Value::as_str)
-        .is_some_and(|s| !s.trim().is_empty()))
-}
-
 /// Expose client-facing names only; decrypted values stay inside the accounts module.
 pub(crate) fn mapped_model_names(
     keys: &crate::auth::keys::Keys,
@@ -226,9 +212,14 @@ pub(crate) fn router(store: Store) -> Router {
         .route("/api/v1/admin/accounts", get(list).post(create::handle))
         .route(
             "/api/v1/admin/accounts/monitor",
-            get(pool_monitor::status).put(pool_monitor::configure).post(pool_monitor::inspect),
+            get(pool_monitor::status)
+                .put(pool_monitor::configure)
+                .post(pool_monitor::inspect),
         )
-        .route("/api/v1/admin/accounts/batch-logout", post(pool_monitor::logout))
+        .route(
+            "/api/v1/admin/accounts/batch-logout",
+            post(pool_monitor::logout),
+        )
         .route("/api/v1/admin/accounts/{id}/archive", post(archive::single))
         .route("/api/v1/admin/accounts/batch-archive", post(archive::batch))
         .route("/api/v1/admin/accounts/archive", get(archive::list))
@@ -387,6 +378,10 @@ pub(crate) fn router(store: Store) -> Router {
             get(export).post(import::<false>).delete(invalid_id),
         )
         .route(
+            "/api/v1/admin/accounts/data/export",
+            post(export_selected),
+        )
+        .route(
             "/api/v1/admin/accounts/data/preflight",
             post(import::<true>),
         )
@@ -432,9 +427,12 @@ async fn import<const PREFLIGHT: bool>(
         }
     })?;
     let raw = input.data;
-    let data: Bundle<crate::proxies::BackupProxy, crate::proxies::BackupAccount> =
-        serde_json::from_str(raw.get()).map_err(|_| Error::Bad("Invalid import request"))?;
-    data.check()?;
+    let data = portable::decode(raw.get())?;
+    if data.kind == portable::KIND && (input.migration_origin.is_some()
+        || input.skip_default_group_bind == Some(false) || input.confirm_existing_credentials)
+    {
+        return Err(Error::Bad(portable::INVALID).into());
+    }
     if let Some(origin) = &input.migration_origin {
         origin.verify(raw.get(), data.accounts.len())?;
     }
@@ -502,7 +500,33 @@ async fn export(
     crate::proxies::authorize_backup(&mut tx, &actor).await?;
     let data = export::read(&store, &mut tx, &pairs, filters).await?;
     tx.commit().await.map_err(Error::from)?;
-    Ok(success(data))
+    Ok(backup_response(data))
+}
+
+fn backup_response(data: serde_json::Value) -> Response {
+    let mut response = success(data);
+    response.headers_mut().insert(
+        axum::http::header::CACHE_CONTROL,
+        axum::http::HeaderValue::from_static("no-store"),
+    );
+    response
+}
+
+async fn export_selected(
+    State(store): State<Store>,
+    actor: AdminCredential,
+    input: std::result::Result<Json<export::Selection>, JsonRejection>,
+) -> axum::response::Result<Response> {
+    // These downloads are interactive and never accept management keys.
+    if !matches!(actor, AdminCredential::Unrestricted(crate::auth::AdminProof::Session(_))) {
+        return Err(Error::MachineStepUp.into());
+    }
+    let mut tx = store.0.begin().await.map_err(Error::from)?;
+    crate::proxies::authorize_backup(&mut tx, &actor).await?;
+    let Json(selection) = input.map_err(|_| Error::Bad("Invalid account selection"))?;
+    let data = export::selected(&store, &mut tx, selection).await?;
+    tx.commit().await.map_err(Error::from)?;
+    Ok(backup_response(data))
 }
 
 async fn detail(

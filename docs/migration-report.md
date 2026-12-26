@@ -1,5 +1,7 @@
 # EasyApi 迁移验收报告
 
+本文件保留 2026-12-16 的迁移检查与当时的结论。已移除文件链接到对应的 Git 历史，未归档的文件标明原路径。当前功能见[页面功能树](page-tree.md)，后续检查见[测试记录](test-report.md)。
+
 ## 2026-12-16 固定版交付结论
 
 **合成数据迁移演练通过 3/3，余 0，100.0%。运营数据尚未切换。** 本结论覆盖 EasySub2api v0.0.103（`895bbb145330b837e5bee817749dda7a13326dac`）到 EasyApi SQLite 0461 的本地演练。源端使用一次性 PostgreSQL 16、Redis 7.4 和固定版导出的账号与代理。迁移读取只读快照，测试脚本只在隔离源中准备、破坏和还原夹具。旧库真实行数、停机时间、生产差额和外部服务状态仍须在实际切换前核验。真实 OpenAI 文本联测单列，未将真实账号作为迁移样本。
@@ -87,7 +89,7 @@ Live 待结算归档按源库和通话摘要定位。同一归档帧重复提交
 
 **OpenAI Live 已扣费通话恢复（待 Docker 演练）。** 在写入候选库的关闭记录前，迁移器逐笔核对与源库完全相同的微秒时间、原请求与上游模型、用户倍率、账号倍率、账号统计成本和账号计费点数。固定版 Live 以通话模型作为请求模型，上游模型字段为空。源端已记录矛盾模型时，保留账务资料待核对；旧记录缺少请求模型时保留其空值。价格使用精确十进制比较，账号成本未设置与显式零分别处理。字段不符时整个安装事务回滚，待修复候选历史后可从原快照重跑。使用 SQLite 0454，数据库结构无升级。旧版迁移器仅执行此前已有的恢复校验，回退演练使用切换前备份及对应密钥。[源库读取](../src/bin/easyapi-users/live_cache.rs) · [候选库核对](../src/bin/easyapi-users/live_cache/identities.rs)
 
-**管理员编辑等级规则（待 Docker 核对）。** 本批沿用 SQLite 0454。原档位在编辑前保留迁入时间。只改规则名称也会刷新档位的创建和更新时间，档位 ID 和已保存的四位倍率保留。若需恢复编辑前的档位时间，须从编辑前备份核对恢复。待用同一旧库快照核对未编辑、已编辑、恢复后三个状态。[规则更新](../src/user_directory/levels/rules.rs) · [倍率持久化](../src/user_directory/levels/tiers.rs)
+**管理员编辑等级规则（待 Docker 核对）。** 本批沿用 SQLite 0454。原档位在编辑前保留迁入时间。只改规则名称也会刷新档位的创建和更新时间，档位 ID 和已保存的四位倍率保留。若需恢复编辑前的档位时间，须从编辑前备份核对恢复。待用同一旧库快照核对未编辑、已编辑、恢复后三个状态。[规则更新](https://github.com/AsukaCC/EasyApi/blob/f23233d4dd4f2b13b78291207f1238072dcc041a/src/user_directory/levels/rules.rs) · [倍率持久化](https://github.com/AsukaCC/EasyApi/blob/f23233d4dd4f2b13b78291207f1238072dcc041a/src/user_directory/levels/tiers.rs)
 
 **SQLite 0454 · 用户等级消费窗口（待演练）。** 新导入从同一只读 PostgreSQL 快照提取最近 768 小时及之后的正消费，为最长 30 个本地日历日保留足够明细。投影写入时逐行对照事件 ID、用户、时间及金额文本，再核对总行数。运行时仅计算落入实际规则窗口的消费。私有演练和上线服务读取同一 `EASYAPI_TIMEZONE`，默认 `Asia/Shanghai`。从 0453 升级时，0454 从有已核对清单的历史明细补回缺少的事件 ID，保留源金额的小数文本及已有记录。只有旧消费投影、缺少历史清单或明细的实例，需从对应源快照重新制作候选库，才能核对缺失时段。升级前保留数据库和配套密钥；回退时停写，核对升级后的账务后恢复对应备份。待 Docker 对照回拨日前后的等级、额度及选价。[导入](../src/bin/easyapi-users/access.rs) · [版本升级](../migrations/0454_level_spend_window.sql)
 
@@ -103,7 +105,7 @@ Live 待结算归档按源库和通话摘要定位。同一归档帧重复提交
 
 **本机恢复中断与重试。** Linux 和 macOS 使用 `easyapi restore SNAPSHOT NEW_DATA_DIR` 时，只有数据库通过完整性、外键、迁移链和密钥指纹校验并完成会话清理后，最终数据目录才会出现。发布前强制退出可能留下 `.easyapi-restore-*` 工作目录，其中可能含有明文业务数据。使用原快照、原密钥和仍不存在的目标重试。若已发布后父目录同步报错，先核对最终目录中的库、余额、角色和授权组，再决定后续操作。SQLite 沿用 0453，回退应用会恢复先创建目标目录再安放数据库的行为。本项尚待 Docker 恢复演练。[操作命令](../README.md#本机备份与恢复) · [恢复与并发测试](../tests/backup.rs)
 
-**迁入的 Gemini Google One 账号。** 旧实例超过 1,000 个 Gemini OAuth 账号时，恢复后应分别核对空选择批量刷新和显式指定页外账号。原访问令牌、代理关联及历史 Drive 用量参与写回校验。SQLite 沿用 0453。回退应用后，空选择会再次扩大至前 10,000 个账号，并恢复对自定义管理 Key 的旧限制。[写回与批量选择](../src/accounts/gemini_oauth/tier_refresh.rs)
+**迁入的 Gemini Google One 账号。** 旧实例超过 1,000 个 Gemini OAuth 账号时，恢复后应分别核对空选择批量刷新和显式指定页外账号。原访问令牌、代理关联及历史 Drive 用量参与写回校验。SQLite 沿用 0453。回退应用后，空选择会再次扩大至前 10,000 个账号，并恢复对自定义管理 Key 的旧限制。写回与批量选择（旧路径 `src/accounts/gemini_oauth/tier_refresh.rs`）
 
 **迁入的管理 Key 与账号批量刷新。** 恢复演练须检查旧自定义 Key 的完整权限及撤销状态。批次按账号提交，在执行中撤销 Key，已提交的轮换会保留，尚未获准写回的账号保留旧凭据。若供应商已使旧令牌失效，则需重新授权该账号。沿用 SQLite 0453；回退应用会恢复原先批量入口对自定义 Key 的限制。[逐账号事务](../src/accounts/refresh.rs) · [批次权限](../src/accounts/batch_refresh.rs)
 
@@ -381,13 +383,13 @@ Live 待结算归档按源库和通话摘要定位。同一归档帧重复提交
 
 **1184 · SQLite 0420 与旧 Antigravity 失败轮数。** 新版本增加运行计数与待绑定计数两张表。迁移工具读取同一 PostgreSQL 快照中有效账号对应的旧 Redis 键，核对数量并保存原到期毫秒数。未提供 Redis 时在摘要标明 redis_supplied 为 false。首次同源账号导入只恢复尚未过期的轮数，预检回滚；重跑读取原回执。普通账号文件可继续导入。现有 0419 实例升级后新表为空，旧 Redis 轮数需从配套快照制作候选库。回退使用升级前的 0419 数据库备份、对应程序与配套密钥，回退前核对升级后的新增业务记录。升级、导入及回退均待 Docker 演练。[迁移脚本](../migrations/0420_antigravity_internal_errors.sql) · [快照采集](../src/bin/easyapi-users/antigravity_internal_errors.rs) · [绑定恢复](../src/accounts/import.rs) · [固定版 Redis 到期规则](https://github.com/AsukaCC/EasySub2api/blob/385a7400af04b522122bcf9343009d8519955719/backend/internal/repository/internal500_counter_cache.go)
 
-**1183 · 迁入账号的模型限流与积分开关。** 手动和定时探测读取原账号加密附加字段中的 allow_overages 及 model_rate_limits，继续使用已有的模型、共享范围和 AICredits 截止时间。未设置开关的账号按关闭处理。SQLite 沿用 0419，回退使用原账号字段，进程内的上游容量冷却随重启释放。迁入、回退读取及到期行为待 Docker 演练。[积分状态](../src/accounts/dispatch/gemini/credits.rs) · [模型限制写入](../src/accounts/connection_test/antigravity/retry.rs)
+**1183 · 迁入账号的模型限流与积分开关。** 手动和定时探测读取原账号加密附加字段中的 allow_overages 及 model_rate_limits，继续使用已有的模型、共享范围和 AICredits 截止时间。未设置开关的账号按关闭处理。SQLite 沿用 0419，回退使用原账号字段，进程内的上游容量冷却随重启释放。迁入、回退读取及到期行为待 Docker 演练。[积分状态](https://github.com/AsukaCC/EasyApi/blob/dfda81d802774b467f03f3d402cc61a3173fa5ae/src/accounts/dispatch/gemini/credits.rs) · 模型限制写入（旧路径 `src/accounts/connection_test/antigravity/retry.rs`）
 
-**1182 · 迁入账号的连接测试规则。** 探测读取原有临时不可调度规则与作用范围。普通上游错误命中规则后，账号级暂停沿用现有截止时间字段，模型级暂停沿用加密附加字段中的模型限制。SQLite 版本仍为 0419。回退程序可继续读取已保存的暂停状态。待 Docker 核对迁入规则的触发、原页面回显及回退读取。[探测](../src/accounts/connection_test/antigravity.rs) · [规则写入](../src/accounts/temp_rules.rs)
+**1182 · 迁入账号的连接测试规则。** 探测读取原有临时不可调度规则与作用范围。普通上游错误命中规则后，账号级暂停沿用现有截止时间字段，模型级暂停沿用加密附加字段中的模型限制。SQLite 版本仍为 0419。回退程序可继续读取已保存的暂停状态。待 Docker 核对迁入规则的触发、原页面回显及回退读取。探测（旧路径 `src/accounts/connection_test/antigravity.rs`） · [规则写入](../src/accounts/temp_rules.rs)
 
-**1181 · 旧 Antigravity OAuth 账号的项目字段。** 使用原账号 ID 和绑定代理，首次探测缺少主项目的账号时可将查得的项目写回加密凭据，保留旧备用字段。并发变更凭据或代理时丢弃过期结果。SQLite 沿用 0419，回退程序可继续读取已回填的项目和已轮换的令牌，已有暂停窗口按原截止时间到期。待 Docker 验证回退后的读取与调度。[项目回填](../src/accounts/connection_test/antigravity_token.rs) · [令牌保存](../src/accounts/connection_test/gemini_token.rs)
+**1181 · 旧 Antigravity OAuth 账号的项目字段。** 使用原账号 ID 和绑定代理，首次探测缺少主项目的账号时可将查得的项目写回加密凭据，保留旧备用字段。并发变更凭据或代理时丢弃过期结果。SQLite 沿用 0419，回退程序可继续读取已回填的项目和已轮换的令牌，已有暂停窗口按原截止时间到期。待 Docker 验证回退后的读取与调度。项目回填（旧路径 `src/accounts/connection_test/antigravity_token.rs`） · [令牌保存](../src/accounts/connection_test/gemini_token.rs)
 
-**1180 · 迁入的 Antigravity OAuth 账号连接探测。** 优先读取凭据中的项目 ID，同时支持旧凭据或附加字段中的 antigravity_project_id。令牌轮换沿用加密字段和刷新租约。SQLite 版本为 0419；回退时应保留已轮换的新令牌。切换后的手动探测、定时运行与恢复待 Docker 验收。[令牌准备](../src/accounts/connection_test/gemini_token.rs) · [项目读取](../src/accounts/dispatch/gemini/antigravity.rs)
+**1180 · 迁入的 Antigravity OAuth 账号连接探测。** 优先读取凭据中的项目 ID，同时支持旧凭据或附加字段中的 antigravity_project_id。令牌轮换沿用加密字段和刷新租约。SQLite 版本为 0419；回退时应保留已轮换的新令牌。切换后的手动探测、定时运行与恢复待 Docker 验收。[令牌准备](../src/accounts/connection_test/gemini_token.rs) · [项目读取](https://github.com/AsukaCC/EasyApi/blob/dfda81d802774b467f03f3d402cc61a3173fa5ae/src/accounts/dispatch/gemini/antigravity.rs)
 
 **1179 · Antigravity 账号迁移后的额度读取。** 使用现有加密账号凭据、项目和绑定代理，短期额度缓存在进程内。SQLite 沿用 0419，无需额外导入配额或改写旧备份。回退程序后进程内额度缓存释放。切换后从原账号列表核对单查、批查及代理变更后的结果，待 Docker 验收。[额度查询](../src/accounts/antigravity_usage/mod.rs) · [绑定与缓存](../src/accounts/usage_cache.rs)
 
@@ -437,7 +439,7 @@ Live 待结算归档按源库和通话摘要定位。同一归档帧重复提交
 
 **1156 · 已导入 Anthropic 账号的连接探测。** 服务从账号密文读取 OAuth 与 Setup Token 的 access_token，使用已有代理绑定和账号类型。此次只调整探测与管理权限，数据库版本沿用 0412。迁移验收时可从账号管理页任选两类已绑定账号核对缺令牌、选模、权限和探测后的账号状态；账号重跑与对账仍在 Docker 迁移轮执行。[连接入口](../src/accounts/connection_test.rs) · [请求构建](../src/accounts/connection_test/claude.rs)
 
-**1155 · SQLite 0412，独立账号保护配置。** 新候选库从只读 PostgreSQL 采集活动独立账号的保护标记、开关、作用域与完整性模式。预检的 `linked_rows.account_protection_snapshots` 记录实际带这些字段的账号数。影子账号沿用已加密的完整子账号配置。SQLite 用 NULL 标识未采集，用零长 BLOB 标识已核对且没有这些字段，非空快照以来源及旧账号 UUID 绑定加密并回读核对。首次绑定时从来源补回缺失的顶层字段和标记中缺失的 prev；显式值冲突返回 409，普通 JSON 导入沿用原流程。已有候选库升级后保留未采集状态。0412 尚未执行；回退前停写，保全并对账切换后新增绑定和业务记录，再恢复升级前数据库、密钥及服务版本。[0412 脚本](../migrations/0412_account_protection_snapshot.sql) · [采集与安装](../src/bin/easyapi-users/account_observations.rs) · [来源核对](../src/accounts/protection/legacy.rs)
+**1155 · SQLite 0412，独立账号保护配置。** 新候选库从只读 PostgreSQL 采集活动独立账号的保护标记、开关、作用域与完整性模式。预检的 `linked_rows.account_protection_snapshots` 记录实际带这些字段的账号数。影子账号沿用已加密的完整子账号配置。SQLite 用 NULL 标识未采集，用零长 BLOB 标识已核对且没有这些字段，非空快照以来源及旧账号 UUID 绑定加密并回读核对。首次绑定时从来源补回缺失的顶层字段和标记中缺失的 prev；显式值冲突返回 409，普通 JSON 导入沿用原流程。已有候选库升级后保留未采集状态。0412 尚未执行；回退前停写，保全并对账切换后新增绑定和业务记录，再恢复升级前数据库、密钥及服务版本。[0412 脚本](../migrations/0412_account_protection_snapshot.sql) · [采集与安装](../src/bin/easyapi-users/account_observations.rs) · [来源核对](https://github.com/AsukaCC/EasyApi/blob/f23233d4dd4f2b13b78291207f1238072dcc041a/src/accounts/protection/legacy.rs)
 
 **1154 · SQLite 0411 Live 会话归属。** 新表使用 SHA-256 通话标识摘要、用户、Key、分组、创建、到期及关闭时间完成控制连接的查找。已发布的身份和期限固定，关闭后不可重新打开。升级时创建空表。旧 Redis 会话仍按切换预检和排空流程处理，本次没有拷贝活动控制权或上游凭据。迁移尚未执行。回退时先停写并核对升级后的会话与扣款，再恢复配套的升级前数据库、密钥及服务版本。[迁移脚本](../migrations/0411_live_call_identity.sql) · [只读归属查询](../src/personal_keys/gateway/live/identity.rs)
 
@@ -531,7 +533,7 @@ Live 待结算归档按源库和通话摘要定位。同一归档帧重复提交
 
 **1078 · 迁入账号后的管理操作。** SQLite 版本仍为 0392，本轮没有数据库迁移。创建使用现有账号密封存储并在同一事务写入分组。受限管理 Key 创建只回传 ID 和状态；旧账号备份继续走原有导入器，预检、重跑和恢复留待 Docker 演练。[账号创建](../src/accounts/create.rs) · [受限写入](../src/accounts/create/scoped.rs)
 
-**1077 · 账号导入 / 请求完整性模式。** SQLite 沿用 0392。带来源的预检及提交、普通备份导入共用账号行校验。缺失或 null 使用账号默认模式，三种显式值保留；未知字符串、数字或布尔值记为该行失败，可按原行号修正后重跑。原有库中已存在的无效值可用账号编辑器替换为合法模式，或显式清除。新规则也用于复制账号。[导入行解析](../src/accounts/dto.rs) · [校验](../src/accounts/protection.rs)
+**1077 · 账号导入 / 请求完整性模式。** SQLite 沿用 0392。带来源的预检及提交、普通备份导入共用账号行校验。缺失或 null 使用账号默认模式，三种显式值保留；未知字符串、数字或布尔值记为该行失败，可按原行号修正后重跑。原有库中已存在的无效值可用账号编辑器替换为合法模式，或显式清除。新规则也用于复制账号。[导入行解析](../src/accounts/dto.rs) · [校验](https://github.com/AsukaCC/EasyApi/blob/f23233d4dd4f2b13b78291207f1238072dcc041a/src/accounts/protection.rs)
 
 **1076 · Live / 计费分组与订阅对账。** 提供配对快照时，查看 `live_cache_audit.billing_route`。前三项统计有效身份缓存记录中计费归属字段可解析、缺失、损坏的数量。后两项仅统计有可解析快照且有唯一身份匹配用量的会话，记录实际计费归属一致或有差异的数量。钱包方式以空订阅核对数据库 NULL。报告只包含计数；快照缺失时保留未知状态。SQLite 沿用 0392，本轮只读历史数据。[实现](../src/bin/easyapi-users/live_cache.rs) · [固定版缓存字段](https://github.com/AsukaCC/EasySub2api/blob/385a7400af04b522122bcf9343009d8519955719/backend/internal/repository/gateway_cache.go)
 
@@ -547,15 +549,15 @@ Live 待结算归档按源库和通话摘要定位。同一归档帧重复提交
 
 **1070 · 旧账号分组与调度权限。** SQLite 沿用 0392。服务按当前账号和分组绑定校验调度权限，可用于已迁入的账号。批量修改或清空绑定后，下次写入会重新判断账号范围。回退前需记录新增的分组变更和调度开关写入，以供核对。[调度写入](../src/accounts/schedulable.rs) · [分组保存](../src/accounts/bulk_groups.rs)
 
-**1069 · 历史账号保护快照与新副本。** SQLite 仍为 0392。直接从历史备份导入账号走原有恢复路径。管理员随后复制符合条件的账号时，副本以自己的并发值建立新快照。退回旧程序前应核对本次新建的账号并保留配套密钥和一致备份，旧程序的部分调度路径不能识别通用并发标记。[账号导入](../src/accounts/import.rs) · [复制](../src/accounts/duplicate.rs) · [调度](../src/accounts/dispatch.rs)
+**1069 · 历史账号保护快照与新副本。** SQLite 仍为 0392。直接从历史备份导入账号走原有恢复路径。管理员随后复制符合条件的账号时，副本以自己的并发值建立新快照。退回旧程序前应核对本次新建的账号并保留配套密钥和一致备份，旧程序的部分调度路径不能识别通用并发标记。[账号导入](../src/accounts/import.rs) · [复制](https://github.com/AsukaCC/EasyApi/blob/f23233d4dd4f2b13b78291207f1238072dcc041a/src/accounts/duplicate.rs) · [调度](../src/accounts/dispatch.rs)
 
 **1068 · 旧 Live 会话时长。** 提供旧 Redis 后，候选报告的 `live_cache_audit.duration` 统计身份和会话唯一匹配的用量。以旧会话创建和到期时间的差值为上限，分别报告范围内、越界、缺少用量时长和会话时间窗口不可用的数量。时间窗口缺失时优先记入该类。旧缓存已过期的会话仍只能依据持久化用量核对。此项只读取数据，不重新计费。SQLite 沿用 0392；如需撤回分组平台的手动变更，需一并恢复切换时清理的专用配置。[旧缓存核对](../src/bin/easyapi-users/live_cache.rs) · [固定版结算](https://github.com/AsukaCC/EasySub2api/blob/385a7400af04b522122bcf9343009d8519955719/backend/internal/service/openai_live.go)
 
 **1067 · 核对账号引用的 TLS 模板。** 构建候选库时，在采集模板的同一 PostgreSQL 只读快照里清点含模板选择字段的未删除账号。报告的 `tls_profile_references` 给出总数以及匹配模板、引用缺失、随机选择、空值、类型错误五项数量，包括已停用该设置的账号。该字段描述旧库引用，实际迁入的账号和恢复后的运行行为仍待 Docker 对账。清点不修改来源或补建模板。SQLite 仍为 0392，回退本批服务无需数据库转换；账号编辑已写入的并发和快照继续保留。[清点查询](../src/bin/easyapi-users/tls_profiles.rs) · [候选报告](../src/bin/easyapi-users/rehearsal.rs)
 
-**1066 · 迁入账号的保护预览。** 管理员可在同一读取事务内核对既有账号的策略版本、身份配置就绪状态、并发与修订时间。历史策略标记和较新的保护开关分别读取。预览不更新加密记录，不生成身份种子，也不返回凭据、种子或还原快照。SQLite 沿用 0392，回退此读取入口无需数据库转换。已迁入的专用策略仍需在 Docker 核对运行能力。[读取实现](../src/accounts/protection/preview.rs)
+**1066 · 迁入账号的保护预览。** 管理员可在同一读取事务内核对既有账号的策略版本、身份配置就绪状态、并发与修订时间。历史策略标记和较新的保护开关分别读取。预览不更新加密记录，不生成身份种子，也不返回凭据、种子或还原快照。SQLite 沿用 0392，回退此读取入口无需数据库转换。已迁入的专用策略仍需在 Docker 核对运行能力。[读取实现](https://github.com/AsukaCC/EasyApi/blob/f23233d4dd4f2b13b78291207f1238072dcc041a/src/accounts/protection/preview.rs)
 
-**1065 · 迁入账号的保护状态。** SQLite 沿用 0392。列表、详情和保护操作读取既有加密账号配置。历史稀疏快照仅恢复明确记录的字段；版本化标记要求恢复快照，记录中的 null 表示清除原值。缺少必需快照或旧并发值类型不符时回滚本次操作。回退不会撤销后来手动设置的并发上限。批量开启逐账号提交，需保留返回的成功 ID 和失败项，使用原账号映射对账。源快照中启用了专用策略的账号仍需单独验收。回退程序前应核对新写入的开关、并发和完整性模式，按需恢复操作前一致的数据库和配套密钥。[配置恢复](../src/accounts/protection.rs) · [加密写入](../src/accounts/protection/repo.rs)
+**1065 · 迁入账号的保护状态。** SQLite 沿用 0392。列表、详情和保护操作读取既有加密账号配置。历史稀疏快照仅恢复明确记录的字段；版本化标记要求恢复快照，记录中的 null 表示清除原值。缺少必需快照或旧并发值类型不符时回滚本次操作。回退不会撤销后来手动设置的并发上限。批量开启逐账号提交，需保留返回的成功 ID 和失败项，使用原账号映射对账。源快照中启用了专用策略的账号仍需单独验收。回退程序前应核对新写入的开关、并发和完整性模式，按需恢复操作前一致的数据库和配套密钥。[配置恢复](https://github.com/AsukaCC/EasyApi/blob/f23233d4dd4f2b13b78291207f1238072dcc041a/src/accounts/protection.rs) · [加密写入](https://github.com/AsukaCC/EasyApi/blob/f23233d4dd4f2b13b78291207f1238072dcc041a/src/accounts/protection/repo.rs)
 
 **1064 · 旧 TLS 模板。** SQLite 0391 → 0392 增加独立模板表及查询视图。`build-candidate` 从旧 PostgreSQL 快照读取模板 UUID、名称、描述、开关、各参数数组和创建、更新时间；保留数组顺序及重复元素，逐行读回对账并核对总数。同名不同 ID 等冲突会中止候选构建。已有候选库只升级结构时模板表为空，旧模板需从原快照重建。回退请恢复升级前的一致备份和配套密钥，先核对备份后的模板及账号编辑。[迁移](../migrations/0392_tls_fingerprint_profiles.sql) · [采集字段](../src/bin/easyapi-users/tls_profiles.rs)
 
@@ -593,11 +595,11 @@ Live 待结算归档按源库和通话摘要定位。同一归档帧重复提交
 
 **1039–1040 · Live 分组配置对账。** 迁移工具在同一只读 PostgreSQL 快照读取全部 OpenAI 分组，在尚未发布的 SQLite 候选库按相同 ID 顺序重读。核对分组 ID、状态、删除标志、Live 开关和分钟价，保留八位小数精度，区分未定价与显式零价。报告列出分组数、启用且在用的分组数、显式定价数；配置分配到错误分组时，对账会中止候选库生成。沿用 SQLite 0386；建会被拒时不会新增会话或扣款。重跑与恢复留待 Docker，回退服务后仍可读取同版本数据库。[候选库对账](../src/bin/easyapi-users/archive/live.rs)
 
-**1037–1038 · 已导入账号的超量开关与积分冷却。** SQLite 沿用 0386，读取账号现有的布尔字段 `allow_overages`。缺失或关闭时走普通配额。明确积分耗尽时，在已有的模型冷却集合中记录 `AICredits`；更新按账号、凭据版本及代理核对，清除过期标记须与发起请求时读到的值相同。回退前核对已发送的待对账请求、供应商积分用量和本地钱包流水；恢复备份后应保留备份时点之后的对账依据。旧格式导入、重跑和恢复待 Docker 演练。[账号积分状态](../src/accounts/dispatch/gemini/credits.rs)
+**1037–1038 · 已导入账号的超量开关与积分冷却。** SQLite 沿用 0386，读取账号现有的布尔字段 `allow_overages`。缺失或关闭时走普通配额。明确积分耗尽时，在已有的模型冷却集合中记录 `AICredits`；更新按账号、凭据版本及代理核对，清除过期标记须与发起请求时读到的值相同。回退前核对已发送的待对账请求、供应商积分用量和本地钱包流水；恢复备份后应保留备份时点之后的对账依据。旧格式导入、重跑和恢复待 Docker 演练。[账号积分状态](https://github.com/AsukaCC/EasyApi/blob/dfda81d802774b467f03f3d402cc61a3173fa5ae/src/accounts/dispatch/gemini/credits.rs)
 
 **1035–1036 · SQLite 0385 → 0386。** 新增 Antigravity Messages 图片输出计数，旧回执默认 0，已有 SDK 图片字段和旧库导入字段继续使用。触发器限定图片用量在发送到计量完成的状态转换时写入；图片计量进入扣款幂等校验。统计视图为新回执纳入该字段。升级前保留一致性备份；回退时先停止新请求，对账已发送、已计量和已扣款回执及升级后的余额流水，再恢复匹配的服务版本和备份。空库安装、从 0385 升级、重启补结算及恢复均待 Docker 验证。[增量迁移](../migrations/0386_antigravity_image_output.sql) · [结算恢复](../src/personal_keys/gateway/settlement.rs)
 
-**1033–1034 · 搜索请求与历史会话。** 数据库沿用 0385。请求中的会话标识、历史思考和搜索工具在转发时处理。已有用户及已导入账号继续使用既有模型映射、凭据和计费回执；搜索 429 可写入账号扩展中既有的 Flash 限流字段。回退前应核对账号冷却到期时间、搜索调用的实际消耗和回执状态。缺少思考签名的输入仅在本次转发时按文本转换。迁移、重跑及恢复待 Docker 验证。[账号模型选择](../src/accounts/dispatch/gemini.rs) · [输入转换](../src/personal_keys/gateway/messages/antigravity/request.rs)
+**1033–1034 · 搜索请求与历史会话。** 数据库沿用 0385。请求中的会话标识、历史思考和搜索工具在转发时处理。已有用户及已导入账号继续使用既有模型映射、凭据和计费回执；搜索 429 可写入账号扩展中既有的 Flash 限流字段。回退前应核对账号冷却到期时间、搜索调用的实际消耗和回执状态。缺少思考签名的输入仅在本次转发时按文本转换。迁移、重跑及恢复待 Docker 验证。[账号模型选择](../src/accounts/dispatch/gemini.rs) · [输入转换](https://github.com/AsukaCC/EasyApi/blob/171bb0b5bf23b28e8f85991cce2bef42f3a60e94/src/personal_keys/gateway/messages/antigravity/request.rs)
 
 **1031–1032 · 流式计量、重选与恢复。** 本批继续使用 SQLite 0385，用户与账号导入格式沿用既有实现。流式和同步请求沿用同一套回执及用量流水。恢复或回退前须核对已发送请求、待对账回执、终端用量和实际扣费，特别是客户端断线、末帧传输失败及切换账号的调用。已提交到授权方的刷新令牌轮换也须随账号备份核对。恢复结果待 Docker 演练。[结算入口](../src/personal_keys/gateway/messages.rs) · [重试与重新授权](../src/personal_keys/gateway/count.rs)
 
@@ -625,9 +627,9 @@ Live 待结算归档按源库和通话摘要定位。同一归档帧重复提交
 
 **1014 · 旧库账号绑定与代理冲突。** 使用 SQLite 0380。绑定前在同一事务内校验将要复用的代理；备份给出备用名称时，目标须唯一且与现有绑定一致。固定上游按所选账号导出时可能省略范围外的备用名称，此时若使用代理回退，已有目标必须保留有效的备用代理引用，源备用身份仍需在迁移对账时核对。新导入遇到代理降级或错误时整笔回滚。旧版已提交且带警告的绑定重跑返回 `MIGRATION_PROXY_CONFLICT`；按源和目标快照人工对账，旧绑定仍留存。回退程序无需转换数据，旧程序可再次接受带警告的绑定。恢复演练待 Docker。[复用检查](../src/proxies/repo.rs) · [迁移回执](../src/accounts/import.rs)
 
-**1012–1013 · 旧账号的积分开关与耗尽状态。** 沿用 SQLite 0380，从加密账号 extra 读取原有的 `allow_overages` 和 `model_rate_limits.AICredits`。缺失开关的导入账号默认关闭积分，已有明确启用的账号可继续使用供应商付费积分。单账号退避仅在当次调用内有效。恢复或回退应核对快照后的钱包、订阅和在途回执，并另行核对供应商侧已消费的积分，本地数据库回退不能撤销该支出。Docker 恢复演练待执行。[账号状态](../src/accounts/temp_rules.rs) · [派发](../src/accounts/dispatch/gemini/credits.rs)
+**1012–1013 · 旧账号的积分开关与耗尽状态。** 沿用 SQLite 0380，从加密账号 extra 读取原有的 `allow_overages` 和 `model_rate_limits.AICredits`。缺失开关的导入账号默认关闭积分，已有明确启用的账号可继续使用供应商付费积分。单账号退避仅在当次调用内有效。恢复或回退应核对快照后的钱包、订阅和在途回执，并另行核对供应商侧已消费的积分，本地数据库回退不能撤销该支出。Docker 恢复演练待执行。[账号状态](../src/accounts/temp_rules.rs) · [派发](https://github.com/AsukaCC/EasyApi/blob/dfda81d802774b467f03f3d402cc61a3173fa5ae/src/accounts/dispatch/gemini/credits.rs)
 
-**1010–1011 · 旧账号的模型冷却和会话绑定。** 沿用 SQLite 0380。账号原有加密扩展中的 `model_rate_limits` 同时承载精确模型与配额池记录；一次事务更新相应范围，并保留并发回执中较晚的恢复时间。记录生效前核对账号凭据版本与代理。模型配额触发解绑时按会话和原账号条件删除，保留已换到其他账号的绑定。十秒共享容量抑制为进程内状态，重启后由下一次供应商响应重新建立。回退程序无需新增数据库脚本；较早程序对共享冷却键的调度处理有差异，切换时应对账在途回执及剩余冷却。实际恢复留待 Docker。[账号写入](../src/accounts/temp_rules.rs) · [会话绑定](../src/personal_keys/gateway/gemini_models/session.rs)
+**1010–1011 · 旧账号的模型冷却和会话绑定。** 沿用 SQLite 0380。账号原有加密扩展中的 `model_rate_limits` 同时承载精确模型与配额池记录；一次事务更新相应范围，并保留并发回执中较晚的恢复时间。记录生效前核对账号凭据版本与代理。模型配额触发解绑时按会话和原账号条件删除，保留已换到其他账号的绑定。十秒共享容量抑制为进程内状态，重启后由下一次供应商响应重新建立。回退程序无需新增数据库脚本；较早程序对共享冷却键的调度处理有差异，切换时应对账在途回执及剩余冷却。实际恢复留待 Docker。[账号写入](../src/accounts/temp_rules.rs) · 会话绑定（旧路径 `src/personal_keys/gateway/gemini_models/session.rs`）
 
 **1008–1009 · 项目型账号生成与恢复。** 沿用 SQLite 0380，本批没有新增或执行迁移。旧账号继续从既有加密凭据、扩展字段和代理关联读取配置；供应商令牌轮换后，旧快照中的刷新令牌可能失效。回退时使用一致数据库快照与配对密钥，先对账快照后的在途回执、钱包及订阅流水，保留仍有效的加密凭据。实际恢复待本地 Docker 演练。[令牌刷新](../src/accounts/refresh.rs) · [回执版本](../migrations/0380_gemini_stream.sql)
 
@@ -635,19 +637,19 @@ Live 待结算归档按源库和通话摘要定位。同一归档帧重复提交
 
 **1005–1006 · SQLite 0379 同步生成回执。** 新增动作标记、冻结图片报价和张数。已有计数回执的动作与报价为空，张数默认为零；旧目录价格版本保留。SQLite 从冻结的价格和实际张数重算已计量回执，原用量查询可读计费模式。数据库只保存计费所需的尺寸、价格及计量数字，原始图片和文件 URI 无需落库。此轮仅编写迁移，空库升级、0378 升级和恢复均待 Docker 演练。回退 0378 时使用升级前的一致快照及配套密钥；升级后如已有生成，先对账在途回执、已结算调用、钱包和订阅，再决定切换。[0379 迁移](../migrations/0379_gemini_sync_generation.sql) · [恢复结算](../src/personal_keys/gateway/settlement.rs)
 
-**1004 · 恢复后的多轮会话。** 沿用 SQLite 0378。直接绑定从库中读取，五分钟多轮历史摘要仅在进程内存中使用。进程重启后从新成功的调用重建摘要索引。恢复演练需分别核对有效直接绑定、已过期绑定及重启后的首轮多轮匹配。[摘要实现](../src/personal_keys/gateway/gemini_models/digest.rs)
+**1004 · 恢复后的多轮会话。** 沿用 SQLite 0378。直接绑定从库中读取，五分钟多轮历史摘要仅在进程内存中使用。进程重启后从新成功的调用重建摘要索引。恢复演练需分别核对有效直接绑定、已过期绑定及重启后的首轮多轮匹配。摘要实现（旧路径 `src/personal_keys/gateway/gemini_models/digest.rs`）
 
 **1003 · SQLite 0378 保存 Gemini CLI 临时账号绑定。** 新表仅持有带密钥的会话摘要、账号 ID 和过期时间。已有库升级时从空表开始，后续 CLI 或普通 SDK 计数创建绑定并按到期索引分批回收。回退到 0377 使用配对的升级前备份和密钥，先对账快照后的调用、余额及额度；过期绑定可在后续请求重新建立。恢复与到期行为待 Docker 核验。[0378 脚本](../migrations/0378_gemini_session_accounts.sql)
 
 **1002 · SQLite 0377 与 Gemini 计数回执。** 迁移为既有回执增加可空的上游端点、默认零的简易模式标记和图像输出计数，更新准入约束及两个历史视图。旧用户、Key 和上游账号继续使用原有标识。回退至 0376 应恢复升级前的一致数据库备份及配套密钥；若升级后已有调用，先对账新增回执、余额和额度，避免丢失恢复点之后的账。空库升级、旧库升级、重启和备份恢复待 Docker 演练。[0377 脚本](../migrations/0377_gemini_count_receipts.sql) · [结算](../src/personal_keys/gateway/settlement.rs)
 
-**1001 · 旧账号的 Gemini 计数与限流。** SQLite 仍为 0376。读取现有的账号凭据、代理、模型映射及分组关联。收到 429 时按上游给定重置时间、账号类型或配额层级更新既有冷却字段；写入时核对凭据版本和代理关联。回退本批程序无需转换数据库，已写入的冷却继续按存储时间到期。恢复演练将核对重启后的账号选择、冷却时间和调用流水。[限流处理](../src/accounts/dispatch/gemini/cooldown.rs)
+**1001 · 旧账号的 Gemini 计数与限流。** SQLite 仍为 0376。读取现有的账号凭据、代理、模型映射及分组关联。收到 429 时按上游给定重置时间、账号类型或配额层级更新既有冷却字段；写入时核对凭据版本和代理关联。回退本批程序无需转换数据库，已写入的冷却继续按存储时间到期。恢复演练将核对重启后的账号选择、冷却时间和调用流水。[限流处理](https://github.com/AsukaCC/EasyApi/blob/dfda81d802774b467f03f3d402cc61a3173fa5ae/src/accounts/dispatch/gemini/cooldown.rs)
 
 **1000 · 旧 Key 的风控、审计及限额。** SQLite 版本沿用 0376。入站处理读取已迁入的用户与 Key、分组转发、审核策略和 Key 窗口。简易模式的限额开关读取部署配置 simple_mode_key_rate_limit_enabled 或环境变量 SIMPLE_MODE_KEY_RATE_LIMIT_ENABLED，默认关闭。迁移恢复验收中应使用达到窗口限额的合成 Key，复核开关与分组转发行为。回退本批代码无需转换数据库，实际恢复结果待 Docker 演练。[部署配置](../src/gemini_config.rs) · [金额窗口](../src/personal_keys/gateway/eligibility.rs)
 
 **0999 · Gemini 账号连接和上游区域。** 继续使用迁入账号已有的凭据类型、项目、基础地址、区域、模型与区域映射、代理关联。请求中引用的 Vertex 缓存区域只影响该次请求。沿用 SQLite 0376，本批无数据迁移，回退应用无需转换库表。迁移恢复阶段将用合成的项目型 OAuth 与 Vertex 账号验证恢复后的模型映射和区域选择。[账号请求构造](../src/accounts/gemini_request.rs) · [Vertex 账号处理](../src/accounts/vertex.rs)
 
-**0998 · 恢复后的普通 Gemini 模型目录。** 沿用 SQLite 0376，回退应用版本无需修改表结构。读取旧分组的平台、展示清单与转发规则，以及账号归属、调度状态、优先级、凭据、代理关联。目录查询使用已迁入的个人 Key。OAuth 凭据到期时复用带租约的刷新，启用项目自动探测的 OAuth 账号可在凭据快照仍匹配时保存项目 ID 与层级。候选库场景已加入用原非 Gemini 分组的 Key 查询两个普通入口并核对错误。实际迁移、恢复及回退验证留到 Docker 阶段。[候选库场景](../scripts/legacy_candidate_fixture.py) · [账号选择](../src/accounts/gemini_directory.rs)
+**0998 · 恢复后的普通 Gemini 模型目录。** 沿用 SQLite 0376，回退应用版本无需修改表结构。读取旧分组的平台、展示清单与转发规则，以及账号归属、调度状态、优先级、凭据、代理关联。目录查询使用已迁入的个人 Key。OAuth 凭据到期时复用带租约的刷新，启用项目自动探测的 OAuth 账号可在凭据快照仍匹配时保存项目 ID 与层级。候选库场景已加入用原非 Gemini 分组的 Key 查询两个普通入口并核对错误。实际迁移、恢复及回退验证留到 Docker 阶段。[候选库场景](../scripts/legacy_candidate_fixture.py) · [账号选择](https://github.com/AsukaCC/EasyApi/blob/dfda81d802774b467f03f3d402cc61a3173fa5ae/src/accounts/gemini_directory.rs)
 
 **0997 · 迁入后查询 Antigravity 的 Gemini 模型目录。** 沿用 SQLite 0376。读取现有个人 Key、用户余额或订阅，以及分组的 model_forwarding。恢复后用旧 Key 验证授权状态和转发规则，目录读取只触发既有最近使用时间及必要的订阅窗口维护。候选库验收脚本已加入旧通配映射的列表与详情检查，留待 Docker 执行。[旧数据样本](../scripts/legacy_access_fixture.py) · [候选库场景](../scripts/legacy_candidate_fixture.py)
 
@@ -757,7 +759,7 @@ Docker 待核对空库与 0337 升级、两类导入重跑及备份恢复。回�
 
 **0891 · 模型指纹历史存储。** SQLite 0336 为加密快照建立独立历史表，可按本地账号或来源账号定位。账号包里的最近一次快照继续随账号读取。历史表与账号来源绑定的结构已落地，旧库历史批量迁入仍待验证和对账。Docker 将从 0335 备份升级，并核对快照读取与七天保留边界。回退时停写，保留当前库及配套密钥，从独立目录恢复 0335 备份，核对恢复点之后的账号操作和历史记录再切换。[0336 迁移](../migrations/0336_model_fingerprint_history.sql)
 
-**0890 · PostgreSQL 定时测试记录迁移。** SQLite 0335 增加待绑定的计划、历史和来源计数，并为已迁入结果增加加密正文。快照里的每条计划和结果保留原 UUID，历史关联原计划；分块暂存后核对每行字段，结果回复和错误文本加密保存并读回核对。报告只含数量。账号管理按来源显式绑定时移入正式表并清除该账号的待绑定记录。服务使用候选库配套密钥读取历史，其他账号的待绑定记录继续保留。源库中已软删除账号沿用导入限制。[SQLite 0335](../migrations/0335_legacy_scheduled_tests.sql) · [核对与安装](../src/bin/easyapi-users/scheduled_tests.rs)
+**0890 · PostgreSQL 定时测试记录迁移。** SQLite 0335 增加待绑定的计划、历史和来源计数，并为已迁入结果增加加密正文。快照里的每条计划和结果保留原 UUID，历史关联原计划；分块暂存后核对每行字段，结果回复和错误文本加密保存并读回核对。报告只含数量。账号管理按来源显式绑定时移入正式表并清除该账号的待绑定记录。服务使用候选库配套密钥读取历史，其他账号的待绑定记录继续保留。源库中已软删除账号沿用导入限制。[SQLite 0335](../migrations/0335_legacy_scheduled_tests.sql) · [核对与安装](https://github.com/AsukaCC/EasyApi/blob/f23233d4dd4f2b13b78291207f1238072dcc041a/src/bin/easyapi-users/scheduled_tests.rs)
 
 已有 0334 库升级后，可以继续读取原有本地历史。此前创建的候选库缺少 PostgreSQL 的这两张表，补齐时需从同源快照重建候选库并重新绑定账号。绑定后，已启用且到期的计划可被调度器领取。回退时停写并保存现库及配套密钥，在独立目录恢复 0334 快照，用匹配版本核对恢复点后的账号绑定、探测和计划编辑。重建、恢复与冲突回滚均待 Docker 演练。[合成迁移样本](../scripts/legacy_candidate_fixture.py)
 
@@ -834,19 +836,19 @@ Docker 待从 0332 快照升级，对照归档用户的历史已用券，再复�
 
 0833–0834 沿用 SQLite 0315。同步图片切换复用已有计费凭据和运维历史表，同一事务替换确定被拒绝的预留。新账号重新核验权限、配额和价格后接单，旧拒绝不会形成成功用量。图片端点支持旧配置 gateway.log_upstream_error_body 和 gateway.log_upstream_error_body_max_bytes；默认启用，详情截取上限为 2048 字节，仅保存脱敏投影。切换前后均应按请求标识对账；遇到连接中断、无法取得完整结果的在途凭据，需要核对供应商记录及本地流水。在独立目录恢复升级前的一致备份和配对密钥，切回前核对恢复点后新增的图片费用、账号冷却和错误记录。[凭据写入](../src/personal_keys/gateway/images/repo.rs) · [重试事务](../src/personal_keys/gateway/images/dispatch.rs)
 
-0831–0832 增加 SQLite 0315。迁移保留历史任务、事件的 ID、可空分组、快照、配置版本、结果、队列尝试与领取次数、处理时间和脱敏错误。事件正文按事件 ID 重新加密并读回。0315 保留旧数据库的事件分页序号，支持同一任务的多条事件，逐条删除时最后一个关联事件决定是否清理任务。[SQLite 迁移](../migrations/0315_prompt_audit_history.sql) · [历史导入](../src/bin/easyapi-users/prompt_history.rs)
+0831–0832 增加 SQLite 0315。迁移保留历史任务、事件的 ID、可空分组、快照、配置版本、结果、队列尝试与领取次数、处理时间和脱敏错误。事件正文按事件 ID 重新加密并读回。0315 保留旧数据库的事件分页序号，支持同一任务的多条事件，逐条删除时最后一个关联事件决定是否清理任务。[SQLite 迁移](../migrations/0315_prompt_audit_history.sql) · [历史导入](https://github.com/AsukaCC/EasyApi/blob/f23233d4dd4f2b13b78291207f1238072dcc041a/src/bin/easyapi-users/prompt_history.rs)
 
-执行带候选库的旧用户迁移时，使用停止旧端写入后取得的 PostgreSQL 与 Redis 配对副本。把 Redis 连接 URL 写入仅所有者可读的文件，通过 `EASYAPI_LEGACY_REDIS_URL_FILE` 传入路径；本机可用回环地址或 Unix socket，远程使用校验证书的 TLS。Redis 客户端只随离线迁移工具编译。导入器逐页读取风控哈希并核对唯一数，对在途任务在一个 Redis 事务中读取两个版本的键、服务器时间和剩余毫秒数，优先采用新键。安装时已到期的正文不再写入，源端已缺失的正文保留原任务供后台按缺失处理。候选报告的 `prompt_cache_audit` 记录是否提供 Redis、哈希数量、源端有／无正文的任务数及安装前到期数。源站存在在途任务或配置了哈希预检时需要 Redis 副本；其他情况下可以仅迁 PostgreSQL，此时哈希数量标记为空，不能据此确认历史集合为空。[Redis 读取](../src/bin/easyapi-users/prompt_cache.rs) · [目标事件及正文](../src/settings/prompt_audit/import.rs)
+执行带候选库的旧用户迁移时，使用停止旧端写入后取得的 PostgreSQL 与 Redis 配对副本。把 Redis 连接 URL 写入仅所有者可读的文件，通过 `EASYAPI_LEGACY_REDIS_URL_FILE` 传入路径；本机可用回环地址或 Unix socket，远程使用校验证书的 TLS。Redis 客户端只随离线迁移工具编译。导入器逐页读取风控哈希并核对唯一数，对在途任务在一个 Redis 事务中读取两个版本的键、服务器时间和剩余毫秒数，优先采用新键。安装时已到期的正文不再写入，源端已缺失的正文保留原任务供后台按缺失处理。候选报告的 `prompt_cache_audit` 记录是否提供 Redis、哈希数量、源端有／无正文的任务数及安装前到期数。源站存在在途任务或配置了哈希预检时需要 Redis 副本；其他情况下可以仅迁 PostgreSQL，此时哈希数量标记为空，不能据此确认历史集合为空。[Redis 读取](../src/bin/easyapi-users/prompt_cache.rs) · [目标事件及正文](https://github.com/AsukaCC/EasyApi/blob/f23233d4dd4f2b13b78291207f1238072dcc041a/src/settings/prompt_audit/import.rs)
 
 回退 0315 前停写并备份当前库及配对密钥，在独立目录恢复升级前的 0314 一致快照。先核对恢复点后新账务、同任务多事件、队列状态和未到期正文。保留两套源副本，实际恢复与密钥验证安排在本地 Docker。
 
-0829–0830 沿用 SQLite 0314。只读快照中的三项配置按键加密暂存。候选库通过 EASYAPI_LEGACY_TOTP_KEY_FILE 解开旧 TypeSafe 密钥与提示词节点令牌，再用目标实例密钥保存。任一密文认证失败或已有策略内容冲突时，整组策略回滚。摘要仅含项数、总开关和配置版本。旧风控日志以原 ID、微秒时间、可空关联及经脱敏的页面详情导入，逐行读回并核对总数。历史封禁与邮件结果作为记录保存。保留只读源、候选库的一致备份及配对密钥。切换后如有写入，回退前先对账。提示词历史任务、事件、临时正文与旧风控哈希集合仍待处理，迁移恢复尚未在 Docker 执行。[配置导入](../src/bin/easyapi-users/security_settings.rs) · [内容审核](../src/settings/risk_control/import.rs) · [节点配置](../src/settings/prompt_audit/import.rs) · [历史日志](../src/bin/easyapi-users/ops_alert_history/moderation.rs)
+0829–0830 沿用 SQLite 0314。只读快照中的三项配置按键加密暂存。候选库通过 EASYAPI_LEGACY_TOTP_KEY_FILE 解开旧 TypeSafe 密钥与提示词节点令牌，再用目标实例密钥保存。任一密文认证失败或已有策略内容冲突时，整组策略回滚。摘要仅含项数、总开关和配置版本。旧风控日志以原 ID、微秒时间、可空关联及经脱敏的页面详情导入，逐行读回并核对总数。历史封禁与邮件结果作为记录保存。保留只读源、候选库的一致备份及配对密钥。切换后如有写入，回退前先对账。提示词历史任务、事件、临时正文与旧风控哈希集合仍待处理，迁移恢复尚未在 Docker 执行。[配置导入](../src/bin/easyapi-users/security_settings.rs) · [内容审核](../src/settings/risk_control/import.rs) · [节点配置](https://github.com/AsukaCC/EasyApi/blob/f23233d4dd4f2b13b78291207f1238072dcc041a/src/settings/prompt_audit/import.rs) · [历史日志](../src/bin/easyapi-users/ops_alert_history/moderation.rs)
 
-0827–0828 新增 SQLite 0314，给审计任务增加领取版本、次数及重试时间，并新增按任务 ID 加密的临时正文表。0313 的同步任务和事件沿用原记录。新入队的临时正文最长可读取 30 分钟，成功及最终失败时删除，过期行由后台回收。恢复数据库和配对密钥后，工作线程按有效期处理排队和重试任务，超过 90 秒的处理租约由定时回收重新分配。实例级处理计数重启后重新累计。回退前先停止接流量，排空队列或登记在途任务，保存数据库一致备份及配对密钥，核对恢复点后的账款与事件。旧站 Redis 临时任务、提示词审计配置、历史任务及事件导入仍待接入，升级和恢复尚待 Docker 演练。[迁移脚本](../migrations/0314_prompt_audit_queue.sql) · [队列持久化](../src/settings/prompt_audit/queue.rs)
+0827–0828 新增 SQLite 0314，给审计任务增加领取版本、次数及重试时间，并新增按任务 ID 加密的临时正文表。0313 的同步任务和事件沿用原记录。新入队的临时正文最长可读取 30 分钟，成功及最终失败时删除，过期行由后台回收。恢复数据库和配对密钥后，工作线程按有效期处理排队和重试任务，超过 90 秒的处理租约由定时回收重新分配。实例级处理计数重启后重新累计。回退前先停止接流量，排空队列或登记在途任务，保存数据库一致备份及配对密钥，核对恢复点后的账款与事件。旧站 Redis 临时任务、提示词审计配置、历史任务及事件导入仍待接入，升级和恢复尚待 Docker 演练。[迁移脚本](../migrations/0314_prompt_audit_queue.sql) · [队列持久化](https://github.com/AsukaCC/EasyApi/blob/f23233d4dd4f2b13b78291207f1238072dcc041a/src/settings/prompt_audit/queue.rs)
 
-0825–0826 新增 SQLite 0313，建立独立的提示词审计任务和事件表。升级后两表初始为空；同步审核从启用时开始产生记录。任务保存脱敏摘要，事件正文以实例密钥按事件 ID 单独加密。按筛选删除同时清理已删除事件对应的孤立任务。旧站任务、事件与加密正文迁入仍待接入。升级前保留数据库的一致备份和配对密钥；回退到 0312 前停写并另存当前库，核对恢复点后新增的审核记录与业务流水。空库、升级、备份恢复及完整提示词可读性留待 Docker 验证。[迁移脚本](../migrations/0313_prompt_audit_events.sql) · [存储与读取](../src/settings/prompt_audit/events.rs)
+0825–0826 新增 SQLite 0313，建立独立的提示词审计任务和事件表。升级后两表初始为空；同步审核从启用时开始产生记录。任务保存脱敏摘要，事件正文以实例密钥按事件 ID 单独加密。按筛选删除同时清理已删除事件对应的孤立任务。旧站任务、事件与加密正文迁入仍待接入。升级前保留数据库的一致备份和配对密钥；回退到 0312 前停写并另存当前库，核对恢复点后新增的审核记录与业务流水。空库、升级、备份恢复及完整提示词可读性留待 Docker 验证。[迁移脚本](../migrations/0313_prompt_audit_events.sql) · [存储与读取](https://github.com/AsukaCC/EasyApi/blob/f23233d4dd4f2b13b78291207f1238072dcc041a/src/settings/prompt_audit/events.rs)
 
-0822–0824 新增 SQLite 0312，将独立提示词审计配置存入单例记录。空库与从 0311 升级的实例，首次保存前使用版本 1 和关闭状态。节点令牌按节点 ID 和用途使用实例的持久密钥加密；保留数据库和配对密钥即可恢复，损坏令牌可逐个重录。与固定上游显式配置 TOTP 加密密钥的部署约定不同，EasyApi 使用现有实例密钥文件及库内指纹校验。旧站 prompt_audit_config、节点令牌转密、旧任务与事件的迁入尚待接入。回退到 0311 的服务前先停止新请求并备份数据库和密钥，核对恢复点之后的账款、封禁及配置变更；旧服务缺少独立提示词审计阻断能力。升级与回退待本地 Docker 演练。[迁移脚本](../migrations/0312_prompt_audit_config.sql) · [配置持久化](../src/settings/prompt_audit/repo.rs)
+0822–0824 新增 SQLite 0312，将独立提示词审计配置存入单例记录。空库与从 0311 升级的实例，首次保存前使用版本 1 和关闭状态。节点令牌按节点 ID 和用途使用实例的持久密钥加密；保留数据库和配对密钥即可恢复，损坏令牌可逐个重录。与固定上游显式配置 TOTP 加密密钥的部署约定不同，EasyApi 使用现有实例密钥文件及库内指纹校验。旧站 prompt_audit_config、节点令牌转密、旧任务与事件的迁入尚待接入。回退到 0311 的服务前先停止新请求并备份数据库和密钥，核对恢复点之后的账款、封禁及配置变更；旧服务缺少独立提示词审计阻断能力。升级与回退待本地 Docker 演练。[迁移脚本](../migrations/0312_prompt_audit_config.sql) · [配置持久化](https://github.com/AsukaCC/EasyApi/blob/f23233d4dd4f2b13b78291207f1238072dcc041a/src/settings/prompt_audit/repo.rs)
 
 0819–0821 沿用 SQLite 0311。文本网关复用已保存的风控配置、日志、封禁计数与风险哈希，用户和上游账号导入格式沿用现有实现。启用风控的实例升级后，文本命中可按原配置累计到用户停用阈值；关闭开关的实例继续关闭。回退服务前排空审核队列，保留数据库与配对密钥，核对升级窗口内的停用、解封和计费流水。迁移恢复演练待全量重构完成后在本地 Docker 执行。[审核配置读取](../src/settings/risk_control/repo.rs) · [命中落库](../src/settings/risk_control/logs.rs)
 
@@ -894,7 +896,7 @@ Docker 待从 0332 快照升级，对照归档用户的历史已用券，再复�
 
 0775–0776 沿用 SQLite 0303。授权建号沿用现有加密账号记录、分组和代理关联。交互式文件导入在提交后安排 Grok 额度查询；带旧站迁移来源的行与幂等重放跳过这一步。队列仅在进程内保存，重启后的账号仍可手动查额度。恢复时核对账号数、来源绑定、分组、代理以及备份后的凭据轮换和实际额度消耗。[导入事务](../src/accounts/import.rs) · [账号存储](../src/accounts/create.rs)
 
-0773–0774 沿用 SQLite 0303。手动额度观测使用原加密账号中的额度快照，可更新限流时间；账号原有的手工停调设置独立保存。模型目录使用既有的 grok_observed_models，成功目录和最近尝试按开始时间分别合并。回退时核对备份后的凭据轮换、上游实际模型消耗、限流读数及目录时间。真实切换和恢复仍待 Docker 演练。[额度快照](../src/accounts/grok_quota/billing/active.rs) · [目录保存](../src/accounts/grok_quota/billing/catalog.rs)
+0773–0774 沿用 SQLite 0303。手动额度观测使用原加密账号中的额度快照，可更新限流时间；账号原有的手工停调设置独立保存。模型目录使用既有的 grok_observed_models，成功目录和最近尝试按开始时间分别合并。回退时核对备份后的凭据轮换、上游实际模型消耗、限流读数及目录时间。真实切换和恢复仍待 Docker 演练。[额度快照](https://github.com/AsukaCC/EasyApi/blob/dfda81d802774b467f03f3d402cc61a3173fa5ae/src/accounts/grok_quota/billing/active.rs) · [目录保存](../src/accounts/grok_quota/billing/catalog.rs)
 
 0771–0772 沿用 SQLite 0303。账单刷新更新原加密账号快照、套餐和周用量索引；旧快照缺少单独窗口时间时，可按已有窗口数据补用原更新时间。失败尝试不改旧窗口金额；临期凭据的正常轮换沿用现有租约与账号存储。回退前检查备份后的令牌轮换以及最新账单，实际导入重跑和恢复对账待 Docker 演练。[快照合并](../src/accounts/grok_quota/billing/summary.rs) · [轮换写入](../src/accounts/refresh/grok.rs)
 
@@ -1025,11 +1027,11 @@ Markdown 与图片需要随文件目录单独迁移。读取固定版本的 `pri
 
 回退前停写并核对 0269 新型号的在途、待结算和已扣款回执，以及 403/429 产生的限流或停调。旧程序可能无法解释新型号回执，恢复 0268 须使用同一时点的数据库、程序与外置密钥，并单独核对备份后的流水。升级、导入和恢复仍待全量 Docker 演练。
 
-0683 沿用 SQLite 0268。Coding Plan 继续按供应商前缀读取旧账号 extra 的 5h、weekly、monthly 用量、重置时间和 usage_updated_at。新的探测成功后，缺席窗口的数值和重置时间写为 null。失败保留全部旧窗口。在旧库和账号管理包中分别核对用户、账号归属及同一账号的快照；不可将套餐用量计为用户钱包金额。[持久化入口](../src/accounts/cn_balance.rs) · [窗口字段](../src/accounts/cn_balance/quota.rs)
+0683 沿用 SQLite 0268。Coding Plan 继续按供应商前缀读取旧账号 extra 的 5h、weekly、monthly 用量、重置时间和 usage_updated_at。新的探测成功后，缺席窗口的数值和重置时间写为 null。失败保留全部旧窗口。在旧库和账号管理包中分别核对用户、账号归属及同一账号的快照；不可将套餐用量计为用户钱包金额。持久化入口（旧路径 `src/accounts/cn_balance.rs`） · 窗口字段（旧路径 `src/accounts/cn_balance/quota.rs`）
 
 回退前停周期任务和手动刷新，记录探测更新时间、窗口与调度暂停原因。恢复同一时点的数据库和外置密钥时，需核对备份时点后新增的调用流水。没有本阶段 DDL，旧库导入、账号包重跑、余额与配额对账及回退仍待演练。
 
-0682 沿用 SQLite 0268。原账号管理包的余额字段保存在账号加密 extra 内，读取时校验金额、币种、时间与嵌套结构。平台用户记录与上游账号包继续分别导入。启用出站白名单的实例应核对实际供应商主机，默认含 api.moonshot.cn，DeepSeek 官方 api.deepseek.com 需显式配置。[快照字段](../src/accounts/cn_balance/snapshot.rs) · [地址策略](../src/gemini_config/upstream.rs)
+0682 沿用 SQLite 0268。原账号管理包的余额字段保存在账号加密 extra 内，读取时校验金额、币种、时间与嵌套结构。平台用户记录与上游账号包继续分别导入。启用出站白名单的实例应核对实际供应商主机，默认含 api.moonshot.cn，DeepSeek 官方 api.deepseek.com 需显式配置。快照字段（旧路径 `src/accounts/cn_balance/snapshot.rs`） · [地址策略](../src/gemini_config/upstream.rs)
 
 回退前停止余额巡检，核对带 cn_balance_low 原因的临时停调及到期时间。本阶段仅更新上游账号状态和快照，用户钱包沿用原流水。整库恢复使用同一时点的数据库、程序和外置密钥。旧包导入、对账与恢复尚待 Docker 演练。
 
@@ -1775,7 +1777,7 @@ Markdown 与图片需要随文件目录单独迁移。读取固定版本的 `pri
 
 阶段 0361 沿用 SQLite 0158。新充值失败订单写入现有加密订单表，保留选定实例 UUID、本金、应付金额、赠送档和来源。恢复后按交易号核对 FAILED 订单及本人列表，检查没有入账流水。回退代码无需表结构转换，切回旧库前仍需对账新增记录。[订单写入](../src/user_directory/payment_orders/opening.rs)
 
-阶段 0360 沿用 SQLite 0158，新增钱包订单的来源字段存入现有加密订单文档。旧订单的来源仍取自历史快照，缺失时不回填。回退本阶段代码无需修改表结构，恢复副本时仍需配套数据库密钥。[钱包订单](../src/user_directory/payment_orders/purchase.rs)
+阶段 0360 沿用 SQLite 0158，新增钱包订单的来源字段存入现有加密订单文档。旧订单的来源仍取自历史快照，缺失时不回填。回退本阶段代码无需修改表结构，恢复副本时仍需配套数据库密钥。[钱包订单](https://github.com/AsukaCC/EasyApi/blob/f23233d4dd4f2b13b78291207f1238072dcc041a/src/user_directory/payment_orders/purchase.rs)
 
 阶段 0359 沿用 SQLite 0158。调度使用启用实例快照中的原 UUID 与已迁入订单的 provider_instance_id 对账，读取加密订单中的创建时间、支付时间和应付金额。老快照缺失实例身份时需要从旧源重建候选库。该步骤没有新增持久化写入，回退代码无需转换已有数据。[渠道用量与调度](../src/user_directory/payment_orders/dispatch.rs)
 
@@ -1787,7 +1789,7 @@ Markdown 与图片需要随文件目录单独迁移。读取固定版本的 `pri
 
 阶段 0355 沿用 SQLite 0158。充值限额从当前订单视图及原加密快照计算，沿用迁移后的支付时间、本金和取消记录。该检查只读，没有新增表或数据回填，回退本阶段代码无需转换数据库。迁移副本后续按用户核对待支付笔数、UTC 当日充值本金与剩余额度。[实现](../src/user_directory/payment_orders/recharge_limit.rs)
 
-阶段 0354 继续使用 SQLite 0158。新钱包订单在同一事务提交支付记录、冻结与核销流水、库存消耗、订阅或排队回执和两条审计。完成时随状态重新加密订单，沿用既有密钥和读回接口。切回旧实例前，需按交易号对账切换后新增的订单、用户余额、赠送批次、库存及订阅权益。尚待恢复副本演练。[订单写入](../src/user_directory/payment_orders/purchase.rs)
+阶段 0354 继续使用 SQLite 0158。新钱包订单在同一事务提交支付记录、冻结与核销流水、库存消耗、订阅或排队回执和两条审计。完成时随状态重新加密订单，沿用既有密钥和读回接口。切回旧实例前，需按交易号对账切换后新增的订单、用户余额、赠送批次、库存及订阅权益。尚待恢复副本演练。[订单写入](https://github.com/AsukaCC/EasyApi/blob/f23233d4dd4f2b13b78291207f1238072dcc041a/src/user_directory/payment_orders/purchase.rs)
 
 阶段 0353 沿用 SQLite 0158。订单权益读取已加密的订单快照，激活来源、待激活记录、重置卡与分配审计沿用现有表。恢复后需按订单 ID 对账订阅或排队记录、卡片批次、核销流水及分配审计。本轮无数据库结构变更。[事务契约](../tests/wallet_debit.rs)
 
@@ -1807,15 +1809,15 @@ Markdown 与图片需要随文件目录单独迁移。读取固定版本的 `pri
 
 阶段 0345 将 SQLite 从 0153 升至 0154。套餐的 17 项资料按原 ID 写入详情表，价格按 PostgreSQL 定点文本保存，库存及预留沿用现有表。详情、库存和订单预留在同一事务内逐行读回核对。含套餐的旧候选库升级后须用新迁移器从原库重新构建，缺少详情时列表返回 503。回退使用升级前备份及配套密钥。空库升级、原库与恢复副本的价格、销售状态、库存和重置卡对账均待 Docker 演练。[SQLite 迁移](../migrations/0154_payment_plan_details.sql) · [合成对账样本](../scripts/legacy_stock_fixture.py)
 
-阶段 0344 沿用 SQLite 0153。密钥分配沿用现有订阅记录、同平台待激活队列与分配来源。恢复时比对立即生效与排队两种记录的 ID、分配人、到期或预计激活时间，并按用户核对批次部分失败后的实际入库数量。[单项分配](../src/subscriptions/assign.rs) · [批量分配](../src/subscriptions/assign/bulk.rs)
+阶段 0344 沿用 SQLite 0153。密钥分配沿用现有订阅记录、同平台待激活队列与分配来源。恢复时比对立即生效与排队两种记录的 ID、分配人、到期或预计激活时间，并按用户核对批次部分失败后的实际入库数量。[单项分配](https://github.com/AsukaCC/EasyApi/blob/dfda81d802774b467f03f3d402cc61a3173fa5ae/src/subscriptions/assign.rs) · [批量分配](https://github.com/AsukaCC/EasyApi/blob/dfda81d802774b467f03f3d402cc61a3173fa5ae/src/subscriptions/assign/bulk.rs)
 
 阶段 0343 新增 SQLite 0153，在候选库单独保存仍有效的旧密钥幂等记录及已核验的续期响应。迁移报告的 `scoped_admin_replay_audit.records` 包含所有未过期密钥范围的记录，`replayable` 仅计可返回的续期回执。预检演练、发布与重新构建均须核对这两个数。由 0152 升级的旧候选库缺少密钥回执清单；携带幂等键的新续期请求若未命中本地回执，将返回数据源未核验错误。切换前应用新迁移器从原快照重新生成候选库。回退应恢复升级前的数据库和对应密钥，并对账切换后新增的续期及队列变更。[迁移脚本](../migrations/0153_scoped_extend_replays.sql) · [恢复演练](../scripts/legacy_reset_card_fixture.py)
 
 阶段 0342 沿用 SQLite 0152。切换后的管理密钥续期回执写入现有回执表。当前迁移器只搬运普通管理员会话的历史续期回执；旧库仍有效的管理密钥回执若未迁入，跨切换重试可能再次调整订阅。该缺口保留在迁移验收范围内，需覆盖在旧服务执行、在新服务重试并比对到期时间与队列的流程。[回执迁移](../src/bin/easyapi-users/weekly_replays.rs)
 
-阶段 0341 沿用 SQLite 0152。密钥发起的操作复用现有订阅、待激活队列和操作事件表。恢复演练需对照撤销时间、恢复后的订阅 ID、当前排队关系、重置窗口与操作人，核对已有重置卡数量。本阶段无需表结构升级。[生命周期](../src/subscriptions/lifecycle.rs)
+阶段 0341 沿用 SQLite 0152。密钥发起的操作复用现有订阅、待激活队列和操作事件表。恢复演练需对照撤销时间、恢复后的订阅 ID、当前排队关系、重置窗口与操作人，核对已有重置卡数量。本阶段无需表结构升级。[生命周期](https://github.com/AsukaCC/EasyApi/blob/dfda81d802774b467f03f3d402cc61a3173fa5ae/src/subscriptions/lifecycle.rs)
 
-阶段 0340 沿用 SQLite 0152。恢复副本中按旧订阅、用户和分组 ID 核对分配人、撤销时间、备注、窗口起点和用量，并分别检查总表与单项详情返回的状态。本阶段无需表结构升级或数据回填。[订阅读取](../src/subscriptions/admin.rs)
+阶段 0340 沿用 SQLite 0152。恢复副本中按旧订阅、用户和分组 ID 核对分配人、撤销时间、备注、窗口起点和用量，并分别检查总表与单项详情返回的状态。本阶段无需表结构升级或数据回填。[订阅读取](https://github.com/AsukaCC/EasyApi/blob/dfda81d802774b467f03f3d402cc61a3173fa5ae/src/subscriptions/admin.rs)
 
 阶段 0339 沿用 SQLite 0152。全站用量读取继续使用原生结算记录或既有管理用量归档。恢复演练需在相同查询窗口内比对标识、上游模型、费用及统计总数，并检查受限明细只含允许字段。单用户兼容响应无法用于用量对账。[归档和明细](../src/usage_history/admin/repo.rs)
 
@@ -2017,17 +2019,17 @@ Markdown 与图片需要随文件目录单独迁移。读取固定版本的 `pri
 
 阶段 0240 新增 SQLite `0118` 只读视图。它从现有本地发奖流水生成积分明细，无需复制或重算余额。退回上一阶段程序后新增发奖仍保存在原表；余额历史及积分明细的展示依赖本阶段查询。空库、0117 升级与备份恢复后的页面读回待 Docker 验收。[视图定义](../migrations/0118_affiliate_point_events.sql)
 
-阶段 0239 新增 SQLite `0117`，将本地发奖流水与既有迁入流水分别保存，按同一钱包幂等键的摘要判重。旧候选库存在尚未补齐摘要的钱包记录时，执行器会使任务失败。切换前应从源库重建并核对摘要。回退须将任务进度、双方余额、关系版本、赠送批次及流水恢复至同一时间点；恢复点后的发奖需单独对账。[SQLite 迁移](../migrations/0117_affiliate_wallet_credits.sql)
+阶段 0239 新增 SQLite `0117`，将本地发奖流水与既有迁入流水分别保存，按同一钱包幂等键的摘要判重。旧候选库存在尚未补齐摘要的钱包记录时，绑定奖励写入会在凭据校验失败时回滚。切换前应从源库重建并核对摘要。回退须将任务进度、双方余额、关系版本、赠送批次及流水恢复至同一时间点；恢复点后的发奖需单独对账。[SQLite 迁移](../migrations/0117_affiliate_wallet_credits.sql)
 
 阶段 0238 沿用 SQLite `0116`。永久删除涉及旧钱包和返利订单的用户时，候选库按事务清理相关外键。源库只读。恢复已提交的永久删除需使用删除前备份，并核对恢复点之后的其他钱包变动。[清理顺序](../src/user_directory/purge.rs)
 
-阶段 0237 沿用 SQLite `0116`，迁入的任务与新任务均从原任务表读取配置及已提交进度。回退到上一阶段后数据仍保留，原页面无法通过详情接口轮询；恢复副本查询待 Docker 验收。[任务读回](../src/affiliates/progress.rs)
+阶段 0237 沿用 SQLite `0116`。2026-12-24 移除历史补发的进度查询，旧任务配置与进度仅保留用于[迁移对账](../src/bin/easyapi-users/affiliates.rs)。
 
-阶段 0236 沿用 SQLite `0116`。新任务写入既有补发任务表，迁入的 pending 或 running 记录占用同一活动任务名额。回退至上一阶段程序后任务行仍保留；恢复备份前需核对恢复点后创建的任务和钱包变动。实际恢复待 Docker 验收。[任务持久化](../src/affiliates/start.rs)
+阶段 0236 沿用 SQLite `0116`。2026-12-24 移除历史补发任务提交和续跑逻辑。回退镜像前须核对旧的待处理任务，避免恢复已停用的补发流程。
 
-阶段 0235 沿用 SQLite `0116`。管理员编辑迁入的绑定奖励配置时仅写入提交的字段，金额按八位小数保存。回退到 0234 后预览仍可读取这些配置；恢复备份时应核对恢复点后的配置变更及已有任务自身的配置快照。[写入实现](../src/settings/rewards.rs)
+阶段 0235 沿用 SQLite `0116`。管理员仅保存本次提交的字段，金额按八位小数保存。2026-12-24 起[运行时设置](../src/settings/rewards.rs)不再保存邀请奖励和返利的有效天数。
 
-阶段 0234 新增 SQLite `0116`。候选库按原字符串迁入邀请人、受邀人各自的奖励积分及有效天数；缺失值在预览时采用上游默认积分 0、有效期 90 天。单独升级既有候选库只创建设置表，历史配置须从源库重新构建。回退可恢复升级前备份；计划在 Docker 中核对 0115 升级及恢复前后预览。[SQLite 迁移](../migrations/0116_affiliate_reward_settings.sql)
+阶段 0234 新增 SQLite `0116`。候选库按原字符串迁入邀请人、受邀人各自的奖励积分及历史有效天数。2026-12-24 起天数仅作历史对账，已发赠送批次保持原值，新发绑定奖励永久有效。
 
 阶段 0233 新增 SQLite `0115`，保存钱包幂等键的 32 字节摘要及原流水 UUID。旧候选库缺少原键，单独升级只能创建空表；应从源库重新构建并对账后再启用发奖续跑。回退应保留源库及切换前备份，核对切换后的钱包写入。[迁移实现](../src/bin/easyapi-users/wallet_history.rs)
 
@@ -2327,7 +2329,7 @@ psql -X -v ON_ERROR_STOP=1 -v stats_timezone=Asia/Shanghai -f scripts/check-lega
 
 阶段 0100 沿用 SQLite `0075`，使用现有 bcrypt 密码字段和身份变更触发器。改密与撤销原会话在同一事务完成。回退到上一阶段镜像后，用户继续使用新密码登录，已撤销的会话保持失效。本阶段浏览器样本为临时新建账号，旧库账号改密仍待专项验收。
 
-阶段 0099 将旧 PostgreSQL 使用说明的发布开关、Markdown 正文和更新时间投影到 SQLite `0075` 已有字段。缺少正文行时沿用原默认说明，显式保存的空正文保留为空。两次独立构建与另目录恢复后，测试核对到相同的正文、开关和 UTC 秒级显示时间。1 MiB 正文通过预检，超限一个字节时整次构建失败，目标目录未发布。旧站与原输入库保持原状。回退可继续使用迁移前实例及备份；本阶段无需数据库降级。[迁移实现](../src/bin/easyapi-users/usage_guide.rs) · [候选库及恢复验收](../scripts/legacy_candidate_fixture.py)
+阶段 0099 将旧 PostgreSQL 使用说明的发布开关、Markdown 正文和更新时间投影到 SQLite `0075` 已有字段。缺少正文行时沿用原默认说明，显式保存的空正文保留为空。两次独立构建与另目录恢复后，测试核对到相同的正文、开关和 UTC 秒级显示时间。1 MiB 正文通过预检，超限一个字节时整次构建失败，目标目录未发布。旧站与原输入库保持原状。回退可继续使用迁移前实例及备份；本阶段无需数据库降级。[迁移实现](https://github.com/AsukaCC/EasyApi/blob/f23233d4dd4f2b13b78291207f1238072dcc041a/src/bin/easyapi-users/usage_guide.rs) · [候选库及恢复验收](../scripts/legacy_candidate_fixture.py)
 
 阶段 0098 复用 SQLite `0075` 的前端地址字段；阶段 0097 的旧值继续用于管理员回显和授权发现。保存操作沿用现有事务与变更字段审计。回退到阶段 0097 镜像后，发现接口仍读取最后一次保存的地址；需要撤销配置更新时，在回退前恢复原值。
 

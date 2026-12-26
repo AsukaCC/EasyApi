@@ -138,12 +138,12 @@ html body .views-user-stripe-popup-view__panel-2 {
 }
 
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
-  html body :is(.floating-nav-shell, .nav-panel, .dropdown, .modal-content, .dialog-container) {
+  html body :is(.floating-nav-shell, .dropdown, .modal-content, .dialog-container) {
     background: var(--card);
     backdrop-filter: none;
   }
 
-  html body :is(.floating-nav-shell, .nav-panel)::before {
+  html body .floating-nav-shell::before {
     display: none;
   }
 }

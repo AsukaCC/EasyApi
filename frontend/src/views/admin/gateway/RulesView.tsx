@@ -3,7 +3,8 @@ import * as ui from '@/ui/view'
 import { useI18n } from '@/i18n'
 import { useStepUp, type StepUpController } from '@/composables/useStepUp'
 import { useAppStore } from '@/stores/app'
-import { useAdminSettingsStore } from '@/stores/adminSettings'
+import { useAdminSettingsStore, useAuthStore } from '@/stores'
+import { opsAPI, type OpsOpenAIAccountQuotaAutoPauseSettings as QuotaDefaults } from '@/api/admin/ops'
 import { loadRules, saveRules, type GatewayRules } from '@/api/admin/gateway'
 import { getCodexOutboundDiagnostics } from '@/api/admin/settings'
 import { LiquidButton, LiquidInput } from '@/components/liquid'
@@ -12,23 +13,56 @@ import AppLayout from '@/components/layout/AppLayout'
 import TotpStepUpDialog from '@/components/auth/TotpStepUpDialog'
 import LoadingState from '@/components/common/LoadingState'
 import { Confirm, field, LeaveGuard, NumericField, OptionSwitch, Panel, useDocument, type Copy } from './form'
-import { Choice, RuleSection } from './RuleSection'
+import { Choice, RuleSection, type SectionState } from './RuleSection'
 import Cooldowns, { Probe } from './Cooldowns'
-import ClientRules from './ClientRules'
+import TierRules from './TierRules'
 import { initialRules, ruleError, rulePatch, type RuleDraft, type Topic } from './rules'
 
 async function read(signal: AbortSignal) {
   return initialRules(await loadRules(signal))
 }
 
+async function readQuota(signal: AbortSignal) {
+  return (await opsAPI.getAdvancedSettings({ signal })).openai_account_quota_auto_pause
+}
+
+async function saveQuota(next: QuotaDefaults, before: QuotaDefaults) {
+  const result = await opsAPI.updateAdvancedSettings({
+    changes: { openai_account_quota_auto_pause: next },
+    expected: { openai_account_quota_auto_pause: before },
+  })
+  return result.openai_account_quota_auto_pause
+}
+
+const quotaKeys = ['default_threshold_5h', 'default_threshold_7d'] as const
+
+function WindowQuota(props: SectionState) {
+  const c = props.copy
+  return <Panel title={c('按额度窗口暂停调度', 'Pause scheduling by quota window')}>
+    <RuleSection {...props} id="window-quota" read={readQuota} write={saveQuota}
+      validate={value => quotaKeys.some(key => !Number.isFinite(value[key]) || value[key] < 0 || value[key] > 1)
+        ? c('请输入 0–100 之间的百分比。', 'Enter a percentage from 0 to 100.') : ''}>
+      {(data, change) => <>
+        <div className="grid min-w-0 gap-3 sm:grid-cols-2">
+          {quotaKeys.map((key, i) => <NumericField key={key} min={0} max={100} step={0.01}
+            label={i === 0 ? c('5 小时用量阈值（%）', '5-hour usage threshold (%)') : c('7 天用量阈值（%）', '7-day usage threshold (%)')}
+            value={Number((data[key] * 100).toFixed(6))} onChange={n => change({ [key]: n / 100 })} />)}
+        </div>
+        <p className="text-xs text-muted-foreground">{c('0 关闭该窗口的默认阈值。账号单独设置的阈值优先。',
+          'Set 0 to disable the window default. Account overrides take precedence.')}</p>
+      </>}
+    </RuleSection>
+  </Panel>
+}
+
 function Diagnostics({ copy: c }: { copy: Copy }) {
   const doc = useDocument(getCodexOutboundDiagnostics)
   const data = doc.value
   const source = data?.version_source
-  return <Panel title={c('出站诊断', 'Outbound diagnostics')}>
+  return <Panel title={c('模型目录版本', 'Model catalog version')}>
     {doc.loading ? <LoadingState /> : doc.failed || !data
       ? <div className="flex items-center gap-2 text-sm text-muted-foreground">
-        {c('出站诊断加载失败。', 'Diagnostics unavailable.')}
+        {c('版本信息加载失败。', 'Could not load version details.')}
         <LiquidButton type="button" variant="outline" size="sm" onClick={doc.reload}>{c('重试', 'Retry')}</LiquidButton>
       </div>
       : <dl className="grid min-w-0 gap-2 text-sm">
@@ -53,12 +87,11 @@ function Diagnostics({ copy: c }: { copy: Copy }) {
   </Panel>
 }
 
-function Body({ draft, topic, set, copy: c }: {
+function Body({ draft: p, topic, set: change, copy: c }: {
   draft: RuleDraft; topic: Topic; set: (patch: Partial<RuleDraft>) => void; copy: Copy
 }) {
-  const p = draft.values
-  const change = (patch: Partial<GatewayRules>) => set({ values: { ...p, ...patch } })
-  if (topic === 'policies') return <ClientRules draft={draft} update={set} copy={c} />
+  if (topic === 'policies') return <TierRules rules={p.openai_fast_policy_settings.rules} copy={c}
+    change={rules => change({ openai_fast_policy_settings: { rules } })} />
   if (topic === 'admission') return <>
     <OptionSwitch title={c('允许未分组密钥调度', 'Allow ungrouped keys')} checked={p.allow_ungrouped_key_scheduling}
       onChange={allow_ungrouped_key_scheduling => change({ allow_ungrouped_key_scheduling })} />
@@ -70,7 +103,7 @@ function Body({ draft, topic, set, copy: c }: {
     <Choice<GatewayRules['openai_ttft_mode']> title={c('首 Token 统计口径', 'Time to first token')} value={p.openai_ttft_mode}
       options={[{ value: 'visible', label: c('首次可见输出', 'First visible output') }, { value: 'semantic', label: c('首次语义事件', 'First semantic event') }]}
       set={openai_ttft_mode => change({ openai_ttft_mode })} />
-    <label className={field}>{c('Codex 客户端版本', 'Codex client version')}
+    <label className={field}>{c('模型目录请求版本', 'Model catalog request version')}
       <LiquidInput value={p.openai_codex_client_version} placeholder={c('留空使用自动同步或内置版本', 'Leave blank for the synced or built-in version')}
         onChange={e => change({ openai_codex_client_version: e.currentTarget.value })} />
     </label>
@@ -81,7 +114,7 @@ function Body({ draft, topic, set, copy: c }: {
   </>
 }
 
-function Editor({ copy: c, step, refresh }: { copy: Copy; step: StepUpController; refresh: () => void }) {
+function Editor({ copy: c, step, refresh, monitoring }: { monitoring: boolean; copy: Copy; step: StepUpController; refresh: () => void }) {
   const [topic, setTopic] = useState<Topic>('admission')
   const [pending, setPending] = useState<Topic>()
   const [generation, setGeneration] = useState(0)
@@ -96,18 +129,10 @@ function Editor({ copy: c, step, refresh }: { copy: Copy; step: StepUpController
     admission: c('准入与探测', 'Admission and probes'),
     forwarding: c('转发与用量', 'Forwarding and usage'),
     cooldown: c('冷却与重试', 'Cooldowns and retries'),
-    policies: c('客户端策略', 'Client policies'),
+    policies: c('服务等级', 'Service tiers'),
   }
-  const validate = (value: RuleDraft, initial: RuleDraft) => {
-    const issue = ruleError(initial, value)
-    return issue ? {
-      threshold: c('请输入 1–100 之间的整数。', 'Enter an integer from 1 to 100.'),
-      allowed: c('白名单需要 Originator 和 User-Agent 匹配值。', 'Allowlist entries need an originator and User-Agent match.'),
-      denied: c('黑名单至少填写一个匹配条件。', 'Enter at least one condition for each blocklist entry.'),
-      signals: c('请填写每个信号的匹配值。', 'Enter a match for each signal.'),
-      version: c('版本号需使用三段数字。', 'Use three numeric version components.'),
-    }[issue] : ''
-  }
+  const validate = (value: RuleDraft) => ruleError(value)
+    ? c('请输入 1–100 之间的整数。', 'Enter an integer from 1 to 100.') : ''
   async function write(value: RuleDraft, before: RuleDraft) {
     const patch = rulePatch(before, value)
     if (!Object.keys(patch.changes).length) return before
@@ -122,11 +147,15 @@ function Editor({ copy: c, step, refresh }: { copy: Copy; step: StepUpController
     {(draft, set) => <Body topic={topic} draft={draft} set={set} copy={c} />}
   </RuleSection>
   return <AdminPageLayout table={false} slots={{
-    filters: () => (Object.keys(labels) as Topic[]).map(id =>
-      <LiquidButton key={id} type="button" size="sm" variant={id === topic ? 'default' : 'ghost'}
-        aria-pressed={id === topic} disabled={saving} onClick={() => {
-          if (topic !== id) edited ? setPending(id) : setTopic(id)
-        }}>{labels[id]}</LiquidButton>),
+    filters: () => <div className="grid w-full grid-cols-2 gap-1 sm:grid-cols-4 xl:flex xl:w-auto xl:gap-2"
+      role="group" aria-label={c('请求规则', 'Request rules')}>
+      {(Object.keys(labels) as Topic[]).map(id =>
+        <LiquidButton key={id} type="button" size="sm" variant={id === topic ? 'default' : 'ghost'}
+          className="h-auto min-h-9 min-w-0 whitespace-normal px-2 py-1.5 text-center leading-tight xl:min-h-0 xl:px-3"
+          aria-pressed={id === topic} disabled={saving} onClick={() => {
+            if (topic !== id) edited ? setPending(id) : setTopic(id)
+          }}>{labels[id]}</LiquidButton>)}
+    </div>,
   }}>
     <LeaveGuard dirty={edited} copy={c} />
     {pending && <Confirm title={c('放弃未保存的修改？', 'Discard unsaved changes?')}
@@ -135,9 +164,12 @@ function Editor({ copy: c, step, refresh }: { copy: Copy; step: StepUpController
       onConfirm={() => { setTopic(pending); setPending(undefined) }} />}
     {topic === 'cooldown' ? <Cooldowns {...shared} /> : topic === 'policies' ? main :
       <div className="grid min-w-0 items-start gap-4 xl:grid-cols-2">
-        <Panel title={topic === 'admission' ? c('请求准入', 'Request admission') : c('请求转发与用量', 'Forwarding and usage')}>
-          {main}
-        </Panel>
+        <div className="grid min-w-0 gap-4">
+          <Panel title={topic === 'admission' ? c('请求准入', 'Request admission') : c('请求转发与用量', 'Forwarding and usage')}>
+            {main}
+          </Panel>
+          {topic === 'admission' && monitoring && <WindowQuota {...shared} />}
+        </div>
         {topic === 'admission' ? <Probe {...shared} /> : <Diagnostics copy={c} key={generation} />}
       </div>}
   </AdminPageLayout>
@@ -148,8 +180,10 @@ export default ui.view('GatewayRules', [], [], [], () => {
   const step = useStepUp()
   const app = useAppStore()
   const admin = useAdminSettingsStore()
+  const auth = useAuthStore()
   return () => <AppLayout>
-    <Editor copy={(zh, en) => locale.value === 'zh' ? zh : en} step={step} refresh={() => {
+    <Editor monitoring={admin.loaded && admin.opsMonitoringEnabled && !auth.isSimpleMode}
+      copy={(zh, en) => locale.value === 'zh' ? zh : en} step={step} refresh={() => {
       void Promise.allSettled([app.fetchPublicSettings(true), admin.fetch(true)])
     }} />
     <TotpStepUpDialog controller={step} />

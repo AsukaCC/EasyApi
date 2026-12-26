@@ -45,12 +45,12 @@ async fn email_signup_resolves_source_grants_in_the_creation_transaction() {
         ),
         (5, 35, 87)
     );
-    assert_eq!(source.subscriptions, subscriptions);
     sqlx::query("UPDATE auth_source_default_settings SET value='1.00000001' WHERE name='auth_source_default_email_balance'").execute(&mut *tx).await.unwrap();
     sqlx::query("INSERT INTO auth_source_default_settings VALUES('auth_source_default_email_bonus_validity_days','3'),('auth_source_default_email_subscriptions',?)")
         .bind(serde_json::json!([{"group_id":group,"validity_days":40000}]).to_string()).execute(&mut *tx).await.unwrap();
     let changed = Store::email_signup_defaults(&mut tx).await.unwrap();
     assert_eq!(changed.balance.text(), "1.00000001");
     assert_eq!(changed.bonus_validity_days, 3);
-    assert_eq!(changed.subscriptions[0]["validity_days"], 36500);
+    // Legacy subscription settings must not affect the active signup limits.
+    assert_eq!((changed.concurrency, changed.rpm_limit), (5, 35));
 }

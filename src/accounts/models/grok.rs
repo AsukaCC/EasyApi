@@ -336,18 +336,6 @@ impl Source {
     }
 }
 
-pub(super) async fn preview(store: &Store, kind: &str, fields: PrivateFields) -> Result<Response> {
-    let source = Source::new(store, kind.into(), fields, None, "https://api.x.ai/v1");
-    let (_, fetched) = source.discover(store).await;
-    let result = match fetched {
-        Ok((found, headers)) => {
-            proxies::success(source.enrich(&found, &headers, false, store).await.0)
-        }
-        Err(e) => e.reply(),
-    };
-    Ok(result)
-}
-
 pub(super) async fn sync(store: &Store, who: &ProbeActor, id: &str) -> Result<Response> {
     let started = now();
     let mut tx = store.0.begin().await?;

@@ -1,0 +1,186 @@
+@layer components {
+  .runtime-board {
+    container-type: inline-size;
+    display: grid;
+    min-width: 0;
+    gap: var(--page-gap);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .runtime-live,
+  .runtime-trends {
+    display: grid;
+    min-width: 0;
+    align-items: stretch;
+    gap: var(--page-gap);
+  }
+
+  .runtime-health {
+    display: flex;
+    align-items: center;
+    gap: 0.875rem;
+    justify-content: center;
+    padding-block-end: 0.875rem;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .runtime-metrics,
+  .runtime-percentiles,
+  .runtime-latency {
+    display: grid;
+    min-width: 0;
+    align-items: stretch;
+    gap: 1rem;
+    padding: 1rem;
+  }
+
+  .runtime-resources {
+    display: grid;
+    padding-block: 1rem;
+    row-gap: 1rem;
+  }
+
+  .runtime-resources,
+  .runtime-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .runtime-resources > div {
+    padding-inline: 1rem;
+  }
+
+  .runtime-resources > :nth-child(even) {
+    border-inline-start: 1px solid var(--border);
+  }
+
+  .runtime-resources > :last-child {
+    grid-column: 1 / -1;
+  }
+
+  .runtime-symbol {
+    display: none;
+    place-items: center;
+    flex-shrink: 0;
+    margin-inline-end: 0.25rem;
+    border-radius: 0.5rem;
+    width: 1.75rem;
+    height: 1.75rem;
+  }
+
+  .runtime-latency {
+    border-block-start: 1px solid var(--border);
+    align-items: center;
+    padding-block: 0.625rem;
+    background: color-mix(in srgb, var(--muted) 32%, transparent);
+    gap: 0.5rem;
+  }
+
+  .runtime-latency > div > strong {
+    margin-inline-start: auto;
+  }
+
+  .runtime-chart {
+    flex: 1 1 auto;
+    position: relative;
+    min-width: 0;
+    height: clamp(12rem, 24vh, 19rem);
+  }
+
+  @container (min-width: 35rem) {
+    .runtime-symbol { display: inline-grid; }
+    .runtime-health {
+      padding-block-end: 0;
+      padding-inline-end: 1rem;
+      border-bottom: 0;
+      border-inline-end: 1px solid var(--border);
+    }
+    .runtime-latency,
+    .runtime-percentiles {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .runtime-percentiles > :last-child {
+      grid-column: 1 / -1;
+    }
+    .runtime-latency > :last-child {
+      justify-self: end;
+    }
+  }
+
+  @container (min-width: 53rem) {
+    .runtime-resources {
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+    }
+    .runtime-resources > :last-child {
+      grid-column: auto;
+    }
+    .runtime-resources > div + div {
+      border-inline-start: 1px solid var(--border);
+    }
+    .runtime-metrics {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 0;
+      padding: 1rem 0;
+    }
+    .runtime-metrics > div {
+      padding: 0 1rem;
+    }
+    .runtime-metrics > div + div {
+      border-inline-start: 1px solid var(--border);
+    }
+    .runtime-percentiles {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 2rem;
+    }
+    .runtime-percentiles > :last-child {
+      grid-column: auto;
+    }
+    .runtime-latency {
+      grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
+    }
+    .runtime-latency > div > strong {
+      margin-inline-start: 0.25rem;
+    }
+    .runtime-trends {
+      grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+    }
+  }
+
+  @container (min-width: 53rem) and (max-width: 64rem) {
+    .runtime-symbol { display: none; }
+    .runtime-metrics > div,
+    .runtime-resources > div { padding-inline: 0.75rem; }
+  }
+
+  @container (min-width: 60rem) {
+    .runtime-live {
+      grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+    }
+  }
+}
+
+@layer utilities {
+  @container (min-width: 35rem) {
+    .runtime-pulse {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr);
+      align-items: center;
+    }
+    .runtime-pulse > :only-child {
+      grid-column: 1 / -1;
+    }
+  }
+  @container (max-width: 34.99rem) {
+    .runtime-metrics dt {
+      font-size: var(--text-xs);
+    }
+    .runtime-metrics .runtime-drill {
+      width: 1.75rem;
+      padding-inline: 0;
+    }
+  }
+  @container (max-width: 23rem) {
+    .runtime-metrics .runtime-hint {
+      display: none;
+    }
+  }
+}

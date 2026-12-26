@@ -212,15 +212,6 @@ pub(crate) fn headers(h: &HeaderMap) -> Option<(f64, Option<i64>)> {
         .and_then(|v| secs(if v > 100_000_000_000 { v / 1000 } else { v }));
     Some((util.min(1.) * 100., reset))
 }
-pub(crate) async fn observe(
-    pool: &SqlitePool,
-    id: &str,
-    now: i64,
-    (pct, reset): (f64, Option<i64>),
-) -> Result<(), sqlx::Error> {
-    sqlx::query("INSERT INTO account_weekly_observation(account_id,used_percent,observed_us,reset_us) VALUES(?,?,?,?) ON CONFLICT(account_id) DO UPDATE SET used_percent=excluded.used_percent,observed_us=excluded.observed_us,reset_us=excluded.reset_us WHERE excluded.observed_us>=observed_us").bind(id).bind(pct).bind(now).bind(reset).execute(pool).await?;
-    Ok(())
-}
 
 #[cfg(test)]
 mod tests {

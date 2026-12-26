@@ -73,12 +73,13 @@ export default ui.view(
         onOpenChange={(open, details) => $.handleOpenChange(open, details)}
       >
         <DialogContent
+          glass={false}
           showCloseButton={ctx.props.showCloseButton}
           style={$.zIndexStyle}
-          className={`base-dialog__content ${$.widthClasses}`}
+          className={`base-dialog__content w-[calc(100%-2rem)] ${$.widthClasses}`}
         >
           <DialogHeader>
-            <DialogTitle>{ui.text(ctx.props.title)}</DialogTitle>
+            <DialogTitle className="font-semibold">{ui.text(ctx.props.title)}</DialogTitle>
           </DialogHeader>
           <DialogBody className="base-dialog__body">{ctx.slot('default', {})}</DialogBody>
           {ctx.slots.footer ? <DialogFooter>{ctx.slot('footer', {})}</DialogFooter> : null}

@@ -34,9 +34,6 @@ const hardcodedDollarAllowlist: Record<string, RegExp[]> = {
   'components/account/AccountStatsModal.tsx': [
     /stats\.summary\.(?:total_cost|total_standard_cost|avg_daily_cost|(?:today|highest_cost_day|highest_request_day)\?\.cost)/,
   ],
-  'components/admin/account/AccountStatsModal.tsx': [
-    /stats\.summary\.(?:total_cost|total_standard_cost|avg_daily_cost|(?:today|highest_cost_day|highest_request_day)\?\.cost)/,
-  ],
   'components/admin/usage/UsageTable.tsx': [
     /^\$\$\{\(Number\.isFinite\(value\) \? value : 0\)\.toFixed\(props\.costFractionDigits\)\}$/,
     /accountBilled\(/,
@@ -50,9 +47,6 @@ const hardcodedDollarAllowlist: Record<string, RegExp[]> = {
   'components/account/AccountUsageCell.tsx': [
     /grokPrepaidMoneyLine\.prepaid/,
     /formatKeyCost/,
-  ],
-  'components/account/QuotaBadge.tsx': [
-    /fmt\((?:used|limit)\)/,
   ],
   'components/account/UsageProgressBar.tsx': [
     /formatAccountCost/,
@@ -85,12 +79,6 @@ const hardcodedDollarAllowlist: Record<string, RegExp[]> = {
     /formatCost\(data\.cost\)/,
   ],
   'views/HomeView.tsx': [
-    /\$/,
-  ],
-  'components/admin/channel/PricingEntryCard.tsx': [
-    /\$/,
-  ],
-  'components/admin/channel/IntervalRow.tsx': [
     /\$/,
   ],
   'components/account/CreateAccountModal.tsx': [
@@ -156,15 +144,11 @@ describe('platform-point display boundaries', () => {
   })
 
   it('keeps account history USD and point series on explicit fields', () => {
-    for (const path of [
-      'components/account/AccountStatsModal.tsx',
-      'components/admin/account/AccountStatsModal.tsx',
-    ]) {
-      const source = sourceFiles.find((file) => file.path === path)?.source ?? ''
-      expect(source).toMatch(/data: stats\.value\.history\.map\(\(h\) => h\.account_cost\),\s+unit: 'usd'/)
-      expect(source).toMatch(/data: stats\.value\.history\.map\(\(h\) => h\.actual_cost\),\s+unit: 'points'/)
-      expect(source).not.toMatch(/\$[^\n]*h\.(?:actual_cost|user_cost)/)
-    }
+    const path = 'components/account/AccountStatsModal.tsx'
+    const source = sourceFiles.find((file) => file.path === path)?.source ?? ''
+    expect(source).toMatch(/data: stats\.value\.history\.map\(\(h\) => h\.account_cost\),\s+unit: 'usd'/)
+    expect(source).toMatch(/data: stats\.value\.history\.map\(\(h\) => h\.actual_cost\),\s+unit: 'points'/)
+    expect(source).not.toMatch(/\$[^\n]*h\.(?:actual_cost|user_cost)/)
   })
 
   it('describes multiplier output as platform points rather than dollars', () => {

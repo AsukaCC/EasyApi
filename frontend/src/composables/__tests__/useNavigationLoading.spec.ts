@@ -65,7 +65,7 @@ describe('useNavigationLoading', () => {
     })
   })
 
-  describe('快速导航（< 100ms）防闪烁', () => {
+  describe('快速导航（< 160ms）防闪烁', () => {
     it('快速导航不应触发显示加载指示器', () => {
       const { isLoading, startNavigation, endNavigation, ANTI_FLICKER_DELAY } = useNavigationLoading()
 
@@ -168,9 +168,9 @@ describe('useNavigationLoading', () => {
   })
 
   describe('ANTI_FLICKER_DELAY 常量', () => {
-    it('应该为 100ms', () => {
+    it('应该为 160ms', () => {
       const { ANTI_FLICKER_DELAY } = useNavigationLoading()
-      expect(ANTI_FLICKER_DELAY).toBe(100)
+      expect(ANTI_FLICKER_DELAY).toBe(160)
     })
   })
 
@@ -179,7 +179,7 @@ describe('useNavigationLoading', () => {
     state.startNavigation()
     const finishFirst = state.beginPageLoad()
     const finishSecond = state.beginPageLoad()
-    vi.advanceTimersByTime(100)
+    vi.advanceTimersByTime(state.ANTI_FLICKER_DELAY)
     state.endNavigation()
     finishFirst()
     finishFirst()
@@ -192,7 +192,7 @@ describe('useNavigationLoading', () => {
     const state = useNavigationLoading()
     const previous = state.startNavigation()
     const current = state.startNavigation()
-    vi.advanceTimersByTime(100)
+    vi.advanceTimersByTime(state.ANTI_FLICKER_DELAY)
     state.endNavigation(previous)
     expect(state.isLoading.value).toBe(true)
     state.endNavigation(current)
@@ -206,12 +206,12 @@ describe('useNavigationLoading', () => {
     state.resetState()
     const finishNew = state.beginPageLoad()
     finishOld()
-    vi.advanceTimersByTime(100)
+    vi.advanceTimersByTime(state.ANTI_FLICKER_DELAY)
     expect(state.isLoading.value).toBe(true)
     finishNew()
     const finishFast = state.beginPageLoad()
     finishFast()
-    vi.advanceTimersByTime(100)
+    vi.advanceTimersByTime(state.ANTI_FLICKER_DELAY)
     expect(state.isLoading.value).toBe(false)
   })
 })

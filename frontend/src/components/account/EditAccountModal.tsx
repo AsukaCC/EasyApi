@@ -1,8 +1,10 @@
+import ModelRestrictionMode from './ModelRestrictionMode'
+import DialogSection from '@/components/common/DialogSection'
 import { LiquidButton, LiquidInput, LiquidSwitch, LiquidTextarea } from '@/components/liquid'
 import { Checkbox } from '@asukacc/liquid-sc/checkbox'
 import DateTimePicker from '@/components/common/DateTimePicker'
 import LoadingButtonContent from '@/components/common/LoadingButtonContent'
-import { ref, reactive, computed, watch, nextTick } from '@/ui/state'
+import { ref, reactive, computed, watch } from '@/ui/state'
 import AccountLoginFields from './AccountLoginFields'
 import type { AccountLoginCredentials } from '@/api/admin/accountLogin'
 import { parseAccountTotp } from '@/utils/accountTotp'
@@ -35,21 +37,13 @@ import ProxyAdBanner from '@/components/common/ProxyAdBanner'
 import GroupSelector from '@/components/common/GroupSelector'
 import ModelWhitelistSelector from '@/components/account/ModelWhitelistSelector'
 import QuotaLimitCard from '@/components/account/QuotaLimitCard'
-import CnBaseUrlPresets from '@/components/account/CnBaseUrlPresets'
 import OpenCodeAccountFields from '@/components/account/OpenCodeAccountFields'
 import { readOpenCodeSettings, openCodeBaseUrl } from '@/components/account/openCodeCredentials'
 import UpstreamRequestIdHeaderField from '@/components/account/UpstreamRequestIdHeaderField'
 import {
-  applyInterceptWarmup,
   applyPlanType,
   buildPlanTypeOptions,
-  cnSupportsNativeResponses,
   readPlanType,
-  defaultCNBaseUrl,
-  isCNProviderPlatform,
-  type CnAccountMode,
-  type CnApiProtocol,
-  type CnProviderPlatform,
 } from '@/components/account/credentialsBuilder'
 import {
   formatDateTime,
@@ -149,76 +143,6 @@ export default ui.view(
     const openCodeSettings = ref(readOpenCodeSettings())
     const editApiKey = ref('')
 
-    // ── 国产供应商（Kimi / Zhipu / DeepSeek / MiniMax）account_mode / api_protocol 编辑 ──
-    // account_mode 决定额度/余额监控路径，api_protocol 决定转发端点与格式；
-    // 二者均可修正（早期创建的账号可能存错默认值），切换时重置 base_url 预置。
-    const isCNApiKeyAccount = computed(
-      () => props.account?.type === 'apikey' && isCNProviderPlatform(props.account.platform),
-    )
-    // CnBaseUrlPresets 的 platform prop 是平台字面量联合类型，模板里不能写
-    // `as` 断言（其中的 `|` 会被 eslint 误判为 旧模板过滤器 语法），经此 computed 传递。
-    const cnPresetPlatform = computed<CnProviderPlatform>(() => {
-      const platform = props.account?.platform
-      if (platform && isCNProviderPlatform(platform)) {
-        return platform
-      }
-      return 'kimi'
-    })
-    const editApiProtocol = ref<CnApiProtocol>('chat_completions')
-    const editAccountMode = ref<CnAccountMode>('payg')
-    const editZhipuOrganization = ref('')
-    const editZhipuProject = ref('')
-    // 回填窗口标志：syncFormFromAccount 会同步改写 editAccountMode / editApiProtocol，
-    // 而 watcher（pre-flush）在同步代码执行完之后才触发——若不抑制，会把刚恢复的
-    // 存储版 base_url（可能是用户自定义/中转地址）覆盖为官方预设并在下次保存时持久化。
-    // nextTick 后解除，此后用户主动切换模式/协议仍正常联动重置。
-    const syncingForm = ref(false)
-    const cnAccountModeOptions = computed<Array<{ value: CnAccountMode; labelKey: 'payg' | 'coding' }>>(
-      () => {
-        // DeepSeek 无 coding 套餐（与创建弹窗一致），仅保留按量付费。
-        if (props.account?.platform === 'deepseek') {
-          return [{ value: 'payg', labelKey: 'payg' }]
-        }
-        return [
-          { value: 'payg', labelKey: 'payg' },
-          { value: 'coding', labelKey: 'coding' },
-        ]
-      },
-    )
-    const cnProtocolOptions = computed<Array<{ value: CnApiProtocol; labelKey: string }>>(() => {
-      const opts: Array<{ value: CnApiProtocol; labelKey: string }> = [
-        { value: 'chat_completions', labelKey: 'chatCompletions' },
-        { value: 'anthropic', labelKey: 'anthropic' },
-      ]
-      if (cnSupportsNativeResponses(props.account?.platform ?? '')) {
-        opts.push({ value: 'responses', labelKey: 'responses' })
-      }
-      return opts
-    })
-    watch(editApiProtocol, (protocol) => {
-      if (!isCNApiKeyAccount.value || syncingForm.value) return
-      editBaseUrl.value = defaultCNBaseUrl(props.account!.platform, editAccountMode.value, protocol)
-    })
-    watch(editAccountMode, (mode) => {
-      if (!isCNApiKeyAccount.value || syncingForm.value) return
-      // deepseek 无 coding 套餐：防御性回退（UI 已隐藏该选项）。
-      const effectiveMode = props.account!.platform === 'deepseek' && mode === 'coding' ? 'payg' : mode
-      if (effectiveMode !== mode) {
-        editAccountMode.value = effectiveMode
-        return
-      }
-      editBaseUrl.value = defaultCNBaseUrl(props.account!.platform, mode, editApiProtocol.value)
-    })
-    const cnProtocolDescKey = computed(
-      () =>
-        cnProtocolOptions.value.find((o) => o.value === editApiProtocol.value)?.labelKey ?? 'chatCompletions',
-    )
-    // 点击预设端点：回填 base url 与对应模式/协议。
-    function onCnPresetSelect(preset: { mode: CnAccountMode; protocol: CnApiProtocol; url: string }) {
-      editAccountMode.value = preset.mode
-      editApiProtocol.value = preset.protocol
-      editBaseUrl.value = preset.url
-    }
     // Bedrock credentials
     const editBedrockAccessKeyId = ref('')
     const editBedrockSecretAccessKey = ref('')
@@ -244,7 +168,6 @@ export default ui.view(
     const openAICompactModelMappings = ref<ModelMapping[]>([])
     const modelRestrictionMode = ref<'whitelist' | 'mapping'>('whitelist')
     const allowedModels = ref<string[]>([])
-    const interceptWarmupRequests = ref(false)
     const autoPauseOnExpired = ref(false)
     const autoPause5hThreshold = ref<number | null>(null)
     const autoPause7dThreshold = ref<number | null>(null)
@@ -551,11 +474,6 @@ export default ui.view(
       if (!newAccount) {
         return
       }
-      // 进入回填窗口：抑制 CN 模式/协议 watcher 联动重置 base_url（见 syncingForm 注释）。
-      syncingForm.value = true
-      void nextTick(() => {
-        syncingForm.value = false
-      })
       form.name = newAccount.name
       loginCredentials.value = {}
       form.notes = newAccount.notes || ''
@@ -571,15 +489,11 @@ export default ui.view(
       form.group_ids = newAccount.group_ids || []
       form.expires_at = newAccount.expires_at ?? null
 
-      // Load intercept warmup requests setting (applies to all account types)
       const credentials = newAccount.credentials as Record<string, unknown> | undefined
-      interceptWarmupRequests.value = credentials?.intercept_warmup_requests === true
       autoPauseOnExpired.value = newAccount.type !== 'apikey' && newAccount.auto_pause_on_expired === true
       editVertexProjectId.value = ''
       editVertexClientEmail.value = ''
       editVertexLocation.value = 'us-central1'
-      editZhipuOrganization.value = ''
-      editZhipuProject.value = ''
       const extra = newAccount.extra as Record<string, unknown> | undefined
       openAIImageSizeTiers.value = readOpenAIImageSizeTiers(newAccount.type === 'apikey' ? undefined : extra)
       upstreamRequestIdHeader.value = readUpstreamRequestIdHeader(extra)
@@ -704,25 +618,6 @@ export default ui.view(
       if (newAccount.type === 'apikey' && newAccount.credentials) {
         const credentials = newAccount.credentials as Record<string, unknown>
         openCodeSettings.value = readOpenCodeSettings(credentials)
-        // 国产供应商：读取 account_mode 与 api_protocol 作为可编辑初始值
-        // （编辑弹窗允许修正两者，用于修复早期存错默认值的账号）。
-        if (isCNProviderPlatform(newAccount.platform)) {
-          editAccountMode.value = credentials.account_mode === 'coding' ? 'coding' : 'payg'
-          const storedProtocol = credentials.api_protocol
-          editApiProtocol.value =
-            storedProtocol === 'anthropic' || storedProtocol === 'responses'
-              ? storedProtocol
-              : 'chat_completions'
-          if (!cnSupportsNativeResponses(newAccount.platform) && editApiProtocol.value === 'responses') {
-            editApiProtocol.value = 'chat_completions'
-          }
-          if (newAccount.platform === 'zhipu') {
-            editZhipuOrganization.value =
-              typeof credentials.zhipu_organization === 'string' ? credentials.zhipu_organization : ''
-            editZhipuProject.value =
-              typeof credentials.zhipu_project === 'string' ? credentials.zhipu_project : ''
-          }
-        }
         const platformDefaultUrl = defaultBaseUrl.value
         editBaseUrl.value =
           (credentials.base_url as string) ||
@@ -1196,8 +1091,6 @@ export default ui.view(
           if (props.account.platform === 'openai') {
             applyOpenAIModelReasoningEffortCredentials(newCredentials)
           }
-          // Add intercept warmup requests setting
-          applyInterceptWarmup(newCredentials, interceptWarmupRequests.value, 'edit')
           applyAccountSchedulingThresholdOverridePatch(newCredentials, currentCredentials)
 
           updatePayload.credentials = newCredentials
@@ -1211,8 +1104,6 @@ export default ui.view(
             newCredentials.api_key = editApiKey.value.trim()
           }
 
-          // Add intercept warmup requests setting
-          applyInterceptWarmup(newCredentials, interceptWarmupRequests.value, 'edit')
 
           applyAccountSchedulingThresholdOverridePatch(newCredentials, currentCredentials)
           if (!applyTempUnschedConfig(newCredentials)) {
@@ -1221,11 +1112,9 @@ export default ui.view(
 
           updatePayload.credentials = newCredentials
         } else {
-          // For oauth/setup-token types, only update intercept_warmup_requests if changed
           const currentCredentials = (props.account.credentials as Record<string, unknown>) || {}
           const newCredentials: Record<string, unknown> = { ...currentCredentials }
 
-          applyInterceptWarmup(newCredentials, interceptWarmupRequests.value, 'edit')
           applyAccountSchedulingThresholdOverridePatch(newCredentials, currentCredentials)
           if (!applyTempUnschedConfig(newCredentials)) {
             return
@@ -1235,8 +1124,6 @@ export default ui.view(
           if (!Object.keys(newCredentials).length) {
             if (currentCredentials.temp_unschedulable_enabled === true) {
               newCredentials.temp_unschedulable_enabled = false
-            } else if (currentCredentials.intercept_warmup_requests === true) {
-              newCredentials.intercept_warmup_requests = false
             }
           }
           updatePayload.credentials = newCredentials
@@ -1466,16 +1353,6 @@ export default ui.view(
       openCodeSettings,
       editBaseUrl,
       baseUrlHint,
-      cnPresetPlatform,
-      editAccountMode,
-      editApiProtocol,
-      onCnPresetSelect,
-      isCNApiKeyAccount,
-      cnAccountModeOptions,
-      cnProtocolOptions,
-      cnProtocolDescKey,
-      editZhipuOrganization,
-      editZhipuProject,
       editApiKey,
       isOpenAIModelRestrictionDisabled,
       modelRestrictionMode,
@@ -1508,7 +1385,6 @@ export default ui.view(
       accountSchedulingThresholdOverrideEnabled,
       accountSchedulingThresholdOverrideValue,
       supportsAccountSchedulingThresholdOverride,
-      interceptWarmupRequests,
       upstreamRequestIdHeader,
       expiresAtInput,
       browserTimeZone,
@@ -1633,9 +1509,10 @@ export default ui.view(
             {...ui.dom({
               id: 'edit-account-form',
               onSubmit: ui.event(['prevent'], $.handleSubmit),
-              className: 'components-account-edit-account-modal__form',
+              className: 'grid min-w-0 grid-cols-1 gap-3',
             })}
           >
+            <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
             {
               <div>
                 {<label className="input-label">{ui.text($.t('common.name'))}</label>}
@@ -1664,40 +1541,26 @@ export default ui.view(
               </div>
             }
             {
-              <div>
-                {<label className="input-label">{ui.text($.t('admin.accounts.notes'))}</label>}
+              <div className="components-account-edit-account-modal__panel-3">
                 {
-                  <LiquidTextarea
-                    {...ui.dom(
-                      { rows: '3', className: 'input', placeholder: $.t('admin.accounts.notesPlaceholder') },
-                      ui.control(
-                        'textarea',
-                        '',
-                        $.form.notes,
-                        ($next: any) => {
-                          $.form.notes = $next
-                        },
-                        [],
-                        undefined,
-                      ),
-                    )}
-                  />
+                  <div>
+                    {<label className="input-label">{ui.text($.t('common.status'))}</label>}
+                    {
+                      <Select
+                        {...ui.props({
+                          options: $.statusOptions,
+                          modelValue: $.form.status,
+                          onUpdateModelValue: ($next: any) => {
+                            $.form.status = $next
+                          },
+                        })}
+                      />
+                    }
+                  </div>
                 }
-                {<p className="input-hint">{ui.text($.t('admin.accounts.notesHint'))}</p>}
               </div>
             }
-            {ctx.props.account?.type !== 'apikey' && !$.isSparkShadow ? (
-              <AccountLoginFields
-                {...ui.props({
-                  account: ctx.props.account,
-                  active: ctx.props.show,
-                  modelValue: $.loginCredentials,
-                  onUpdateModelValue: ($next: any) => {
-                    $.loginCredentials = $next
-                  },
-                })}
-              />
-            ) : null}
+            </div>
             {ctx.props.account.platform === 'opencode_go' ? (
               <OpenCodeAccountFields
                 {...ui.props({
@@ -1713,7 +1576,7 @@ export default ui.view(
               />
             ) : null}
             {ctx.props.account.type === 'apikey' ? (
-              <div className="components-account-edit-account-modal__panel">
+              <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
                 {
                   <div>
                     {<label className="input-label">{ui.text($.t('admin.accounts.baseUrl'))}</label>}
@@ -1735,167 +1598,8 @@ export default ui.view(
                       />
                     }
                     {$.baseUrlHint ? <p className="input-hint">{ui.text($.baseUrlHint)}</p> : null}
-                    {$.isCNApiKeyAccount ? (
-                      <CnBaseUrlPresets
-                        {...ui.props({
-                          className: 'components-account-edit-account-modal__grok-base-url-presets',
-                          platform: $.cnPresetPlatform,
-                          mode: $.editAccountMode,
-                          protocol: $.editApiProtocol,
-                          currentUrl: $.editBaseUrl,
-                          onSelect: $.onCnPresetSelect,
-                        })}
-                      />
-                    ) : null}
                   </div>
                 }
-                {$.isCNApiKeyAccount ? (
-                  <div>
-                    {
-                      <label className="input-label">
-                        {ui.text($.t('admin.accounts.cnProviders.accountMode.title'))}
-                      </label>
-                    }
-                    {
-                      <div className="components-account-edit-account-modal__panel-2">
-                        {ui.list($.cnAccountModeOptions, (opt) => (
-                          <LiquidButton
-                            key={opt.value}
-                            {...ui.props({
-                              variant: 'ghost',
-                              type: 'button',
-                              className: [
-                                'components-account-edit-account-modal__action-12',
-                                $.editAccountMode === opt.value
-                                  ? 'components-account-edit-account-modal__action-13'
-                                  : 'components-account-edit-account-modal__action-14',
-                              ],
-                              onClick: () => {
-                                $.editAccountMode = opt.value
-                              },
-                            })}
-                          >
-                            {ui.text($.t(`admin.accounts.cnProviders.accountMode.${opt.labelKey}`))}
-                          </LiquidButton>
-                        ))}
-                      </div>
-                    }
-                    {
-                      <p className="input-hint">
-                        {ui.text($.t(`admin.accounts.cnProviders.accountMode.${$.editAccountMode}Desc`))}
-                      </p>
-                    }
-                  </div>
-                ) : null}
-                {$.isCNApiKeyAccount ? (
-                  <div>
-                    {
-                      <label className="input-label">
-                        {ui.text($.t('admin.accounts.cnProviders.apiProtocol.title'))}
-                      </label>
-                    }
-                    {
-                      <div className="components-account-edit-account-modal__panel-2">
-                        {ui.list($.cnProtocolOptions, (opt) => (
-                          <LiquidButton
-                            key={opt.value}
-                            {...ui.props({
-                              variant: 'ghost',
-                              type: 'button',
-                              className: [
-                                'components-account-edit-account-modal__action-12',
-                                $.editApiProtocol === opt.value
-                                  ? 'components-account-edit-account-modal__action-13'
-                                  : 'components-account-edit-account-modal__action-14',
-                              ],
-                              onClick: () => {
-                                $.editApiProtocol = opt.value
-                              },
-                            })}
-                          >
-                            {ui.text($.t(`admin.accounts.cnProviders.apiProtocol.${opt.labelKey}`))}
-                          </LiquidButton>
-                        ))}
-                      </div>
-                    }
-                    {
-                      <p className="input-hint">
-                        {ui.text($.t(`admin.accounts.cnProviders.apiProtocol.${$.cnProtocolDescKey}Desc`))}
-                      </p>
-                    }
-                  </div>
-                ) : null}
-                {ctx.props.account.platform === 'zhipu' && $.editAccountMode === 'coding' ? (
-                  <div className="components-account-edit-account-modal__panel-3">
-                    {
-                      <div>
-                        {
-                          <label className="input-label">
-                            {ui.text($.t('admin.accounts.cnProviders.zhipuTeam.organization'))}
-                          </label>
-                        }
-                        {
-                          <LiquidInput
-                            {...ui.dom(
-                              {
-                                type: 'text',
-                                className: 'components-account-edit-account-modal__field input',
-                                placeholder: $.t(
-                                  'admin.accounts.cnProviders.zhipuTeam.organizationPlaceholder',
-                                ),
-                              },
-                              ui.control(
-                                'input',
-                                'text',
-                                $.editZhipuOrganization,
-                                ($next: any) => {
-                                  $.editZhipuOrganization = $next
-                                },
-                                [],
-                                undefined,
-                              ),
-                            )}
-                          />
-                        }
-                      </div>
-                    }
-                    {
-                      <div>
-                        {
-                          <label className="input-label">
-                            {ui.text($.t('admin.accounts.cnProviders.zhipuTeam.project'))}
-                          </label>
-                        }
-                        {
-                          <LiquidInput
-                            {...ui.dom(
-                              {
-                                type: 'text',
-                                className: 'components-account-edit-account-modal__field input',
-                                placeholder: $.t('admin.accounts.cnProviders.zhipuTeam.projectPlaceholder'),
-                              },
-                              ui.control(
-                                'input',
-                                'text',
-                                $.editZhipuProject,
-                                ($next: any) => {
-                                  $.editZhipuProject = $next
-                                },
-                                [],
-                                undefined,
-                              ),
-                            )}
-                          />
-                        }
-                      </div>
-                    }
-                    {
-                      <p className="input-hint">
-                        {ui.text($.t('admin.accounts.cnProviders.zhipuTeam.hint'))}
-                      </p>
-                    }
-                  </div>
-                ) : null}
                 {
                   <div>
                     {<label className="input-label">{ui.text($.t('admin.accounts.apiKey'))}</label>}
@@ -1927,549 +1631,6 @@ export default ui.view(
                     {<p className="input-hint">{ui.text($.t('admin.accounts.leaveEmptyToKeep'))}</p>}
                   </div>
                 }
-                {
-                  <div className="components-account-edit-account-modal__panel-3">
-                    {<label className="input-label">{ui.text($.t('admin.accounts.modelRestriction'))}</label>}
-                    {
-                      <div className="components-account-edit-account-modal__panel-5">
-                        {
-                          <LiquidButton
-                            {...ui.props({
-                              variant: 'ghost',
-                              type: 'button',
-                              onClick: () => {
-                                $.modelRestrictionMode = 'whitelist'
-                              },
-                              className: [
-                                'components-account-edit-account-modal__action-15',
-                                $.modelRestrictionMode === 'whitelist'
-                                  ? 'components-account-edit-account-modal__action-16'
-                                  : 'components-account-edit-account-modal__action-17',
-                              ],
-                            })}
-                          >
-                            {
-                              <svg
-                                className="components-account-edit-account-modal__icon"
-                                fill="none"
-                                viewBox="0 0 24 24"
-                                stroke="currentColor"
-                              >
-                                {
-                                  <path
-                                    {...ui.dom({
-                                      strokeLinecap: 'round',
-                                      strokeLinejoin: 'round',
-                                      strokeWidth: '2',
-                                      d: 'M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z',
-                                    })}
-                                  />
-                                }
-                              </svg>
-                            }{' '}
-                            {ui.text($.t('admin.accounts.modelWhitelist'))}
-                          </LiquidButton>
-                        }
-                        {
-                          <LiquidButton
-                            {...ui.props({
-                              variant: 'ghost',
-                              type: 'button',
-                              onClick: () => {
-                                $.modelRestrictionMode = 'mapping'
-                              },
-                              className: [
-                                'components-account-edit-account-modal__action-15',
-                                $.modelRestrictionMode === 'mapping'
-                                  ? 'components-account-edit-account-modal__action-18'
-                                  : 'components-account-edit-account-modal__action-17',
-                              ],
-                            })}
-                          >
-                            {
-                              <svg
-                                className="components-account-edit-account-modal__icon"
-                                fill="none"
-                                viewBox="0 0 24 24"
-                                stroke="currentColor"
-                              >
-                                {
-                                  <path
-                                    {...ui.dom({
-                                      strokeLinecap: 'round',
-                                      strokeLinejoin: 'round',
-                                      strokeWidth: '2',
-                                      d: 'M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4',
-                                    })}
-                                  />
-                                }
-                              </svg>
-                            }{' '}
-                            {ui.text($.t('admin.accounts.modelMapping'))}
-                          </LiquidButton>
-                        }
-                      </div>
-                    }
-                    {$.modelRestrictionMode === 'whitelist' ? (
-                      <div>
-                        {
-                          <ModelWhitelistSelector
-                            {...ui.props({
-                              platform: 'openai',
-                              accountId: ctx.props.account.id,
-                              accountType: ctx.props.account.type,
-                              modelValue: $.allowedModels,
-                              onUpdateModelValue: ($next: any) => {
-                                $.allowedModels = $next
-                              },
-                            })}
-                          />
-                        }
-                        {
-                          <p className="components-account-edit-account-modal__description-2">
-                            {ui.text(
-                              $.t('admin.accounts.selectedModels', {
-                                count: $.allowedModels.length,
-                              }),
-                            )}{' '}
-                            {$.allowedModels.length === 0 && $.modelMappings.length === 0 ? (
-                              <span>{ui.text($.t('admin.accounts.supportsAllModels'))}</span>
-                            ) : null}
-                          </p>
-                        }
-                      </div>
-                    ) : (
-                      <div>
-                        {
-                          <div className="components-account-edit-account-modal__panel-6">
-                            {
-                              <p className="components-account-edit-account-modal__description-3">
-                                {
-                                  <svg
-                                    className="components-account-edit-account-modal__icon-2"
-                                    fill="none"
-                                    viewBox="0 0 24 24"
-                                    stroke="currentColor"
-                                  >
-                                    {
-                                      <path
-                                        {...ui.dom({
-                                          strokeLinecap: 'round',
-                                          strokeLinejoin: 'round',
-                                          strokeWidth: '2',
-                                          d: 'M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z',
-                                        })}
-                                      />
-                                    }
-                                  </svg>
-                                }{' '}
-                                {ui.text($.t('admin.accounts.mapRequestModels'))}
-                              </p>
-                            }
-                          </div>
-                        }
-                        {$.modelMappings.length > 0 ? (
-                          <div className="components-account-edit-account-modal__panel-7">
-                            {ui.list($.modelMappings, (mapping, index) => (
-                              <div
-                                key={$.getModelMappingKey(mapping)}
-                                className="components-account-edit-account-modal__panel-8"
-                              >
-                                {
-                                  <LiquidInput
-                                    {...ui.dom(
-                                      {
-                                        type: 'text',
-                                        className: 'components-account-edit-account-modal__field-2 input',
-                                        placeholder: $.t('admin.accounts.requestModel'),
-                                      },
-                                      ui.control(
-                                        'input',
-                                        'text',
-                                        mapping.from,
-                                        ($next: any) => {
-                                          mapping.from = $next
-                                        },
-                                        [],
-                                        undefined,
-                                      ),
-                                    )}
-                                  />
-                                }
-                                {
-                                  <svg
-                                    className="components-account-edit-account-modal__icon-3"
-                                    fill="none"
-                                    viewBox="0 0 24 24"
-                                    stroke="currentColor"
-                                  >
-                                    {
-                                      <path
-                                        {...ui.dom({
-                                          strokeLinecap: 'round',
-                                          strokeLinejoin: 'round',
-                                          strokeWidth: '2',
-                                          d: 'M14 5l7 7m0 0l-7 7m7-7H3',
-                                        })}
-                                      />
-                                    }
-                                  </svg>
-                                }
-                                {
-                                  <LiquidInput
-                                    {...ui.dom(
-                                      {
-                                        type: 'text',
-                                        className: 'components-account-edit-account-modal__field-2 input',
-                                        placeholder: $.t('admin.accounts.actualModel'),
-                                      },
-                                      ui.control(
-                                        'input',
-                                        'text',
-                                        mapping.to,
-                                        ($next: any) => {
-                                          mapping.to = $next
-                                        },
-                                        [],
-                                        undefined,
-                                      ),
-                                    )}
-                                  />
-                                }
-                                {
-                                  <LiquidButton
-                                    {...ui.props({
-                                      variant: 'ghost',
-                                      type: 'button',
-                                      onClick: () => {
-                                        $.removeModelMapping(index)
-                                      },
-                                      className: 'components-account-edit-account-modal__action',
-                                    })}
-                                  >
-                                    {
-                                      <svg
-                                        className="components-account-edit-account-modal__icon-4"
-                                        fill="none"
-                                        viewBox="0 0 24 24"
-                                        stroke="currentColor"
-                                      >
-                                        {
-                                          <path
-                                            {...ui.dom({
-                                              strokeLinecap: 'round',
-                                              strokeLinejoin: 'round',
-                                              strokeWidth: '2',
-                                              d: 'M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16',
-                                            })}
-                                          />
-                                        }
-                                      </svg>
-                                    }
-                                  </LiquidButton>
-                                }
-                              </div>
-                            ))}
-                          </div>
-                        ) : null}
-                        {
-                          <LiquidButton
-                            {...ui.props({
-                              variant: 'ghost',
-                              type: 'button',
-                              onClick: $.addModelMapping,
-                              className: 'components-account-edit-account-modal__action-2',
-                            })}
-                          >
-                            {
-                              <svg
-                                className="components-account-edit-account-modal__icon-2"
-                                fill="none"
-                                viewBox="0 0 24 24"
-                                stroke="currentColor"
-                              >
-                                {
-                                  <path
-                                    {...ui.dom({
-                                      strokeLinecap: 'round',
-                                      strokeLinejoin: 'round',
-                                      strokeWidth: '2',
-                                      d: 'M12 4v16m8-8H4',
-                                    })}
-                                  />
-                                }
-                              </svg>
-                            }{' '}
-                            {ui.text($.t('admin.accounts.addMapping'))}
-                          </LiquidButton>
-                        }
-                        {
-                          <div className="components-account-edit-account-modal__panel-9">
-                            {ui.list($.presetMappings, (preset) => (
-                              <LiquidButton
-                                key={preset.label}
-                                {...ui.props({
-                                  variant: 'ghost',
-                                  type: 'button',
-                                  onClick: () => {
-                                    $.addPresetMapping(preset.from, preset.to)
-                                  },
-                                  className: [
-                                    'components-account-edit-account-modal__action-19',
-                                    preset.color,
-                                  ],
-                                })}
-                              >
-                                {' + '}
-                                {ui.text(preset.label)}
-                              </LiquidButton>
-                            ))}
-                          </div>
-                        }
-                      </div>
-                    )}
-                  </div>
-                }
-              </div>
-            ) : null}
-            {ctx.props.account.platform === 'openai' && ctx.props.account.type === 'oauth' ? (
-              <div className="components-account-edit-account-modal__panel-3">
-                {<label className="input-label">{ui.text($.t('admin.accounts.modelRestriction'))}</label>}
-                {$.isOpenAIModelRestrictionDisabled ? (
-                  <div className="components-account-edit-account-modal__panel-4">
-                    {
-                      <p className="components-account-edit-account-modal__description">
-                        {ui.text($.t('admin.accounts.openai.modelRestrictionDisabledByPassthrough'))}
-                      </p>
-                    }
-                  </div>
-                ) : (
-                  <>
-                    {
-                      <div className="components-account-edit-account-modal__panel-5">
-                        {
-                          <LiquidButton
-                            {...ui.props({
-                              variant: 'ghost',
-                              type: 'button',
-                              onClick: () => {
-                                $.modelRestrictionMode = 'whitelist'
-                              },
-                              className: [
-                                'components-account-edit-account-modal__action-15',
-                                $.modelRestrictionMode === 'whitelist'
-                                  ? 'components-account-edit-account-modal__action-16'
-                                  : 'components-account-edit-account-modal__action-17',
-                              ],
-                            })}
-                          >
-                            {ui.text($.t('admin.accounts.modelWhitelist'))}
-                          </LiquidButton>
-                        }
-                        {
-                          <LiquidButton
-                            {...ui.props({
-                              variant: 'ghost',
-                              type: 'button',
-                              onClick: () => {
-                                $.modelRestrictionMode = 'mapping'
-                              },
-                              className: [
-                                'components-account-edit-account-modal__action-15',
-                                $.modelRestrictionMode === 'mapping'
-                                  ? 'components-account-edit-account-modal__action-18'
-                                  : 'components-account-edit-account-modal__action-17',
-                              ],
-                            })}
-                          >
-                            {ui.text($.t('admin.accounts.modelMapping'))}
-                          </LiquidButton>
-                        }
-                      </div>
-                    }
-                    {$.modelRestrictionMode === 'whitelist' ? (
-                      <div>
-                        {
-                          <ModelWhitelistSelector
-                            {...ui.props({
-                              platform: 'openai',
-                              accountId: ctx.props.account.id,
-                              accountType: ctx.props.account.type,
-                              modelValue: $.allowedModels,
-                              onUpdateModelValue: ($next: any) => {
-                                $.allowedModels = $next
-                              },
-                            })}
-                          />
-                        }
-                        {
-                          <p className="components-account-edit-account-modal__description-2">
-                            {ui.text(
-                              $.t('admin.accounts.selectedModels', {
-                                count: $.allowedModels.length,
-                              }),
-                            )}{' '}
-                            {$.allowedModels.length === 0 && $.modelMappings.length === 0 ? (
-                              <span>{ui.text($.t('admin.accounts.supportsAllModels'))}</span>
-                            ) : null}
-                          </p>
-                        }
-                      </div>
-                    ) : (
-                      <div>
-                        {
-                          <div className="components-account-edit-account-modal__panel-6">
-                            {
-                              <p className="components-account-edit-account-modal__description-3">
-                                {ui.text($.t('admin.accounts.mapRequestModels'))}
-                              </p>
-                            }
-                          </div>
-                        }
-                        {$.modelMappings.length > 0 ? (
-                          <div className="components-account-edit-account-modal__panel-7">
-                            {ui.list($.modelMappings, (mapping, index) => (
-                              <div
-                                key={'oauth-' + $.getModelMappingKey(mapping)}
-                                className="components-account-edit-account-modal__panel-8"
-                              >
-                                {
-                                  <LiquidInput
-                                    {...ui.dom(
-                                      {
-                                        type: 'text',
-                                        className: 'components-account-edit-account-modal__field-2 input',
-                                        placeholder: $.t('admin.accounts.requestModel'),
-                                      },
-                                      ui.control(
-                                        'input',
-                                        'text',
-                                        mapping.from,
-                                        ($next: any) => {
-                                          mapping.from = $next
-                                        },
-                                        [],
-                                        undefined,
-                                      ),
-                                    )}
-                                  />
-                                }
-                                {
-                                  <svg
-                                    className="components-account-edit-account-modal__icon-3"
-                                    fill="none"
-                                    viewBox="0 0 24 24"
-                                    stroke="currentColor"
-                                  >
-                                    {
-                                      <path
-                                        {...ui.dom({
-                                          strokeLinecap: 'round',
-                                          strokeLinejoin: 'round',
-                                          strokeWidth: '2',
-                                          d: 'M14 5l7 7m0 0l-7 7m7-7H3',
-                                        })}
-                                      />
-                                    }
-                                  </svg>
-                                }
-                                {
-                                  <LiquidInput
-                                    {...ui.dom(
-                                      {
-                                        type: 'text',
-                                        className: 'components-account-edit-account-modal__field-2 input',
-                                        placeholder: $.t('admin.accounts.actualModel'),
-                                      },
-                                      ui.control(
-                                        'input',
-                                        'text',
-                                        mapping.to,
-                                        ($next: any) => {
-                                          mapping.to = $next
-                                        },
-                                        [],
-                                        undefined,
-                                      ),
-                                    )}
-                                  />
-                                }
-                                {
-                                  <LiquidButton
-                                    {...ui.props({
-                                      variant: 'ghost',
-                                      type: 'button',
-                                      onClick: () => {
-                                        $.removeModelMapping(index)
-                                      },
-                                      className: 'components-account-edit-account-modal__action',
-                                    })}
-                                  >
-                                    {
-                                      <svg
-                                        className="components-account-edit-account-modal__icon-4"
-                                        fill="none"
-                                        viewBox="0 0 24 24"
-                                        stroke="currentColor"
-                                      >
-                                        {
-                                          <path
-                                            {...ui.dom({
-                                              strokeLinecap: 'round',
-                                              strokeLinejoin: 'round',
-                                              strokeWidth: '2',
-                                              d: 'M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16',
-                                            })}
-                                          />
-                                        }
-                                      </svg>
-                                    }
-                                  </LiquidButton>
-                                }
-                              </div>
-                            ))}
-                          </div>
-                        ) : null}
-                        {
-                          <LiquidButton
-                            {...ui.props({
-                              variant: 'ghost',
-                              type: 'button',
-                              onClick: $.addModelMapping,
-                              className: 'components-account-edit-account-modal__action-2',
-                            })}
-                          >
-                            {' + '}
-                            {ui.text($.t('admin.accounts.addMapping'))}
-                          </LiquidButton>
-                        }
-                        {
-                          <div className="components-account-edit-account-modal__panel-9">
-                            {ui.list($.presetMappings, (preset) => (
-                              <LiquidButton
-                                key={'oauth-' + preset.label}
-                                {...ui.props({
-                                  variant: 'ghost',
-                                  type: 'button',
-                                  onClick: () => {
-                                    $.addPresetMapping(preset.from, preset.to)
-                                  },
-                                  className: [
-                                    'components-account-edit-account-modal__action-19',
-                                    preset.color,
-                                  ],
-                                })}
-                              >
-                                {' + '}
-                                {ui.text(preset.label)}
-                              </LiquidButton>
-                            ))}
-                          </div>
-                        }
-                      </div>
-                    )}
-                  </>
-                )}
               </div>
             ) : null}
             {ctx.props.account.type === 'upstream' ? (
@@ -2626,84 +1787,7 @@ export default ui.view(
                   <div className="components-account-edit-account-modal__panel-3">
                     {<label className="input-label">{ui.text($.t('admin.accounts.modelRestriction'))}</label>}
                     {
-                      <div className="components-account-edit-account-modal__panel-5">
-                        {
-                          <LiquidButton
-                            {...ui.props({
-                              variant: 'ghost',
-                              type: 'button',
-                              onClick: () => {
-                                $.modelRestrictionMode = 'whitelist'
-                              },
-                              className: [
-                                'components-account-edit-account-modal__action-15',
-                                $.modelRestrictionMode === 'whitelist'
-                                  ? 'components-account-edit-account-modal__action-16'
-                                  : 'components-account-edit-account-modal__action-17',
-                              ],
-                            })}
-                          >
-                            {
-                              <svg
-                                className="components-account-edit-account-modal__icon"
-                                fill="none"
-                                viewBox="0 0 24 24"
-                                stroke="currentColor"
-                              >
-                                {
-                                  <path
-                                    {...ui.dom({
-                                      strokeLinecap: 'round',
-                                      strokeLinejoin: 'round',
-                                      strokeWidth: '2',
-                                      d: 'M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z',
-                                    })}
-                                  />
-                                }
-                              </svg>
-                            }{' '}
-                            {ui.text($.t('admin.accounts.modelWhitelist'))}
-                          </LiquidButton>
-                        }
-                        {
-                          <LiquidButton
-                            {...ui.props({
-                              variant: 'ghost',
-                              type: 'button',
-                              onClick: () => {
-                                $.modelRestrictionMode = 'mapping'
-                              },
-                              className: [
-                                'components-account-edit-account-modal__action-15',
-                                $.modelRestrictionMode === 'mapping'
-                                  ? 'components-account-edit-account-modal__action-18'
-                                  : 'components-account-edit-account-modal__action-17',
-                              ],
-                            })}
-                          >
-                            {
-                              <svg
-                                className="components-account-edit-account-modal__icon"
-                                fill="none"
-                                viewBox="0 0 24 24"
-                                stroke="currentColor"
-                              >
-                                {
-                                  <path
-                                    {...ui.dom({
-                                      strokeLinecap: 'round',
-                                      strokeLinejoin: 'round',
-                                      strokeWidth: '2',
-                                      d: 'M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4',
-                                    })}
-                                  />
-                                }
-                              </svg>
-                            }{' '}
-                            {ui.text($.t('admin.accounts.modelMapping'))}
-                          </LiquidButton>
-                        }
-                      </div>
+                      <ModelRestrictionMode value={$.modelRestrictionMode} onChange={value => { $.modelRestrictionMode = value }} />
                     }
                     {$.modelRestrictionMode === 'whitelist' ? (
                       <div>
@@ -3115,46 +2199,7 @@ export default ui.view(
                   <div className="components-account-edit-account-modal__panel-3">
                     {<label className="input-label">{ui.text($.t('admin.accounts.modelRestriction'))}</label>}
                     {
-                      <div className="components-account-edit-account-modal__panel-5">
-                        {
-                          <LiquidButton
-                            {...ui.props({
-                              variant: 'ghost',
-                              type: 'button',
-                              onClick: () => {
-                                $.modelRestrictionMode = 'whitelist'
-                              },
-                              className: [
-                                'components-account-edit-account-modal__action-15',
-                                $.modelRestrictionMode === 'whitelist'
-                                  ? 'components-account-edit-account-modal__action-16'
-                                  : 'components-account-edit-account-modal__action-17',
-                              ],
-                            })}
-                          >
-                            {ui.text($.t('admin.accounts.modelWhitelist'))}
-                          </LiquidButton>
-                        }
-                        {
-                          <LiquidButton
-                            {...ui.props({
-                              variant: 'ghost',
-                              type: 'button',
-                              onClick: () => {
-                                $.modelRestrictionMode = 'mapping'
-                              },
-                              className: [
-                                'components-account-edit-account-modal__action-15',
-                                $.modelRestrictionMode === 'mapping'
-                                  ? 'components-account-edit-account-modal__action-18'
-                                  : 'components-account-edit-account-modal__action-17',
-                              ],
-                            })}
-                          >
-                            {ui.text($.t('admin.accounts.modelMapping'))}
-                          </LiquidButton>
-                        }
-                      </div>
+                      <ModelRestrictionMode value={$.modelRestrictionMode} onChange={value => { $.modelRestrictionMode = value }} />
                     }
                     {$.modelRestrictionMode === 'whitelist' ? (
                       <div>
@@ -3298,6 +2343,239 @@ export default ui.view(
                 }
               </div>
             ) : null}
+            {!$.authStore.isSimpleMode ? (
+              <GroupSelector
+                {...ui.props({
+                  groups: $.selectableGroups,
+                  platform: ctx.props.account?.platform,
+                  'data-tour': 'account-form-groups',
+                  modelValue: $.form.group_ids,
+                  onUpdateModelValue: ($next: any) => {
+                    $.form.group_ids = $next
+                  },
+                })}
+              />
+            ) : null}
+            <DialogSection title={ctx.props.account?.type !== 'apikey' && !$.isSparkShadow ? $.t('admin.accounts.loginAndNotes') : $.t('admin.accounts.notes')}>
+            {ctx.props.account?.type !== 'apikey' && !$.isSparkShadow ? (
+              <AccountLoginFields
+                {...ui.props({
+                  account: ctx.props.account,
+                  active: ctx.props.show,
+                  modelValue: $.loginCredentials,
+                  onUpdateModelValue: ($next: any) => {
+                    $.loginCredentials = $next
+                  },
+                })}
+              />
+            ) : null}
+            {
+              <div>
+                {<label className="input-label">{ui.text($.t('admin.accounts.notes'))}</label>}
+                {
+                  <LiquidTextarea
+                    {...ui.dom(
+                      { rows: '3', className: 'input', placeholder: $.t('admin.accounts.notesPlaceholder') },
+                      ui.control(
+                        'textarea',
+                        '',
+                        $.form.notes,
+                        ($next: any) => {
+                          $.form.notes = $next
+                        },
+                        [],
+                        undefined,
+                      ),
+                    )}
+                  />
+                }
+                {<p className="input-hint">{ui.text($.t('admin.accounts.notesHint'))}</p>}
+              </div>
+            }
+            </DialogSection>
+            <DialogSection title={$.t('admin.accounts.scheduleAndProxy')}>
+            {!$.isSparkShadow ? (
+              <div>
+                {
+                  <div className="components-account-edit-account-modal__panel-28">
+                    {
+                      <label className="components-account-edit-account-modal__label input-label">
+                        {ui.text($.t('admin.accounts.proxy'))}
+                      </label>
+                    }
+                    {<ProxyAdBanner />}
+                  </div>
+                }
+                {
+                  <ProxySelector
+                    {...ui.props({
+                      proxies: ctx.props.proxies,
+                      modelValue: $.form.proxy_id,
+                      onUpdateModelValue: ($next: any) => {
+                        $.form.proxy_id = $next
+                      },
+                    })}
+                  />
+                }
+              </div>
+            ) : null}
+            {
+              <div className="components-account-edit-account-modal__panel-29">
+                {
+                  <div>
+                    {<label className="input-label">{ui.text($.t('admin.accounts.concurrency'))}</label>}
+                    {
+                      <LiquidInput
+                        {...ui.dom(
+                          {
+                            type: 'number',
+                            min: '1',
+                            className: 'input',
+                            onInput: () => {
+                              $.form.concurrency = Math.max(1, $.form.concurrency || 1)
+                            },
+                          },
+                          ui.control(
+                            'input',
+                            'number',
+                            $.form.concurrency,
+                            ($next: any) => {
+                              $.form.concurrency = $next
+                            },
+                            ['number'],
+                            undefined,
+                          ),
+                        )}
+                      />
+                    }
+                  </div>
+                }
+                {
+                  <div>
+                    {<label className="input-label">{ui.text($.t('admin.accounts.loadFactor'))}</label>}
+                    {
+                      <LiquidInput
+                        {...ui.dom(
+                          {
+                            type: 'number',
+                            min: '1',
+                            className: 'input',
+                            placeholder: String($.form.concurrency || 1),
+                            onInput: () => {
+                              $.form.load_factor =
+                                $.form.load_factor && $.form.load_factor >= 1 ? $.form.load_factor : null
+                            },
+                          },
+                          ui.control(
+                            'input',
+                            'number',
+                            $.form.load_factor,
+                            ($next: any) => {
+                              $.form.load_factor = $next
+                            },
+                            ['number'],
+                            undefined,
+                          ),
+                        )}
+                      />
+                    }
+                    {<p className="input-hint">{ui.text($.t('admin.accounts.loadFactorHint'))}</p>}
+                  </div>
+                }
+                {
+                  <div>
+                    {<label className="input-label">{ui.text($.t('admin.accounts.priority'))}</label>}
+                    {
+                      <LiquidInput
+                        {...ui.dom(
+                          {
+                            type: 'number',
+                            min: '0',
+                            className: 'input',
+                            'data-tour': 'account-form-priority',
+                          },
+                          ui.control(
+                            'input',
+                            'number',
+                            $.form.priority,
+                            ($next: any) => {
+                              $.form.priority = $next
+                            },
+                            ['number'],
+                            undefined,
+                          ),
+                        )}
+                      />
+                    }
+                    {<p className="input-hint">{ui.text($.t('admin.accounts.priorityHint'))}</p>}
+                  </div>
+                }
+                {
+                  <div>
+                    {
+                      <label className="input-label">
+                        {ui.text($.t('admin.accounts.billingRateMultiplier'))}
+                      </label>
+                    }
+                    {
+                      <LiquidInput
+                        {...ui.dom(
+                          {
+                            type: 'number',
+                            min: '0',
+                            step: '0.001',
+                            className: 'components-account-edit-account-modal__field-5 input',
+                            'data-testid': 'account-rate-multiplier',
+                          },
+                          ui.control(
+                            'input',
+                            'number',
+                            $.form.rate_multiplier,
+                            ($next: any) => {
+                              $.form.rate_multiplier = $next
+                            },
+                            ['number'],
+                            undefined,
+                          ),
+                        )}
+                      />
+                    }
+                    {
+                      <p className="input-hint">
+                        {ui.text($.t('admin.accounts.billingRateMultiplierHint'))}
+                      </p>
+                    }
+                  </div>
+                }
+              </div>
+            }
+            {!ctx.props.account?.parent_account_id && (
+              <div className="components-account-edit-account-modal__panel-3">
+                {<label className="input-label">{ui.text($.t('admin.accounts.expiresAt'))}</label>}
+                {
+                  <DateTimePicker
+                    {...ui.props({
+                      type: 'datetime-local',
+                      className: 'input',
+                      modelValue: $.expiresAtInput,
+                      onUpdateModelValue: ($next: any) => {
+                        $.expiresAtInput = $next
+                      },
+                    })}
+                  />
+                }
+                {
+                  <p className="input-hint">
+                    {ui.text($.t('admin.accounts.expiresAtHint'))}{' '}
+                    {ui.text(
+                      $.t('admin.accounts.expiresAtTimezoneHint', {
+                        timezone: $.browserTimeZone,
+                      }),
+                    )}
+                  </p>
+                }
+              </div>
+            )}
             {ctx.props.account?.type !== 'apikey' && (
               <div className="components-account-edit-account-modal__panel-22">
                 {
@@ -3739,57 +3017,577 @@ export default ui.view(
                 ) : null}
               </div>
             ) : null}
-            {ctx.props.account?.platform === 'anthropic' ? (
-              <div className="components-account-edit-account-modal__panel-3">
+            {ctx.props.account?.type !== 'apikey' && (
+              <div>
                 {
                   <div className="components-account-edit-account-modal__panel-27">
                     {
                       <div>
                         {
                           <label className="components-account-edit-account-modal__label input-label">
-                            {ui.text($.t('admin.accounts.interceptWarmupRequests'))}
+                            {ui.text($.t('admin.accounts.autoPauseOnExpired'))}
                           </label>
                         }
                         {
                           <p className="components-account-edit-account-modal__description-4">
-                            {ui.text($.t('admin.accounts.interceptWarmupRequestsDesc'))}
+                            {ui.text($.t('admin.accounts.autoPauseOnExpiredDesc'))}
                           </p>
                         }
                       </div>
                     }
                     {
                       <LiquidSwitch
-                        checked={Boolean($.interceptWarmupRequests)}
-                        onCheckedChange={(checked) => { $.interceptWarmupRequests = checked }}
+                        checked={Boolean($.autoPauseOnExpired)}
+                        onCheckedChange={(checked) => { $.autoPauseOnExpired = checked }}
                       />
                     }
                   </div>
                 }
               </div>
-            ) : null}
-            {!$.isSparkShadow ? (
-              <div>
-                {
-                  <div className="components-account-edit-account-modal__panel-28">
+            )}
+            {ctx.props.account?.platform === 'openai' ? (
+              <div className="components-account-edit-account-modal__panel-22">
+                {ctx.props.account?.type !== 'apikey' && (
+                  <div className="components-account-edit-account-modal__panel-18">
                     {
-                      <label className="components-account-edit-account-modal__label input-label">
-                        {ui.text($.t('admin.accounts.proxy'))}
+                      <div className="components-account-edit-account-modal__panel-27">
+                        {
+                          <label className="components-account-edit-account-modal__label input-label">
+                            {ui.text($.t('admin.accounts.autoPause5hDisabled'))}
+                          </label>
+                        }
+                        {
+                          <LiquidSwitch
+                            data-testid={'auto-pause-5h-disabled'}
+                            checked={Boolean($.autoPause5hDisabled)}
+                            onCheckedChange={(checked) => { $.autoPause5hDisabled = checked }}
+                          />
+                        }
+                      </div>
+                    }
+                    {<p className="input-hint">{ui.text($.t('admin.accounts.autoPauseDisabledHint'))}</p>}
+                  </div>
+                )}
+                {
+                  <div>
+                    {
+                      <label className="input-label">
+                        {ui.text($.t('admin.accounts.autoPause5hThreshold'))}
                       </label>
                     }
-                    {<ProxyAdBanner />}
+                    {
+                      <LiquidInput
+                        {...ui.dom(
+                          {
+                            type: 'number',
+                            min: '0',
+                            max: '100',
+                            step: '0.1',
+                            className: 'input',
+                            disabled: $.autoPause5hDisabled,
+                            'data-testid': 'auto-pause-5h-threshold',
+                          },
+                          ui.control(
+                            'input',
+                            'number',
+                            $.autoPause5hThreshold,
+                            ($next: any) => {
+                              $.autoPause5hThreshold = $next
+                            },
+                            ['number'],
+                            undefined,
+                          ),
+                        )}
+                      />
+                    }
+                    {<p className="input-hint">{ui.text($.t('admin.accounts.autoPauseThresholdHint'))}</p>}
                   </div>
                 }
-                {
-                  <ProxySelector
-                    {...ui.props({
-                      proxies: ctx.props.proxies,
-                      modelValue: $.form.proxy_id,
-                      onUpdateModelValue: ($next: any) => {
-                        $.form.proxy_id = $next
-                      },
-                    })}
-                  />
-                }
+                {ctx.props.account?.type !== 'apikey' && (
+                  <div className="components-account-edit-account-modal__panel-18">
+                    {
+                      <div className="components-account-edit-account-modal__panel-27">
+                        {
+                          <label className="components-account-edit-account-modal__label input-label">
+                            {ui.text($.t('admin.accounts.autoPause7dDisabled'))}
+                          </label>
+                        }
+                        {
+                          <LiquidSwitch
+                            data-testid={'auto-pause-7d-disabled'}
+                            checked={Boolean($.autoPause7dDisabled)}
+                            onCheckedChange={(checked) => { $.autoPause7dDisabled = checked }}
+                          />
+                        }
+                      </div>
+                    }
+                    {<p className="input-hint">{ui.text($.t('admin.accounts.autoPauseDisabledHint'))}</p>}
+                  </div>
+                )}
+                {ctx.props.account?.type !== 'apikey' && (
+                  <div>
+                    {
+                      <label className="input-label">
+                        {ui.text($.t('admin.accounts.autoPause7dThreshold'))}
+                      </label>
+                    }
+                    {
+                      <LiquidInput
+                        {...ui.dom(
+                          {
+                            type: 'number',
+                            min: '0',
+                            max: '100',
+                            step: '0.1',
+                            className: 'input',
+                            disabled: $.autoPause7dDisabled,
+                            'data-testid': 'auto-pause-7d-threshold',
+                          },
+                          ui.control(
+                            'input',
+                            'number',
+                            $.autoPause7dThreshold,
+                            ($next: any) => {
+                              $.autoPause7dThreshold = $next
+                            },
+                            ['number'],
+                            undefined,
+                          ),
+                        )}
+                      />
+                    }
+                    {<p className="input-hint">{ui.text($.t('admin.accounts.autoPauseThresholdHint'))}</p>}
+                  </div>
+                )}
+              </div>
+            ) : null}
+            </DialogSection>
+            <DialogSection title={$.t('admin.accounts.modelsAndProtocol')}>
+            {ctx.props.account.type === 'apikey' ? (
+                  <div className="components-account-edit-account-modal__panel-3">
+                    {<label className="input-label">{ui.text($.t('admin.accounts.modelRestriction'))}</label>}
+                    {
+                      <ModelRestrictionMode value={$.modelRestrictionMode} onChange={value => { $.modelRestrictionMode = value }} />
+                    }
+                    {$.modelRestrictionMode === 'whitelist' ? (
+                      <div>
+                        {
+                          <ModelWhitelistSelector
+                            {...ui.props({
+                              platform: 'openai',
+                              accountId: ctx.props.account.id,
+                              accountType: ctx.props.account.type,
+                              modelValue: $.allowedModels,
+                              onUpdateModelValue: ($next: any) => {
+                                $.allowedModels = $next
+                              },
+                            })}
+                          />
+                        }
+                        {
+                          <p className="components-account-edit-account-modal__description-2">
+                            {ui.text(
+                              $.t('admin.accounts.selectedModels', {
+                                count: $.allowedModels.length,
+                              }),
+                            )}{' '}
+                            {$.allowedModels.length === 0 && $.modelMappings.length === 0 ? (
+                              <span>{ui.text($.t('admin.accounts.supportsAllModels'))}</span>
+                            ) : null}
+                          </p>
+                        }
+                      </div>
+                    ) : (
+                      <div>
+                        {
+                          <div className="components-account-edit-account-modal__panel-6">
+                            {
+                              <p className="components-account-edit-account-modal__description-3">
+                                {
+                                  <svg
+                                    className="components-account-edit-account-modal__icon-2"
+                                    fill="none"
+                                    viewBox="0 0 24 24"
+                                    stroke="currentColor"
+                                  >
+                                    {
+                                      <path
+                                        {...ui.dom({
+                                          strokeLinecap: 'round',
+                                          strokeLinejoin: 'round',
+                                          strokeWidth: '2',
+                                          d: 'M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z',
+                                        })}
+                                      />
+                                    }
+                                  </svg>
+                                }{' '}
+                                {ui.text($.t('admin.accounts.mapRequestModels'))}
+                              </p>
+                            }
+                          </div>
+                        }
+                        {$.modelMappings.length > 0 ? (
+                          <div className="components-account-edit-account-modal__panel-7">
+                            {ui.list($.modelMappings, (mapping, index) => (
+                              <div
+                                key={$.getModelMappingKey(mapping)}
+                                className="components-account-edit-account-modal__panel-8"
+                              >
+                                {
+                                  <LiquidInput
+                                    {...ui.dom(
+                                      {
+                                        type: 'text',
+                                        className: 'components-account-edit-account-modal__field-2 input',
+                                        placeholder: $.t('admin.accounts.requestModel'),
+                                      },
+                                      ui.control(
+                                        'input',
+                                        'text',
+                                        mapping.from,
+                                        ($next: any) => {
+                                          mapping.from = $next
+                                        },
+                                        [],
+                                        undefined,
+                                      ),
+                                    )}
+                                  />
+                                }
+                                {
+                                  <svg
+                                    className="components-account-edit-account-modal__icon-3"
+                                    fill="none"
+                                    viewBox="0 0 24 24"
+                                    stroke="currentColor"
+                                  >
+                                    {
+                                      <path
+                                        {...ui.dom({
+                                          strokeLinecap: 'round',
+                                          strokeLinejoin: 'round',
+                                          strokeWidth: '2',
+                                          d: 'M14 5l7 7m0 0l-7 7m7-7H3',
+                                        })}
+                                      />
+                                    }
+                                  </svg>
+                                }
+                                {
+                                  <LiquidInput
+                                    {...ui.dom(
+                                      {
+                                        type: 'text',
+                                        className: 'components-account-edit-account-modal__field-2 input',
+                                        placeholder: $.t('admin.accounts.actualModel'),
+                                      },
+                                      ui.control(
+                                        'input',
+                                        'text',
+                                        mapping.to,
+                                        ($next: any) => {
+                                          mapping.to = $next
+                                        },
+                                        [],
+                                        undefined,
+                                      ),
+                                    )}
+                                  />
+                                }
+                                {
+                                  <LiquidButton
+                                    {...ui.props({
+                                      variant: 'ghost',
+                                      type: 'button',
+                                      onClick: () => {
+                                        $.removeModelMapping(index)
+                                      },
+                                      className: 'components-account-edit-account-modal__action',
+                                    })}
+                                  >
+                                    {
+                                      <svg
+                                        className="components-account-edit-account-modal__icon-4"
+                                        fill="none"
+                                        viewBox="0 0 24 24"
+                                        stroke="currentColor"
+                                      >
+                                        {
+                                          <path
+                                            {...ui.dom({
+                                              strokeLinecap: 'round',
+                                              strokeLinejoin: 'round',
+                                              strokeWidth: '2',
+                                              d: 'M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16',
+                                            })}
+                                          />
+                                        }
+                                      </svg>
+                                    }
+                                  </LiquidButton>
+                                }
+                              </div>
+                            ))}
+                          </div>
+                        ) : null}
+                        {
+                          <LiquidButton
+                            {...ui.props({
+                              variant: 'ghost',
+                              type: 'button',
+                              onClick: $.addModelMapping,
+                              className: 'components-account-edit-account-modal__action-2',
+                            })}
+                          >
+                            {
+                              <svg
+                                className="components-account-edit-account-modal__icon-2"
+                                fill="none"
+                                viewBox="0 0 24 24"
+                                stroke="currentColor"
+                              >
+                                {
+                                  <path
+                                    {...ui.dom({
+                                      strokeLinecap: 'round',
+                                      strokeLinejoin: 'round',
+                                      strokeWidth: '2',
+                                      d: 'M12 4v16m8-8H4',
+                                    })}
+                                  />
+                                }
+                              </svg>
+                            }{' '}
+                            {ui.text($.t('admin.accounts.addMapping'))}
+                          </LiquidButton>
+                        }
+                        {
+                          <div className="components-account-edit-account-modal__panel-9">
+                            {ui.list($.presetMappings, (preset) => (
+                              <LiquidButton
+                                key={preset.label}
+                                {...ui.props({
+                                  variant: 'ghost',
+                                  type: 'button',
+                                  onClick: () => {
+                                    $.addPresetMapping(preset.from, preset.to)
+                                  },
+                                  className: [
+                                    'components-account-edit-account-modal__action-19',
+                                    preset.color,
+                                  ],
+                                })}
+                              >
+                                {' + '}
+                                {ui.text(preset.label)}
+                              </LiquidButton>
+                            ))}
+                          </div>
+                        }
+                      </div>
+                    )}
+                  </div>
+            ) : null}
+            {ctx.props.account.platform === 'openai' && ctx.props.account.type === 'oauth' ? (
+              <div className="components-account-edit-account-modal__panel-3">
+                {<label className="input-label">{ui.text($.t('admin.accounts.modelRestriction'))}</label>}
+                {$.isOpenAIModelRestrictionDisabled ? (
+                  <div className="components-account-edit-account-modal__panel-4">
+                    {
+                      <p className="components-account-edit-account-modal__description">
+                        {ui.text($.t('admin.accounts.openai.modelRestrictionDisabledByPassthrough'))}
+                      </p>
+                    }
+                  </div>
+                ) : (
+                  <>
+                    {
+                      <ModelRestrictionMode value={$.modelRestrictionMode} onChange={value => { $.modelRestrictionMode = value }} />
+                    }
+                    {$.modelRestrictionMode === 'whitelist' ? (
+                      <div>
+                        {
+                          <ModelWhitelistSelector
+                            {...ui.props({
+                              platform: 'openai',
+                              accountId: ctx.props.account.id,
+                              accountType: ctx.props.account.type,
+                              modelValue: $.allowedModels,
+                              onUpdateModelValue: ($next: any) => {
+                                $.allowedModels = $next
+                              },
+                            })}
+                          />
+                        }
+                        {
+                          <p className="components-account-edit-account-modal__description-2">
+                            {ui.text(
+                              $.t('admin.accounts.selectedModels', {
+                                count: $.allowedModels.length,
+                              }),
+                            )}{' '}
+                            {$.allowedModels.length === 0 && $.modelMappings.length === 0 ? (
+                              <span>{ui.text($.t('admin.accounts.supportsAllModels'))}</span>
+                            ) : null}
+                          </p>
+                        }
+                      </div>
+                    ) : (
+                      <div>
+                        {
+                          <div className="components-account-edit-account-modal__panel-6">
+                            {
+                              <p className="components-account-edit-account-modal__description-3">
+                                {ui.text($.t('admin.accounts.mapRequestModels'))}
+                              </p>
+                            }
+                          </div>
+                        }
+                        {$.modelMappings.length > 0 ? (
+                          <div className="components-account-edit-account-modal__panel-7">
+                            {ui.list($.modelMappings, (mapping, index) => (
+                              <div
+                                key={'oauth-' + $.getModelMappingKey(mapping)}
+                                className="components-account-edit-account-modal__panel-8"
+                              >
+                                {
+                                  <LiquidInput
+                                    {...ui.dom(
+                                      {
+                                        type: 'text',
+                                        className: 'components-account-edit-account-modal__field-2 input',
+                                        placeholder: $.t('admin.accounts.requestModel'),
+                                      },
+                                      ui.control(
+                                        'input',
+                                        'text',
+                                        mapping.from,
+                                        ($next: any) => {
+                                          mapping.from = $next
+                                        },
+                                        [],
+                                        undefined,
+                                      ),
+                                    )}
+                                  />
+                                }
+                                {
+                                  <svg
+                                    className="components-account-edit-account-modal__icon-3"
+                                    fill="none"
+                                    viewBox="0 0 24 24"
+                                    stroke="currentColor"
+                                  >
+                                    {
+                                      <path
+                                        {...ui.dom({
+                                          strokeLinecap: 'round',
+                                          strokeLinejoin: 'round',
+                                          strokeWidth: '2',
+                                          d: 'M14 5l7 7m0 0l-7 7m7-7H3',
+                                        })}
+                                      />
+                                    }
+                                  </svg>
+                                }
+                                {
+                                  <LiquidInput
+                                    {...ui.dom(
+                                      {
+                                        type: 'text',
+                                        className: 'components-account-edit-account-modal__field-2 input',
+                                        placeholder: $.t('admin.accounts.actualModel'),
+                                      },
+                                      ui.control(
+                                        'input',
+                                        'text',
+                                        mapping.to,
+                                        ($next: any) => {
+                                          mapping.to = $next
+                                        },
+                                        [],
+                                        undefined,
+                                      ),
+                                    )}
+                                  />
+                                }
+                                {
+                                  <LiquidButton
+                                    {...ui.props({
+                                      variant: 'ghost',
+                                      type: 'button',
+                                      onClick: () => {
+                                        $.removeModelMapping(index)
+                                      },
+                                      className: 'components-account-edit-account-modal__action',
+                                    })}
+                                  >
+                                    {
+                                      <svg
+                                        className="components-account-edit-account-modal__icon-4"
+                                        fill="none"
+                                        viewBox="0 0 24 24"
+                                        stroke="currentColor"
+                                      >
+                                        {
+                                          <path
+                                            {...ui.dom({
+                                              strokeLinecap: 'round',
+                                              strokeLinejoin: 'round',
+                                              strokeWidth: '2',
+                                              d: 'M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16',
+                                            })}
+                                          />
+                                        }
+                                      </svg>
+                                    }
+                                  </LiquidButton>
+                                }
+                              </div>
+                            ))}
+                          </div>
+                        ) : null}
+                        {
+                          <LiquidButton
+                            {...ui.props({
+                              variant: 'ghost',
+                              type: 'button',
+                              onClick: $.addModelMapping,
+                              className: 'components-account-edit-account-modal__action-2',
+                            })}
+                          >
+                            {' + '}
+                            {ui.text($.t('admin.accounts.addMapping'))}
+                          </LiquidButton>
+                        }
+                        {
+                          <div className="components-account-edit-account-modal__panel-9">
+                            {ui.list($.presetMappings, (preset) => (
+                              <LiquidButton
+                                key={'oauth-' + preset.label}
+                                {...ui.props({
+                                  variant: 'ghost',
+                                  type: 'button',
+                                  onClick: () => {
+                                    $.addPresetMapping(preset.from, preset.to)
+                                  },
+                                  className: [
+                                    'components-account-edit-account-modal__action-19',
+                                    preset.color,
+                                  ],
+                                })}
+                              >
+                                {' + '}
+                                {ui.text(preset.label)}
+                              </LiquidButton>
+                            ))}
+                          </div>
+                        }
+                      </div>
+                    )}
+                  </>
+                )}
               </div>
             ) : null}
             {
@@ -3804,163 +3602,6 @@ export default ui.view(
                 })}
               />
             }
-            {
-              <div className="components-account-edit-account-modal__panel-29">
-                {
-                  <div>
-                    {<label className="input-label">{ui.text($.t('admin.accounts.concurrency'))}</label>}
-                    {
-                      <LiquidInput
-                        {...ui.dom(
-                          {
-                            type: 'number',
-                            min: '1',
-                            className: 'input',
-                            onInput: () => {
-                              $.form.concurrency = Math.max(1, $.form.concurrency || 1)
-                            },
-                          },
-                          ui.control(
-                            'input',
-                            'number',
-                            $.form.concurrency,
-                            ($next: any) => {
-                              $.form.concurrency = $next
-                            },
-                            ['number'],
-                            undefined,
-                          ),
-                        )}
-                      />
-                    }
-                  </div>
-                }
-                {
-                  <div>
-                    {<label className="input-label">{ui.text($.t('admin.accounts.loadFactor'))}</label>}
-                    {
-                      <LiquidInput
-                        {...ui.dom(
-                          {
-                            type: 'number',
-                            min: '1',
-                            className: 'input',
-                            placeholder: String($.form.concurrency || 1),
-                            onInput: () => {
-                              $.form.load_factor =
-                                $.form.load_factor && $.form.load_factor >= 1 ? $.form.load_factor : null
-                            },
-                          },
-                          ui.control(
-                            'input',
-                            'number',
-                            $.form.load_factor,
-                            ($next: any) => {
-                              $.form.load_factor = $next
-                            },
-                            ['number'],
-                            undefined,
-                          ),
-                        )}
-                      />
-                    }
-                    {<p className="input-hint">{ui.text($.t('admin.accounts.loadFactorHint'))}</p>}
-                  </div>
-                }
-                {
-                  <div>
-                    {<label className="input-label">{ui.text($.t('admin.accounts.priority'))}</label>}
-                    {
-                      <LiquidInput
-                        {...ui.dom(
-                          {
-                            type: 'number',
-                            min: '0',
-                            className: 'input',
-                            'data-tour': 'account-form-priority',
-                          },
-                          ui.control(
-                            'input',
-                            'number',
-                            $.form.priority,
-                            ($next: any) => {
-                              $.form.priority = $next
-                            },
-                            ['number'],
-                            undefined,
-                          ),
-                        )}
-                      />
-                    }
-                    {<p className="input-hint">{ui.text($.t('admin.accounts.priorityHint'))}</p>}
-                  </div>
-                }
-                {
-                  <div>
-                    {
-                      <label className="input-label">
-                        {ui.text($.t('admin.accounts.billingRateMultiplier'))}
-                      </label>
-                    }
-                    {
-                      <LiquidInput
-                        {...ui.dom(
-                          {
-                            type: 'number',
-                            min: '0',
-                            step: '0.001',
-                            className: 'components-account-edit-account-modal__field-5 input',
-                            'data-testid': 'account-rate-multiplier',
-                          },
-                          ui.control(
-                            'input',
-                            'number',
-                            $.form.rate_multiplier,
-                            ($next: any) => {
-                              $.form.rate_multiplier = $next
-                            },
-                            ['number'],
-                            undefined,
-                          ),
-                        )}
-                      />
-                    }
-                    {
-                      <p className="input-hint">
-                        {ui.text($.t('admin.accounts.billingRateMultiplierHint'))}
-                      </p>
-                    }
-                  </div>
-                }
-              </div>
-            }
-            {!ctx.props.account?.parent_account_id && (
-              <div className="components-account-edit-account-modal__panel-3">
-                {<label className="input-label">{ui.text($.t('admin.accounts.expiresAt'))}</label>}
-                {
-                  <DateTimePicker
-                    {...ui.props({
-                      type: 'datetime-local',
-                      className: 'input',
-                      modelValue: $.expiresAtInput,
-                      onUpdateModelValue: ($next: any) => {
-                        $.expiresAtInput = $next
-                      },
-                    })}
-                  />
-                }
-                {
-                  <p className="input-hint">
-                    {ui.text($.t('admin.accounts.expiresAtHint'))}{' '}
-                    {ui.text(
-                      $.t('admin.accounts.expiresAtTimezoneHint', {
-                        timezone: $.browserTimeZone,
-                      }),
-                    )}
-                  </p>
-                }
-              </div>
-            )}
             {ctx.props.account?.platform === 'openai' && ctx.props.account.type !== 'apikey' ? (
               <OpenAIImageSizeTiersField
                 {...ui.props({
@@ -4547,9 +4188,9 @@ export default ui.view(
             {ctx.props.account?.platform === 'openai' && ctx.props.account?.type === 'oauth' ? (
               <div className="components-account-edit-account-modal__panel-3">
                 {
-                  <div className="components-account-edit-account-modal__panel-16">
+                  <div className="grid min-w-0 grid-cols-1 items-center gap-3 sm:grid-cols-[minmax(0,1fr)_14rem]">
                     {
-                      <div className="components-account-edit-account-modal__panel-17">
+                      <div className="min-w-0">
                         {
                           <label className="components-account-edit-account-modal__label input-label">
                             {ui.text($.t('admin.accounts.openai.codexFingerprintMode'))}
@@ -4563,7 +4204,7 @@ export default ui.view(
                       </div>
                     }
                     {
-                      <div className="components-account-edit-account-modal__panel-46">
+                      <div className="min-w-0">
                         {
                           <Select
                             {...ui.props({
@@ -4773,150 +4414,6 @@ export default ui.view(
                     }
                   </div>
                 }
-              </div>
-            ) : null}
-            {ctx.props.account?.type !== 'apikey' && (
-              <div>
-                {
-                  <div className="components-account-edit-account-modal__panel-27">
-                    {
-                      <div>
-                        {
-                          <label className="components-account-edit-account-modal__label input-label">
-                            {ui.text($.t('admin.accounts.autoPauseOnExpired'))}
-                          </label>
-                        }
-                        {
-                          <p className="components-account-edit-account-modal__description-4">
-                            {ui.text($.t('admin.accounts.autoPauseOnExpiredDesc'))}
-                          </p>
-                        }
-                      </div>
-                    }
-                    {
-                      <LiquidSwitch
-                        checked={Boolean($.autoPauseOnExpired)}
-                        onCheckedChange={(checked) => { $.autoPauseOnExpired = checked }}
-                      />
-                    }
-                  </div>
-                }
-              </div>
-            )}
-            {ctx.props.account?.platform === 'openai' ? (
-              <div className="components-account-edit-account-modal__panel-22">
-                {ctx.props.account?.type !== 'apikey' && (
-                  <div className="components-account-edit-account-modal__panel-18">
-                    {
-                      <div className="components-account-edit-account-modal__panel-27">
-                        {
-                          <label className="components-account-edit-account-modal__label input-label">
-                            {ui.text($.t('admin.accounts.autoPause5hDisabled'))}
-                          </label>
-                        }
-                        {
-                          <LiquidSwitch
-                            data-testid={'auto-pause-5h-disabled'}
-                            checked={Boolean($.autoPause5hDisabled)}
-                            onCheckedChange={(checked) => { $.autoPause5hDisabled = checked }}
-                          />
-                        }
-                      </div>
-                    }
-                    {<p className="input-hint">{ui.text($.t('admin.accounts.autoPauseDisabledHint'))}</p>}
-                  </div>
-                )}
-                {
-                  <div>
-                    {
-                      <label className="input-label">
-                        {ui.text($.t('admin.accounts.autoPause5hThreshold'))}
-                      </label>
-                    }
-                    {
-                      <LiquidInput
-                        {...ui.dom(
-                          {
-                            type: 'number',
-                            min: '0',
-                            max: '100',
-                            step: '0.1',
-                            className: 'input',
-                            disabled: $.autoPause5hDisabled,
-                            'data-testid': 'auto-pause-5h-threshold',
-                          },
-                          ui.control(
-                            'input',
-                            'number',
-                            $.autoPause5hThreshold,
-                            ($next: any) => {
-                              $.autoPause5hThreshold = $next
-                            },
-                            ['number'],
-                            undefined,
-                          ),
-                        )}
-                      />
-                    }
-                    {<p className="input-hint">{ui.text($.t('admin.accounts.autoPauseThresholdHint'))}</p>}
-                  </div>
-                }
-                {ctx.props.account?.type !== 'apikey' && (
-                  <div className="components-account-edit-account-modal__panel-18">
-                    {
-                      <div className="components-account-edit-account-modal__panel-27">
-                        {
-                          <label className="components-account-edit-account-modal__label input-label">
-                            {ui.text($.t('admin.accounts.autoPause7dDisabled'))}
-                          </label>
-                        }
-                        {
-                          <LiquidSwitch
-                            data-testid={'auto-pause-7d-disabled'}
-                            checked={Boolean($.autoPause7dDisabled)}
-                            onCheckedChange={(checked) => { $.autoPause7dDisabled = checked }}
-                          />
-                        }
-                      </div>
-                    }
-                    {<p className="input-hint">{ui.text($.t('admin.accounts.autoPauseDisabledHint'))}</p>}
-                  </div>
-                )}
-                {ctx.props.account?.type !== 'apikey' && (
-                  <div>
-                    {
-                      <label className="input-label">
-                        {ui.text($.t('admin.accounts.autoPause7dThreshold'))}
-                      </label>
-                    }
-                    {
-                      <LiquidInput
-                        {...ui.dom(
-                          {
-                            type: 'number',
-                            min: '0',
-                            max: '100',
-                            step: '0.1',
-                            className: 'input',
-                            disabled: $.autoPause7dDisabled,
-                            'data-testid': 'auto-pause-7d-threshold',
-                          },
-                          ui.control(
-                            'input',
-                            'number',
-                            $.autoPause7dThreshold,
-                            ($next: any) => {
-                              $.autoPause7dThreshold = $next
-                            },
-                            ['number'],
-                            undefined,
-                          ),
-                        )}
-                      />
-                    }
-                    {<p className="input-hint">{ui.text($.t('admin.accounts.autoPauseThresholdHint'))}</p>}
-                  </div>
-                )}
               </div>
             ) : null}
             {ctx.props.account?.platform === 'anthropic' &&
@@ -5567,39 +5064,7 @@ export default ui.view(
                 }
               </div>
             ) : null}
-            {
-              <div className="components-account-edit-account-modal__panel-3">
-                {
-                  <div>
-                    {<label className="input-label">{ui.text($.t('common.status'))}</label>}
-                    {
-                      <Select
-                        {...ui.props({
-                          options: $.statusOptions,
-                          modelValue: $.form.status,
-                          onUpdateModelValue: ($next: any) => {
-                            $.form.status = $next
-                          },
-                        })}
-                      />
-                    }
-                  </div>
-                }
-              </div>
-            }
-            {!$.authStore.isSimpleMode ? (
-              <GroupSelector
-                {...ui.props({
-                  groups: $.selectableGroups,
-                  platform: ctx.props.account?.platform,
-                  'data-tour': 'account-form-groups',
-                  modelValue: $.form.group_ids,
-                  onUpdateModelValue: ($next: any) => {
-                    $.form.group_ids = $next
-                  },
-                })}
-              />
-            ) : null}
+            </DialogSection>
           </form>
         ) : null}
       </BaseDialog>

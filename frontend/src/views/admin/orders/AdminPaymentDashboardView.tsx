@@ -1,5 +1,6 @@
 import { LiquidButton } from '@/components/liquid'
-import { ref, watch, onMounted } from '@/ui/state'
+import { usePageLoading } from '@/composables/usePageLoading'
+import { ref, watch, onMounted, onUnmounted } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import { useAppStore } from '@/stores/app'
 import { adminPaymentAPI } from '@/api/admin/payment'
@@ -20,7 +21,10 @@ export default ui.view('AdminPaymentDashboardView', [], [], [], (_ctx) => {
 
   const DAYS_OPTIONS = [7, 30, 90] as const
   const days = ref<number>(30)
-  const loading = ref(false)
+  const loading = ref(true)
+  usePageLoading(loading)
+  let requestId = 0
+  onUnmounted(() => { requestId++ })
   const stats = ref<DashboardStats | null>(null)
 
   function methodColor(type: string): string {
@@ -60,14 +64,17 @@ export default ui.view('AdminPaymentDashboardView', [], [], [], (_ctx) => {
   }
 
   async function loadDashboard() {
+    const id = ++requestId
     loading.value = true
     try {
       const res = await adminPaymentAPI.getDashboard(days.value)
-      stats.value = res.data
+      if (id === requestId) stats.value = res.data
     } catch (err: unknown) {
+      if (id !== requestId) return
+      stats.value = null
       appStore.showError(extractI18nErrorMessage(err, t, 'payment.errors', t('common.error')))
     } finally {
-      loading.value = false
+      if (id === requestId) loading.value = false
     }
   }
 
@@ -94,19 +101,15 @@ export default ui.view('AdminPaymentDashboardView', [], [], [], (_ctx) => {
         table={false}
         slots={{
           filters: () => (
-            <div className="views-admin-orders-admin-payment-dashboard-view__panel-4">
+            <div className="inline-flex gap-1 rounded-xl bg-muted p-1">
               {ui.list($.DAYS_OPTIONS, (d) => (
                 <LiquidButton
                   key={d}
                   {...ui.props({
-                    variant: 'ghost',
+                    variant: $.days === d ? 'default' : 'ghost',
+                    size: 'sm',
                     type: 'button',
-                    className: [
-                      'views-admin-orders-admin-payment-dashboard-view__action',
-                      $.days === d
-                        ? 'views-admin-orders-admin-payment-dashboard-view__action-2'
-                        : 'views-admin-orders-admin-payment-dashboard-view__action-3',
-                    ],
+                    'aria-pressed': $.days === d,
                     onClick: () => {
                       $.days = d
                     },
@@ -124,23 +127,18 @@ export default ui.view('AdminPaymentDashboardView', [], [], [], (_ctx) => {
               onClick={$.loadDashboard}
               disabled={$.loading}
               title={$.t('common.refresh')}
+              aria-label={$.t('common.refresh')}
             >
-              <Icon
-                name="refresh"
-                size="md"
-                className={$.loading ? 'views-admin-orders-admin-payment-dashboard-view__icon' : ''}
-              />
+              <Icon name="refresh" size="md" className={$.loading ? 'animate-spin' : ''} />
             </LiquidButton>
           ),
         }}
       >
-        <div className="views-admin-orders-admin-payment-dashboard-view__panel page-stack">
-          {$.loading ? (
-            <LoadingState {...ui.props({ variant: 'page' })} />
-          ) : $.stats ? (
+        <div className="page-stack" aria-busy={$.loading || undefined}>
+          {$.stats ? (
             <>
               {<OrderStatsCards {...ui.props({ stats: $.stats })} />}
-              {<DailyRevenueChart {...ui.props({ data: $.stats.daily_series || [], loading: $.loading })} />}
+              <DailyRevenueChart data={$.stats.daily_series || []} />
               {
                 <div className="views-admin-orders-admin-payment-dashboard-view__panel-6">
                   {
@@ -270,7 +268,11 @@ export default ui.view('AdminPaymentDashboardView', [], [], [], (_ctx) => {
                 </div>
               }
             </>
-          ) : null}
+          ) : $.loading ? <LoadingState variant="page" /> : (
+            <LiquidButton variant="outline" className="self-center" onClick={$.loadDashboard}>
+              {t('common.retry')}
+            </LiquidButton>
+          )}
         </div>
       </AdminPageLayout>
     </AppLayout>

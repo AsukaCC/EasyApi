@@ -1,3 +1,5 @@
+import { usePageRequest } from '@/composables/usePageRequest'
+import { useListColumns } from '@/composables/useListColumns'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@asukacc/liquid-sc/input-group'
 import { LiquidBadge, LiquidButton, LiquidInput, LiquidTextarea, buttonVariants } from '@/components/liquid'
 import ModerationEngineSettings from '@/components/admin/ModerationEngineSettings'
@@ -775,30 +777,33 @@ export default ui.view('RiskControlView', [], [], [], (_ctx) => {
     }
   }
 
-  async function loadLogs() {
-    logsLoading.value = true
-    try {
-      const params = {
-        page: pagination.page,
-        page_size: pagination.page_size,
-        result: filters.result || undefined,
-        group_id: filters.group_id || undefined,
-        endpoint: filters.endpoint || undefined,
-        search: filters.search.trim() || undefined,
-        from: normalizeDateTimeLocal(filters.from),
-        to: normalizeDateTimeLocal(filters.to),
-      }
-      const result = await adminAPI.riskControl.listLogs(params)
-      logs.value = result.items
-      pagination.total = result.total
-      pagination.page = result.page
-      pagination.page_size = result.page_size
-      pagination.pages = result.pages
-    } catch (err: unknown) {
-      appStore.showError(extractApiErrorMessage(err, t('admin.riskControl.logsFailed')))
-    } finally {
-      logsLoading.value = false
+  const logRequest = usePageRequest(logsLoading)
+  function loadLogs() {
+    const params = {
+      page_size: pagination.page_size,
+      result: filters.result || undefined,
+      group_id: filters.group_id || undefined,
+      endpoint: filters.endpoint || undefined,
+      search: filters.search.trim() || undefined,
+      from: normalizeDateTimeLocal(filters.from),
+      to: normalizeDateTimeLocal(filters.to),
     }
+    return logRequest.load(pagination.page,
+      page => adminAPI.riskControl.listLogs({ ...params, page }),
+      result => {
+        logs.value = result.items
+        pagination.total = result.total
+        pagination.page = result.page
+        pagination.page_size = result.page_size
+        pagination.pages = result.pages
+      },
+      error => {
+        logs.value = []
+        pagination.page = 1
+        pagination.total = 0
+        appStore.showError(extractApiErrorMessage(error, t('admin.riskControl.logsFailed')))
+      },
+    )
   }
 
   function canUnbanRow(row: ContentModerationLog): boolean {
@@ -1395,14 +1400,20 @@ export default ui.view('RiskControlView', [], [], [], (_ctx) => {
   const expanded = ref(false)
   const panel = ref<'overview' | 'engine' | null>(null)
   const label = (key: string) => t(`admin.riskControl.${key}`)
-  const columns = computed(() => [
+  const logFields = [
     ['time', '9rem'], ['group', '7rem'], ['user', '10rem'], ['apiKey', '7rem'], ['endpoint', '11rem'],
     ['result', '6rem'], ['highest', '9rem'], ['actionMeta', '8rem'], ['latency', '7rem'], ['input', '10rem'],
-  ].map(([key, minWidth]) => ({ key, minWidth, label: label('table.' + key) })))
+  ]
+  const allColumns = computed(() => [
+    ...logFields.map(([key, minWidth]) => ({ key, minWidth, label: label('table.' + key) })),
+    { key: 'actions', label: t('common.actions'), minWidth: '5rem', resizable: false },
+  ])
+  const columnSettings = useListColumns('moderation', () => allColumns.value)
+  const { columns } = columnSettings
   type Cell = { row: ContentModerationLog }
   const renderLogs = () => (
     <DataTable columns={columns.value} data={logs.value} loading={loading.value || logsLoading.value}
-      rowKey="id" stickyFirstColumn={false} slots={{
+      rowKey="id" stickyFirstColumn={false} expandableActions={false} slots={{
         empty: () => label('emptyLogs'),
         'cell-time': ({ row }: Cell) => formatDateTime(row.created_at),
         'cell-group': ({ row }: Cell) => row.group_name || '-',
@@ -1433,10 +1444,6 @@ export default ui.view('RiskControlView', [], [], [], (_ctx) => {
             <span>{violationCountText(row)}</span>
             <span className="text-xs text-muted-foreground">{label(row.email_sent ? 'emailSent' : 'emailNotSent')}</span>
             {row.auto_banned && <LiquidBadge size="sm" variant="destructive">{label('autoBanned')}</LiquidBadge>}
-            {canUnbanRow(row) && <LiquidButton type="button" variant="outline" size="sm"
-              disabled={unbanningUserID.value === row.user_id} onClick={() => void unbanUser(row)}>
-              {unbanningUserID.value === row.user_id ? t('common.processing') : label('unbanUser')}
-            </LiquidButton>}
           </div>
         ),
         'cell-latency': ({ row }: Cell) => (
@@ -1452,6 +1459,12 @@ export default ui.view('RiskControlView', [], [], [], (_ctx) => {
             <span className="truncate">{inputSummaryText(row)}</span><Icon name="eye" size="sm" />
           </LiquidButton>
         ),
+        'cell-actions': ({ row }: Cell) => canUnbanRow(row) ? (
+          <LiquidButton type="button" variant="outline" size="sm" disabled={unbanningUserID.value !== null}
+            onClick={() => void unbanUser(row)}>
+            {unbanningUserID.value === row.user_id ? t('common.processing') : label('unbanUser')}
+          </LiquidButton>
+        ) : null,
       }} />
   )
 
@@ -1488,6 +1501,7 @@ export default ui.view('RiskControlView', [], [], [], (_ctx) => {
         ),
         actions: () => (
           <>
+            {columnSettings.picker()}
             <LiquidButton type="button" variant="outline" size="icon-sm" disabled={logsLoading.value}
               aria-label={label('refresh')} title={label('refresh')} onClick={() => void loadLogs()}>
               <Icon name="refresh" size="sm" />

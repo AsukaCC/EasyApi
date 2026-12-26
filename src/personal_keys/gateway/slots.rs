@@ -25,11 +25,6 @@ pub(super) struct UserSlot {
     user: Lease,
     _key: Lease,
 }
-impl UserSlot {
-    pub(super) fn id(&self) -> &str {
-        self.user.id()
-    }
-}
 
 pub(super) fn key(g: &Gateway, id: &str) -> Result<Lease> {
     let policy = &g.store.gateway_policy();

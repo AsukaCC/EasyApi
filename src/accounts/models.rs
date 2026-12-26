@@ -22,9 +22,7 @@ mod sync;
 pub(super) use cache::model_map;
 pub(crate) use discovery::CatalogLoads;
 pub(crate) use discovery::check_destination;
-pub(super) use discovery::{
-    ClientError, destination_addresses, model_client, model_list_limit, openai_endpoint,
-};
+pub(super) use discovery::{ClientError, destination_addresses, model_list_limit, openai_endpoint};
 pub(super) use preview::preview;
 pub(super) use sync::sync;
 
@@ -38,12 +36,6 @@ pub(super) async fn authorize_sync(
         .map_err(Error::Authorization)?;
     proxies::require_acknowledgement(db, &owner).await
 }
-
-// domain.DefaultAntigravityModelMapping in EasySub2api 385a740 (MIT).
-pub(super) static ANTIGRAVITY_ALIASES: LazyLock<BTreeMap<String, String>> = LazyLock::new(|| {
-    serde_json::from_str(include_str!("antigravity-default-mapping.json"))
-        .expect("pinned Antigravity model aliases")
-});
 
 // Serialized from the five platform packages at upstream 385a740.
 static DEFAULTS: LazyLock<BTreeMap<String, Vec<Value>>> = LazyLock::new(|| {

@@ -73,7 +73,7 @@ async fn read(State(store): State<Store>, actor: AdminCredential) -> Result<Resp
     }
     let cfg = repo::load(&store, &mut tx).await?;
     tx.commit().await?;
-    Ok(proxies::success(cfg.view(&store.17.health)))
+    Ok(proxies::success(cfg.view(&store.13.health)))
 }
 async fn update(
     State(store): State<Store>,
@@ -90,8 +90,8 @@ async fn update(
     repo::validate_refs(&mut tx, &proxies, cfg.required_groups()).await?;
     repo::save(&store, &mut tx, &cfg).await?;
     tx.commit().await?;
-    store.17.configure(&store, &cfg.policy);
-    Ok(proxies::success(cfg.view(&store.17.health)))
+    store.13.configure(&store, &cfg.policy);
+    Ok(proxies::success(cfg.view(&store.13.health)))
 }
 
 async fn status(State(store): State<Store>, actor: AdminCredential) -> Result<Response, Fault> {
@@ -103,8 +103,8 @@ async fn status(State(store): State<Store>, actor: AdminCredential) -> Result<Re
     let enabled = repo::enabled(&mut tx).await?;
     let count = repo::hash_count(&mut tx).await?;
     tx.commit().await?;
-    let mut status = store.17.status(&cfg.policy);
-    store.17.health.add_status(&cfg, &mut status);
+    let mut status = store.13.status(&cfg.policy);
+    store.13.health.add_status(&cfg, &mut status);
     status["flagged_hash_count"] = count.into();
     status["risk_control_enabled"] = enabled.into();
     Ok(proxies::success(status))

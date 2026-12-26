@@ -1,5 +1,25 @@
 @import "tailwindcss" source(none);
 @import "@asukacc/liquid-sc/styles.css";
+/* Load globally mounted components after Tailwind establishes its layer order. */
+@import "../components/icons/Icon.css";
+@import "../components/common/Toast.css";
 @source "../components";
 @source "../views";
 @source "../features";
+
+@layer utilities {
+  /* Liquid extends touch targets up to 14px outside their controls. Let those
+     targets use the dialog's existing gutter without enlarging the form. */
+  [data-slot="dialog-content"] > [data-slot="dialog-body"] {
+    min-inline-size: 0;
+    flex: 1 1 auto;
+    margin: -0.875rem;
+    padding: 0.875rem;
+    overflow-wrap: anywhere;
+  }
+
+  [data-slot="dialog-content"] > [data-slot="dialog-footer"] {
+    flex-shrink: 0;
+    border-color: var(--border);
+  }
+}

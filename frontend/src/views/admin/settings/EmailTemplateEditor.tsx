@@ -1,3 +1,4 @@
+import LoadingState from '@/components/common/LoadingState'
 import { LiquidButton, LiquidInput, LiquidTextarea } from '@/components/liquid'
 import { computed, onMounted, ref, watch } from '@/ui/state'
 import { useI18n } from '@/i18n'
@@ -566,10 +567,7 @@ export default ui.view('EmailTemplateEditor', [], [], [], (_ctx) => {
       {
         <div className="views-admin-settings-email-template-editor__panel-3 card-body">
           {$.loadingList ? (
-            <div className="views-admin-settings-email-template-editor__panel-4">
-              {<span className="views-admin-settings-email-template-editor__text" />}{' '}
-              {ui.text($.t('common.loading'))}
-            </div>
+            <LoadingState variant="section" />
           ) : (
             <>
               {

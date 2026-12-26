@@ -1945,9 +1945,12 @@ def verify_candidate(docker, invoke, sql, target, source, env, seed, passwords,
         assert 'auth_source_default_linuxdo_concurrency' not in captcha_settings
         assert 'auth_source_default_email_balance' not in public
         assert captcha_settings['bonus_balance_default_validity_days']==117
-        assert captcha_settings['affiliate_transfer_validity_days']==54
-        assert captcha_settings['affiliate_admin_recharge_enabled'] is True
-        assert 'affiliate_transfer_validity_days' not in public and 'affiliate_admin_recharge_enabled' not in public
+        # Keep legacy rows for reconciliation without offering retired settings at runtime.
+        for key in ('affiliate_inviter_binding_reward_validity_days', 'affiliate_invitee_binding_reward_validity_days',
+                    'affiliate_rebate_duration_days', 'affiliate_transfer_validity_days', 'affiliate_admin_recharge_enabled'):
+            assert key not in captcha_settings and key not in public
+        assert captcha_settings['affiliate_rebate_freeze_hours'] == 168
+        assert captcha_settings['affiliate_rebate_recipient'] == 'inviter'
         assert 'bonus_balance_default_validity_days' not in public
         assert public['force_email_on_third_party_signup'] is True
         assert public['registration_enabled'] is False

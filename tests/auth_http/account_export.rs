@@ -307,25 +307,11 @@ async fn selected_filtered_and_independent_roundtrip() {
     )
     .await
     .1;
-    // Independent imports create a new protection timestamp on each target.
-    let normalized = |data: &Value| {
-        let mut accounts = data["accounts"].clone();
-        for row in accounts.as_array_mut().unwrap() {
-            let policy = &mut row["extra"]["anti_degrade"];
-            assert_eq!(policy["mode"], "generic");
-            assert_eq!(policy["enabled"], true);
-            assert_eq!(policy["max_concurrency"], 2);
-            assert_eq!(policy["prev"]["concurrency"], 2);
-            let applied = policy
-                .as_object_mut()
-                .unwrap()
-                .remove("applied_at")
-                .unwrap();
-            assert!(chrono::DateTime::parse_from_rfc3339(applied.as_str().unwrap()).is_ok());
-        }
-        accounts
-    };
-    assert!(normalized(&restored["data"]) == normalized(data));
+    // The retired protection policy must not be synthesized on either instance.
+    for row in restored["data"]["accounts"].as_array().unwrap() {
+        assert!(row["extra"].get("anti_degrade").is_none());
+    }
+    assert!(restored["data"]["accounts"] == data["accounts"]);
     assert!(restored["data"]["proxies"] == data["proxies"]);
 }
 
@@ -361,6 +347,24 @@ async fn backup_omits_live_shadows_and_their_proxy_before_the_parent_is_deleted(
         .execute(&db)
         .await
         .unwrap();
+    for format in ["original", "config"] {
+        let (code, body) = api(
+            &app,
+            "POST",
+            "admin/accounts/data/export",
+            Some(json!({"format":format,"account_ids":[ids[1]]})),
+            Some(token),
+        )
+        .await;
+        assert_eq!(code, 200);
+        if format == "config" {
+            assert_eq!(body["data"]["skipped_shadows"], 1);
+            assert!(body["data"]["accounts"].as_array().unwrap().is_empty());
+        } else {
+            assert_eq!(body["data"]["skipped"], 1);
+            assert!(body["data"]["text"] == "");
+        }
+    }
     let (code, body) = export("").await;
     assert_eq!(code, 200);
     assert_eq!(body["data"]["accounts"].as_array().unwrap().len(), 1);

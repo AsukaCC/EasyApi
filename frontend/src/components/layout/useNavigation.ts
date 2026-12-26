@@ -65,7 +65,6 @@ export function useNavigation() {
     personal: personal ? personalSections(t, {
       simple,
       tickets: summary,
-      payment: isFeatureFlagEnabled(FeatureFlags.payment),
       affiliate: isFeatureFlagEnabled(FeatureFlags.affiliate),
       channels: auth.user?.has_available_channels === true && isFeatureFlagEnabled(FeatureFlags.availableChannels),
       support: config?.support_tickets_enabled,

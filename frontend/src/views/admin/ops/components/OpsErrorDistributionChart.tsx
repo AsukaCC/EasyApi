@@ -1,3 +1,5 @@
+import { useInitialLoading, usePageLoading } from '@/composables/usePageLoading'
+import LoadingState from '@/components/common/LoadingState'
 import { LiquidButton } from '@/components/liquid'
 import { computed } from '@/ui/state'
 import { useI18n } from '@/i18n'
@@ -41,9 +43,11 @@ export default ui.view(
 
     const hasData = computed(() => totalSlaErrors.value > 0)
 
+    const initial = useInitialLoading(() => props.loading)
+    usePageLoading(() => props.loading)
     const state = computed<ChartState>(() => {
       if (hasData.value) return 'ready'
-      if (props.loading) return 'loading'
+      if (initial.value) return 'loading'
       return 'empty'
     })
 
@@ -231,9 +235,7 @@ export default ui.view(
             ) : (
               <div className="views-admin-ops-components-ops-error-distribution-chart__panel-10">
                 {$.state === 'loading' ? (
-                  <div className="views-admin-ops-components-ops-error-distribution-chart__panel-11">
-                    {ui.text($.t('common.loading'))}
-                  </div>
+                  <LoadingState variant="section" />
                 ) : (
                   <EmptyState
                     {...ui.props({

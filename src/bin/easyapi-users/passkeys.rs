@@ -20,12 +20,6 @@ impl Stage {
         credentials: i64,
     ) -> Result<()> {
         self.write_frame(COUNTS, &serde_json::to_vec(&[handles, credentials])?)?;
-        let enabled: Option<bool> = sqlx::query_scalar(
-            "SELECT value='true' FROM public.settings WHERE key='passkey_enabled'",
-        )
-        .fetch_optional(&mut *pg)
-        .await?;
-        self.write_frame("passkey-enabled", &serde_json::to_vec(&enabled)?)?;
         for (kind, projection, expected) in [
             ("handle", HANDLES, handles),
             ("credential", CREDENTIALS, credentials),
@@ -59,10 +53,6 @@ impl Stage {
         let [handles, credentials]: [i64; 2] = serde_json::from_slice(&self.read_frame(COUNTS)?)?;
         let mut db = open_copy(path).await?;
         let mut tx = db.begin().await?;
-        let enabled: Option<bool> = serde_json::from_slice(&self.read_frame("passkey-enabled")?)?;
-        let stored:Option<bool>=sqlx::query_scalar("UPDATE panel_settings SET passkey_enabled=? WHERE singleton=1 RETURNING passkey_enabled")
-            .bind(enabled).fetch_one(&mut *tx).await?;
-        ensure!(stored == enabled, "passkey setting readback mismatch");
         for (kind, count) in [("handle", handles), ("credential", credentials)] {
             for n in 0..count {
                 let raw = self.read_frame(&format!("passkey:{kind}:{n}"))?;

@@ -1,5 +1,5 @@
-//! Temporary scheduling rules on direct Anthropic API-key accounts.
-use super::{Error, Result, crypto, dispatch::Route, record_change, weekly};
+//! Temporary scheduling rules and redaction for upstream account errors.
+use super::{Error, Result, crypto, record_change, weekly};
 use crate::Store;
 use chrono::{DateTime, SecondsFormat};
 use serde_json::{Map, Value, json};
@@ -69,12 +69,6 @@ pub(super) fn read(credentials: &Map<String, Value>) -> Vec<Rule> {
             })
         })
         .collect()
-}
-
-pub(super) fn model_blocked(extra: Option<&Map<String, Value>>, model: &str, now: i64) -> bool {
-    exact_model_blocked(extra, model, now)
-        || (model.to_ascii_lowercase().contains("fable")
-            && exact_model_blocked(extra, "claude-fable-5", now))
 }
 
 pub(super) fn exact_model_blocked(
@@ -231,115 +225,6 @@ pub(super) fn matched(
         }
     }
     Ok(None)
-}
-
-fn decision(
-    route: &Route,
-    status: u16,
-    raw: &[u8],
-    now: i64,
-    oauth_cooldown_minutes: i64,
-) -> Result<Option<Change>> {
-    if status < 400 {
-        return Ok(None);
-    }
-    let lower = String::from_utf8_lossy(raw).to_lowercase();
-    let pool = route.pool.is_some() && !route.custom_codes_enabled();
-    if route.is_bedrock() && !pool && matches!(status, 400 | 404) {
-        let body = serde_json::from_slice::<Value>(raw).ok();
-        let message = body
-            .as_ref()
-            .and_then(|v| v.get("message").or_else(|| v.pointer("/error/message")))
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .trim()
-            .to_lowercase();
-        if status == 400 && message.strip_suffix('.').unwrap_or(&message) == "operation not allowed"
-        {
-            return Ok(Some(Change::AuthError(
-                "Bedrock account blocked (400): operation not allowed".into(),
-            )));
-        }
-        if status == 404 && message.starts_with("model use case details have not been submitted") {
-            return Ok(Some(Change::AuthError(
-                "Bedrock model use case not submitted (404)".into(),
-            )));
-        }
-    }
-    if status == 404 && !pool {
-        let normalized = lower
-            .replace(['_', '-'], " ")
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ");
-        if normalized.contains("model")
-            && (normalized.contains("not found") || normalized.contains("unknown model"))
-        {
-            return Ok(Some(Change::Model {
-                model: route.scheduling_model().into(),
-                until: now + 1800,
-                reason: "upstream_404_model_not_found".into(),
-            }));
-        }
-    }
-    if let Some(rule) = matched(
-        &route.rules,
-        route.scheduling_model(),
-        status,
-        &lower,
-        now,
-        false,
-        |s| route.echoes_secret(s),
-    )? {
-        return Ok(Some(rule));
-    }
-    if pool {
-        return Ok(None);
-    }
-    if status == 401
-        && let Some(account) = &route.direct_oauth
-    {
-        return Ok(Some(account.unauthorized(now, oauth_cooldown_minutes)));
-    }
-    let message = match status {
-        400 if route.is_bedrock() => return Ok(None),
-        400 => return Ok(permanent_bad_request(raw).map(|m| Change::AuthError(m.into()))),
-        401 => "Authentication failed (401): invalid or expired credentials",
-        402 => "Payment required (402): insufficient balance or billing issue",
-        403 => "Access forbidden (403): account may be suspended or lack permissions",
-        429 | 529 => return Ok(None),
-        _ if route.custom_codes_enabled() => {
-            return Ok(Some(Change::AuthError(format!(
-                "Custom error code {status}: Custom error code triggered"
-            ))));
-        }
-        _ => return Ok(None),
-    };
-    Ok(Some(Change::AuthError(message.into())))
-}
-
-pub(super) async fn apply(
-    store: &Store,
-    route: &Route,
-    status: u16,
-    raw: &[u8],
-    now: i64,
-) -> Result<bool> {
-    let Some(change) = decision(route, status, raw, now, store.8.oauth_401_minutes())? else {
-        return Ok(false);
-    };
-    let mut tx = store.0.begin_with("BEGIN IMMEDIATE").await?;
-    apply_on(
-        &mut tx,
-        store,
-        &route.account_id,
-        &route.credential_tag,
-        change,
-        now,
-    )
-    .await?;
-    tx.commit().await?;
-    Ok(true)
 }
 
 pub(super) async fn apply_on(

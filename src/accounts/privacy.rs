@@ -1,7 +1,4 @@
-use super::{
-    Error, Result, account_id, crypto, dto::PrivateFields, list, oauth_response::bounded_json,
-    record_change,
-};
+use super::{Error, Result, account_id, crypto, dto::PrivateFields, list, record_change};
 use crate::{
     Store,
     auth::{
@@ -17,7 +14,9 @@ use axum::{
 };
 use reqwest::Client;
 use serde::Deserialize;
-use serde_json::{Map, Value, json};
+#[cfg(test)]
+use serde_json::json;
+use serde_json::{Map, Value};
 use sqlx::SqliteConnection;
 use std::time::Duration;
 
@@ -31,44 +30,6 @@ impl Settings {
         self.settings
             .as_ref()
             .is_none_or(|s| !s.contains_key("telemetryEnabled"))
-    }
-}
-async fn setting(client: &Client, path: &str, token: &str, body: Value) -> bool {
-    let url = format!("https://daily-cloudcode-pa.googleapis.com/v1internal:{path}");
-    let Ok(response) = client
-        .post(url)
-        .bearer_auth(token)
-        .header("content-type", "application/json")
-        .header("accept", "*/*")
-        .body(body.to_string())
-        .send()
-        .await
-    else {
-        return false;
-    };
-    response.status() == StatusCode::OK
-        && bounded_json::<Settings>(response)
-            .await
-            .is_ok_and(|r| r.private())
-}
-pub(super) async fn antigravity(client: &Client, token: &str, project: &str) -> &'static str {
-    let verified = tokio::time::timeout(Duration::from_secs(10), async {
-        setting(
-            client,
-            "setUserSettings",
-            token,
-            json!({"user_settings":{}}),
-        )
-        .await
-            && !project.is_empty()
-            && setting(client, "fetchUserInfo", token, json!({"project":project})).await
-    })
-    .await
-    .unwrap_or(false);
-    if verified {
-        "privacy_set"
-    } else {
-        "privacy_set_failed"
     }
 }
 pub(super) async fn openai(client: &Client, token: &str) -> &'static str {

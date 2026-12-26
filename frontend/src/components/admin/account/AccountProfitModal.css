@@ -230,46 +230,6 @@
   color: var(--color-text-muted);
   font-size: var(--font-size-xs);
 }
-.account-profit-modal__table-wrap[data-s-cfa157364] {
-  max-height: 20rem;
-  overflow: auto;
-  border: 1px solid var(--glass-border);
-  border-radius: var(--radius-md);
-  scrollbar-width: thin;
-}
-.account-profit-modal__table[data-s-cfa157364] {
-  width: 100%;
-  border-collapse: collapse;
-  color: var(--color-text-secondary);
-  font-size: var(--font-size-xs);
-  font-variant-numeric: tabular-nums;
-}
-.account-profit-modal__table th[data-s-cfa157364],
-.account-profit-modal__table td[data-s-cfa157364] {
-  padding: 0.5625rem 0.625rem;
-  border-bottom: 1px solid var(--color-border-subtle);
-  text-align: right;
-  white-space: nowrap;
-}
-.account-profit-modal__table th[data-s-cfa157364]:first-child,
-.account-profit-modal__table td[data-s-cfa157364]:first-child {
-  text-align: left;
-}
-.account-profit-modal__table th[data-s-cfa157364] {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  background: var(--color-surface-elevated);
-  color: var(--color-text-tertiary);
-  font-size: var(--font-size-2xs);
-  font-weight: 650;
-}
-.account-profit-modal__table tbody tr:hover td[data-s-cfa157364] {
-  background: color-mix(in srgb, var(--theme-accent) 5%, transparent);
-}
-.account-profit-modal__table tr:last-child td[data-s-cfa157364] {
-  border-bottom: 0;
-}
 .account-profit-modal__load-more[data-s-cfa157364] {
   justify-self: center;
   min-height: 2rem;

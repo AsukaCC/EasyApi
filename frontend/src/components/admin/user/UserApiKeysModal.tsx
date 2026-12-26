@@ -1,6 +1,5 @@
 import { LiquidButton, LiquidBadge } from '@/components/liquid'
 import LoadingState from '@/components/common/LoadingState'
-import LoadingSpinner from '@/components/common/LoadingSpinner'
 import { ref, computed, watch, onMounted, onUnmounted } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import { useAppStore } from '@/stores/app'
@@ -258,27 +257,12 @@ export default ui.view('UserApiKeysModal', ['show', 'user'], ['onClose'], ['show
                             </div>
                           }
                           {
-                            <button
-                              {...ui.dom({
-                                'aria-busy': $.updatingKeyIds.has(key.id),
-                                type: 'button',
-                                className: 'components-admin-user-user-api-keys-modal__action',
-                                disabled: $.updatingKeyIds.has(key.id),
-                                title: $.t('admin.users.manageGroups'),
-                                onClick: () => {
-                                  $.openGroupSelector(key)
-                                },
-                              })}
-                            >
-                              {$.updatingKeyIds.has(key.id) ? (
-                                <LoadingSpinner
-                                  {...ui.props({ size: 'sm', color: 'inherit', decorative: true })}
-                                />
-                              ) : (
-                                <Icon {...ui.props({ name: 'grid', size: 'xs' })} />
-                              )}
-                              {<span>{ui.text($.t('admin.users.manageGroups'))}</span>}
-                            </button>
+                            <LiquidButton type="button" variant="ghost" size="sm" title={$.t('admin.users.manageGroups')}
+                              loading={$.updatingKeyIds.has(key.id)} loadingText={$.t('admin.users.manageGroups')}
+                              onClick={() => $.openGroupSelector(key)}>
+                              <Icon name="grid" size="xs" />
+                              {$.t('admin.users.manageGroups')}
+                            </LiquidButton>
                           }
                         </div>
                       }

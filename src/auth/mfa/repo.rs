@@ -18,13 +18,6 @@ async fn current(conn: &mut SqliteConnection, who: &Subject) -> Result<Identity,
     }
     Ok(user)
 }
-async fn feature(conn: &mut SqliteConnection) -> Result<bool, Error> {
-    Ok(
-        sqlx::query_scalar("SELECT totp_enabled FROM panel_settings WHERE singleton=1")
-            .fetch_one(conn)
-            .await?,
-    )
-}
 async fn email_verification(conn: &mut SqliteConnection) -> Result<bool, Error> {
     Ok(sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM registration_settings WHERE name='email_verify_enabled' AND value='true')")
         .fetch_one(conn).await?)
@@ -47,9 +40,6 @@ async fn require_current_method(
 }
 async fn can_enroll(conn: &mut SqliteConnection, who: &Subject) -> Result<Identity, Error> {
     let user = current(conn, who).await?;
-    if !feature(conn).await? {
-        return Err(Failure::Off.into());
-    }
     if user.totp_enabled {
         return Err(Failure::Already.into());
     }
@@ -60,17 +50,13 @@ fn hash(token: &str) -> Vec<u8> {
 }
 
 impl Store {
-    pub(super) async fn factor_status(&self, id: &str) -> Result<(bool, bool, Option<i64>), Error> {
-        Ok(sqlx::query_as("SELECT u.totp_enabled,p.totp_enabled,f.enabled_at FROM users u CROSS JOIN panel_settings p LEFT JOIN totp_factors f ON f.user_id=u.id WHERE u.id=? AND p.singleton=1").bind(id).fetch_one(&self.0).await?)
+    pub(super) async fn factor_status(&self, id: &str) -> Result<(bool, Option<i64>), Error> {
+        Ok(sqlx::query_as("SELECT u.totp_enabled,f.enabled_at FROM users u LEFT JOIN totp_factors f ON f.user_id=u.id WHERE u.id=?").bind(id).fetch_one(&self.0).await?)
     }
-    pub(super) async fn factor_identity(
-        &self,
-        who: &Subject,
-    ) -> Result<(Identity, bool, bool), Error> {
+    pub(super) async fn factor_identity(&self, who: &Subject) -> Result<(Identity, bool), Error> {
         let mut conn = self.0.acquire().await?;
         Ok((
             current(&mut conn, who).await?,
-            feature(&mut conn).await?,
             email_verification(&mut conn).await?,
         ))
     }
@@ -189,12 +175,17 @@ impl Store {
         // Prefer the latest matching step in the rare case adjacent codes collide.
         let matched = (step - 1..=step + 1)
             .rev()
-            .find(|s| *s > last && otp.check(code, (*s * 30) as u64));
+            .find(|s| otp.check(code, (*s * 30) as u64));
         let Some(used) = matched else {
             sqlx::query("INSERT INTO totp_attempts(user_id,failures,expires) VALUES(?,1,?+900) ON CONFLICT(user_id) DO UPDATE SET failures=CASE WHEN expires<=? THEN 1 ELSE failures+1 END,expires=excluded.expires").bind(&user.id).bind(now).bind(now).execute(&mut *tx).await?;
             tx.commit().await?;
             return Err(Failure::Code.into());
         };
+        // A code still on the authenticator after a successful check is not a
+        // new guess. Reject it without increasing or clearing the failure count.
+        if used <= last {
+            return Err(Failure::CodeUsed.into());
+        }
         sqlx::query("DELETE FROM totp_attempts WHERE user_id=?")
             .bind(&user.id)
             .execute(&mut *tx)
@@ -225,13 +216,33 @@ impl Store {
         tx.commit().await?;
         Ok(())
     }
-    pub(super) async fn remove_factor(&self, who: &Subject, method: Method) -> Result<(), Error> {
+
+    pub(super) async fn factor_password_hash(&self, who: &Subject) -> Result<String, Error> {
+        let mut conn = self.0.acquire().await?;
+        let user = current(&mut conn, who).await?;
+        if !user.totp_enabled {
+            return Err(Failure::Missing.into());
+        }
+        Ok(user.password_hash)
+    }
+
+    pub(super) async fn remove_factor(
+        &self,
+        who: &Subject,
+        verified_hash: &str,
+        code: &str,
+    ) -> Result<(), Error> {
         let mut tx = self.0.begin_with("BEGIN IMMEDIATE").await?;
         let user = current(&mut tx, who).await?;
         if !user.totp_enabled {
             return Err(Failure::Missing.into());
         }
-        require_current_method(&mut tx, &user, method).await?;
+        // Password verification runs outside the write lock. Recheck both the
+        // session and the verified password before consuming the factor.
+        if user.password_hash != verified_hash {
+            return Err(Error::AccessRevoked);
+        }
+        let mut tx = self.use_factor(tx, &user, code).await?;
         sqlx::query("DELETE FROM totp_factors WHERE user_id=?")
             .bind(&who.id)
             .execute(&mut *tx)
@@ -315,7 +326,7 @@ impl Store {
             if stored.get("kind").is_some() {
                 let action: crate::auth::pending_bind::FactorAction =
                     serde_json::from_value(stored).map_err(|_| Error::Unavailable)?;
-                clear_pending = action.finish(self, &mut tx, &user).await?;
+                clear_pending = action.finish(&mut tx, &user).await?;
             } else {
                 crate::auth::email_oauth::callback::complete_factor(&mut tx, &user, &context)
                     .await?;

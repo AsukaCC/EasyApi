@@ -66,10 +66,19 @@ async fn binding_retries_and_second_reward_failure_are_atomic() {
     );
     let stored:(i64,i64,i64)=sqlx::query_as("SELECT aff_count,(SELECT count(*) FROM affiliate_wallet_credits),(SELECT binding_reward_version FROM user_affiliates WHERE user_id='b') FROM user_affiliates WHERE user_id='a'").fetch_one(&db).await.unwrap();
     assert_eq!(stored, (1, 2, 1));
+    assert!(
+        retry["data"]["detail"]
+            .get("invitee_binding_reward_validity_days")
+            .is_none()
+    );
+    let permanent: i64 = sqlx::query_scalar("SELECT count(*) FROM wallet_bonus_grants
+        WHERE source_type IN ('affiliate_binding_inviter_reward','affiliate_binding_invitee_reward') AND expires_at_us IS NULL")
+        .fetch_one(&db).await.unwrap();
+    assert_eq!(permanent, 2);
 }
 
 #[tokio::test]
-async fn detail_thaws_once_and_preserves_historical_rebate_recipients() {
+async fn detail_credits_once_and_preserves_historical_rebate_recipients() {
     let (_dir, app, db) = fixture().await;
     let member = login(&app, "b").await;
     let detail = || {
@@ -107,15 +116,23 @@ async fn detail_thaws_once_and_preserves_historical_rebate_recipients() {
         let data = &response["data"];
         assert_eq!(data["aff_code"], fresh["aff_code"]);
         assert_eq!(data["effective_rebate_rate_percent"], 9.5);
-        assert_eq!(data["aff_quota"].as_f64(), Some(3.6));
+        assert_eq!(data["aff_quota"].as_f64(), Some(0.0));
         assert_eq!(data["aff_frozen_quota"].as_f64(), Some(1.0));
         assert_eq!(data["invitees"][0]["email"], "a***@e***.test");
         assert_eq!(data["invitees"][0]["total_rebate"].as_f64(), Some(7.0));
     }
+    let state: (String, String, i64) = sqlx::query_as(
+        "SELECT w.bonus_balance,a.aff_quota,(SELECT count(*) FROM affiliate_wallet_credits)
+         FROM wallet_balances w JOIN user_affiliates a USING(user_id) WHERE user_id='b'",
+    )
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert_eq!(state, ("3.60000000".into(), "0.40000000".into(), 1));
 }
 
 #[tokio::test]
-async fn regeneration_respects_reward_configuration_and_monthly_quota() {
+async fn regeneration_is_independent_of_incentives_and_enforces_monthly_quota() {
     let (_dir, app, db) = fixture().await;
     let member = login(&app, "b").await;
     let admin = login(&app, "a").await;
@@ -127,23 +144,7 @@ async fn regeneration_respects_reward_configuration_and_monthly_quota() {
         .execute(&db)
         .await
         .unwrap();
-    assert_eq!(member_request().await.1["message"], "Feature is disabled");
-    let (status, error) = admin_request().await;
-    assert_eq!(status, 404);
-    assert_eq!(error["reason"], "FEATURE_DISABLED");
-    sqlx::query("UPDATE wallet_recharge_policy SET affiliate_enabled=1")
-        .execute(&db)
-        .await
-        .unwrap();
     sqlx::query("INSERT OR REPLACE INTO registration_settings(name,value) VALUES('affiliate_user_visible','false')").execute(&db).await.unwrap();
-    assert_eq!(member_request().await.0, 404);
-    assert_eq!(admin_request().await.0, 404);
-    sqlx::query(
-        "INSERT INTO affiliate_reward_settings(name,value) VALUES('affiliate_rebate_rate','10')",
-    )
-    .execute(&db)
-    .await
-    .unwrap();
     assert_eq!(admin_request().await.0, 200);
     // An imported, exhausted previous month, with an existing inviter and custom code.
     sqlx::query("INSERT INTO user_affiliates(user_id,aff_code,aff_code_custom,inviter_id,regeneration_period_us,aff_code_regeneration_count,created_us,updated_us) VALUES('b','OLD',1,'a',1,3,1,1)").execute(&db).await.unwrap();
@@ -483,4 +484,364 @@ async fn rebate_records_include_archived_orders_and_both_historical_recipients()
         );
         assert!(row.get("__archive_v1").is_none());
     }
+}
+
+#[tokio::test]
+async fn optional_invites_work_without_rewards_and_earn_nothing() {
+    let (_dir, app, db) = native_fixture().await;
+    let owner = login(&app, "a").await;
+    let member = login(&app, "b").await;
+    let owner = owner["access_token"].as_str();
+    let member = member["access_token"].as_str();
+    let (status, profile) = api(&app, "GET", "user/aff", None, owner).await;
+    assert_eq!(status, 200);
+    let code = profile["data"]["aff_code"].as_str().unwrap();
+    assert_eq!(code.len(), 12);
+    let (status, bound) = api(
+        &app,
+        "POST",
+        "user/aff/bind",
+        Some(json!({"aff_code":code})),
+        member,
+    )
+    .await;
+    assert_eq!(status, 200);
+    assert_eq!(bound["data"]["binding"]["inviter_reward"]["applied"], false);
+    assert_eq!(bound["data"]["binding"]["invitee_reward"]["applied"], false);
+    let (_, profile) = api(&app, "GET", "user/aff", None, owner).await;
+    assert_eq!(profile["data"]["aff_count"], 1);
+    assert_eq!(profile["data"]["invitees"][0]["user_id"], "b");
+    let credits: i64 = sqlx::query_scalar("SELECT count(*) FROM affiliate_wallet_credits")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert_eq!(credits, 0);
+}
+
+#[tokio::test]
+async fn admin_inviter_changes_preserve_earned_credit_and_prevent_double_rewards() {
+    let first = uuid::Uuid::now_v7().to_string();
+    let child = uuid::Uuid::now_v7().to_string();
+    let next = uuid::Uuid::now_v7().to_string();
+    let (_dir, app, db) = fixture_with_installation(&first, &child, true).await;
+    let admin = login(&app, &first).await;
+    let member = login(&app, &child).await;
+    let jwt = admin["access_token"].as_str();
+    let member = member["access_token"].as_str();
+    sqlx::query("INSERT INTO users(id,email,username,password_hash,role) VALUES(?,'parent@example.test','Parent','unused','user')")
+       .bind(&next).execute(&db).await.unwrap();
+    let path = format!("admin/users/{child}/inviter");
+    let payload = json!({"expected_inviter_id":null,"inviter_id":next});
+    assert_eq!(
+        api(&app, "PUT", &path, Some(payload.clone()), None).await.0,
+        401
+    );
+    assert_eq!(api(&app, "PUT", &path, Some(payload), member).await.0, 403);
+    let modify = |body: Value| api(&app, "PUT", &path, Some(body), jwt);
+    for bad in [
+        json!({}),
+        json!({"expected_inviter_id":null}),
+        json!({"inviter_id":null}),
+        json!({"expected_inviter_id":null,"inviter_id":child}),
+        json!({"expected_inviter_id":null,"inviter_id":"missing"}),
+    ] {
+        assert_eq!(modify(bad).await.0, 400);
+    }
+    let settings = json!({"affiliate_rebate_rate":10,"affiliate_rebate_per_invitee_cap":2.50,
+        "affiliate_inviter_binding_reward_points":2,"affiliate_invitee_binding_reward_points":1});
+    assert_eq!(
+        api(&app, "PUT", "admin/settings", Some(settings), jwt)
+            .await
+            .0,
+        200
+    );
+    let (_, parent) = api(&app, "GET", "user/aff", None, jwt).await;
+    let code = &parent["data"]["aff_code"];
+    let bind = || {
+        api(
+            &app,
+            "POST",
+            "user/aff/bind",
+            Some(json!({"aff_code":code})),
+            member,
+        )
+    };
+    assert_eq!(bind().await.0, 200);
+    let balance_path = format!("admin/users/{child}/balance");
+    let deposit = |points: i32| {
+        api(
+            &app,
+            "POST",
+            &balance_path,
+            Some(json!({"operation":"add","balance_type":"recharge","balance":points})),
+            jwt,
+        )
+    };
+    assert_eq!(deposit(10).await.0, 200);
+    let swap = || modify(json!({"expected_inviter_id":first,"inviter_id":next}));
+    let reverse = format!("admin/users/{first}/inviter");
+    let (_, cycle) = api(
+        &app,
+        "PUT",
+        &reverse,
+        Some(json!({"expected_inviter_id":null,"inviter_id":child})),
+        jwt,
+    )
+    .await;
+    assert_eq!(cycle["reason"], "AFFILIATE_INVITE_CYCLE");
+    let fields = async || {
+        let list = api(&app, "GET", "admin/users", None, jwt).await.1;
+        list["data"]["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|u| u["id"] == child)
+            .unwrap()["inviter"]
+            .clone()
+    };
+    assert_eq!(fields().await["id"], first);
+    sqlx::query("CREATE TRIGGER fail_inviter BEFORE UPDATE OF aff_count ON user_affiliates BEGIN SELECT RAISE(ABORT,'fixture'); END")
+        .execute(&db).await.unwrap();
+    assert!(swap().await.0 >= 500);
+    assert_eq!(fields().await["id"], first);
+    sqlx::query("DROP TRIGGER fail_inviter")
+        .execute(&db)
+        .await
+        .unwrap();
+    let (x, y) = tokio::join!(swap(), swap());
+    assert_eq!((x.0, y.0), (200, 200));
+    assert_ne!(x.1["data"]["changed"], y.1["data"]["changed"]);
+    assert_eq!(fields().await["email"], "parent@example.test");
+    let stale = modify(json!({"expected_inviter_id":first,"inviter_id":null})).await;
+    assert_eq!(stale.0, 409);
+    assert_eq!(stale.1["reason"], "AFFILIATE_INVITER_CHANGED");
+    assert_eq!(bind().await.0, 409);
+    assert_eq!(deposit(20).await.0, 200);
+    let page = api(&app, "GET", "admin/affiliates/rebates", None, jwt)
+        .await
+        .1;
+    let entries = page["data"]["items"].as_array().unwrap();
+    assert_eq!(entries.len(), 2);
+    assert!(
+        entries
+            .iter()
+            .any(|r| r["inviter_id"] == first && r["rebate_amount"].as_f64() == Some(1.0))
+    );
+    assert!(
+        entries
+            .iter()
+            .any(|r| r["inviter_id"] == next && r["rebate_amount"].as_f64() == Some(1.5))
+    );
+    let counts = async || {
+        sqlx::query_as::<_, (i64, i64, i64)>(
+            "SELECT (SELECT aff_count FROM user_affiliates WHERE user_id=?),
+                (SELECT aff_count FROM user_affiliates WHERE user_id=?),
+                (SELECT count(*) FROM affiliate_wallet_credits)",
+        )
+        .bind(&first)
+        .bind(&next)
+        .fetch_one(&db)
+        .await
+        .unwrap()
+    };
+    assert_eq!(counts().await, (0, 1, 2));
+    assert_eq!(
+        modify(json!({"expected_inviter_id":next,"inviter_id":null}))
+            .await
+            .0,
+        200
+    );
+    assert!(fields().await.is_null());
+    assert_eq!(counts().await, (0, 0, 2));
+    let (_, detail) = api(&app, "GET", "user/aff", None, member).await;
+    assert_eq!(
+        detail["data"]["invitee_binding_reward_points"].as_f64(),
+        Some(0.0)
+    );
+    let (status, rebind) = bind().await;
+    assert_eq!(status, 200);
+    assert_eq!(
+        rebind["data"]["binding"]["invitee_reward"]["applied"],
+        false
+    );
+    assert_eq!(counts().await, (1, 0, 2));
+    // Rebinding does not reset the invitee's lifetime net cap.
+    assert_eq!(deposit(30).await.0, 200);
+    assert_eq!(
+        api(&app, "GET", "admin/affiliates/rebates", None, jwt)
+            .await
+            .1["data"]["total"],
+        2
+    );
+}
+
+#[tokio::test]
+async fn inviter_lookup_is_admin_only_and_rechecks_availability_on_write() {
+    let admin = uuid::Uuid::now_v7().to_string();
+    let child = uuid::Uuid::now_v7().to_string();
+    let candidate = uuid::Uuid::now_v7().to_string();
+    let (_dir, app, db) = fixture_with_installation(&admin, &child, true).await;
+    let staff = login(&app, &admin).await;
+    let member = login(&app, &child).await;
+    let jwt = staff["access_token"].as_str();
+    sqlx::query(
+        "INSERT INTO users(id,email,username,password_hash,role)
+                 VALUES(?,'sponsor@example.test','Invite+Parent','unused','user')",
+    )
+    .bind(&candidate)
+    .execute(&db)
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO user_affiliates(user_id,aff_code,created_us,updated_us) VALUES(?,'MANAGE2026',1,1)")
+        .bind(&candidate).execute(&db).await.unwrap();
+    let root = "admin/affiliates/users/lookup?purpose=inviter&q=";
+    let path = format!("admin/users/{child}/inviter");
+    assert_eq!(
+        api(
+            &app,
+            "GET",
+            &format!("{root}manage2026"),
+            None,
+            member["access_token"].as_str()
+        )
+        .await
+        .0,
+        403
+    );
+    for query in [
+        "manage2026",
+        "sponsor%40example",
+        "invite%2Bparent",
+        candidate.as_str(),
+    ] {
+        let (status, found) = api(&app, "GET", &format!("{root}{query}"), None, jwt).await;
+        assert_eq!(status, 200);
+        assert_eq!(
+            found["data"],
+            json!([{"id":candidate,"email":"sponsor@example.test","username":"Invite+Parent"}])
+        );
+    }
+    let link = || {
+        api(
+            &app,
+            "PUT",
+            &path,
+            Some(json!({"expected_inviter_id":null,"inviter_id":candidate})),
+            jwt,
+        )
+    };
+    for (status, deleted) in [("disabled", None), ("active", Some("2026-01-01T00:00:00Z"))] {
+        sqlx::query("UPDATE users SET status=?,deleted_at=? WHERE id=?")
+            .bind(status)
+            .bind(deleted)
+            .bind(&candidate)
+            .execute(&db)
+            .await
+            .unwrap();
+        let (_, found) = api(&app, "GET", &format!("{root}manage2026"), None, jwt).await;
+        assert_eq!(found["data"], json!([]));
+        let (status, denied) = link().await;
+        assert_eq!(status, 400);
+        assert_eq!(denied["reason"], "AFFILIATE_INVITER_UNAVAILABLE");
+    }
+    sqlx::query("UPDATE users SET deleted_at=NULL WHERE id=?")
+        .bind(&candidate)
+        .execute(&db)
+        .await
+        .unwrap();
+    assert_eq!(link().await.0, 200);
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM affiliate_wallet_credits")
+            .fetch_one(&db)
+            .await
+            .unwrap(),
+        0
+    );
+    sqlx::query("UPDATE users SET deleted_at='2026-01-01T00:00:00Z' WHERE id=?")
+        .bind(&candidate)
+        .execute(&db)
+        .await
+        .unwrap();
+    let (_, page) = api(
+        &app,
+        "GET",
+        &format!("admin/users?search={child}"),
+        None,
+        jwt,
+    )
+    .await;
+    assert_eq!(page["data"]["items"][0]["inviter"]["archived"], true);
+    assert_eq!(
+        api(
+            &app,
+            "PUT",
+            &path,
+            Some(json!({"expected_inviter_id":candidate,"inviter_id":null})),
+            jwt
+        )
+        .await
+        .0,
+        200
+    );
+    let (_, profile) = api(
+        &app,
+        "GET",
+        "user/aff",
+        None,
+        member["access_token"].as_str(),
+    )
+    .await;
+    assert_eq!(profile["data"]["can_bind_inviter"], true);
+}
+
+#[tokio::test]
+async fn invitees_page_by_person_before_ledger_join_with_stable_ties() {
+    let (_dir, app, db) = fixture().await;
+    let session = login(&app, "b").await;
+    let other = login(&app, "a").await;
+    let token = session["access_token"].as_str();
+    let path = "user/aff?page=2&page_size=10";
+    assert_eq!(api(&app, "GET", path, None, None).await.0, 401);
+    sqlx::raw_sql(
+        "INSERT OR IGNORE INTO wallet_recharge_policy(singleton) VALUES(1);
+         WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<107)
+         INSERT INTO users(id,email,password_hash,role)
+         SELECT printf('inv-%03d',i),printf('person%03d@example.test',i),'unused','user' FROM n;
+         INSERT INTO user_affiliates(user_id,aff_code,inviter_id,created_us,updated_us)
+         SELECT id,upper(id),'b',1,1 FROM users WHERE id LIKE 'inv-%';
+         INSERT INTO user_affiliate_ledger(id,user_id,action,amount,source_user_id,created_us,updated_us)
+         VALUES('one','b','accrue','1.10000000','inv-011',1,1),('two','b','accrue','2.20000000','inv-011',1,1);",
+    ).execute(&db).await.unwrap();
+    let get = |path: &'static str| api(&app, "GET", path, None, token);
+    let (status, old) = get("user/aff").await;
+    assert_eq!(status, 200);
+    assert_eq!(old["data"]["invitees"].as_array().unwrap().len(), 100);
+    assert!(old["data"].get("invitees_pagination").is_none());
+    let (status, res) = get(path).await;
+    assert_eq!(status, 200);
+    assert_eq!(
+        res["data"]["invitees_pagination"],
+        json!({"page":2,"page_size":10,"total":107})
+    );
+    let rows = res["data"]["invitees"].as_array().unwrap();
+    assert_eq!(rows.len(), 10);
+    assert_eq!(rows[0]["user_id"], "inv-011");
+    assert_eq!(rows[0]["email"], "p***@e***.test");
+    assert_eq!(rows[0]["total_rebate"].as_f64(), Some(3.3));
+    assert_eq!(rows[9]["user_id"], "inv-020");
+    let last = get("user/aff?page=999&page_size=200").await.1;
+    assert_eq!(
+        last["data"]["invitees_pagination"],
+        json!({"page":2,"page_size":100,"total":107})
+    );
+    assert_eq!(last["data"]["invitees"].as_array().unwrap().len(), 7);
+    assert_eq!(last["data"]["invitees"][0]["user_id"], "inv-101");
+    let empty = api(&app, "GET", path, None, other["access_token"].as_str())
+        .await
+        .1;
+    assert_eq!(empty["data"]["invitees"], json!([]));
+    assert_eq!(
+        empty["data"]["invitees_pagination"],
+        json!({"page":1,"page_size":10,"total":0})
+    );
 }

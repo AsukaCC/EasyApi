@@ -1,13 +1,9 @@
 import { LiquidButton } from '@/components/liquid'
 import OpenAIQuotaResetCell from '@/components/account/OpenAIQuotaResetCell'
-import { computed, ref, watch, onUnmounted } from '@/ui/state'
-import { useResizeObserver, useWindowSize } from '@/ui/browser'
+import { Popover, PopoverContent, PopoverTrigger } from '@asukacc/liquid-sc/popover'
 import { useI18n } from '@/i18n'
 import { Icon } from '@/components/icons'
 import type { Account } from '@/types'
-import './AccountActionMenu.css'
-
-import * as ui from '@/ui/view'
 
 function isOAuthAccount(account: Account) {
   return account.platform === 'openai' && account.type === 'oauth'
@@ -39,244 +35,89 @@ export function hasAccountActions(account: Account) {
   return isOAuthAccount(account) || canRecover(account) || canResetQuota(account)
 }
 
-export default ui.view(
-  'AccountActionMenu',
-  ['show', 'account', 'anchorRect', 'queryingUsage'],
-  [
-    'onClose',
-    'onQueryUsage',
-    'onAccountUpdated',
-    'onReauth',
-    'onRefreshToken',
-    'onRecoverState',
-    'onResetQuota',
-    'onSetPrivacy',
-  ],
-  ['show'],
-  (ctx) => {
-    const props = ctx.inputs<{ show: boolean; account: Account | null; anchorRect: DOMRect | null }>()
-    const emit = ctx.emit
-    const { t } = useI18n()
-    const menuRef = ref<HTMLElement | null>(null)
-    const { width: viewportWidth, height: viewportHeight } = useWindowSize()
-    const viewportPadding = 8
-    const menuPosition = ref({ top: viewportPadding, left: viewportPadding })
-    const menuStyle = computed(() => ({
-      top: `${menuPosition.value.top}px`,
-      left: `${menuPosition.value.left}px`,
-      maxWidth: `${Math.max(0, viewportWidth.value - viewportPadding * 2)}px`,
-      maxHeight: `${Math.max(0, viewportHeight.value - viewportPadding * 2)}px`,
-    }))
+type AccountAction = (account: Account) => void
 
-    const updatePosition = () => {
-      if (!menuRef.value || !props.anchorRect) return
+interface AccountActionMenuProps {
+  account: Account
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  queryingUsage: boolean
+  onQueryUsage: AccountAction
+  onAccountUpdated: AccountAction
+  onReauth: AccountAction
+  onRefreshToken: AccountAction
+  onRecoverState: AccountAction
+  onResetQuota: AccountAction
+  onSetPrivacy: AccountAction
+}
 
-      const { width, height } = menuRef.value.getBoundingClientRect()
-      const anchor = props.anchorRect
-      const gap = 4
-      const maxTop = viewportHeight.value - height - viewportPadding
-      const top = anchor.bottom + gap <= maxTop ? anchor.bottom + gap : anchor.top - height - gap
-      const left =
-        viewportWidth.value < 768 ? anchor.left + anchor.width / 2 - width / 2 : anchor.right - width
+export default function AccountActionMenu({
+  account, open, onOpenChange, queryingUsage, onQueryUsage, onAccountUpdated,
+  onReauth, onRefreshToken, onRecoverState, onResetQuota, onSetPrivacy,
+}: AccountActionMenuProps) {
+  const { t } = useI18n()
+  if (!hasAccountActions(account)) return null
 
-      menuPosition.value.top = Math.max(viewportPadding, Math.min(top, maxTop))
-      menuPosition.value.left = Math.max(
-        viewportPadding,
-        Math.min(left, viewportWidth.value - width - viewportPadding),
-      )
-    }
+  const oauth = isOAuthAccount(account)
+  const canManageCredentials = oauth && account.parent_account_id == null
+  const run = (action: AccountAction) => {
+    onOpenChange(false)
+    action(account)
+  }
 
-    // Measure after rendering; menu items and translated labels can change its size.
-    watch([menuRef, () => props.anchorRect, viewportWidth, viewportHeight], updatePosition, { flush: 'post' })
-    useResizeObserver(menuRef, updatePosition)
-
-    const hasRecoverableState = computed(() => props.account && canRecover(props.account))
-    const hasQuotaLimit = computed(() => props.account && canResetQuota(props.account))
-    const isOpenAIOAuth = computed(() => props.account && isOAuthAccount(props.account))
-    // 影子账号(链接型,持 parent_account_id)不持凭据、type 不可变,凭据/隐私类操作对其无效。
-    const isShadow = computed(() => props.account?.parent_account_id != null)
-    // A "parent" OpenAI OAuth account is one that is NOT itself a shadow (parent_account_id == null)
-    const isOpenAIOAuthParent = computed(() => isOpenAIOAuth.value && !isShadow.value)
-    const supportsPrivacy = computed(() => isOpenAIOAuthParent.value)
-
-    const handleKeydown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !document.querySelector('[role="dialog"], [role="alertdialog"]')) emit('close')
-    }
-
-    watch(
-      () => props.show,
-      (visible) => {
-        if (visible) {
-          window.addEventListener('keydown', handleKeydown)
-        } else {
-          window.removeEventListener('keydown', handleKeydown)
-        }
-      },
-      { immediate: true },
-    )
-
-    onUnmounted(() => {
-      window.removeEventListener('keydown', handleKeydown)
-    })
-
-    const $ = ui.bindings({
-      emit,
-      menuStyle,
-      t,
-      isOpenAIOAuthParent,
-      supportsPrivacy,
-      hasRecoverableState,
-      hasQuotaLimit,
-    })
-    return () => (
-      <ui.Portal {...ui.props({ 'data-s-c72eb7ed8': '', to: 'body' })}>
-        {ctx.props.show && ctx.props.anchorRect && ctx.props.account && hasAccountActions(ctx.props.account) ? (
-          <div data-s-c72eb7ed8="">
-            {
-              <div
-                {...ui.dom({
-                  'data-s-c72eb7ed8': '',
-                  className: 'components-admin-account-account-action-menu__panel',
-                  onClick: () => {
-                    $.emit('close')
-                  },
-                })}
-              />
-            }
-            {
-              <div
-                {...ui.dom({
-                  'data-s-c72eb7ed8': '',
-                  ref: ctx.attach('menuRef', menuRef),
-                  className:
-                    'components-admin-account-account-action-menu__panel-2 action-menu-content dropdown dropdown--portal',
-                  style: $.menuStyle,
-                  onClick: ui.event(['stop'], () => {}),
-                })}
-              >
-                {
-                  <div data-s-c72eb7ed8="" className="components-admin-account-account-action-menu__panel-3">
-                    {ctx.props.account ? (
-                      <>
-                        {isOpenAIOAuth.value && (
-                          <OpenAIQuotaResetCell
-                            key={ctx.props.account.id}
-                            account={ctx.props.account}
-                            onAccountUpdated={(account: Account) => emit('account-updated', account)}
-                            slots={{
-                              'pre-actions': () => (
-                                <LiquidButton type="button" variant="ghost" disabled={ctx.props.queryingUsage}
-                                  className="w-full justify-start" onClick={() => emit('query-usage', ctx.props.account)}>
-                                  <Icon name="refresh" size="sm" className={ctx.props.queryingUsage ? 'animate-spin' : ''} />
-                                  {t('admin.accounts.usageWindow.activeQuery')}
-                                </LiquidButton>
-                              ),
-                            }}
-                          />
-                        )}
-                        {$.isOpenAIOAuthParent ? (
-                          <>
-                            {
-                              <LiquidButton
-                                {...ui.props({
-                                  'data-s-c72eb7ed8': '',
-                                  variant: 'ghost',
-                                  onClick: () => {
-                                    ctx.emit('reauth', ctx.props.account)
-                                    ctx.emit('close')
-                                  },
-                                  className: 'components-admin-account-account-action-menu__action-2',
-                                })}
-                              >
-                                {<Icon {...ui.props({ 'data-s-c72eb7ed8': '', name: 'link', size: 'sm' })} />}{' '}
-                                {ui.text($.t('admin.accounts.reAuthorize'))}
-                              </LiquidButton>
-                            }
-                            {
-                              <LiquidButton
-                                {...ui.props({
-                                  'data-s-c72eb7ed8': '',
-                                  variant: 'ghost',
-                                  onClick: () => {
-                                    ctx.emit('refresh-token', ctx.props.account)
-                                    ctx.emit('close')
-                                  },
-                                  className: 'components-admin-account-account-action-menu__action-3',
-                                })}
-                              >
-                                {
-                                  <Icon
-                                    {...ui.props({ 'data-s-c72eb7ed8': '', name: 'refresh', size: 'sm' })}
-                                  />
-                                }{' '}
-                                {ui.text($.t('admin.accounts.refreshToken'))}
-                              </LiquidButton>
-                            }
-                          </>
-                        ) : null}
-                        {$.supportsPrivacy ? (
-                          <LiquidButton
-                            {...ui.props({
-                              'data-s-c72eb7ed8': '',
-                              variant: 'ghost',
-                              onClick: () => {
-                                ctx.emit('set-privacy', ctx.props.account)
-                                ctx.emit('close')
-                              },
-                              className: 'components-admin-account-account-action-menu__action-5',
-                            })}
-                          >
-                            {<Icon {...ui.props({ 'data-s-c72eb7ed8': '', name: 'shield', size: 'sm' })} />}{' '}
-                            {ui.text($.t('admin.accounts.setPrivacy'))}
-                          </LiquidButton>
-                        ) : null}
-                        {isOpenAIOAuth.value && $.hasRecoverableState ? (
-                          <div
-                            data-s-c72eb7ed8=""
-                            className="components-admin-account-account-action-menu__panel-4"
-                          />
-                        ) : null}
-                        {$.hasRecoverableState ? (
-                          <LiquidButton
-                            {...ui.props({
-                              'data-s-c72eb7ed8': '',
-                              variant: 'ghost',
-                              onClick: () => {
-                                ctx.emit('recover-state', ctx.props.account)
-                                ctx.emit('close')
-                              },
-                              className: 'components-admin-account-account-action-menu__action-5',
-                            })}
-                          >
-                            {<Icon {...ui.props({ 'data-s-c72eb7ed8': '', name: 'sync', size: 'sm' })} />}{' '}
-                            {ui.text($.t('admin.accounts.recoverState'))}
-                          </LiquidButton>
-                        ) : null}
-                        {$.hasQuotaLimit ? (
-                          <LiquidButton
-                            {...ui.props({
-                              'data-s-c72eb7ed8': '',
-                              variant: 'ghost',
-                              onClick: () => {
-                                ctx.emit('reset-quota', ctx.props.account)
-                                ctx.emit('close')
-                              },
-                              className: 'components-admin-account-account-action-menu__action-6',
-                            })}
-                          >
-                            {<Icon {...ui.props({ 'data-s-c72eb7ed8': '', name: 'refresh', size: 'sm' })} />}{' '}
-                            {ui.text($.t('admin.accounts.resetQuota'))}
-                          </LiquidButton>
-                        ) : null}
-                      </>
-                    ) : null}
-                  </div>
-                }
-              </div>
-            }
-          </div>
-        ) : null}
-      </ui.Portal>
-    )
-  },
-)
+  // Usage, reset and referral controls stay open while showing inline results.
+  return (
+    <Popover open={open} onOpenChange={onOpenChange}>
+      <PopoverTrigger render={
+        <LiquidButton type="button" variant="ghost" size="icon-sm" className="shrink-0"
+          title={t('common.more')} aria-label={t('common.more')} />
+      }>
+        <Icon name="more" size="sm" />
+      </PopoverTrigger>
+      <PopoverContent align="end" glass={false} aria-label={t('admin.accounts.moreActions')}
+        className="w-max min-w-40 max-w-[min(20rem,calc(100vw-1.5rem))] gap-0.5 bg-card p-1 text-left">
+        {oauth && (
+          <OpenAIQuotaResetCell account={account} onAccountUpdated={onAccountUpdated}
+            slots={{
+              'pre-actions': () => (
+                <LiquidButton type="button" variant="ghost" disabled={queryingUsage}
+                  className="w-full justify-start" onClick={() => onQueryUsage(account)}>
+                  <Icon name="refresh" size="sm" className={queryingUsage ? 'animate-spin' : ''} />
+                  {t('admin.accounts.usageWindow.activeQuery')}
+                </LiquidButton>
+              ),
+            }}
+          />
+        )}
+        {canManageCredentials && (
+          <>
+            <LiquidButton type="button" variant="ghost" className="w-full justify-start" onClick={() => run(onReauth)}>
+              <Icon name="link" size="sm" />
+              {t('admin.accounts.reAuthorize')}
+            </LiquidButton>
+            <LiquidButton type="button" variant="ghost" className="w-full justify-start" onClick={() => run(onRefreshToken)}>
+              <Icon name="refresh" size="sm" />
+              {t('admin.accounts.refreshToken')}
+            </LiquidButton>
+            <LiquidButton type="button" variant="ghost" className="w-full justify-start" onClick={() => run(onSetPrivacy)}>
+              <Icon name="shield" size="sm" />
+              {t('admin.accounts.setPrivacy')}
+            </LiquidButton>
+          </>
+        )}
+        {canRecover(account) && (
+          <LiquidButton type="button" variant="ghost" className="w-full justify-start" onClick={() => run(onRecoverState)}>
+            <Icon name="sync" size="sm" />
+            {t('admin.accounts.recoverState')}
+          </LiquidButton>
+        )}
+        {canResetQuota(account) && (
+          <LiquidButton type="button" variant="ghost" className="w-full justify-start" onClick={() => run(onResetQuota)}>
+            <Icon name="refresh" size="sm" />
+            {t('admin.accounts.resetQuota')}
+          </LiquidButton>
+        )}
+      </PopoverContent>
+    </Popover>
+  )
+}

@@ -8,7 +8,7 @@
  * Usage in a view:
  *   const stepUp = useStepUp()
  *   async function exportData() {
- *     await stepUp.run(() => adminAPI.accounts.exportData(...))
+ *     await stepUp.run(() => adminAPI.accounts.exportSelected('config', ids))
  *   }
  *   // template: <TotpStepUpDialog :controller="stepUp" />
  */

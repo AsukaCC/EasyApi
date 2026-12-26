@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  AUTH_SOURCE_DEFAULT_FIELDS,
   appendAuthSourceDefaultsToUpdateRequest,
   buildAuthSourceDefaultsState,
   normalizePlatformQuotasMap,
@@ -17,7 +18,7 @@ const allNullQuotas: DefaultPlatformQuotasMap = {
 
 describe("admin settings auth source defaults helpers", () => {
   it("builds auth source defaults state from flat settings fields", () => {
-    const state = buildAuthSourceDefaultsState({
+    const previous = {
       auth_source_default_email_balance: 9.5,
       auth_source_default_email_concurrency: 3,
       auth_source_default_email_subscriptions: [
@@ -25,30 +26,28 @@ describe("admin settings auth source defaults helpers", () => {
       ],
       auth_source_default_email_grant_on_signup: false,
       auth_source_default_email_grant_on_first_bind: true,
-    });
-
+    };
+    const state = buildAuthSourceDefaultsState(previous);
+    expect(state.email).not.toHaveProperty("subscriptions");
     expect(state.email).toEqual({
       balance: 9.5,
       concurrency: 3,
-      subscriptions: [{ group_id: 1, validity_days: 30 }],
       grant_on_signup: false,
       grant_on_first_bind: true,
       bonus_validity_days: 0,
       platform_quotas: allNullQuotas,
     });
-    expect(state.oidc).toEqual({
+    expect(state.google).toEqual({
       balance: 0,
       concurrency: 5,
-      subscriptions: [],
       grant_on_signup: false,
       grant_on_first_bind: false,
       bonus_validity_days: 0,
       platform_quotas: allNullQuotas,
     });
-    expect(state.wechat).toEqual({
+    expect(state.github).toEqual({
       balance: 0,
       concurrency: 5,
-      subscriptions: [],
       grant_on_signup: false,
       grant_on_first_bind: false,
       bonus_validity_days: 0,
@@ -60,8 +59,8 @@ describe("admin settings auth source defaults helpers", () => {
     const state = buildAuthSourceDefaultsState({});
 
     expect(state.email.grant_on_signup).toBe(false);
-    expect(state.oidc.grant_on_signup).toBe(false);
-    expect(state.wechat.grant_on_signup).toBe(false);
+    expect(state.google.grant_on_signup).toBe(false);
+    expect(state.github.grant_on_signup).toBe(false);
   });
 
   it("reads nested platform_quotas from settings into auth source state", () => {
@@ -77,111 +76,49 @@ describe("admin settings auth source defaults helpers", () => {
 
   it("appends auth source defaults back onto update payload", () => {
     const payload: UpdateSettingsRequest = {
-      site_name: "EasySub2api",
+      site_name: "EasyApi",
     };
 
-    appendAuthSourceDefaultsToUpdateRequest(payload, {
-      email: {
-        balance: 1.25,
-        concurrency: 2,
-        subscriptions: [{ group_id: 3, validity_days: 7 }],
-        grant_on_signup: true,
-        grant_on_first_bind: false,
-        platform_quotas: {},
-      },
-      oidc: {
-        balance: 4,
-        concurrency: 9,
-        subscriptions: [{ group_id: 9, validity_days: 90 }],
-        grant_on_signup: true,
-        grant_on_first_bind: true,
-        platform_quotas: {},
-      },
-      wechat: {
-        balance: 2,
-        concurrency: 5,
-        subscriptions: [],
-        grant_on_signup: false,
-        grant_on_first_bind: false,
-        platform_quotas: {},
-      },
-      github: {
-        balance: 0,
-        concurrency: 5,
-        subscriptions: [],
-        grant_on_signup: false,
-        grant_on_first_bind: false,
-        platform_quotas: {},
-      },
-      google: {
-        balance: 0,
-        concurrency: 5,
-        subscriptions: [],
-        grant_on_signup: false,
-        grant_on_first_bind: false,
-        platform_quotas: {},
-      },
-      dingtalk: {
-        balance: 0,
-        concurrency: 5,
-        subscriptions: [],
-        grant_on_signup: false,
-        grant_on_first_bind: false,
-        platform_quotas: {},
-      },
-    });
+    const state = buildAuthSourceDefaultsState({});
+    state.email = { ...state.email, balance: 1.25, concurrency: 2, grant_on_signup: true, bonus_validity_days: 7 };
+    state.google = { ...state.google, balance: 4, concurrency: 9, grant_on_signup: true, grant_on_first_bind: true };
+    state.github.balance = 2;
+    appendAuthSourceDefaultsToUpdateRequest(payload, state);
+    const submitted = Object.keys(payload).filter(key => key.startsWith("auth_source_default_"));
+    expect(submitted.sort()).toEqual([...AUTH_SOURCE_DEFAULT_FIELDS].sort());
+    expect(submitted.some(key => key.endsWith("_subscriptions"))).toBe(false);
 
     expect(payload).toMatchObject({
-      site_name: "EasySub2api",
+      site_name: "EasyApi",
       auth_source_default_email_balance: 1.25,
+      auth_source_default_email_bonus_validity_days: 7,
       auth_source_default_email_concurrency: 2,
-      auth_source_default_email_subscriptions: [
-        { group_id: 3, validity_days: 7 },
-      ],
       auth_source_default_email_grant_on_signup: true,
       auth_source_default_email_grant_on_first_bind: false,
-      auth_source_default_oidc_balance: 4,
-      auth_source_default_oidc_concurrency: 9,
-      auth_source_default_oidc_subscriptions: [
-        { group_id: 9, validity_days: 90 },
-      ],
-      auth_source_default_oidc_grant_on_signup: true,
-      auth_source_default_oidc_grant_on_first_bind: true,
-      auth_source_default_wechat_balance: 2,
-      auth_source_default_wechat_concurrency: 5,
-      auth_source_default_wechat_subscriptions: [],
-      auth_source_default_wechat_grant_on_signup: false,
-      auth_source_default_wechat_grant_on_first_bind: false,
+      auth_source_default_google_balance: 4,
+      auth_source_default_google_concurrency: 9,
+      auth_source_default_google_grant_on_signup: true,
+      auth_source_default_google_grant_on_first_bind: true,
+      auth_source_default_github_balance: 2,
+      auth_source_default_github_concurrency: 5,
+      auth_source_default_github_grant_on_signup: false,
+      auth_source_default_github_grant_on_first_bind: false,
       // 嵌套 platform_quotas 字段
       auth_source_default_email_platform_quotas: allNullQuotas,
-      auth_source_default_oidc_platform_quotas: allNullQuotas,
-      auth_source_default_wechat_platform_quotas: allNullQuotas,
-      auth_source_default_github_platform_quotas: allNullQuotas,
       auth_source_default_google_platform_quotas: allNullQuotas,
-      auth_source_default_dingtalk_platform_quotas: allNullQuotas,
+      auth_source_default_github_platform_quotas: allNullQuotas,
     });
   });
 
   it("appends sanitized nested platform_quotas with non-null values in update payload", () => {
     const payload: UpdateSettingsRequest = {};
-    appendAuthSourceDefaultsToUpdateRequest(payload, {
-      email: {
-        balance: 0,
-        concurrency: 5,
-        subscriptions: [],
-        grant_on_signup: false,
-        grant_on_first_bind: false,
-        platform_quotas: {
-          anthropic: { daily: 10, weekly: 50, monthly: 200 },
-          openai:    { daily: 0, weekly: null, monthly: null },
-        },
-      },
-      oidc:    { balance: 0, concurrency: 5, subscriptions: [], grant_on_signup: false, grant_on_first_bind: false, platform_quotas: {} },
-      wechat:  { balance: 0, concurrency: 5, subscriptions: [], grant_on_signup: false, grant_on_first_bind: false, platform_quotas: {} },
-      github:  { balance: 0, concurrency: 5, subscriptions: [], grant_on_signup: false, grant_on_first_bind: false, platform_quotas: {} },
-      google:  { balance: 0, concurrency: 5, subscriptions: [], grant_on_signup: false, grant_on_first_bind: false, platform_quotas: {} },
-      dingtalk: { balance: 0, concurrency: 5, subscriptions: [], grant_on_signup: false, grant_on_first_bind: false, platform_quotas: {} },
-    });
+    const state = buildAuthSourceDefaultsState({});
+    const legacyQuotas = {
+      anthropic: { daily: 10, weekly: 50, monthly: 200 },
+      openai: { daily: 0, weekly: null, monthly: null },
+    };
+    state.email.platform_quotas = legacyQuotas;
+    appendAuthSourceDefaultsToUpdateRequest(payload, state);
 
     const emailQuotas = (payload as Record<string, unknown>)["auth_source_default_email_platform_quotas"] as DefaultPlatformQuotasMap;
     expect(emailQuotas).toEqual({ openai: { daily: 0, weekly: null, monthly: null } });

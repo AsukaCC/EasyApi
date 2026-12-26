@@ -14,6 +14,7 @@ export default ui.view('D3LineChart', ['data', 'options', 'ariaLabel'], [], [], 
   interface TickOptions {
     color?: string
     maxTicksLimit?: number
+    minSpacing?: number
     callback?: (value: string | number) => unknown
     font?: { size?: number }
   }
@@ -204,9 +205,12 @@ export default ui.view('D3LineChart', ['data', 'options', 'ariaLabel'], [], [], 
   const xTicks = computed(() => {
     const indices = visibleIndices.value
     if (indices.length <= 1) return indices
-    const configured = scalesOptions.value.x?.ticks?.maxTicksLimit
+    const { maxTicksLimit, minSpacing } = scalesOptions.value.x?.ticks ?? {}
+    // Snapping to whole points can put two labels closer than the average gap.
+    const stride = minSpacing ? Math.max(1, Math.ceil(minSpacing / xScale.value.step())) : 1
+    const spaced = Math.floor((indices.length - 1) / stride) + 1
     const capacity = Math.max(2, Math.floor((plot.value.right - plot.value.left) / 72) + 1)
-    const count = Math.min(indices.length, capacity, Math.max(2, Math.floor(configured ?? capacity)))
+    const count = Math.min(Math.max(2, spaced), capacity, Math.max(2, Math.floor(maxTicksLimit ?? capacity)))
     return range(count).map(i => indices[Math.round(i * (indices.length - 1) / (count - 1))])
   })
 
@@ -497,7 +501,7 @@ export default ui.view('D3LineChart', ['data', 'options', 'ariaLabel'], [], [], 
 
   // Do not rebuild the accessible table on every pointer move.
   const dataTable = computed(() => (
-    <table className="sr-only">
+    <table>
       <caption>{props.ariaLabel}</caption>
       <thead>
         <tr>
@@ -916,7 +920,8 @@ export default ui.view('D3LineChart', ['data', 'options', 'ariaLabel'], [], [], 
             ) : null}
           </div>
         }
-        {dataTable.value}
+        {/* A table's intrinsic minimum width can expand an otherwise one-pixel box. */}
+        <div className="sr-only">{dataTable.value}</div>
       </div>
     ),
     { handle: exposedHandle },

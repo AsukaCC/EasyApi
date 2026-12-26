@@ -1,4 +1,3 @@
-import LoadingSpinner from './LoadingSpinner'
 import { LiquidButton, LiquidInput } from '@/components/liquid'
 import { ref, reactive, computed, onMounted, onUnmounted, nextTick, watch } from '@/ui/state'
 import { useI18n } from '@/i18n'
@@ -293,29 +292,10 @@ export default ui.view(
                           </div>
                         }
                         {ctx.props.proxies.length > 0 ? (
-                          <LiquidButton variant="ghost"
-                            {...ui.dom({
-                              'data-s-9a544af7d': '',
-                              'aria-busy': $.batchTesting,
-                              type: 'button',
-                              onClick: ui.event(['stop'], $.handleBatchTest),
-                              disabled: $.batchTesting,
-                              className: 'batch-test-btn',
-                              title: $.t('admin.proxies.batchTest'),
-                            })}
-                          >
-                            {$.batchTesting ? (
-                              <LoadingSpinner
-                                {...ui.props({
-                                  'data-s-9a544af7d': '',
-                                  size: 'sm',
-                                  color: 'inherit',
-                                  decorative: true,
-                                })}
-                              />
-                            ) : (
-                              <Icon {...ui.props({ 'data-s-9a544af7d': '', name: 'play', size: 'sm' })} />
-                            )}
+                          <LiquidButton variant="ghost" size="icon-sm" type="button" loading={$.batchTesting}
+                            aria-label={$.t('admin.proxies.batchTest')} title={$.t('admin.proxies.batchTest')}
+                            onClick={ui.event(['stop'], $.handleBatchTest)}>
+                            <Icon name="play" size="sm" />
                           </LiquidButton>
                         ) : null}
                       </div>
@@ -430,31 +410,10 @@ export default ui.view(
                               </div>
                             }
                             {
-                              <LiquidButton variant="ghost"
-                                {...ui.dom({
-                                  'data-s-9a544af7d': '',
-                                  'aria-busy': $.testingProxyIds.has(proxy.id),
-                                  type: 'button',
-                                  onClick: ui.event(['stop'], () => {
-                                    $.handleTestProxy(proxy)
-                                  }),
-                                  disabled: $.testingProxyIds.has(proxy.id),
-                                  className: 'test-btn',
-                                  title: $.t('admin.proxies.testConnection'),
-                                })}
-                              >
-                                {$.testingProxyIds.has(proxy.id) ? (
-                                  <LoadingSpinner
-                                    {...ui.props({
-                                      'data-s-9a544af7d': '',
-                                      size: 'sm',
-                                      color: 'inherit',
-                                      decorative: true,
-                                    })}
-                                  />
-                                ) : (
-                                  <Icon {...ui.props({ 'data-s-9a544af7d': '', name: 'play', size: 'xs' })} />
-                                )}
+                              <LiquidButton variant="ghost" size="icon-sm" type="button" loading={$.testingProxyIds.has(proxy.id)}
+                                aria-label={$.t('admin.proxies.testConnection')} title={$.t('admin.proxies.testConnection')}
+                                onClick={ui.event(['stop'], () => $.handleTestProxy(proxy))}>
+                                <Icon name="play" size="xs" />
                               </LiquidButton>
                             }
                             {ctx.props.modelValue === proxy.id ? (

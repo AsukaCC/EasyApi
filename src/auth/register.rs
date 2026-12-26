@@ -93,14 +93,14 @@ pub(super) async fn handle(
     if input.email.len() > 254
         || input.email.contains(['\r', '\n'])
         || !email_address::EmailAddress::is_valid(&input.email)
-        || input.password.chars().count() < 6
     {
         return Err(Error::BadInput);
     }
+    super::validate_new_password(&input.password)?;
     let policy = {
         let mut tx = store.0.begin().await?;
-        let visible = settings::affiliate(&mut tx).await?.affiliate_user_visible;
-        let policy = settings::registration_policy(&mut tx, visible).await?;
+        let incentives = settings::affiliate(&mut tx).await?.affiliate_enabled;
+        let policy = settings::registration_policy(&mut tx, incentives).await?;
         tx.commit().await?;
         policy
     };

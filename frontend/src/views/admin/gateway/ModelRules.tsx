@@ -1,8 +1,10 @@
-import { useId, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@asukacc/liquid-sc/input-group'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@asukacc/liquid-sc/table'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@asukacc/liquid-sc/tooltip'
 import Icon from '@/components/icons/Icon'
+import Pagination from '@/components/common/Pagination'
+import { getPersistedPageSize } from '@/composables/usePersistedPageSize'
 import { LiquidBadge, LiquidButton, LiquidCheckbox, LiquidInput } from '@/components/liquid'
 import type { ModelsListState } from '../groupsModelsList'
 import { field, OptionSwitch, Panel, type Copy } from './form'
@@ -83,12 +85,22 @@ export function Catalog({ value, onChange, copy: c }: {
   value: ModelsListState; onChange: (next: ModelsListState) => void; copy: Copy
 }) {
   const [search, setSearch] = useState('')
+  const [page, setPage] = useState(1)
+  const [size, setSize] = useState(() => getPersistedPageSize())
+  const tableStart = useRef<HTMLDivElement>(null)
   const [name, setName] = useState('')
   const [error, setError] = useState('')
   const { enabled, items } = value
   const filtered = items.map((item, i) => ({ ...item, index: i }))
     .filter(item => item.id.toLowerCase().includes(search.trim().toLowerCase()))
   const selected = items.filter(item => item.selected).length
+  const current = Math.min(page, Math.max(1, Math.ceil(filtered.length / size)))
+  const rows = filtered.slice((current - 1) * size, current * size)
+  function changePage(next: number) {
+    setPage(next)
+    const start = tableStart.current
+    if (start && start.getBoundingClientRect().top < 0) start.scrollIntoView?.({ block: 'start' })
+  }
   function add() {
     const id = name.trim()
     if (!id || /[\s*]/.test(id)) {
@@ -105,11 +117,13 @@ export function Catalog({ value, onChange, copy: c }: {
     onChange({ ...value, items: next })
     setName('')
     setSearch('')
+    setPage(Math.floor(next.findIndex(item => item.id === id) / size) + 1)
     setError('')
   }
   function move(i: number, delta: number) {
     const next = items.slice()
     next.splice(i + delta, 0, ...next.splice(i, 1))
+    setPage(Math.floor((i + delta) / size) + 1)
     onChange({ ...value, items: next })
   }
   function toggle(ids: Set<string>, mode: 'all' | 'invert') {
@@ -125,7 +139,7 @@ export function Catalog({ value, onChange, copy: c }: {
         <InputGroup className="w-full sm:max-w-72">
           <InputGroupAddon align="inline-start"><Icon name="search" size="sm" /></InputGroupAddon>
           <InputGroupInput type="search" aria-label={c('搜索模型', 'Search models')} placeholder={c('搜索模型', 'Search models')}
-            value={search} onChange={e => setSearch(e.currentTarget.value)} />
+            value={search} onChange={e => { setSearch(e.currentTarget.value); setPage(1) }} />
         </InputGroup>
         {enabled && <div className="flex min-w-0 flex-1 flex-wrap gap-2">
           <LiquidInput className="min-w-36 flex-1" value={name} placeholder={c('自定义模型 ID', 'Custom model ID')}
@@ -145,22 +159,26 @@ export function Catalog({ value, onChange, copy: c }: {
           onClick={() => toggle(new Set(filtered.map(i => i.id)), 'invert')}>{c('反选', 'Invert')}</LiquidButton>
         <span className="ml-auto text-sm tabular-nums text-muted-foreground">{c('已选 ', 'Selected ')}{selected} / {items.length}</span>
       </div>}
-      {filtered.length ? <Table glass={false} className="w-full table-fixed text-sm">
-        <TableHeader><TableRow>
-          {enabled && <TableHead className="w-14">{c('展示', 'Show')}</TableHead>}
-          <TableHead>{c('模型 ID', 'Model ID')}</TableHead>
-          {enabled && <TableHead className="w-24 text-right">{c('顺序', 'Order')}</TableHead>}
-        </TableRow></TableHeader>
-        <TableBody>{filtered.map(({ id, selected: checked, index }) => <TableRow key={id}>
-          {enabled && <TableCell><LiquidCheckbox checked={checked} aria-label={id}
-            onCheckedChange={() => toggle(new Set([id]), 'invert')} /></TableCell>}
-          <TableCell className="whitespace-normal break-all font-medium">{id}</TableCell>
-          {enabled && <TableCell className="text-right"><span className="inline-flex">
-            <RowAction name="arrowUp" label={c('上移 ', 'Move up ') + id} disabled={index === 0 || !!search.trim()} onClick={() => move(index, -1)} />
-            <RowAction name="arrowDown" label={c('下移 ', 'Move down ') + id} disabled={index === items.length - 1 || !!search.trim()} onClick={() => move(index, 1)} />
-          </span></TableCell>}
-        </TableRow>)}</TableBody>
-      </Table> : <p className="py-6 text-center text-sm text-muted-foreground">{c('没有匹配的模型', 'No matching models')}</p>}
+      <div ref={tableStart} className="min-w-0">
+        {filtered.length ? <Table glass={false} className="w-full table-fixed text-sm">
+          <TableHeader><TableRow>
+            {enabled && <TableHead className="w-14">{c('展示', 'Show')}</TableHead>}
+            <TableHead>{c('模型 ID', 'Model ID')}</TableHead>
+            {enabled && <TableHead className="w-24 text-right">{c('顺序', 'Order')}</TableHead>}
+          </TableRow></TableHeader>
+          <TableBody>{rows.map(({ id, selected: checked, index }) => <TableRow key={id}>
+            {enabled && <TableCell><LiquidCheckbox checked={checked} aria-label={id}
+              onCheckedChange={() => toggle(new Set([id]), 'invert')} /></TableCell>}
+            <TableCell className="whitespace-normal break-all font-medium">{id}</TableCell>
+            {enabled && <TableCell className="text-right"><span className="inline-flex">
+              <RowAction name="arrowUp" label={c('上移 ', 'Move up ') + id} disabled={index === 0 || !!search.trim()} onClick={() => move(index, -1)} />
+              <RowAction name="arrowDown" label={c('下移 ', 'Move down ') + id} disabled={index === items.length - 1 || !!search.trim()} onClick={() => move(index, 1)} />
+            </span></TableCell>}
+          </TableRow>)}</TableBody>
+        </Table> : <p className="py-6 text-center text-sm text-muted-foreground">{c('没有匹配的模型', 'No matching models')}</p>}
+      </div>
+      <Pagination page={current} pageSize={size} total={filtered.length}
+        onUpdatePage={changePage} onUpdatePageSize={(next: number) => { setSize(next); changePage(1) }} />
     </Panel>
   )
 }

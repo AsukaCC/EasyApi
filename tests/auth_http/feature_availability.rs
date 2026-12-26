@@ -39,7 +39,6 @@ async fn empty_install_has_builtin_services_and_ignores_legacy_switches() {
     let exposed = public(&app).await;
     for key in [
         "available_channels_enabled",
-        "affiliate_enabled",
         "payment_enabled",
         "risk_control_enabled",
         "support_ticket_refund_enabled",
@@ -60,7 +59,10 @@ async fn empty_install_has_builtin_services_and_ignores_legacy_switches() {
         api(&app, "GET", "channels/available", None, user).await.0,
         404
     );
-    assert_eq!(api(&app, "GET", "user/aff", None, user).await.0, 404);
+    assert_eq!(result["data"]["affiliate_user_visible"], true);
+    assert_eq!(result["data"]["affiliate_enabled"], false);
+    assert_eq!(exposed["affiliate_enabled"], true);
+    assert_eq!(api(&app, "GET", "user/aff", None, user).await.0, 200);
 }
 
 #[tokio::test]

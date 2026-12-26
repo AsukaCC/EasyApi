@@ -1,96 +1,65 @@
-use super::{Error, Result, dto};
-use axum::http::StatusCode;
-use reqwest::{Client, RequestBuilder};
-use serde::Deserialize;
-use serde_json::{Map, Value, json};
-use std::time::{Duration, SystemTime};
-
-pub(in crate::accounts) const TOKEN_URL: &str = "https://platform.claude.com/v1/oauth/token";
-pub(in crate::accounts) const CLIENT_ID: &str = "9d1c250a-e61b-44d9-88ed-5944d1962f5e";
-const INVALID_RESPONSE: Error = Error::ProxyFailure(
-    StatusCode::INTERNAL_SERVER_ERROR,
-    "",
-    "invalid token refresh response",
-);
-
-fn request(client: &Client, refresh_token: &str) -> RequestBuilder {
-    client.post(TOKEN_URL)
-        .timeout(Duration::from_secs(60))
-        .header("accept","application/json, text/plain, */*")
-        .header("content-type","application/json")
-        .body(json!({"grant_type":"refresh_token","refresh_token":refresh_token,"client_id":CLIENT_ID}).to_string())
-}
-
-#[derive(Deserialize)]
-struct Tokens {
-    access_token: String,
-    expires_in: i64,
-    #[serde(default)]
-    token_type: String,
-    #[serde(default)]
-    refresh_token: Option<String>,
-    #[serde(default)]
-    scope: Option<String>,
-}
-
-impl Tokens {
-    fn into_patch(self, now: i64) -> Result<Map<String, Value>> {
-        if self.access_token.trim().is_empty() {
-            return Err(INVALID_RESPONSE);
-        }
-        let expires_at = now.checked_add(self.expires_in).ok_or(INVALID_RESPONSE)?;
-        let mut patch = Map::from_iter([
-            ("access_token".into(), self.access_token.into()),
-            ("token_type".into(), self.token_type.into()),
-            ("expires_in".into(), self.expires_in.to_string().into()),
-            ("expires_at".into(), expires_at.to_string().into()),
-        ]);
-        for (name, value) in [("refresh_token", self.refresh_token), ("scope", self.scope)] {
-            if let Some(value) = value.filter(|s| !s.trim().is_empty()) {
-                patch.insert(name.into(), value.into());
-            }
-        }
-        Ok(patch)
-    }
-}
-
-pub(super) async fn rotate(
-    fields: &dto::PrivateFields,
-    client: &Client,
-) -> Result<Map<String, Value>> {
-    let token = fields
-        .credentials
-        .get("refresh_token")
-        .and_then(Value::as_str)
-        .filter(|token| !token.is_empty())
-        .ok_or(Error::ProxyFailure(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "",
-            "no refresh token available",
-        ))?;
-    let response = request(client, token).send().await.map_err(|_| {
-        Error::ProxyFailure(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "",
-            "token refresh request failed",
-        )
-    })?;
-    if !response.status().is_success() {
-        return Err(Error::ProxyFailure(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "",
-            "token refresh rejected by provider",
-        ));
-    }
-    let tokens: Tokens = crate::accounts::oauth_response::bounded_json(response)
-        .await
-        .map_err(|_| INVALID_RESPONSE)?;
-    tokens.into_patch(chrono::DateTime::<chrono::Utc>::from(SystemTime::now()).timestamp())
-}
+use super::Result;
+use serde_json::Value;
+use std::time::SystemTime;
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::super::{Error, Result};
+    use axum::http::StatusCode;
+    use reqwest::{Client, RequestBuilder};
+    use serde::Deserialize;
+    use serde_json::{Map, Value, json};
+    use std::time::Duration;
+
+    const TOKEN_URL: &str = "https://platform.claude.com/v1/oauth/token";
+    const CLIENT_ID: &str = "9d1c250a-e61b-44d9-88ed-5944d1962f5e";
+    const INVALID_RESPONSE: Error = Error::ProxyFailure(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "",
+        "invalid token refresh response",
+    );
+
+    fn request(client: &Client, refresh_token: &str) -> RequestBuilder {
+        client.post(TOKEN_URL)
+            .timeout(Duration::from_secs(60))
+            .header("accept","application/json, text/plain, */*")
+            .header("content-type","application/json")
+            .body(json!({"grant_type":"refresh_token","refresh_token":refresh_token,"client_id":CLIENT_ID}).to_string())
+    }
+
+    #[derive(Deserialize)]
+    struct Tokens {
+        access_token: String,
+        expires_in: i64,
+        #[serde(default)]
+        token_type: String,
+        #[serde(default)]
+        refresh_token: Option<String>,
+        #[serde(default)]
+        scope: Option<String>,
+    }
+
+    impl Tokens {
+        fn into_patch(self, now: i64) -> Result<Map<String, Value>> {
+            if self.access_token.trim().is_empty() {
+                return Err(INVALID_RESPONSE);
+            }
+            let expires_at = now.checked_add(self.expires_in).ok_or(INVALID_RESPONSE)?;
+            let mut patch = Map::from_iter([
+                ("access_token".into(), self.access_token.into()),
+                ("token_type".into(), self.token_type.into()),
+                ("expires_in".into(), self.expires_in.to_string().into()),
+                ("expires_at".into(), expires_at.to_string().into()),
+            ]);
+            for (name, value) in [("refresh_token", self.refresh_token), ("scope", self.scope)] {
+                if let Some(value) = value.filter(|s| !s.trim().is_empty()) {
+                    patch.insert(name.into(), value.into());
+                }
+            }
+            Ok(patch)
+        }
+    }
+
     #[test]
     fn sends_json_and_applies_only_supplied_rotations() {
         let req = request(&Client::new(), "fixture-before").build().unwrap();

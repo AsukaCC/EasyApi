@@ -10,7 +10,6 @@ export default {
     login: 'Login',
     getStarted: 'Get Started',
     goToDashboard: 'Go to Dashboard',
-    channelMonitor: 'Channel Monitor',
     // User-focused value proposition
     heroSubtitle: 'One Key, All AI Models',
     heroDescription: 'Top up your points and use your API key to access OpenAI models.',
@@ -204,26 +203,12 @@ export default {
         verifyFull: 'Verify Full'
       }
     },
-    redis: {
-      title: 'Redis Configuration',
-      description: 'Connect to your Redis server',
-      host: 'Host',
-      port: 'Port',
-      username: 'Username (optional)',
-      password: 'Password (optional)',
-      database: 'Database',
-      usernamePlaceholder: 'Leave empty for default user',
-      passwordPlaceholder: 'Password',
-      enableTls: 'Enable TLS',
-      enableTlsHint: 'Use TLS when connecting to Redis (public CA certs)'
-    },
     admin: {
       title: 'Admin Account',
       description: 'Create your administrator account',
       email: 'Email',
       password: 'Password',
       confirmPassword: 'Confirm Password',
-      passwordPlaceholder: 'Min 8 characters',
       confirmPasswordPlaceholder: 'Confirm password',
       passwordMismatch: 'Passwords do not match'
     },
@@ -231,7 +216,6 @@ export default {
       title: 'Ready to Install',
       description: 'Review your configuration and complete setup',
       database: 'Database',
-      redis: 'Redis',
       adminEmail: 'Admin Email'
     },
     status: {

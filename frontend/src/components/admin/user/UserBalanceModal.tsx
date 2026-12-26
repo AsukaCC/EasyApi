@@ -1,3 +1,4 @@
+import LoadingState from '@/components/common/LoadingState'
 import { LiquidButton, LiquidInput, LiquidTextarea } from '@/components/liquid'
 import { extractApiErrorMessage } from '@/utils/apiError'
 import { computed, reactive, ref, watch } from '@/ui/state'
@@ -353,9 +354,7 @@ export default ui.view(
               </div>
             }
             {$.isRecharge && $.tiersLoading ? (
-              <div data-s-353545cb3="" role="status">
-                {ui.text($.t('common.loading'))}
-              </div>
+              <LoadingState variant="inline" />
             ) : $.isRecharge && $.tiersFailed ? (
               <div data-s-353545cb3="" role="alert">
                 {<p data-s-353545cb3="">{ui.text($.t('admin.users.rechargeBonusLoadFailed'))}</p>}

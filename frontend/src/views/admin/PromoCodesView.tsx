@@ -1,3 +1,5 @@
+import { readListPage, usePageRequest } from '@/composables/usePageRequest'
+import { useListColumns } from '@/composables/useListColumns'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@asukacc/liquid-sc/tooltip'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@asukacc/liquid-sc/input-group'
 import { LiquidBadge, LiquidButton, LiquidInput, LiquidTextarea, LiquidSelect } from '@/components/liquid'
@@ -63,7 +65,7 @@ export default ui.view('PromoCodesView', [], [], [], (_ctx) => {
   const usagesLoading = ref(false)
   const currentViewingCode = ref<PromoCode | null>(null)
   const usagesPage = ref(1)
-  const usagesPageSize = ref(20)
+  const usagesPageSize = ref(getPersistedPageSize())
   const usagesTotal = ref(0)
 
   // Forms
@@ -98,7 +100,7 @@ export default ui.view('PromoCodesView', [], [], [], (_ctx) => {
     { value: 'disabled', label: t('admin.promo.statusDisabled') },
   ])
 
-  const columns = computed<Column[]>(() => [
+  const allColumns = computed<Column[]>(() => [
     { key: 'code', label: t('admin.promo.columns.code') },
     { key: 'bonus_amount', label: t('admin.promo.columns.bonusAmount'), sortable: true },
     { key: 'usage', label: t('admin.promo.columns.usage') },
@@ -107,6 +109,8 @@ export default ui.view('PromoCodesView', [], [], [], (_ctx) => {
     { key: 'created_at', label: t('admin.promo.columns.createdAt'), sortable: true },
     { key: 'actions', label: t('admin.promo.columns.actions') },
   ])
+  const columnSettings = useListColumns('promo-codes', () => allColumns.value)
+  const { columns } = columnSettings
 
   // Helpers
   const getStatusVariant = (
@@ -144,8 +148,8 @@ export default ui.view('PromoCodesView', [], [], [], (_ctx) => {
     loading.value = true
 
     try {
-      const response = await adminAPI.promo.list(
-        pagination.page,
+      const response = await readListPage(pagination.page, next => adminAPI.promo.list(
+        next,
         pagination.page_size,
         {
           status: filters.status || undefined,
@@ -154,9 +158,10 @@ export default ui.view('PromoCodesView', [], [], [], (_ctx) => {
           sort_order: sortState.sort_order,
         },
         { signal: currentController.signal },
-      )
+      ), () => !currentController.signal.aborted)
       if (currentController.signal.aborted || abortController !== currentController) return
 
+      pagination.page = response.page
       codes.value = response.items
       pagination.total = response.total
     } catch (error: any) {
@@ -343,24 +348,24 @@ export default ui.view('PromoCodesView', [], [], [], (_ctx) => {
     await loadUsages()
   }
 
-  const loadUsages = async () => {
-    if (!currentViewingCode.value) return
-    usagesLoading.value = true
-    usages.value = []
-
-    try {
-      const response = await adminAPI.promo.getUsages(
-        currentViewingCode.value.id,
-        usagesPage.value,
-        usagesPageSize.value,
-      )
-      usages.value = response.items
-      usagesTotal.value = response.total
-    } catch (error: any) {
-      appStore.showError(error.response?.data?.detail || t('admin.promo.failedToLoadUsages'))
-    } finally {
-      usagesLoading.value = false
-    }
+  const usageRequest = usePageRequest(usagesLoading)
+  const loadUsages = () => {
+    const code = currentViewingCode.value
+    if (!code) return
+    return usageRequest.load(usagesPage.value,
+      page => adminAPI.promo.getUsages(code.id, page, usagesPageSize.value),
+      data => {
+        usages.value = data.items
+        usagesPage.value = data.page
+        usagesTotal.value = data.total
+      },
+      () => {
+        usages.value = []
+        usagesPage.value = 1
+        usagesTotal.value = 0
+        appStore.showError(t('admin.promo.failedToLoadUsages'))
+      },
+    )
   }
 
   const handleUsagesPageChange = (page: number) => {
@@ -430,6 +435,7 @@ export default ui.view('PromoCodesView', [], [], [], (_ctx) => {
             slots: {
               actions: () => (
                 <>
+                  {columnSettings.picker()}
                   {
                     <LiquidButton
                       variant="outline" size="icon" disabled={$.loading} onClick={$.loadCodes}
@@ -1089,7 +1095,7 @@ export default ui.view('PromoCodesView', [], [], [], (_ctx) => {
                   }
                 </div>
               ))}
-              {$.usagesTotal > $.usagesPageSize ? (
+              {$.usagesTotal > 0 ? (
                 <div className="views-admin-promo-codes-view__panel-14">
                   {
                     <Pagination

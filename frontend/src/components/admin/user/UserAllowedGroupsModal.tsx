@@ -58,10 +58,10 @@ export default ui.view(
         if (!show || !userId) return
         loading.value = true
         try {
-          const res = await adminAPI.groups.list(1, 1000)
+          const activeGroups = await adminAPI.groups.getAll()
           if (!current) return
           // 只显示标准类型且活跃的分组
-          groups.value = res.items.filter((g) => g.subscription_type === 'standard' && g.status === 'active')
+          groups.value = activeGroups.filter((g) => g.subscription_type === 'standard' && g.status === 'active')
 
           // 初始化配置
           const userAllowedGroups = props.user?.allowed_groups || []

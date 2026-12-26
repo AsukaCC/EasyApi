@@ -639,10 +639,9 @@ impl ScopedPermission {
                 | crate::affiliates::REBATES
                 | crate::affiliates::INVITES
                 | crate::affiliates::TRANSFERS
-                | crate::affiliates::OVERVIEW
-                | crate::affiliates::PREVIEW
-                | crate::affiliates::PROGRESS,
+                | crate::affiliates::OVERVIEW,
             )
+            | (&Method::PUT, crate::affiliates::INVITER)
             | (&Method::PUT | &Method::DELETE, crate::affiliates::CUSTOM_USER)
             | (
                 &Method::POST,
@@ -654,9 +653,7 @@ impl ScopedPermission {
             | (&Method::PUT, "/api/v1/admin/backups/schedule")
             | (&Method::POST, "/api/v1/admin/backups" | "/api/v1/admin/backups/{id}/restore")
             | (&Method::DELETE, "/api/v1/admin/backups/{id}")
-            | (&Method::POST, "/api/v1/admin/audit-logs/clear" | crate::affiliates::BACKFILL) => {
-                Ok(Self::FullAccess)
-            }
+            | (&Method::POST, "/api/v1/admin/audit-logs/clear") => Ok(Self::FullAccess),
             (
                 &Method::GET | &Method::PUT,
                 "/api/v1/admin/backups/s3-config" | "/api/v1/admin/backups/image-storage",

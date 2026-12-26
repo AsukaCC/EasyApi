@@ -21,13 +21,6 @@ pub(super) struct Candidate {
     pub plan: groups::RatePlan,
 }
 
-pub(super) async fn candidates(
-    auth: &mut usage::Authorized,
-    platform: &str,
-) -> Result<Vec<Candidate>> {
-    candidates_at(auth, platform, auth.now, "").await
-}
-
 pub(super) async fn candidates_at(
     auth: &mut usage::Authorized,
     platform: &str,
@@ -35,25 +28,6 @@ pub(super) async fn candidates_at(
     requested_model: &str,
 ) -> Result<Vec<Candidate>> {
     eligible_at(auth, Some(platform), pricing_at, requested_model).await
-}
-
-// A single subscription still needs an entitlement check in simple mode.
-pub(super) async fn messages(
-    auth: &mut usage::Authorized,
-    multiple: bool,
-    simple_subscription: bool,
-    pricing_at: chrono::DateTime<chrono::Utc>,
-    requested_model: &str,
-) -> Result<Vec<Option<Candidate>>> {
-    if multiple || simple_subscription {
-        Ok(eligible_at(auth, None, pricing_at, requested_model)
-            .await?
-            .into_iter()
-            .map(Some)
-            .collect())
-    } else {
-        Ok(vec![None])
-    }
 }
 
 async fn eligible_at(
@@ -70,8 +44,12 @@ async fn eligible_at(
          AND g.deleted_at IS NULL AND g.status='active' AND g.subscription_type='standard'
          AND (NOT g.is_exclusive OR EXISTS (SELECT 1 FROM user_allowed_groups a
              WHERE a.user_id=?1 AND a.group_id=g.id))",
-    ).bind(&auth.row.user_id).bind(bound).bind(platform)
-        .fetch_all(&mut *auth.tx).await?;
+    )
+    .bind(&auth.row.user_id)
+    .bind(bound)
+    .bind(platform)
+    .fetch_all(&mut *auth.tx)
+    .await?;
     let profile = groups::rate_profile(
         &mut auth.tx,
         &auth.row.user_id,

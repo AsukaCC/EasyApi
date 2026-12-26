@@ -77,14 +77,6 @@ impl Destination {
         }
     }
 
-    pub(crate) fn longest_query_secret(&self) -> usize {
-        self.query_secrets
-            .iter()
-            .map(String::len)
-            .max()
-            .unwrap_or(0)
-    }
-
     pub(crate) fn echoes_secret(&self, text: &str) -> bool {
         self.query_secrets.iter().any(|s| text.contains(s))
     }

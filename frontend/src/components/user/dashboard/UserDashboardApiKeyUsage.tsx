@@ -1,400 +1,184 @@
-import { LiquidButton } from '@/components/liquid'
-import { formatDateValue } from '@/utils/datetime'
-import LoadingState from '@/components/common/LoadingState'
-import { computed, ref } from '@/ui/state'
+import { useState, type ReactNode } from 'react'
+import { observer } from 'mobx-react-lite'
+import { LiquidButton, LiquidCard } from '@/components/liquid'
 import { useI18n } from '@/i18n'
-import D3LineChart from '@/components/charts/d3/D3LineChart'
-import type { D3ChartData, D3ChartOptions, D3LineTooltipItem } from '@/components/charts/d3/chartTypes'
-import Icon from '@/components/icons/Icon'
 import Select from '@/components/common/Select'
-import type { ApiKey, TrendDataPoint } from '@/types'
-import { formatPointAmount, formatPoints } from '@/utils/format'
-import { RouterLink } from '@/router/navigation'
-import './UserDashboardApiKeyUsage.css'
-import './UserDashboardApiKeyUsage1.css'
+import LoadingState from '@/components/common/LoadingState'
+import Icon from '@/components/icons/Icon'
+import D3LineChart from '@/components/charts/d3/D3LineChart'
+import type { D3LineTooltipItem } from '@/components/charts/d3/chartTypes'
+import type { ApiKey, ModelStat, TrendDataPoint } from '@/types'
+import { formatCompactNumber, formatDateLocalInput, formatPointAmount, formatUsagePoints } from '@/utils/format'
 
-import * as ui from '@/ui/view'
+type Metric = 'requests' | 'total_tokens' | 'actual_cost'
+type Props = {
+  refreshAction: ReactNode
+  range: { start_date: string; end_date: string }
+  trend: TrendDataPoint[]
+  models: ModelStat[]
+  apiKeys: Pick<ApiKey, 'id' | 'name'>[]
+  noKeys: boolean
+  selectedKey: string | null
+  selectedModel: string | null
+  loading: boolean
+  failed: boolean
+  onSelectKey: (key: string | null) => void
+  onSelectModel: (model: string | null) => void
+  onRetry: () => void
+}
 
-export default ui.view(
-  'UserDashboardApiKeyUsage',
-  ['trend', 'keyCount', 'loading'],
-  ['onSelectKey'],
-  ['loading'],
-  (ctx) => {
-    type UsageMetric = 'requests' | 'tokens' | 'cost'
+function sevenDays(endDate: string, trend: TrendDataPoint[]) {
+  const lastDay = new Date(endDate + 'T12:00:00')
+  const byDay = new Map(trend.map(point => [point.date.slice(0, 10), point]))
+  return Array.from({ length: 7 }, (_, index) => {
+    const date = new Date(lastDay)
+    date.setDate(lastDay.getDate() - 6 + index)
+    return { label: (date.getMonth() + 1) + '/' + date.getDate(), point: byDay.get(formatDateLocalInput(date)) }
+  })
+}
 
-    const props = ctx.inputs<{
-      trend: TrendDataPoint[]
-      keyCount: number
-      loading: boolean
-      apiKeys?: ApiKey[]
-      selectedApiKeyId?: string | null
-    }>()
+// Usage history reports costs at ten decimal places. Sum integer units before formatting.
+function sumMetric(rows: (TrendDataPoint | ModelStat | undefined)[], metric: Metric) {
+  if (metric === 'actual_cost') {
+    const units = rows.reduce((sum, row) => {
+      const amount = row?.actual_cost ?? 0
+      return sum + BigInt(amount.toFixed(10).replace('.', ''))
+    }, 0n)
+    return Number(units) / 10_000_000_000
+  }
+  return rows.reduce((sum, row) => sum + (row?.[metric] ?? 0), 0)
+}
 
-    const emit = ctx.events<{
-      (event: 'select-key', apiKeyId: string | null): void
-    }>()
+function formatMetric(metric: Metric, value: number) {
+  if (metric === 'actual_cost') return formatUsagePoints(value)
+  return metric === 'requests' ? value.toLocaleString() : formatCompactNumber(value)
+}
 
-    const { t } = useI18n()
-    const selectedMetric = ref<UsageMetric>('requests')
+// The selector already names the unit. Keep small charges visible on narrow screens.
+function metricTotal(metric: Metric, value: number) {
+  if (metric !== 'actual_cost') return formatMetric(metric, value)
+  return value !== 0 && Math.abs(value) < 0.01 ? value.toFixed(8) : formatPointAmount(value)
+}
 
-    const apiKeys = computed(() => props.apiKeys ?? [])
-    const selectedApiKeyId = computed(() => props.selectedApiKeyId ?? null)
-    const keyFilterOptions = computed(() => [
-      { value: null, label: t('dashboard.apiKeyUsage.allKeys') },
-      ...apiKeys.value.map((apiKey) => ({
-        value: apiKey.id,
-        label: apiKey.name?.trim() || `#${apiKey.id}`,
-      })),
-    ])
+const selectString = (value: unknown) => typeof value === 'string' && value ? value : null
 
-    function onKeyFilterChange(value: string | number | boolean | null) {
-      emit('select-key', typeof value === 'string' && value ? value : null)
-    }
+export default observer(function UserDashboardApiKeyUsage({
+  refreshAction, range, trend, models, apiKeys, noKeys, selectedKey, selectedModel, loading, failed, onSelectKey, onSelectModel, onRetry,
+}: Props) {
+  const { t } = useI18n()
+  const [metric, setMetric] = useState<Metric>('requests')
+  const labels = {
+    requests: t('dashboard.requests'),
+    total_tokens: t('dashboard.tokens'),
+    actual_cost: t('dashboard.apiKeyUsage.chartCost'),
+  }
+  const days = sevenDays(range.end_date, trend)
+  const ranked = [...models].sort((a, b) => b[metric] - a[metric] || a.model.localeCompare(b.model))
+  const total = sumMetric(ranked, metric)
+  const keyOptions = [
+    { value: null, label: t('usage.allApiKeys') },
+    ...apiKeys.map(key => ({ value: key.id, label: key.name?.trim() || '#' + key.id })),
+  ]
+  const modelOptions = [
+    { value: null, label: t('dashboard.apiKeyUsage.allModels') },
+    ...models.filter(item => item.model).map(item => ({ value: item.model, label: item.model })),
+  ]
 
-    const normalizedTrend = computed<TrendDataPoint[]>(() => {
-      const pointsByDate = new Map(props.trend.map((point) => [point.date.slice(0, 10), point]))
-      const today = new Date()
-      today.setHours(0, 0, 0, 0)
-
-      return Array.from({ length: 7 }, (_, index) => {
-        const date = new Date(today)
-        date.setDate(today.getDate() - 6 + index)
-        const dateKey = formatLocalDate(date)
-        return (
-          pointsByDate.get(dateKey) ?? {
-            date: dateKey,
-            requests: 0,
-            input_tokens: 0,
-            output_tokens: 0,
-            cache_creation_tokens: 0,
-            cache_read_tokens: 0,
-            total_tokens: 0,
-            cost: 0,
-            actual_cost: 0,
-          }
-        )
-      })
-    })
-
-    const totals = computed(() =>
-      normalizedTrend.value.reduce(
-        (result, point) => ({
-          requests: result.requests + point.requests,
-          tokens: result.tokens + point.total_tokens,
-          cost: result.cost + point.actual_cost,
-        }),
-        { requests: 0, tokens: 0, cost: 0 },
-      ),
-    )
-
-    const hasUsage = computed(
-      () => totals.value.requests > 0 || totals.value.tokens > 0 || totals.value.cost > 0,
-    )
-
-    const metricOptions = computed<Array<{ value: UsageMetric; label: string }>>(() => [
-      { value: 'requests', label: t('dashboard.requests') },
-      { value: 'tokens', label: t('dashboard.tokens') },
-      { value: 'cost', label: t('dashboard.apiKeyUsage.chartCost') },
-    ])
-
-    const metricColor = computed(
-      () =>
-        ({
-          requests: '#2563eb',
-          tokens: '#059669',
-          cost: '#d97706',
-        })[selectedMetric.value],
-    )
-
-    const metricValues = computed(() =>
-      normalizedTrend.value.map((point) => {
-        if (selectedMetric.value === 'tokens') return point.total_tokens
-        if (selectedMetric.value === 'cost') return point.actual_cost
-        return point.requests
-      }),
-    )
-
-    const metricLabel = computed(
-      () => metricOptions.value.find((option) => option.value === selectedMetric.value)?.label ?? '',
-    )
-
-    const chartData = computed<D3ChartData>(() => ({
-      labels: normalizedTrend.value.map((point) => formatDateLabel(point.date)),
-      datasets: [
-        {
-          label: metricLabel.value,
-          data: metricValues.value,
-          borderColor: metricColor.value,
-          backgroundColor: `${metricColor.value}1f`,
-          borderWidth: 2,
-          fill: true,
-          pointBackgroundColor: metricColor.value,
-          pointBorderColor: '#ffffff',
-          pointBorderWidth: 2,
-          pointRadius: 3,
-          pointHoverRadius: 5,
-          tension: 0.32,
-        },
-      ],
-    }))
-
-    const chartOptions = computed<D3ChartOptions>(() => {
-      const isDark = document.documentElement.classList.contains('dark')
-      const textColor = isDark ? '#cbd5e1' : '#71717a'
-      const gridColor = isDark ? 'rgba(148, 163, 184, 0.16)' : 'rgba(148, 163, 184, 0.2)'
-
-      return {
-        responsive: true,
-        maintainAspectRatio: false,
-        interaction: { intersect: false, mode: 'index' },
-        plugins: {
-          legend: { display: false },
-          tooltip: {
-            displayColors: false,
-            callbacks: {
-              label: (context: D3LineTooltipItem) =>
-                `${metricLabel.value}: ${formatMetric(Number(context.raw))}`,
-            },
-          },
-        },
-        scales: {
-          x: {
-            border: { display: false },
-            grid: { display: false },
-            ticks: { color: textColor, maxRotation: 0 },
-          },
-          y: {
-            beginAtZero: true,
-            border: { display: false },
-            grid: { color: gridColor },
-            ticks: {
-              color: textColor,
-              precision: selectedMetric.value === 'cost' ? undefined : 0,
-              callback: (value: string | number) => formatAxisValue(Number(value)),
-            },
-          },
-        },
-      }
-    })
-
-    function formatDateLabel(value: string) {
-      const parts = value.slice(0, 10).split('-')
-      if (parts.length !== 3) return value
-      return `${Number(parts[1])}/${Number(parts[2])}`
-    }
-
-    function formatLocalDate(value: Date) {
-      return formatDateValue(value, 'YYYY-MM-DD')
-    }
-
-    function formatMetric(value: number) {
-      if (selectedMetric.value === 'cost') return formatPoints(value)
-      if (selectedMetric.value === 'tokens') return formatTokens(value)
-      return formatNumber(value)
-    }
-
-    function formatAxisValue(value: number) {
-      if (selectedMetric.value === 'cost') return formatPointAmount(value)
-      return formatCompact(value)
-    }
-
-    const formatNumber = (value: number) => value.toLocaleString()
-    const formatCompact = (value: number) =>
-      Intl.NumberFormat(undefined, {
-        notation: 'compact',
-        maximumFractionDigits: 1,
-      }).format(value)
-    const formatTokens = (value: number) => {
-      if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`
-      if (value >= 1000) return `${(value / 1000).toFixed(1)}K`
-      return value.toLocaleString()
-    }
-
-    const $ = ui.bindings({
-      t,
-      formatNumber,
-      totals,
-      formatTokens,
-      formatPoints,
-      selectedApiKeyId,
-      keyFilterOptions,
-      onKeyFilterChange,
-      apiKeys,
-      hasUsage,
-      metricOptions,
-      selectedMetric,
-      chartData,
-      chartOptions,
-    })
-    return () => (
-      <section
-        {...ui.dom({
-          'data-s-aa68f68b8': '',
-          className: 'dashboard-key-usage card',
-          'aria-label': $.t('dashboard.apiKeyUsage.title'),
-        })}
-      >
-        {
-          <header data-s-aa68f68b8="" className="dashboard-key-usage__header">
-            {
-              <div data-s-aa68f68b8="">
-                {
-                  <h2 data-s-aa68f68b8="" className="dashboard-key-usage__title">
-                    {ui.text($.t('dashboard.apiKeyUsage.title'))}
-                  </h2>
-                }
-                {
-                  <p data-s-aa68f68b8="" className="dashboard-key-usage__description">
-                    {ui.text($.t('dashboard.apiKeyUsage.description'))}
-                  </p>
-                }
-              </div>
-            }
-            {
-              <RouterLink
-                {...ui.props({ 'data-s-aa68f68b8': '', to: '/keys', className: 'dashboard-key-usage__link' })}
-              >
-                {ui.text($.t('dashboard.apiKeyUsage.manage'))}{' '}
-                {<Icon {...ui.props({ 'data-s-aa68f68b8': '', name: 'arrowRight', size: 'sm' })} />}
-              </RouterLink>
-            }
-          </header>
-        }
-        {ctx.props.loading ? (
-          <LoadingState
-            {...ui.props({
-              'data-s-aa68f68b8': '',
-              variant: 'section',
-              size: 'lg',
-              className: 'dashboard-key-usage__state',
-            })}
-          />
-        ) : ctx.props.keyCount === 0 ? (
-          <div data-s-aa68f68b8="" className="dashboard-key-usage__state dashboard-key-usage__state--empty">
-            {<Icon {...ui.props({ 'data-s-aa68f68b8': '', name: 'key', size: 'xl' })} />}
-            {
-              <div data-s-aa68f68b8="">
-                {
-                  <p data-s-aa68f68b8="" className="dashboard-key-usage__empty-title">
-                    {ui.text($.t('dashboard.apiKeyUsage.emptyTitle'))}
-                  </p>
-                }
-                {
-                  <p data-s-aa68f68b8="" className="dashboard-key-usage__description">
-                    {ui.text($.t('dashboard.apiKeyUsage.emptyDescription'))}
-                  </p>
-                }
-              </div>
-            }
+  return (
+    <LiquidCard glass={false} className="min-w-0 gap-4 p-3.5 sm:p-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+          <h2 className="text-base font-semibold">{t('dashboard.apiKeyUsage.title')}</h2>
+          <span className="text-xs text-muted-foreground tabular-nums">{range.start_date} – {range.end_date}</span>
+        </div>
+        <div className="home-filters">
+          <Select ariaLabel={t('usage.apiKeyFilter')} options={keyOptions} modelValue={selectedKey} disabled={!apiKeys.length}
+            onUpdateModelValue={(value: unknown) => onSelectKey(selectString(value))} />
+          <Select ariaLabel={t('dashboard.model')} options={modelOptions} modelValue={selectedModel}
+            disabled={!models.length} onUpdateModelValue={(value: unknown) => onSelectModel(selectString(value))} />
+          {refreshAction}
+        </div>
+      </div>
+      {failed ? (
+        <div className="flex min-h-40 flex-col items-center justify-center gap-3 text-sm" role="alert">
+          {t('usage.failedToLoad')}
+          <LiquidButton size="sm" variant="outline" onClick={onRetry}>{t('common.retry')}</LiquidButton>
+        </div>
+      ) : (
+        <div className="home-report">
+          <div className="min-w-0 space-y-4" aria-busy={loading}>
+            <div className="grid grid-cols-3 gap-1.5 sm:gap-2" role="group" aria-label={t('dashboard.apiKeyUsage.metric')}>
+              {(['requests', 'total_tokens', 'actual_cost'] as const).map(key => {
+                const value = sumMetric(days.map(day => day.point), key)
+                return (
+                  <LiquidButton key={key} type="button" variant="ghost" aria-pressed={metric === key}
+                    onClick={() => setMetric(key)}
+                    className="h-auto min-w-0 flex-col pointer-coarse:h-auto pointer-coarse:px-2 items-stretch justify-start gap-1 whitespace-normal rounded-xl border border-transparent bg-muted/50 px-2 py-2.5 text-left hover:bg-muted aria-pressed:border-primary/20 aria-pressed:bg-primary/10 aria-pressed:text-primary sm:px-3.5">
+                    <span className={metric === key ? 'text-xs' : 'text-xs text-muted-foreground'}>{labels[key]}</span>
+                    <span className="text-sm font-semibold tabular-nums [overflow-wrap:anywhere] max-[360px]:text-xs sm:text-lg" title={loading ? undefined : key === 'actual_cost' ? formatUsagePoints(value) : value.toLocaleString()}>
+                      {loading ? '—' : metricTotal(key, value)}
+                    </span>
+                  </LiquidButton>
+                )
+              })}
+            </div>
+            <div className="home-report__chart">
+              {loading ? <LoadingState variant="section" /> : trend.length ? (
+                <D3LineChart ariaLabel={t('dashboard.apiKeyUsage.title') + ' · ' + labels[metric]}
+                  data={{
+                    labels: days.map(item => item.label),
+                    datasets: [{
+                      label: labels[metric], data: days.map(item => item.point?.[metric] ?? 0),
+                      borderColor: 'var(--primary)', backgroundColor: 'color-mix(in srgb, var(--primary) 11%, transparent)',
+                      borderWidth: 2, fill: true, pointRadius: 3, tension: 0.32,
+                    }],
+                  }}
+                  options={{
+                    plugins: {
+                      legend: { display: false },
+                      tooltip: { callbacks: { label: (item: D3LineTooltipItem) => labels[metric] + ' · ' + formatMetric(metric, Number(item.raw)) } },
+                    },
+                    scales: {
+                      x: { grid: { display: false } },
+                      y: { beginAtZero: true, ticks: {
+                        precision: metric === 'actual_cost' ? undefined : 0,
+                        callback: (v: number) => metric === 'actual_cost' ? Number(v.toPrecision(4)).toString() : formatCompactNumber(v),
+                      } },
+                    },
+                  }} />
+              ) : (
+                <div className="flex h-full flex-col items-center justify-center gap-2 text-sm text-muted-foreground">
+                  <Icon name={noKeys ? 'key' : 'chartBar'} size="lg" />
+                  {t(noKeys ? 'dashboard.apiKeyUsage.emptyTitle' : 'dashboard.apiKeyUsage.noUsageTitle')}
+                </div>
+              )}
+            </div>
           </div>
-        ) : (
-          <>
-            {
-              <div data-s-aa68f68b8="" className="dashboard-key-usage__totals">
-                {
-                  <div data-s-aa68f68b8="" className="dashboard-key-usage__total">
-                    {<span data-s-aa68f68b8="">{ui.text($.t('dashboard.apiKeyUsage.keys'))}</span>}
-                    {<strong data-s-aa68f68b8="">{ui.text($.formatNumber(ctx.props.keyCount))}</strong>}
-                  </div>
-                }
-                {
-                  <div data-s-aa68f68b8="" className="dashboard-key-usage__total">
-                    {<span data-s-aa68f68b8="">{ui.text($.t('dashboard.apiKeyUsage.requests'))}</span>}
-                    {<strong data-s-aa68f68b8="">{ui.text($.formatNumber($.totals.requests))}</strong>}
-                  </div>
-                }
-                {
-                  <div data-s-aa68f68b8="" className="dashboard-key-usage__total">
-                    {<span data-s-aa68f68b8="">{ui.text($.t('dashboard.apiKeyUsage.tokens'))}</span>}
-                    {<strong data-s-aa68f68b8="">{ui.text($.formatTokens($.totals.tokens))}</strong>}
-                  </div>
-                }
-                {
-                  <div data-s-aa68f68b8="" className="dashboard-key-usage__total">
-                    {<span data-s-aa68f68b8="">{ui.text($.t('dashboard.apiKeyUsage.cost'))}</span>}
-                    {<strong data-s-aa68f68b8="">{ui.text($.formatPoints($.totals.cost))}</strong>}
-                  </div>
-                }
-              </div>
-            }
-            {$.apiKeys.length > 0 ? (
-              <div data-s-aa68f68b8="" className="dashboard-key-usage__key-filter">
-                {
-                  <span data-s-aa68f68b8="" className="dashboard-key-usage__key-filter-label">
-                    {ui.text($.t('dashboard.apiKeyUsage.keyFilter'))}
+          <section className="home-report__models">
+            <div className="flex items-center justify-between gap-2 px-2.5">
+              <h3 className="text-sm font-semibold">{t('dashboard.modelDistribution')}</h3>
+              <span className="text-xs text-muted-foreground">{labels[metric]}</span>
+            </div>
+            <div className="home-report__list">
+              {ranked.map(item => (
+                <LiquidButton key={item.model} type="button" variant="ghost" disabled={!item.model}
+                  aria-pressed={selectedModel === item.model} title={item.model}
+                  onClick={() => onSelectModel(selectedModel === item.model ? null : item.model)}
+                  className="h-auto w-full min-w-0 flex-col pointer-coarse:h-auto pointer-coarse:px-2.5 items-stretch gap-2 rounded-lg p-2.5 text-left aria-pressed:bg-primary/10 aria-pressed:text-primary">
+                  <span className="flex w-full min-w-0 items-center justify-between gap-3 text-xs">
+                    <span className="truncate font-medium">{item.model || '—'}</span>
+                    <span className="shrink-0 tabular-nums">{formatMetric(metric, item[metric])}</span>
                   </span>
-                }
-                {
-                  <Select
-                    {...ui.props({
-                      'data-s-aa68f68b8': '',
-                      modelValue: $.selectedApiKeyId,
-                      options: $.keyFilterOptions,
-                      placeholder: $.t('dashboard.apiKeyUsage.keyPlaceholder'),
-                      searchable: 'auto',
-                      className: 'dashboard-key-usage__key-select',
-                      'aria-label': $.t('dashboard.apiKeyUsage.keyFilter'),
-                      onUpdateModelValue: $.onKeyFilterChange,
-                    })}
-                  />
-                }
-              </div>
-            ) : null}
-            {
-              <div data-s-aa68f68b8="" className="dashboard-key-usage__chart-toolbar">
-                {!$.hasUsage ? (
-                  <p data-s-aa68f68b8="" className="dashboard-key-usage__chart-empty">
-                    {ui.text($.t('dashboard.apiKeyUsage.noUsageTitle'))}
-                  </p>
-                ) : null}
-                {
-                  <div
-                    {...ui.dom({
-                      'data-s-aa68f68b8': '',
-                      className: 'dashboard-key-usage__segments',
-                      role: 'group',
-                      'aria-label': $.t('dashboard.apiKeyUsage.metric'),
-                    })}
-                  >
-                    {ui.list($.metricOptions, (option) => (
-                      <LiquidButton
-                        key={option.value}
-                        {...ui.props({
-                          'data-s-aa68f68b8': '',
-                          variant: 'ghost',
-                          type: 'button',
-                          className: [
-                            'dashboard-key-usage__segment',
-                            {
-                              'dashboard-key-usage__segment--active': $.selectedMetric === option.value,
-                            },
-                          ],
-                          'aria-pressed': $.selectedMetric === option.value,
-                          onClick: () => {
-                            $.selectedMetric = option.value
-                          },
-                        })}
-                      >
-                        {ui.text(option.label)}
-                      </LiquidButton>
-                    ))}
-                  </div>
-                }
-              </div>
-            }
-            {
-              <div data-s-aa68f68b8="" className="dashboard-key-usage__chart">
-                {
-                  <D3LineChart
-                    {...ui.props({ 'data-s-aa68f68b8': '', data: $.chartData, options: $.chartOptions })}
-                  />
-                }
-              </div>
-            }
-          </>
-        )}
-      </section>
-    )
-  },
-)
+                  <span className="h-1.5 overflow-hidden rounded-full bg-muted">
+                    <span className="block h-full rounded-full bg-primary" style={{ width: (total ? 100 * item[metric] / total : 0) + '%' }} />
+                  </span>
+                </LiquidButton>
+              ))}
+              {!ranked.length && !loading && <p className="py-8 text-center text-sm text-muted-foreground">{t('dashboard.noDataAvailable')}</p>}
+            </div>
+          </section>
+        </div>
+      )}
+    </LiquidCard>
+  )
+})

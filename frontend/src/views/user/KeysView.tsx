@@ -1,13 +1,14 @@
-import { LiquidButton, LiquidSwitch, LiquidInput, LiquidTextarea, LiquidRadioField, LiquidBadge } from '@/components/liquid'
+import { readListPage } from '@/composables/usePageRequest'
+import ColumnPicker from '@/components/common/ColumnPicker'
+import { useRoute, useRouter } from '@/router/navigation'
+import { LiquidButton, LiquidBadge } from '@/components/liquid'
 import {
-  DropdownMenu,
-  DropdownMenuCheckboxItem,
-  DropdownMenuContent,
-  DropdownMenuTrigger,
+  DropdownMenuItem, DropdownMenuSeparator,
 } from '@asukacc/liquid-sc/dropdown-menu'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@asukacc/liquid-sc/tooltip'
+import RowActionMenu from '@/components/common/RowActionMenu'
 import { formatDateValue } from '@/utils/datetime'
-import DateTimePicker from '@/components/common/DateTimePicker'
-import LoadingButtonContent from '@/components/common/LoadingButtonContent'
+import KeyEditorDialog, { newKeyDraft } from '@/components/keys/KeyEditorDialog'
 import { ref, reactive, computed, onMounted, onUnmounted } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import { useAppStore } from '@/stores/app'
@@ -30,19 +31,16 @@ import Icon from '@/components/icons/Icon'
 import UseKeyModal from '@/components/keys/UseKeyModal'
 import CodexExportOptions from '@/components/keys/CodexExportOptions'
 import EndpointPopover from '@/components/keys/EndpointPopover'
-import GroupOptionItem from '@/components/common/GroupOptionItem'
 import GroupBadge from '@/components/common/GroupBadge'
 import type {
   ApiKey,
   Group,
   PublicSettings,
-  SubscriptionType,
-  GroupPlatform,
   UpdateApiKeyRequest,
 } from '@/types'
 import type { Column } from '@/components/common/types'
 import type { BatchApiKeyUsageStats } from '@/api/usage'
-import { formatDateTime, formatPointAmount, formatPoints } from '@/utils/format'
+import { formatPointAmount, formatPoints } from '@/utils/format'
 import { maskApiKey } from '@/utils/maskApiKey'
 import {
   buildCcSwitchImportDeeplink,
@@ -62,21 +60,6 @@ export default ui.view('KeysView', [], [], [], (_ctx) => {
   // Helper to format date for datetime-local input
   const formatDateTimeLocal = (isoDate: string): string => {
     return formatDateValue(isoDate, 'YYYY-MM-DDTHH:mm')
-  }
-
-  interface GroupOption {
-    value: string
-    label: string
-    description: string | null
-    rate: number
-    userRate: number | null
-    effectiveRate: number | null
-    peakRateEnabled: boolean
-    peakStart: string
-    peakEnd: string
-    peakRateMultiplier: number
-    subscriptionType: SubscriptionType
-    platform: GroupPlatform
   }
 
   const appStore = useAppStore()
@@ -249,27 +232,7 @@ export default ui.view('KeysView', [], [], [], (_ctx) => {
     return group ? [group] : []
   }
 
-  const formData = ref({
-    name: '',
-    group_id: '' as string,
-    status: 'active' as 'active' | 'inactive',
-    use_custom_key: false,
-    custom_key: '',
-    enable_ip_restriction: false,
-    ip_whitelist: '',
-    ip_blacklist: '',
-    // Quota settings (empty = unlimited)
-    enable_quota: false,
-    quota: null as number | null,
-    // Rate limit settings
-    enable_rate_limit: false,
-    rate_limit_5h: null as number | null,
-    rate_limit_1d: null as number | null,
-    rate_limit_7d: null as number | null,
-    enable_expiration: false,
-    expiration_preset: '30' as '7' | '30' | '90' | 'custom',
-    expiration_date: '',
-  })
+  const formData = ref(newKeyDraft())
 
   // 自定义Key验证
   const customKeyError = computed(() => {
@@ -286,11 +249,6 @@ export default ui.view('KeysView', [], [], [], (_ctx) => {
     }
     return ''
   })
-
-  const statusOptions = computed(() => [
-    { value: 'active', label: t('common.active') },
-    { value: 'inactive', label: t('common.inactive') },
-  ])
 
   const shouldSubmitEditStatus = (key: ApiKey, status: 'active' | 'inactive') => {
     if (key.status === 'quota_exhausted' || key.status === 'expired') {
@@ -330,24 +288,6 @@ export default ui.view('KeysView', [], [], [], (_ctx) => {
     onFilterChange()
   }
 
-  // Convert groups to Select options format with rate multiplier and subscription type
-  const groupOptions = computed<GroupOption[]>(() =>
-    groups.value.map((group) => ({
-      value: group.id,
-      label: group.name,
-      description: group.description,
-      rate: group.rate_multiplier,
-      userRate: userGroupRates.value[group.id] ?? null,
-      effectiveRate: group.effective_rate_multiplier ?? null,
-      peakRateEnabled: group.peak_rate_enabled,
-      peakStart: group.peak_start,
-      peakEnd: group.peak_end,
-      peakRateMultiplier: group.peak_rate_multiplier,
-      subscriptionType: group.subscription_type,
-      platform: group.platform,
-    })),
-  )
-
   const copyToClipboard = async (text: string, keyId: string) => {
     const success = await clipboardCopy(text, t('keys.copied'))
     if (success) {
@@ -386,10 +326,12 @@ export default ui.view('KeysView', [], [], [], (_ctx) => {
       filters.sort_by = sortState.value.sort_by
       filters.sort_order = sortState.value.sort_order
 
-      const response = await keysAPI.list(pagination.value.page, pagination.value.page_size, filters, {
-        signal,
-      })
+      const response = await readListPage(pagination.value.page,
+        next => keysAPI.list(next, pagination.value.page_size, filters, { signal }),
+        () => !signal.aborted,
+      )
       if (signal.aborted) return
+      pagination.value.page = response.page
       apiKeys.value = response.items.map((key) => ({
         ...key,
         group_ids: key.group_id ? [key.group_id] : key.group_ids?.[0] ? [key.group_ids[0]] : [],
@@ -507,7 +449,6 @@ export default ui.view('KeysView', [], [], [], (_ctx) => {
       enable_ip_restriction: hasIPRestriction,
       ip_whitelist: (key.ip_whitelist || []).join('\n'),
       ip_blacklist: (key.ip_blacklist || []).join('\n'),
-      enable_quota: key.quota > 0,
       quota: key.quota > 0 ? key.quota : null,
       enable_rate_limit: key.rate_limit_5h > 0 || key.rate_limit_1d > 0 || key.rate_limit_7d > 0,
       rate_limit_5h: key.rate_limit_5h || null,
@@ -685,25 +626,7 @@ export default ui.view('KeysView', [], [], [], (_ctx) => {
     showCreateModal.value = false
     showEditModal.value = false
     selectedKey.value = null
-    formData.value = {
-      name: '',
-      group_id: '',
-      status: 'active',
-      use_custom_key: false,
-      custom_key: '',
-      enable_ip_restriction: false,
-      ip_whitelist: '',
-      ip_blacklist: '',
-      enable_quota: false,
-      quota: null,
-      enable_rate_limit: false,
-      rate_limit_5h: null,
-      rate_limit_1d: null,
-      rate_limit_7d: null,
-      enable_expiration: false,
-      expiration_preset: '30',
-      expiration_date: '',
-    }
+    formData.value = newKeyDraft()
   }
 
   // Show reset quota confirmation dialog
@@ -831,7 +754,15 @@ export default ui.view('KeysView', [], [], [], (_ctx) => {
     return `${mins}m`
   }
 
+  const route = useRoute()
+  const router = useRouter()
   onMounted(() => {
+    if (route.query.create === '1') {
+      showCreateModal.value = true
+      const query = { ...route.query }
+      delete query.create
+      void router.replace({ path: route.path, query, hash: route.hash })
+    }
     loadSavedColumns()
     loadApiKeys()
     loadGroups()
@@ -847,6 +778,65 @@ export default ui.view('KeysView', [], [], [], (_ctx) => {
     document.removeEventListener('click', handleDocumentClick)
     if (resetTimer) clearInterval(resetTimer)
   })
+
+  const renderDate = (value: string, expired = false) => (
+    <time dateTime={value} className={'inline-flex flex-col text-xs tabular-nums ' + (expired ? 'text-destructive' : '')}>
+      <span>{formatDateValue(value, 'YYYY-MM-DD')}</span>
+      <span className={expired ? '' : 'text-muted-foreground'}>{formatDateValue(value, 'HH:mm:ss')}</span>
+    </time>
+  )
+
+  const renderLimit = (label: string, used: number, limit: number) => {
+    const percent = Math.min(100, Math.max(0, used / limit * 100))
+    const color = percent >= 100 ? 'bg-destructive' : percent >= 80 ? 'bg-amber-500' : 'bg-primary'
+    return (
+      <div className="space-y-1">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
+          <span className="shrink-0 whitespace-nowrap text-muted-foreground">{label}</span>
+          <span className={'ml-auto min-w-0 text-right [word-break:keep-all] ' + (percent >= 100 ? 'font-medium text-destructive' : '')}>
+            {formatPointRange(used, limit)}
+          </span>
+        </div>
+        <div className="h-1 overflow-hidden rounded-full bg-muted" aria-hidden="true">
+          <div className={'h-full rounded-full ' + color} style={{ width: percent + '%' }} />
+        </div>
+      </div>
+    )
+  }
+
+  const renderActions = (key: ApiKey) => (
+    <div className="flex items-center justify-start gap-0.5">
+      <Tooltip>
+        <TooltipTrigger render={<LiquidButton size="icon-sm" variant="ghost" type="button"
+          aria-label={t('keys.useKey') + ' ' + key.name} onClick={() => openUseKeyModal(key)} />}>
+          <Icon name="terminal" size="sm" />
+        </TooltipTrigger>
+        <TooltipContent glass={false}>{t('keys.useKey')}</TooltipContent>
+      </Tooltip>
+      <Tooltip>
+        <TooltipTrigger render={<LiquidButton size="icon-sm" variant="ghost" type="button"
+          aria-label={t('common.edit') + ' ' + key.name} onClick={() => editKey(key)} />}>
+          <Icon name="edit" size="sm" />
+        </TooltipTrigger>
+        <TooltipContent glass={false}>{t('common.edit')}</TooltipContent>
+      </Tooltip>
+      <RowActionMenu label={t('common.more') + ' ' + key.name}>
+        {!publicSettings.value?.hide_ccs_import_button && exportGroup(key) && (
+          <DropdownMenuItem onClick={() => importToCcSwitch(key)}>
+            <Icon name="upload" size="sm" />{t('keys.importToCcSwitch')}
+          </DropdownMenuItem>
+        )}
+        <DropdownMenuItem onClick={() => void toggleKeyStatus(key)}>
+          <Icon name={key.status === 'active' ? 'ban' : 'checkCircle'} size="sm" />
+          {t(key.status === 'active' ? 'keys.disable' : 'keys.enable')}
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem variant="destructive" onClick={() => confirmDelete(key)}>
+          <Icon name="trash" size="sm" />{t('common.delete')}
+        </DropdownMenuItem>
+      </RowActionMenu>
+    </div>
+  )
 
   const $ = ui.bindings({
     loadApiKeys,
@@ -875,39 +865,16 @@ export default ui.view('KeysView', [], [], [], (_ctx) => {
     selectionLabel,
     handleSelectionChange,
     handleSort,
-    maskApiKey,
     copyToClipboard,
     copiedKeyId,
-    keyGroupOptions,
     userGroupRates,
     formatPoints,
     usageStats,
-    formatPointRange,
     formatResetTime,
-    confirmResetRateLimitFromTable,
-    formatDateTime,
-    openUseKeyModal,
-    importToCcSwitch,
-    exportGroup,
-    toggleKeyStatus,
-    editKey,
-    confirmDelete,
     pagination,
     handlePageChange,
     handlePageSizeChange,
-    showEditModal,
-    closeModals,
-    submitting,
-    handleSubmit,
-    formData,
-    groupOptions,
-    customKeyError,
-    statusOptions,
-    formatPointAmount,
     selectedKey,
-    confirmResetQuota,
-    confirmResetRateLimit,
-    setExpirationDays,
     selectedApiKeys,
     groups,
     handleBulkUpdated,
@@ -933,79 +900,14 @@ export default ui.view('KeysView', [], [], [], (_ctx) => {
             slots: {
               actions: () => (
                 <>
-                  {
-                    <LiquidButton
-                      {...ui.props({
-                        'data-s-9da60254b': '',
-                        variant: 'outline',
-                        onClick: $.loadApiKeys,
-                        disabled: $.loading,
-                        className: '',
-                        title: $.t('common.refresh'),
-                      })}
-                    >
-                      {
-                        <Icon
-                          {...ui.props({
-                            'data-s-9da60254b': '',
-                            name: 'refresh',
-                            size: 'md',
-                            className: $.loading ? 'views-user-keys-view__icon-7' : '',
-                          })}
-                        />
-                      }
-                    </LiquidButton>
-                  }
-                  <DropdownMenu>
-                    <DropdownMenuTrigger
-                      render={
-                        <LiquidButton
-                          type="button"
-                          variant="outline"
-                          title={$.t('keys.columnSettings')}
-                        />
-                      }
-                    >
-                      <Icon name="grid" size="sm" />
-                      <span>{ui.text($.t('keys.columnSettings'))}</span>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end">
-                      {$.toggleableColumns.map((col) => (
-                        <DropdownMenuCheckboxItem
-                          key={col.key}
-                          closeOnClick={false}
-                          checked={$.isColumnVisible(col.key)}
-                          onCheckedChange={() => $.toggleColumn(col.key)}
-                        >
-                          {col.label}
-                        </DropdownMenuCheckboxItem>
-                      ))}
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                  {
-                    <LiquidButton
-                      {...ui.props({
-                        'data-s-9da60254b': '',
-                        onClick: () => {
-                          $.showCreateModal = true
-                        },
-                        className: '',
-                        'data-tour': 'keys-create-btn',
-                      })}
-                    >
-                      {
-                        <Icon
-                          {...ui.props({
-                            'data-s-9da60254b': '',
-                            name: 'plus',
-                            size: 'md',
-                            className: 'views-user-keys-view__icon-3',
-                          })}
-                        />
-                      }{' '}
-                      {ui.text($.t('keys.createKey'))}
-                    </LiquidButton>
-                  }
+                  <LiquidButton type="button" variant="outline" size="icon-sm" onClick={$.loadApiKeys}
+                    disabled={$.loading} aria-label={t('common.refresh')} title={t('common.refresh')}>
+                    <Icon name="refresh" size="sm" className={$.loading ? 'animate-spin' : ''} />
+                  </LiquidButton>
+                  <ColumnPicker columns={$.toggleableColumns} isVisible={$.isColumnVisible} onToggle={$.toggleColumn} />
+                  <LiquidButton type="button" size="sm" onClick={() => { $.showCreateModal = true }} data-tour="keys-create-btn">
+                    <Icon name="plus" size="sm" />{t('keys.createKey')}
+                  </LiquidButton>
                 </>
               ),
               filters: () => (
@@ -1107,7 +1009,6 @@ export default ui.view('KeysView', [], [], [], (_ctx) => {
               table: () => (
                 <DataTable
                   {...ui.props({
-                    'data-s-9da60254b': '',
                     columns: $.columns,
                     data: $.apiKeys,
                     loading: $.loading,
@@ -1121,585 +1022,112 @@ export default ui.view('KeysView', [], [], [], (_ctx) => {
                     onUpdateSelectedKeys: $.handleSelectionChange,
                     onSort: $.handleSort,
                     slots: {
-                      'cell-id': ({ value }: any) => (
-                        <span data-s-9da60254b="" className="views-user-keys-view__text-2">
-                          {'#'}
-                          {ui.text(value)}
-                        </span>
+                      'cell-id': ({ value }: { value: string }) => (
+                        <span className="block max-w-32 truncate font-mono text-xs text-muted-foreground" title={value}>{value}</span>
                       ),
-                      'cell-key': ({ value, row }: any) => (
-                        <div data-s-9da60254b="" className="views-user-keys-view__panel-6">
-                          {
-                            <code data-s-9da60254b="" className="views-user-keys-view__code code">
-                              {ui.text($.maskApiKey(value))}
-                            </code>
-                          }
-                          {
-                            <LiquidButton
-                              {...ui.props({
-                                'data-s-9da60254b': '',
-                                variant: 'ghost',
-                                onClick: () => {
-                                  $.copyToClipboard(value, row.id)
-                                },
-                                className: [
-                                  'views-user-keys-view__action-3',
-                                  $.copiedKeyId === row.id
-                                    ? 'views-user-keys-view__action-12'
-                                    : 'views-user-keys-view__action-13',
-                                ],
-                                title:
-                                  $.copiedKeyId === row.id ? $.t('keys.copied') : $.t('keys.copyToClipboard'),
-                              })}
-                            >
-                              {$.copiedKeyId === row.id ? (
-                                <Icon
-                                  {...ui.props({
-                                    'data-s-9da60254b': '',
-                                    name: 'check',
-                                    size: 'sm',
-                                    strokeWidth: 2,
-                                  })}
-                                />
-                              ) : (
-                                <Icon
-                                  {...ui.props({ 'data-s-9da60254b': '', name: 'clipboard', size: 'sm' })}
-                                />
-                              )}
-                            </LiquidButton>
-                          }
-                        </div>
-                      ),
-                      'cell-name': ({ value, row }: any) => (
-                        <div data-s-9da60254b="" className="views-user-keys-view__panel-7">
-                          {
-                            <span data-s-9da60254b="" className="views-user-keys-view__text-3">
-                              {ui.text(value)}
+                      'cell-key': ({ row }: { row: ApiKey }) => {
+                        const copied = $.copiedKeyId === row.id
+                        const label = t(copied ? 'keys.copied' : 'keys.copyToClipboard')
+                        return (
+                          <div className="flex items-center gap-1">
+                            <code className="font-mono text-xs">{maskApiKey(row.key)}</code>
+                            <Tooltip>
+                              <TooltipTrigger render={<LiquidButton type="button" size="icon-sm" variant="ghost"
+                                aria-label={label + ' ' + row.name}
+                                className={copied ? 'text-primary' : 'text-muted-foreground'}
+                                onClick={() => $.copyToClipboard(row.key, row.id)} />}>
+                                <Icon name={copied ? 'check' : 'copy'} size="xs" />
+                              </TooltipTrigger>
+                              <TooltipContent glass={false}>{label}</TooltipContent>
+                            </Tooltip>
+                          </div>
+                        )
+                      },
+                      'cell-name': ({ row }: { row: ApiKey }) => (
+                        <div className="flex min-w-0 max-w-full items-center gap-1.5 md:max-w-44">
+                          <span className="truncate font-semibold" title={row.name}>{row.name}</span>
+                          {(row.ip_whitelist?.length > 0 || row.ip_blacklist?.length > 0) && (
+                            <span title={t('keys.ipRestrictionEnabled')} aria-label={t('keys.ipRestrictionEnabled')} role="img">
+                              <Icon name="shield" size="sm" className="shrink-0 text-primary" />
                             </span>
-                          }
-                          {row.ip_whitelist?.length > 0 || row.ip_blacklist?.length > 0 ? (
-                            <Icon
-                              {...ui.props({
-                                'data-s-9da60254b': '',
-                                name: 'shield',
-                                size: 'sm',
-                                className: 'views-user-keys-view__icon-4',
-                                title: $.t('keys.ipRestrictionEnabled'),
-                              })}
-                            />
-                          ) : null}
+                          )}
                         </div>
                       ),
-                      'cell-group': ({ row }: any) =>
-                        $.keyGroupOptions(row).length > 0 ? (
-                          <div
-                            {...ui.dom({
-                              'data-s-9da60254b': '',
-                              className: 'key-groups',
-                              title: $.keyGroupOptions(row)
-                                .map((group) => group.name)
-                                .join(', '),
-                            })}
-                          >
-                            {ui.list($.keyGroupOptions(row), (group) => (
-                              <GroupBadge
-                                key={group.id}
-                                {...ui.props({
-                                  'data-s-9da60254b': '',
-                                  name: group.name,
-                                  platform: group.platform,
-                                  subscriptionType: group.subscription_type,
-                                  rateMultiplier: group.rate_multiplier,
-                                  userRateMultiplier: $.userGroupRates[group.id] ?? null,
-                                  effectiveRateMultiplier: group.effective_rate_multiplier ?? null,
-                                  alwaysShowRate: true,
-                                })}
-                              />
-                            ))}
+                      'cell-group': ({ row }: { row: ApiKey }) => {
+                        const group = keyGroupOptions(row)[0]
+                        return group ? (
+                          <div className="max-w-48 truncate" title={group.name}>
+                            <GroupBadge name={group.name} platform={group.platform} subscriptionType={group.subscription_type}
+                              rateMultiplier={group.rate_multiplier} userRateMultiplier={$.userGroupRates[group.id] ?? null}
+                              effectiveRateMultiplier={group.effective_rate_multiplier ?? null} alwaysShowRate />
                           </div>
-                        ) : (
-                          <span data-s-9da60254b="" className="views-user-keys-view__text-6">
-                            {ui.text($.t('keys.noGroup'))}
-                          </span>
-                        ),
-                      'cell-current_concurrency': ({ value }: any) => (
-                        <span
-                          {...ui.dom({
-                            'data-s-9da60254b': '',
-                            className: [
-                              'views-user-keys-view__text-11',
-                              (value ?? 0) > 0
-                                ? 'views-user-keys-view__text-12'
-                                : 'views-user-keys-view__text-13',
-                            ],
-                          })}
-                        >
-                          {ui.text(value ?? 0)}
-                        </span>
+                        ) : <span className="text-muted-foreground">{t('keys.noGroup')}</span>
+                      },
+                      'cell-current_concurrency': ({ value }: { value: number }) => (
+                        <span className="font-medium tabular-nums">{value ?? 0}</span>
                       ),
-                      'cell-usage': ({ row }: any) => (
-                        <div data-s-9da60254b="" className="views-user-keys-view__panel-8">
-                          {
-                            <div data-s-9da60254b="" className="views-user-keys-view__panel-7">
-                              {
-                                <span data-s-9da60254b="" className="views-user-keys-view__text-7">
-                                  {ui.text($.t('keys.today'))}
-                                  {':'}
-                                </span>
-                              }
-                              {
-                                <span data-s-9da60254b="" className="views-user-keys-view__text-3">
-                                  {ui.text($.formatPoints($.usageStats[row.id]?.today_actual_cost ?? 0))}
-                                </span>
-                              }
+                      'cell-usage': ({ row }: { row: ApiKey }) => {
+                        const stats = $.usageStats[row.id]
+                        return (
+                          <div className="min-w-36 space-y-1 py-2 text-left text-xs tabular-nums md:min-h-20">
+                            <div className="flex justify-between gap-2">
+                              <span className="text-muted-foreground">{t('keys.today')}</span>
+                              {formatPoints(stats?.today_actual_cost ?? 0)}
                             </div>
-                          }
-                          {
-                            <div data-s-9da60254b="" className="views-user-keys-view__panel-9">
-                              {
-                                <span data-s-9da60254b="" className="views-user-keys-view__text-7">
-                                  {ui.text($.t('keys.total'))}
-                                  {':'}
-                                </span>
-                              }
-                              {
-                                <span data-s-9da60254b="" className="views-user-keys-view__text-3">
-                                  {ui.text($.formatPoints($.usageStats[row.id]?.total_actual_cost ?? 0))}
-                                </span>
-                              }
+                            <div className="flex justify-between gap-2">
+                              <span className="text-muted-foreground">{t('keys.total')}</span>
+                              {formatPoints(stats?.total_actual_cost ?? 0)}
                             </div>
-                          }
-                          {row.quota > 0 ? (
-                            <div data-s-9da60254b="" className="views-user-keys-view__panel-10">
-                              {
-                                <div data-s-9da60254b="" className="views-user-keys-view__panel-7">
-                                  {
-                                    <span data-s-9da60254b="" className="views-user-keys-view__text-7">
-                                      {ui.text($.t('keys.quota'))}
-                                      {':'}
-                                    </span>
-                                  }
-                                  {
-                                    <span
-                                      {...ui.dom({
-                                        'data-s-9da60254b': '',
-                                        className: [
-                                          'views-user-keys-view__text-14',
-                                          row.quota_used >= row.quota
-                                            ? 'views-user-keys-view__text-15'
-                                            : row.quota_used >= row.quota * 0.8
-                                              ? 'views-user-keys-view__text-16'
-                                              : 'views-user-keys-view__text-17',
-                                        ],
-                                      })}
-                                    >
-                                      {ui.text($.formatPointRange(row.quota_used, row.quota))}
-                                    </span>
-                                  }
-                                </div>
-                              }
-                              {
-                                <div data-s-9da60254b="" className="views-user-keys-view__panel-11">
-                                  {
-                                    <div
-                                      {...ui.dom({
-                                        'data-s-9da60254b': '',
-                                        className: [
-                                          'views-user-keys-view__panel-31',
-                                          row.quota_used >= row.quota
-                                            ? 'views-user-keys-view__panel-32'
-                                            : row.quota_used >= row.quota * 0.8
-                                              ? 'views-user-keys-view__panel-33'
-                                              : 'views-user-keys-view__panel-34',
-                                        ],
-                                        style: {
-                                          width: Math.min((row.quota_used / row.quota) * 100, 100) + '%',
-                                        },
-                                      })}
-                                    />
-                                  }
-                                </div>
-                              }
-                            </div>
-                          ) : null}
-                        </div>
-                      ),
-                      'cell-rate_limit': ({ row }: any) =>
-                        row.rate_limit_5h > 0 || row.rate_limit_1d > 0 || row.rate_limit_7d > 0 ? (
-                          <div data-s-9da60254b="" className="views-user-keys-view__panel-12">
-                            {row.rate_limit_5h > 0 ? (
-                              <div data-s-9da60254b="">
-                                {
-                                  <div data-s-9da60254b="" className="views-user-keys-view__panel-13">
-                                    {
-                                      <span data-s-9da60254b="" className="views-user-keys-view__text-7">
-                                        {'5h'}
-                                      </span>
-                                    }
-                                    {
-                                      <span
-                                        {...ui.dom({
-                                          'data-s-9da60254b': '',
-                                          className: [
-                                            'views-user-keys-view__text-18',
-                                            row.usage_5h >= row.rate_limit_5h
-                                              ? 'views-user-keys-view__text-15'
-                                              : row.usage_5h >= row.rate_limit_5h * 0.8
-                                                ? 'views-user-keys-view__text-16'
-                                                : 'views-user-keys-view__text-19',
-                                          ],
-                                        })}
-                                      >
-                                        {ui.text($.formatPointRange(row.usage_5h, row.rate_limit_5h))}
-                                      </span>
-                                    }
-                                  </div>
-                                }
-                                {
-                                  <div data-s-9da60254b="" className="views-user-keys-view__panel-14">
-                                    {
-                                      <div
-                                        {...ui.dom({
-                                          'data-s-9da60254b': '',
-                                          className: [
-                                            'views-user-keys-view__panel-31',
-                                            row.usage_5h >= row.rate_limit_5h
-                                              ? 'views-user-keys-view__panel-32'
-                                              : row.usage_5h >= row.rate_limit_5h * 0.8
-                                                ? 'views-user-keys-view__panel-33'
-                                                : 'views-user-keys-view__panel-35',
-                                          ],
-                                          style: {
-                                            width:
-                                              Math.min((row.usage_5h / row.rate_limit_5h) * 100, 100) + '%',
-                                          },
-                                        })}
-                                      />
-                                    }
-                                  </div>
-                                }
-                                {row.reset_5h_at && $.formatResetTime(row.reset_5h_at) ? (
-                                  <div data-s-9da60254b="" className="views-user-keys-view__panel-15">
-                                    {' ⟳ '}
-                                    {ui.text($.formatResetTime(row.reset_5h_at))}
-                                  </div>
-                                ) : null}
+                            {row.quota > 0 ? renderLimit(t('keys.quota'), row.quota_used, row.quota) : (
+                              <div className="flex justify-between gap-2 text-muted-foreground">
+                                <span>{t('keys.quota')}</span>{t('dashboard.platformQuota.noLimit')}
                               </div>
-                            ) : null}
-                            {row.rate_limit_1d > 0 ? (
-                              <div data-s-9da60254b="">
-                                {
-                                  <div data-s-9da60254b="" className="views-user-keys-view__panel-13">
-                                    {
-                                      <span data-s-9da60254b="" className="views-user-keys-view__text-7">
-                                        {'1d'}
-                                      </span>
-                                    }
-                                    {
-                                      <span
-                                        {...ui.dom({
-                                          'data-s-9da60254b': '',
-                                          className: [
-                                            'views-user-keys-view__text-18',
-                                            row.usage_1d >= row.rate_limit_1d
-                                              ? 'views-user-keys-view__text-15'
-                                              : row.usage_1d >= row.rate_limit_1d * 0.8
-                                                ? 'views-user-keys-view__text-16'
-                                                : 'views-user-keys-view__text-19',
-                                          ],
-                                        })}
-                                      >
-                                        {ui.text($.formatPointRange(row.usage_1d, row.rate_limit_1d))}
-                                      </span>
-                                    }
-                                  </div>
-                                }
-                                {
-                                  <div data-s-9da60254b="" className="views-user-keys-view__panel-14">
-                                    {
-                                      <div
-                                        {...ui.dom({
-                                          'data-s-9da60254b': '',
-                                          className: [
-                                            'views-user-keys-view__panel-31',
-                                            row.usage_1d >= row.rate_limit_1d
-                                              ? 'views-user-keys-view__panel-32'
-                                              : row.usage_1d >= row.rate_limit_1d * 0.8
-                                                ? 'views-user-keys-view__panel-33'
-                                                : 'views-user-keys-view__panel-35',
-                                          ],
-                                          style: {
-                                            width:
-                                              Math.min((row.usage_1d / row.rate_limit_1d) * 100, 100) + '%',
-                                          },
-                                        })}
-                                      />
-                                    }
-                                  </div>
-                                }
-                                {row.reset_1d_at && $.formatResetTime(row.reset_1d_at) ? (
-                                  <div data-s-9da60254b="" className="views-user-keys-view__panel-15">
-                                    {' ⟳ '}
-                                    {ui.text($.formatResetTime(row.reset_1d_at))}
-                                  </div>
-                                ) : null}
-                              </div>
-                            ) : null}
-                            {row.rate_limit_7d > 0 ? (
-                              <div data-s-9da60254b="">
-                                {
-                                  <div data-s-9da60254b="" className="views-user-keys-view__panel-13">
-                                    {
-                                      <span data-s-9da60254b="" className="views-user-keys-view__text-7">
-                                        {'7d'}
-                                      </span>
-                                    }
-                                    {
-                                      <span
-                                        {...ui.dom({
-                                          'data-s-9da60254b': '',
-                                          className: [
-                                            'views-user-keys-view__text-18',
-                                            row.usage_7d >= row.rate_limit_7d
-                                              ? 'views-user-keys-view__text-15'
-                                              : row.usage_7d >= row.rate_limit_7d * 0.8
-                                                ? 'views-user-keys-view__text-16'
-                                                : 'views-user-keys-view__text-19',
-                                          ],
-                                        })}
-                                      >
-                                        {ui.text($.formatPointRange(row.usage_7d, row.rate_limit_7d))}
-                                      </span>
-                                    }
-                                  </div>
-                                }
-                                {
-                                  <div data-s-9da60254b="" className="views-user-keys-view__panel-14">
-                                    {
-                                      <div
-                                        {...ui.dom({
-                                          'data-s-9da60254b': '',
-                                          className: [
-                                            'views-user-keys-view__panel-31',
-                                            row.usage_7d >= row.rate_limit_7d
-                                              ? 'views-user-keys-view__panel-32'
-                                              : row.usage_7d >= row.rate_limit_7d * 0.8
-                                                ? 'views-user-keys-view__panel-33'
-                                                : 'views-user-keys-view__panel-35',
-                                          ],
-                                          style: {
-                                            width:
-                                              Math.min((row.usage_7d / row.rate_limit_7d) * 100, 100) + '%',
-                                          },
-                                        })}
-                                      />
-                                    }
-                                  </div>
-                                }
-                                {row.reset_7d_at && $.formatResetTime(row.reset_7d_at) ? (
-                                  <div data-s-9da60254b="" className="views-user-keys-view__panel-15">
-                                    {' ⟳ '}
-                                    {ui.text($.formatResetTime(row.reset_7d_at))}
-                                  </div>
-                                ) : null}
-                              </div>
-                            ) : null}
-                            {row.usage_5h > 0 || row.usage_1d > 0 || row.usage_7d > 0 ? (
-                              <button
-                                {...ui.dom({
-                                  'data-s-9da60254b': '',
-                                  onClick: ui.event(['stop'], () => {
-                                    $.confirmResetRateLimitFromTable(row)
-                                  }),
-                                  className: 'views-user-keys-view__action-4',
-                                  title: $.t('keys.resetRateLimitUsage'),
-                                })}
-                              >
-                                {
-                                  <Icon
-                                    {...ui.props({ 'data-s-9da60254b': '', name: 'refresh', size: 'xs' })}
-                                  />
-                                }{' '}
-                                {ui.text($.t('keys.resetUsage'))}
-                              </button>
-                            ) : null}
+                            )}
                           </div>
-                        ) : (
-                          <span data-s-9da60254b="" className="views-user-keys-view__text-6">
-                            {'-'}
-                          </span>
-                        ),
-                      'cell-expires_at': ({ value }: any) =>
-                        value ? (
-                          <span
-                            {...ui.dom({
-                              'data-s-9da60254b': '',
-                              className: [
-                                'views-user-keys-view__panel-8',
-                                new Date(value) < new Date()
-                                  ? 'views-user-keys-view__text-20'
-                                  : 'views-user-keys-view__text-21',
-                              ],
+                        )
+                      },
+                      'cell-rate_limit': ({ row }: { row: ApiKey }) => {
+                        const limits = [
+                          { period: '5h', used: row.usage_5h, limit: row.rate_limit_5h, resetAt: row.reset_5h_at },
+                          { period: '1d', used: row.usage_1d, limit: row.rate_limit_1d, resetAt: row.reset_1d_at },
+                          { period: '7d', used: row.usage_7d, limit: row.rate_limit_7d, resetAt: row.reset_7d_at },
+                        ].filter(item => item.limit > 0)
+                        if (!limits.length) return <span className="text-muted-foreground">—</span>
+                        return (
+                          <div className="min-w-36 space-y-2 py-2 text-left text-xs tabular-nums">
+                            {limits.map(({ period, used, limit, resetAt }) => {
+                              const reset = $.formatResetTime(resetAt)
+                              return (
+                                <div key={period}>
+                                  {renderLimit(period, used, limit)}
+                                  {reset && <span className="text-muted-foreground">{reset}</span>}
+                                </div>
+                              )
                             })}
-                          >
-                            {ui.text($.formatDateTime(value))}
-                          </span>
-                        ) : (
-                          <span data-s-9da60254b="" className="views-user-keys-view__text-6">
-                            {ui.text($.t('keys.noExpiration'))}
-                          </span>
-                        ),
-                      'cell-status': ({ value }: any) => (
-                        <LiquidBadge
-                          {...ui.props({
-                            'data-s-9da60254b': '',
-                            size: 'sm', variant: value === 'active' ? 'success' : value === 'quota_exhausted' ? 'warning' : value === 'expired' ? 'destructive' : 'secondary',
-                          })}
-                        >
-                          {ui.text($.t('keys.status.' + value))}
+                            {(row.usage_5h > 0 || row.usage_1d > 0 || row.usage_7d > 0) && (
+                              <LiquidButton type="button" variant="ghost" size="sm" title={t('keys.resetRateLimitUsage')}
+                                onClick={event => { event.stopPropagation(); confirmResetRateLimitFromTable(row) }}>
+                                <Icon name="refresh" size="xs" />{t('keys.resetUsage')}
+                              </LiquidButton>
+                            )}
+                          </div>
+                        )
+                      },
+                      'cell-expires_at': ({ value }: { value: string | null }) => value
+                        ? renderDate(value, new Date(value) < new Date())
+                        : <span className="text-xs text-muted-foreground">{t('keys.noExpiration')}</span>,
+                      'cell-status': ({ value }: { value: ApiKey['status'] }) => (
+                        <LiquidBadge size="sm" variant={value === 'active' ? 'success' : value === 'quota_exhausted' ? 'warning'
+                          : value === 'expired' ? 'destructive' : 'secondary'}>
+                          {t('keys.status.' + value)}
                         </LiquidBadge>
                       ),
-                      'cell-last_used_at': ({ value }: any) =>
-                        value ? (
-                          <span data-s-9da60254b="" className="views-user-keys-view__text-8">
-                            {ui.text($.formatDateTime(value))}
-                          </span>
-                        ) : (
-                          <span data-s-9da60254b="" className="views-user-keys-view__text-6">
-                            {'-'}
-                          </span>
-                        ),
-                      'cell-last_used_ip': ({ value }: any) =>
-                        value ? (
-                          <span data-s-9da60254b="" className="views-user-keys-view__text-8">
-                            {ui.text(value)}
-                          </span>
-                        ) : (
-                          <span data-s-9da60254b="" className="views-user-keys-view__text-6">
-                            {'-'}
-                          </span>
-                        ),
-                      'cell-created_at': ({ value }: any) => (
-                        <span data-s-9da60254b="" className="views-user-keys-view__text-8">
-                          {ui.text($.formatDateTime(value))}
-                        </span>
+                      'cell-last_used_at': ({ value }: { value: string | null }) => value ? renderDate(value) : '—',
+                      'cell-last_used_ip': ({ value }: { value: string | null }) => (
+                        <span className="font-mono text-xs">{value || '—'}</span>
                       ),
-                      'cell-actions': ({ row }: any) => (
-                        <div data-s-9da60254b="" className="views-user-keys-view__panel-16">
-                          {
-                            <LiquidButton
-                              {...ui.props({
-                                'data-s-9da60254b': '',
-                                variant: 'ghost',
-                                onClick: () => {
-                                  $.openUseKeyModal(row)
-                                },
-                                className: 'views-user-keys-view__action-6',
-                              })}
-                            >
-                              {
-                                <Icon
-                                  {...ui.props({ 'data-s-9da60254b': '', name: 'terminal', size: 'sm' })}
-                                />
-                              }
-                              {
-                                <span data-s-9da60254b="" className="views-user-keys-view__code">
-                                  {ui.text($.t('keys.useKey'))}
-                                </span>
-                              }
-                            </LiquidButton>
-                          }
-                          {!$.publicSettings?.hide_ccs_import_button && $.exportGroup(row) ? (
-                            <LiquidButton
-                              {...ui.props({
-                                'data-s-9da60254b': '',
-                                variant: 'ghost',
-                                onClick: () => {
-                                  $.importToCcSwitch(row)
-                                },
-                                className: 'views-user-keys-view__action-7',
-                              })}
-                            >
-                              {<Icon {...ui.props({ 'data-s-9da60254b': '', name: 'upload', size: 'sm' })} />}
-                              {
-                                <span data-s-9da60254b="" className="views-user-keys-view__code">
-                                  {ui.text($.t('keys.importToCcSwitch'))}
-                                </span>
-                              }
-                            </LiquidButton>
-                          ) : null}
-                          {
-                            <LiquidButton
-                              {...ui.props({
-                                'data-s-9da60254b': '',
-                                variant: 'ghost',
-                                onClick: () => {
-                                  $.toggleKeyStatus(row)
-                                },
-                                className: [
-                                  'views-user-keys-view__action-14',
-                                  row.status === 'active'
-                                    ? 'views-user-keys-view__action-15'
-                                    : 'views-user-keys-view__action-16',
-                                ],
-                              })}
-                            >
-                              {row.status === 'active' ? (
-                                <Icon {...ui.props({ 'data-s-9da60254b': '', name: 'ban', size: 'sm' })} />
-                              ) : (
-                                <Icon
-                                  {...ui.props({ 'data-s-9da60254b': '', name: 'checkCircle', size: 'sm' })}
-                                />
-                              )}
-                              {
-                                <span data-s-9da60254b="" className="views-user-keys-view__code">
-                                  {ui.text(
-                                    row.status === 'active' ? $.t('keys.disable') : $.t('keys.enable'),
-                                  )}
-                                </span>
-                              }
-                            </LiquidButton>
-                          }
-                          {
-                            <LiquidButton
-                              {...ui.props({
-                                'data-s-9da60254b': '',
-                                variant: 'ghost',
-                                onClick: () => {
-                                  $.editKey(row)
-                                },
-                                className: 'views-user-keys-view__action-8',
-                              })}
-                            >
-                              {<Icon {...ui.props({ 'data-s-9da60254b': '', name: 'edit', size: 'sm' })} />}
-                              {
-                                <span data-s-9da60254b="" className="views-user-keys-view__code">
-                                  {ui.text($.t('common.edit'))}
-                                </span>
-                              }
-                            </LiquidButton>
-                          }
-                          {
-                            <LiquidButton
-                              {...ui.props({
-                                'data-s-9da60254b': '',
-                                variant: 'ghost',
-                                onClick: () => {
-                                  $.confirmDelete(row)
-                                },
-                                className: 'views-user-keys-view__action-9',
-                              })}
-                            >
-                              {<Icon {...ui.props({ 'data-s-9da60254b': '', name: 'trash', size: 'sm' })} />}
-                              {
-                                <span data-s-9da60254b="" className="views-user-keys-view__code">
-                                  {ui.text($.t('common.delete'))}
-                                </span>
-                              }
-                            </LiquidButton>
-                          }
-                        </div>
-                      ),
+                      'cell-created_at': ({ value }: { value: string }) => renderDate(value),
+                      'cell-actions': ({ row }: { row: ApiKey }) => renderActions(row),
                       empty: () => (
                         <EmptyState
                           {...ui.props({
@@ -1733,958 +1161,20 @@ export default ui.view('KeysView', [], [], [], (_ctx) => {
           })}
         />
       }
-      {
-        <BaseDialog
-          {...ui.props({
-            'data-s-9da60254b': '',
-            show: $.showCreateModal || $.showEditModal,
-            title: $.showEditModal ? $.t('keys.editKey') : $.t('keys.createKey'),
-            width: 'normal',
-            onClose: $.closeModals,
-            slots: {
-              footer: () => (
-                <div data-s-9da60254b="" className="views-user-keys-view__panel-3">
-                  {
-                    <LiquidButton
-                      {...ui.props({
-                        'data-s-9da60254b': '',
-                        variant: 'outline',
-                        onClick: $.closeModals,
-                        type: 'button',
-                        className: '',
-                      })}
-                    >
-                      {ui.text($.t('common.cancel'))}
-                    </LiquidButton>
-                  }
-                  {
-                    <LiquidButton
-                      {...ui.props({
-                        'data-s-9da60254b': '',
-                        'aria-busy': $.submitting,
-                        form: 'key-form',
-                        type: 'submit',
-                        disabled: $.submitting,
-                        className: '',
-                        'data-tour': 'key-form-submit',
-                      })}
-                    >
-                      {
-                        <LoadingButtonContent
-                          {...ui.props({
-                            'data-s-9da60254b': '',
-                            loading: $.submitting,
-                            loadingText: $.t('keys.saving'),
-                          })}
-                        >
-                          {ui.text($.showEditModal ? $.t('common.update') : $.t('common.create'))}
-                        </LoadingButtonContent>
-                      }
-                    </LiquidButton>
-                  }
-                </div>
-              ),
-            },
-          })}
-        >
-          {
-            <form
-              {...ui.dom({
-                'data-s-9da60254b': '',
-                id: 'key-form',
-                onSubmit: ui.event(['prevent'], $.handleSubmit),
-                className: 'views-user-keys-view__form',
-              })}
-            >
-              {
-                <div data-s-9da60254b="">
-                  {
-                    <label data-s-9da60254b="" className="input-label">
-                      {ui.text($.t('keys.nameLabel'))}
-                    </label>
-                  }
-                  {
-                    <LiquidInput
-                      {...ui.dom(
-                        {
-                          'data-s-9da60254b': '',
-                          type: 'text',
-                          required: true,
-                          className: 'input',
-                          placeholder: $.t('keys.namePlaceholder'),
-                          'data-tour': 'key-form-name',
-                        },
-                        ui.control(
-                          'input',
-                          'text',
-                          $.formData.name,
-                          ($next: any) => {
-                            $.formData.name = $next
-                          },
-                          [],
-                          undefined,
-                        ),
-                      )}
-                    />
-                  }
-                </div>
-              }
-              {
-                <div data-s-9da60254b="">
-                  {
-                    <label data-s-9da60254b="" className="input-label">
-                      {ui.text($.t('keys.groupLabel'))}
-                    </label>
-                  }
-                  {
-                    <div
-                      data-s-9da60254b=""
-                      className="views-user-keys-view__panel-17"
-                      data-tour="key-form-group"
-                    >
-                      {
-                        <div data-s-9da60254b="" className="views-user-keys-view__panel-18">
-                          {ui.text($.t('keys.selectGroup'))}
-                        </div>
-                      }
-                      {
-                        <div data-s-9da60254b="" className="views-user-keys-view__panel-19">
-                          {ui.list($.groupOptions, (option) => (
-                            <label
-                              key={String(option.value)}
-                              data-s-9da60254b=""
-                              className="views-user-keys-view__label"
-                            >
-                              {
-                                <LiquidRadioField
-                                  {...ui.props({
-                                    'data-s-9da60254b': '',
-                                    type: 'radio',
-                                    name: 'api-key-group',
-                                    checked: $.formData.group_id === String(option.value),
-                                    className: 'views-user-keys-view__field-2',
-                                    onNativeChange: () => {
-                                      $.formData.group_id = String(option.value)
-                                    },
-                                  })}
-                                />
-                              }
-                              {
-                                <GroupOptionItem
-                                  {...ui.props({
-                                    'data-s-9da60254b': '',
-                                    name: option.label,
-                                    platform: option.platform,
-                                    subscriptionType: option.subscriptionType,
-                                    rateMultiplier: option.rate,
-                                    userRateMultiplier: option.userRate,
-                                    effectiveRateMultiplier: option.effectiveRate,
-                                    peakRateEnabled: option.peakRateEnabled,
-                                    peakStart: option.peakStart,
-                                    peakEnd: option.peakEnd,
-                                    peakRateMultiplier: option.peakRateMultiplier,
-                                    description: option.description,
-                                    selected: $.formData.group_id === String(option.value),
-                                  })}
-                                />
-                              }
-                            </label>
-                          ))}
-                        </div>
-                      }
-                    </div>
-                  }
-                </div>
-              }
-              {!$.showEditModal ? (
-                <div data-s-9da60254b="" className="views-user-keys-view__panel-20">
-                  {
-                    <div data-s-9da60254b="" className="views-user-keys-view__panel-21">
-                      {
-                        <label data-s-9da60254b="" className="views-user-keys-view__label-2 input-label">
-                          {ui.text($.t('keys.customKeyLabel'))}
-                        </label>
-                      }
-                      {
-                        <LiquidSwitch
-                          checked={Boolean($.formData.use_custom_key)}
-                          onCheckedChange={(checked) => { $.formData.use_custom_key = checked }}
-                        />
-                      }
-                    </div>
-                  }
-                  {$.formData.use_custom_key ? (
-                    <div data-s-9da60254b="">
-                      {
-                        <LiquidInput
-                          {...ui.dom(
-                            {
-                              'data-s-9da60254b': '',
-                              type: 'text',
-                              className: [
-                                'views-user-keys-view__field-3 input',
-                                {
-                                  'views-user-keys-view__field-6': $.customKeyError,
-                                },
-                              ],
-                              placeholder: $.t('keys.customKeyPlaceholder'),
-                            },
-                            ui.control(
-                              'input',
-                              'text',
-                              $.formData.custom_key,
-                              ($next: any) => {
-                                $.formData.custom_key = $next
-                              },
-                              [],
-                              undefined,
-                            ),
-                          )}
-                        />
-                      }
-                      {$.customKeyError ? (
-                        <p data-s-9da60254b="" className="views-user-keys-view__description">
-                          {ui.text($.customKeyError)}
-                        </p>
-                      ) : (
-                        <p data-s-9da60254b="" className="input-hint">
-                          {ui.text($.t('keys.customKeyHint'))}
-                        </p>
-                      )}
-                    </div>
-                  ) : null}
-                </div>
-              ) : null}
-              {$.showEditModal ? (
-                <div data-s-9da60254b="">
-                  {
-                    <label data-s-9da60254b="" className="input-label">
-                      {ui.text($.t('keys.statusLabel'))}
-                    </label>
-                  }
-                  {
-                    <Select
-                      {...ui.props({
-                        'data-s-9da60254b': '',
-                        options: $.statusOptions,
-                        placeholder: $.t('keys.selectStatus'),
-                        modelValue: $.formData.status,
-                        onUpdateModelValue: ($next: any) => {
-                          $.formData.status = $next
-                        },
-                      })}
-                    />
-                  }
-                </div>
-              ) : null}
-              {
-                <div data-s-9da60254b="" className="views-user-keys-view__panel-20">
-                  {
-                    <div data-s-9da60254b="" className="views-user-keys-view__panel-21">
-                      {
-                        <label data-s-9da60254b="" className="views-user-keys-view__label-2 input-label">
-                          {ui.text($.t('keys.ipRestriction'))}
-                        </label>
-                      }
-                      {
-                        <LiquidSwitch
-                          checked={Boolean($.formData.enable_ip_restriction)}
-                          onCheckedChange={(checked) => { $.formData.enable_ip_restriction = checked }}
-                        />
-                      }
-                    </div>
-                  }
-                  {$.formData.enable_ip_restriction ? (
-                    <div data-s-9da60254b="" className="views-user-keys-view__panel-22">
-                      {
-                        <div data-s-9da60254b="">
-                          {
-                            <label data-s-9da60254b="" className="input-label">
-                              {ui.text($.t('keys.ipWhitelist'))}
-                            </label>
-                          }
-                          {
-                            <LiquidTextarea
-                              {...ui.dom(
-                                {
-                                  'data-s-9da60254b': '',
-                                  rows: '3',
-                                  className: 'views-user-keys-view__field-4 input',
-                                  placeholder: $.t('keys.ipWhitelistPlaceholder'),
-                                },
-                                ui.control(
-                                  'textarea',
-                                  '',
-                                  $.formData.ip_whitelist,
-                                  ($next: any) => {
-                                    $.formData.ip_whitelist = $next
-                                  },
-                                  [],
-                                  undefined,
-                                ),
-                              )}
-                            />
-                          }
-                          {
-                            <p data-s-9da60254b="" className="input-hint">
-                              {ui.text($.t('keys.ipWhitelistHint'))}
-                            </p>
-                          }
-                        </div>
-                      }
-                      {
-                        <div data-s-9da60254b="">
-                          {
-                            <label data-s-9da60254b="" className="input-label">
-                              {ui.text($.t('keys.ipBlacklist'))}
-                            </label>
-                          }
-                          {
-                            <LiquidTextarea
-                              {...ui.dom(
-                                {
-                                  'data-s-9da60254b': '',
-                                  rows: '3',
-                                  className: 'views-user-keys-view__field-4 input',
-                                  placeholder: $.t('keys.ipBlacklistPlaceholder'),
-                                },
-                                ui.control(
-                                  'textarea',
-                                  '',
-                                  $.formData.ip_blacklist,
-                                  ($next: any) => {
-                                    $.formData.ip_blacklist = $next
-                                  },
-                                  [],
-                                  undefined,
-                                ),
-                              )}
-                            />
-                          }
-                          {
-                            <p data-s-9da60254b="" className="input-hint">
-                              {ui.text($.t('keys.ipBlacklistHint'))}
-                            </p>
-                          }
-                        </div>
-                      }
-                    </div>
-                  ) : null}
-                </div>
-              }
-              {
-                <div data-s-9da60254b="" className="views-user-keys-view__panel-20">
-                  {
-                    <label data-s-9da60254b="" className="input-label">
-                      {ui.text($.t('keys.quotaLimit'))}
-                    </label>
-                  }
-                  {
-                    <div data-s-9da60254b="" className="views-user-keys-view__panel-23">
-                      {
-                        <div data-s-9da60254b="">
-                          {
-                            <div data-s-9da60254b="" className="views-user-keys-view__panel-4">
-                              {
-                                <Icon
-                                  {...ui.props({
-                                    'data-s-9da60254b': '',
-                                    name: 'points',
-                                    size: 'sm',
-                                    className: 'views-user-keys-view__text-9',
-                                  })}
-                                />
-                              }
-                              {
-                                <LiquidInput
-                                  {...ui.dom(
-                                    {
-                                      'data-s-9da60254b': '',
-                                      type: 'number',
-                                      step: '0.01',
-                                      min: '0',
-                                      className: 'views-user-keys-view__field-5 input',
-                                      placeholder: $.t('keys.quotaAmountPlaceholder'),
-                                    },
-                                    ui.control(
-                                      'input',
-                                      'number',
-                                      $.formData.quota,
-                                      ($next: any) => {
-                                        $.formData.quota = $next
-                                      },
-                                      ['number'],
-                                      undefined,
-                                    ),
-                                  )}
-                                />
-                              }
-                            </div>
-                          }
-                          {
-                            <p data-s-9da60254b="" className="input-hint">
-                              {ui.text($.t('keys.quotaAmountHint'))}
-                            </p>
-                          }
-                        </div>
-                      }
-                      {$.showEditModal && $.selectedKey && $.selectedKey.quota > 0 ? (
-                        <div data-s-9da60254b="">
-                          {
-                            <label data-s-9da60254b="" className="input-label">
-                              {ui.text($.t('keys.quotaUsed'))}
-                            </label>
-                          }
-                          {
-                            <div data-s-9da60254b="" className="views-user-keys-view__panel-6">
-                              {
-                                <div data-s-9da60254b="" className="views-user-keys-view__panel-24">
-                                  {
-                                    <span data-s-9da60254b="" className="views-user-keys-view__text-3">
-                                      {ui.text($.formatPointAmount($.selectedKey.quota_used))}
-                                    </span>
-                                  }
-                                  {
-                                    <span data-s-9da60254b="" className="views-user-keys-view__text-10">
-                                      {'/'}
-                                    </span>
-                                  }
-                                  {
-                                    <span data-s-9da60254b="" className="views-user-keys-view__text-7">
-                                      {ui.text($.formatPoints($.selectedKey.quota))}
-                                    </span>
-                                  }
-                                </div>
-                              }
-                              {
-                                <LiquidButton
-                                  {...ui.props({
-                                    'data-s-9da60254b': '',
-                                    variant: 'outline',
-                                    type: 'button',
-                                    onClick: $.confirmResetQuota,
-                                    className: 'views-user-keys-view__panel-8',
-                                    title: $.t('keys.resetQuotaUsed'),
-                                  })}
-                                >
-                                  {ui.text($.t('keys.reset'))}
-                                </LiquidButton>
-                              }
-                            </div>
-                          }
-                        </div>
-                      ) : null}
-                    </div>
-                  }
-                </div>
-              }
-              {
-                <div data-s-9da60254b="" className="views-user-keys-view__panel-20">
-                  {
-                    <div data-s-9da60254b="" className="views-user-keys-view__panel-21">
-                      {
-                        <label data-s-9da60254b="" className="views-user-keys-view__label-2 input-label">
-                          {ui.text($.t('keys.rateLimitSection'))}
-                        </label>
-                      }
-                      {
-                        <LiquidSwitch
-                          checked={Boolean($.formData.enable_rate_limit)}
-                          onCheckedChange={(checked) => { $.formData.enable_rate_limit = checked }}
-                        />
-                      }
-                    </div>
-                  }
-                  {$.formData.enable_rate_limit ? (
-                    <div data-s-9da60254b="" className="views-user-keys-view__panel-22">
-                      {
-                        <p data-s-9da60254b="" className="views-user-keys-view__description-2 input-hint">
-                          {ui.text($.t('keys.rateLimitHint'))}
-                        </p>
-                      }
-                      {
-                        <div data-s-9da60254b="">
-                          {
-                            <label data-s-9da60254b="" className="input-label">
-                              {ui.text($.t('keys.rateLimit5h'))}
-                            </label>
-                          }
-                          {
-                            <div data-s-9da60254b="" className="views-user-keys-view__panel-4">
-                              {
-                                <Icon
-                                  {...ui.props({
-                                    'data-s-9da60254b': '',
-                                    name: 'points',
-                                    size: 'sm',
-                                    className: 'views-user-keys-view__text-9',
-                                  })}
-                                />
-                              }
-                              {
-                                <LiquidInput
-                                  {...ui.dom(
-                                    {
-                                      'data-s-9da60254b': '',
-                                      type: 'number',
-                                      step: '0.01',
-                                      min: '0',
-                                      className: 'views-user-keys-view__field-5 input',
-                                      placeholder: '0',
-                                    },
-                                    ui.control(
-                                      'input',
-                                      'number',
-                                      $.formData.rate_limit_5h,
-                                      ($next: any) => {
-                                        $.formData.rate_limit_5h = $next
-                                      },
-                                      ['number'],
-                                      undefined,
-                                    ),
-                                  )}
-                                />
-                              }
-                            </div>
-                          }
-                          {$.showEditModal && $.selectedKey && $.selectedKey.rate_limit_5h > 0 ? (
-                            <div data-s-9da60254b="" className="views-user-keys-view__panel-25">
-                              {
-                                <div data-s-9da60254b="" className="views-user-keys-view__panel-6">
-                                  {
-                                    <div data-s-9da60254b="" className="views-user-keys-view__panel-26">
-                                      {
-                                        <span
-                                          {...ui.dom({
-                                            'data-s-9da60254b': '',
-                                            className: [
-                                              'views-user-keys-view__text-14',
-                                              $.selectedKey.usage_5h >= $.selectedKey.rate_limit_5h
-                                                ? 'views-user-keys-view__text-15'
-                                                : $.selectedKey.usage_5h >= $.selectedKey.rate_limit_5h * 0.8
-                                                  ? 'views-user-keys-view__text-16'
-                                                  : 'views-user-keys-view__text-17',
-                                            ],
-                                          })}
-                                        >
-                                          {ui.text($.formatPointAmount($.selectedKey.usage_5h))}
-                                        </span>
-                                      }
-                                      {
-                                        <span data-s-9da60254b="" className="views-user-keys-view__text-10">
-                                          {'/'}
-                                        </span>
-                                      }
-                                      {
-                                        <span data-s-9da60254b="" className="views-user-keys-view__text-7">
-                                          {ui.text($.formatPoints($.selectedKey.rate_limit_5h))}
-                                        </span>
-                                      }
-                                    </div>
-                                  }
-                                </div>
-                              }
-                              {
-                                <div data-s-9da60254b="" className="views-user-keys-view__panel-11">
-                                  {
-                                    <div
-                                      {...ui.dom({
-                                        'data-s-9da60254b': '',
-                                        className: [
-                                          'views-user-keys-view__panel-31',
-                                          $.selectedKey.usage_5h >= $.selectedKey.rate_limit_5h
-                                            ? 'views-user-keys-view__panel-32'
-                                            : $.selectedKey.usage_5h >= $.selectedKey.rate_limit_5h * 0.8
-                                              ? 'views-user-keys-view__panel-33'
-                                              : 'views-user-keys-view__panel-36',
-                                        ],
-                                        style: {
-                                          width:
-                                            Math.min(
-                                              ($.selectedKey.usage_5h / $.selectedKey.rate_limit_5h) * 100,
-                                              100,
-                                            ) + '%',
-                                        },
-                                      })}
-                                    />
-                                  }
-                                </div>
-                              }
-                            </div>
-                          ) : null}
-                        </div>
-                      }
-                      {
-                        <div data-s-9da60254b="">
-                          {
-                            <label data-s-9da60254b="" className="input-label">
-                              {ui.text($.t('keys.rateLimit1d'))}
-                            </label>
-                          }
-                          {
-                            <div data-s-9da60254b="" className="views-user-keys-view__panel-4">
-                              {
-                                <Icon
-                                  {...ui.props({
-                                    'data-s-9da60254b': '',
-                                    name: 'points',
-                                    size: 'sm',
-                                    className: 'views-user-keys-view__text-9',
-                                  })}
-                                />
-                              }
-                              {
-                                <LiquidInput
-                                  {...ui.dom(
-                                    {
-                                      'data-s-9da60254b': '',
-                                      type: 'number',
-                                      step: '0.01',
-                                      min: '0',
-                                      className: 'views-user-keys-view__field-5 input',
-                                      placeholder: '0',
-                                    },
-                                    ui.control(
-                                      'input',
-                                      'number',
-                                      $.formData.rate_limit_1d,
-                                      ($next: any) => {
-                                        $.formData.rate_limit_1d = $next
-                                      },
-                                      ['number'],
-                                      undefined,
-                                    ),
-                                  )}
-                                />
-                              }
-                            </div>
-                          }
-                          {$.showEditModal && $.selectedKey && $.selectedKey.rate_limit_1d > 0 ? (
-                            <div data-s-9da60254b="" className="views-user-keys-view__panel-25">
-                              {
-                                <div data-s-9da60254b="" className="views-user-keys-view__panel-6">
-                                  {
-                                    <div data-s-9da60254b="" className="views-user-keys-view__panel-26">
-                                      {
-                                        <span
-                                          {...ui.dom({
-                                            'data-s-9da60254b': '',
-                                            className: [
-                                              'views-user-keys-view__text-14',
-                                              $.selectedKey.usage_1d >= $.selectedKey.rate_limit_1d
-                                                ? 'views-user-keys-view__text-15'
-                                                : $.selectedKey.usage_1d >= $.selectedKey.rate_limit_1d * 0.8
-                                                  ? 'views-user-keys-view__text-16'
-                                                  : 'views-user-keys-view__text-17',
-                                            ],
-                                          })}
-                                        >
-                                          {ui.text($.formatPointAmount($.selectedKey.usage_1d))}
-                                        </span>
-                                      }
-                                      {
-                                        <span data-s-9da60254b="" className="views-user-keys-view__text-10">
-                                          {'/'}
-                                        </span>
-                                      }
-                                      {
-                                        <span data-s-9da60254b="" className="views-user-keys-view__text-7">
-                                          {ui.text($.formatPoints($.selectedKey.rate_limit_1d))}
-                                        </span>
-                                      }
-                                    </div>
-                                  }
-                                </div>
-                              }
-                              {
-                                <div data-s-9da60254b="" className="views-user-keys-view__panel-11">
-                                  {
-                                    <div
-                                      {...ui.dom({
-                                        'data-s-9da60254b': '',
-                                        className: [
-                                          'views-user-keys-view__panel-31',
-                                          $.selectedKey.usage_1d >= $.selectedKey.rate_limit_1d
-                                            ? 'views-user-keys-view__panel-32'
-                                            : $.selectedKey.usage_1d >= $.selectedKey.rate_limit_1d * 0.8
-                                              ? 'views-user-keys-view__panel-33'
-                                              : 'views-user-keys-view__panel-36',
-                                        ],
-                                        style: {
-                                          width:
-                                            Math.min(
-                                              ($.selectedKey.usage_1d / $.selectedKey.rate_limit_1d) * 100,
-                                              100,
-                                            ) + '%',
-                                        },
-                                      })}
-                                    />
-                                  }
-                                </div>
-                              }
-                            </div>
-                          ) : null}
-                        </div>
-                      }
-                      {
-                        <div data-s-9da60254b="">
-                          {
-                            <label data-s-9da60254b="" className="input-label">
-                              {ui.text($.t('keys.rateLimit7d'))}
-                            </label>
-                          }
-                          {
-                            <div data-s-9da60254b="" className="views-user-keys-view__panel-4">
-                              {
-                                <Icon
-                                  {...ui.props({
-                                    'data-s-9da60254b': '',
-                                    name: 'points',
-                                    size: 'sm',
-                                    className: 'views-user-keys-view__text-9',
-                                  })}
-                                />
-                              }
-                              {
-                                <LiquidInput
-                                  {...ui.dom(
-                                    {
-                                      'data-s-9da60254b': '',
-                                      type: 'number',
-                                      step: '0.01',
-                                      min: '0',
-                                      className: 'views-user-keys-view__field-5 input',
-                                      placeholder: '0',
-                                    },
-                                    ui.control(
-                                      'input',
-                                      'number',
-                                      $.formData.rate_limit_7d,
-                                      ($next: any) => {
-                                        $.formData.rate_limit_7d = $next
-                                      },
-                                      ['number'],
-                                      undefined,
-                                    ),
-                                  )}
-                                />
-                              }
-                            </div>
-                          }
-                          {$.showEditModal && $.selectedKey && $.selectedKey.rate_limit_7d > 0 ? (
-                            <div data-s-9da60254b="" className="views-user-keys-view__panel-25">
-                              {
-                                <div data-s-9da60254b="" className="views-user-keys-view__panel-6">
-                                  {
-                                    <div data-s-9da60254b="" className="views-user-keys-view__panel-26">
-                                      {
-                                        <span
-                                          {...ui.dom({
-                                            'data-s-9da60254b': '',
-                                            className: [
-                                              'views-user-keys-view__text-14',
-                                              $.selectedKey.usage_7d >= $.selectedKey.rate_limit_7d
-                                                ? 'views-user-keys-view__text-15'
-                                                : $.selectedKey.usage_7d >= $.selectedKey.rate_limit_7d * 0.8
-                                                  ? 'views-user-keys-view__text-16'
-                                                  : 'views-user-keys-view__text-17',
-                                            ],
-                                          })}
-                                        >
-                                          {ui.text($.formatPointAmount($.selectedKey.usage_7d))}
-                                        </span>
-                                      }
-                                      {
-                                        <span data-s-9da60254b="" className="views-user-keys-view__text-10">
-                                          {'/'}
-                                        </span>
-                                      }
-                                      {
-                                        <span data-s-9da60254b="" className="views-user-keys-view__text-7">
-                                          {ui.text($.formatPoints($.selectedKey.rate_limit_7d))}
-                                        </span>
-                                      }
-                                    </div>
-                                  }
-                                </div>
-                              }
-                              {
-                                <div data-s-9da60254b="" className="views-user-keys-view__panel-11">
-                                  {
-                                    <div
-                                      {...ui.dom({
-                                        'data-s-9da60254b': '',
-                                        className: [
-                                          'views-user-keys-view__panel-31',
-                                          $.selectedKey.usage_7d >= $.selectedKey.rate_limit_7d
-                                            ? 'views-user-keys-view__panel-32'
-                                            : $.selectedKey.usage_7d >= $.selectedKey.rate_limit_7d * 0.8
-                                              ? 'views-user-keys-view__panel-33'
-                                              : 'views-user-keys-view__panel-36',
-                                        ],
-                                        style: {
-                                          width:
-                                            Math.min(
-                                              ($.selectedKey.usage_7d / $.selectedKey.rate_limit_7d) * 100,
-                                              100,
-                                            ) + '%',
-                                        },
-                                      })}
-                                    />
-                                  }
-                                </div>
-                              }
-                            </div>
-                          ) : null}
-                        </div>
-                      }
-                      {$.showEditModal &&
-                      $.selectedKey &&
-                      ($.selectedKey.rate_limit_5h > 0 ||
-                        $.selectedKey.rate_limit_1d > 0 ||
-                        $.selectedKey.rate_limit_7d > 0) ? (
-                        <div data-s-9da60254b="">
-                          {
-                            <LiquidButton
-                              {...ui.props({
-                                'data-s-9da60254b': '',
-                                variant: 'outline',
-                                type: 'button',
-                                onClick: $.confirmResetRateLimit,
-                                className: 'views-user-keys-view__panel-8',
-                              })}
-                            >
-                              {ui.text($.t('keys.resetRateLimitUsage'))}
-                            </LiquidButton>
-                          }
-                        </div>
-                      ) : null}
-                    </div>
-                  ) : null}
-                </div>
-              }
-              {
-                <div data-s-9da60254b="" className="views-user-keys-view__panel-20">
-                  {
-                    <div data-s-9da60254b="" className="views-user-keys-view__panel-21">
-                      {
-                        <label data-s-9da60254b="" className="views-user-keys-view__label-2 input-label">
-                          {ui.text($.t('keys.expiration'))}
-                        </label>
-                      }
-                      {
-                        <LiquidSwitch
-                          checked={Boolean($.formData.enable_expiration)}
-                          onCheckedChange={(checked) => { $.formData.enable_expiration = checked }}
-                        />
-                      }
-                    </div>
-                  }
-                  {$.formData.enable_expiration ? (
-                    <div data-s-9da60254b="" className="views-user-keys-view__panel-22">
-                      {
-                        <div data-s-9da60254b="" className="views-user-keys-view__panel-27">
-                          {ui.list(['7', '30', '90'], (days) => (
-                            <LiquidButton
-                              key={days}
-                              {...ui.props({
-                                'data-s-9da60254b': '',
-                                variant: 'ghost',
-                                type: 'button',
-                                onClick: () => {
-                                  $.setExpirationDays(parseInt(days))
-                                },
-                                className: [
-                                  'views-user-keys-view__action-20',
-                                  $.formData.expiration_preset === days
-                                    ? 'views-user-keys-view__action-21'
-                                    : 'views-user-keys-view__action-22',
-                                ],
-                              })}
-                            >
-                              {ui.text(
-                                $.showEditModal
-                                  ? $.t('keys.extendDays', {
-                                      days,
-                                    })
-                                  : $.t('keys.expiresInDays', {
-                                      days,
-                                    }),
-                              )}
-                            </LiquidButton>
-                          ))}
-                          {
-                            <LiquidButton
-                              {...ui.props({
-                                'data-s-9da60254b': '',
-                                variant: 'ghost',
-                                type: 'button',
-                                onClick: () => {
-                                  $.formData.expiration_preset = 'custom'
-                                },
-                                className: [
-                                  'views-user-keys-view__action-20',
-                                  $.formData.expiration_preset === 'custom'
-                                    ? 'views-user-keys-view__action-21'
-                                    : 'views-user-keys-view__action-22',
-                                ],
-                              })}
-                            >
-                              {ui.text($.t('keys.customDate'))}
-                            </LiquidButton>
-                          }
-                        </div>
-                      }
-                      {
-                        <div data-s-9da60254b="">
-                          {
-                            <label data-s-9da60254b="" className="input-label">
-                              {ui.text($.t('keys.expirationDate'))}
-                            </label>
-                          }
-                          {
-                            <DateTimePicker
-                              {...ui.props({
-                                'data-s-9da60254b': '',
-                                type: 'datetime-local',
-                                className: 'input',
-                                modelValue: $.formData.expiration_date,
-                                onUpdateModelValue: ($next: any) => {
-                                  $.formData.expiration_date = $next
-                                },
-                              })}
-                            />
-                          }
-                          {
-                            <p data-s-9da60254b="" className="input-hint">
-                              {ui.text($.t('keys.expirationDateHint'))}
-                            </p>
-                          }
-                        </div>
-                      }
-                      {$.showEditModal && $.selectedKey?.expires_at ? (
-                        <div data-s-9da60254b="" className="views-user-keys-view__panel-8">
-                          {
-                            <span data-s-9da60254b="" className="views-user-keys-view__text-7">
-                              {ui.text($.t('keys.currentExpiration'))}
-                              {': '}
-                            </span>
-                          }
-                          {
-                            <span data-s-9da60254b="" className="views-user-keys-view__text-3">
-                              {ui.text($.formatDateTime($.selectedKey.expires_at))}
-                            </span>
-                          }
-                        </div>
-                      ) : null}
-                    </div>
-                  ) : null}
-                </div>
-              }
-            </form>
-          }
-        </BaseDialog>
-      }
+      <KeyEditorDialog
+        show={showCreateModal.value || showEditModal.value}
+        editing={showEditModal.value ? selectedKey.value : null}
+        form={formData.value}
+        groups={groups.value}
+        rates={userGroupRates.value}
+        customKeyError={customKeyError.value}
+        saving={submitting.value}
+        onClose={closeModals}
+        onSubmit={handleSubmit}
+        onResetQuota={confirmResetQuota}
+        onResetRates={confirmResetRateLimit}
+        onPreset={setExpirationDays}
+      />
       {
         <BulkEditKeysModal
           {...ui.props({

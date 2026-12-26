@@ -1,3 +1,5 @@
+import { useInitialLoading } from '@/composables/usePageLoading'
+import Icon from '@/components/icons/Icon'
 import LoadingState from '@/components/common/LoadingState'
 import { computed } from '@/ui/state'
 import { useI18n } from '@/i18n'
@@ -5,17 +7,20 @@ import D3LineChart from '@/components/charts/d3/D3LineChart'
 import { useThemeColors } from '@/composables/useThemeColors'
 import { chartPalette } from './d3/chartPalette'
 import type { TrendDataPoint } from '@/types'
+import { formatDashboardCost, trendTimeTicks } from '@/components/dashboard/format'
 import { formatUsagePoints } from '@/utils/format'
-import './TokenUsageTrend.css'
+import { LiquidCard } from '@/components/liquid'
+import type { D3LineTooltipItem } from './d3/chartTypes'
 
 import * as ui from '@/ui/view'
 
-export default ui.view('TokenUsageTrend', ['trendData', 'loading'], [], ['loading'], (ctx) => {
+export default ui.view('TokenUsageTrend', ['trendData', 'loading', 'embedded'], [], ['loading', 'embedded'], (ctx) => {
   const { t } = useI18n()
 
   const props = ctx.inputs<{
     trendData: TrendDataPoint[]
     loading?: boolean
+    embedded?: boolean
   }>()
 
   const themeColors = useThemeColors()
@@ -33,7 +38,7 @@ export default ui.view('TokenUsageTrend', ['trendData', 'loading'], [], ['loadin
       labels: props.trendData.map((d) => d.date),
       datasets: [
         {
-          label: 'Input',
+          label: t('dashboard.input'),
           data: props.trendData.map((d) => d.input_tokens),
           borderColor: chartColors.value.input,
           backgroundColor: `${chartColors.value.input}20`,
@@ -41,7 +46,7 @@ export default ui.view('TokenUsageTrend', ['trendData', 'loading'], [], ['loadin
           tension: 0.3,
         },
         {
-          label: 'Output',
+          label: t('dashboard.output'),
           data: props.trendData.map((d) => d.output_tokens),
           borderColor: chartColors.value.output,
           backgroundColor: `${chartColors.value.output}20`,
@@ -49,7 +54,7 @@ export default ui.view('TokenUsageTrend', ['trendData', 'loading'], [], ['loadin
           tension: 0.3,
         },
         {
-          label: 'Cache Creation',
+          label: t('usage.cacheCreationTokensLabel'),
           data: props.trendData.map((d) => d.cache_creation_tokens),
           borderColor: chartColors.value.cacheCreation,
           backgroundColor: `${chartColors.value.cacheCreation}20`,
@@ -57,7 +62,7 @@ export default ui.view('TokenUsageTrend', ['trendData', 'loading'], [], ['loadin
           tension: 0.3,
         },
         {
-          label: 'Cache Read',
+          label: t('usage.cacheReadTokensLabel'),
           data: props.trendData.map((d) => d.cache_read_tokens),
           borderColor: chartColors.value.cacheRead,
           backgroundColor: `${chartColors.value.cacheRead}20`,
@@ -65,7 +70,7 @@ export default ui.view('TokenUsageTrend', ['trendData', 'loading'], [], ['loadin
           tension: 0.3,
         },
         {
-          label: 'Cache Hit Rate',
+          label: t('usage.cacheHitRate'),
           data: props.trendData.map((d) => {
             const totalPromptTokens = d.input_tokens + d.cache_read_tokens + d.cache_creation_tokens
             return totalPromptTokens > 0 ? (d.cache_read_tokens / totalPromptTokens) * 100 : 0
@@ -103,17 +108,17 @@ export default ui.view('TokenUsageTrend', ['trendData', 'loading'], [], ['loadin
       },
       tooltip: {
         callbacks: {
-          label: (context: any) => {
-            if (context.dataset.yAxisID === 'yPercent') {
-              return `${context.dataset.label}: ${context.raw.toFixed(1)}%`
-            }
-            return `${context.dataset.label}: ${formatTokens(context.raw)}`
+          label: (context: D3LineTooltipItem) => {
+            const value = Number(context.raw)
+            return context.dataset.label + ' · ' + (context.dataset.yAxisID === 'yPercent'
+              ? value.toFixed(1) + '%'
+              : formatTokens(value))
           },
-          footer: (tooltipItems: any) => {
+          footer: (tooltipItems: D3LineTooltipItem[]) => {
             const dataIndex = tooltipItems[0]?.dataIndex
             if (dataIndex !== undefined && props.trendData[dataIndex]) {
               const data = props.trendData[dataIndex]
-              return `Actual: ${formatUsagePoints(data.actual_cost)} | Standard: $${formatCost(data.cost)}`
+              return t('usage.actualCost') + ' ' + formatUsagePoints(data.actual_cost) + ' · ' + t('usage.standardCost') + ' ' + formatDashboardCost(data.cost)
             }
             return ''
           },
@@ -126,6 +131,7 @@ export default ui.view('TokenUsageTrend', ['trendData', 'loading'], [], ['loadin
           color: chartColors.value.grid,
         },
         ticks: {
+          ...(props.embedded && trendTimeTicks(chartData.value?.labels ?? [])),
           color: chartColors.value.text,
           font: {
             size: 10,
@@ -173,46 +179,30 @@ export default ui.view('TokenUsageTrend', ['trendData', 'loading'], [], ['loadin
     return value.toLocaleString()
   }
 
-  const formatCost = (value: number): string => {
-    if (value >= 1000) {
-      return (value / 1000).toFixed(2) + 'K'
-    } else if (value >= 1) {
-      return value.toFixed(2)
-    } else if (value >= 0.01) {
-      return value.toFixed(3)
-    }
-    return value.toFixed(4)
+  const initialLoading = useInitialLoading(() => props.loading)
+  return () => {
+    const content = initialLoading.value ? (
+      <LoadingState variant="section" />
+    ) : chartData.value ? (
+      <div className={props.embedded ? 'admin-report__chart' : 'h-56 min-w-0'}>
+        <D3LineChart data={chartData.value} options={lineOptions.value} ariaLabel={t('dashboard.tokenUsageTrend')} />
+      </div>
+    ) : (
+      <div className={props.embedded ? 'dashboard-empty' : 'py-8 text-center text-sm text-muted-foreground'}>
+        {props.embedded && <Icon name="chartBar" size="lg" />}
+        {t('dashboard.noDataAvailable')}
+      </div>
+    )
+    return props.embedded ? (
+      <section className="flex min-w-0 flex-col gap-3">
+        <h2 className="flex min-h-9 items-center text-base font-semibold">{t('dashboard.tokenUsageTrend')}</h2>
+        {content}
+      </section>
+    ) : (
+      <LiquidCard glass={false} className="min-w-0 gap-3 p-3 sm:p-4">
+        <h3 className="text-sm font-semibold">{t('dashboard.tokenUsageTrend')}</h3>
+        {content}
+      </LiquidCard>
+    )
   }
-
-  const $ = ui.bindings({ t, chartData, lineOptions })
-  return () => (
-    <div data-s-0d4dbe89c="" className="components-charts-token-usage-trend__panel card">
-      {
-        <h3 data-s-0d4dbe89c="" className="components-charts-token-usage-trend__heading">
-          {ui.text($.t('admin.dashboard.tokenUsageTrend'))}
-        </h3>
-      }
-      {ctx.props.loading ? (
-        <LoadingState
-          {...ui.props({
-            'data-s-0d4dbe89c': '',
-            variant: 'section',
-            className: 'components-charts-token-usage-trend__panel-2',
-          })}
-        />
-      ) : ctx.props.trendData.length > 0 && $.chartData ? (
-        <div data-s-0d4dbe89c="" className="components-charts-token-usage-trend__panel-3">
-          {
-            <D3LineChart
-              data={$.chartData} options={$.lineOptions} ariaLabel={t('admin.dashboard.tokenUsageTrend')}
-            />
-          }
-        </div>
-      ) : (
-        <div data-s-0d4dbe89c="" className="components-charts-token-usage-trend__panel-4">
-          {ui.text($.t('admin.dashboard.noDataAvailable'))}
-        </div>
-      )}
-    </div>
-  )
 })

@@ -1,3 +1,6 @@
+import { readListPage } from '@/composables/usePageRequest'
+import { getPageSizePreferences } from '@/composables/usePersistedPageSize'
+import { useListColumns } from '@/composables/useListColumns'
 import { ListFilterButton } from '@/components/layout/ListPage'
 import { Badge } from '@asukacc/liquid-sc/badge'
 import { LiquidButton } from '@/components/liquid'
@@ -25,7 +28,7 @@ export default ui.view('PointChangesView', [], [], [], (_ctx) => {
   const router = useRouter()
   const key = 'admin.users.pointChanges'
   const fixedUser = computed(() => (typeof route.query.user_id === 'string' ? route.query.user_id : ''))
-  const userLabel = computed(() => items.value[0]?.email || fixedUser.value)
+  const userLabel = ref('')
   const expanded = ref(false)
   const filters = reactive({ keyword: '', source_type: '', point_type: '', direction: '' })
   const startDate = ref('')
@@ -33,7 +36,8 @@ export default ui.view('PointChangesView', [], [], [], (_ctx) => {
   const items = ref<PointChange[]>([])
   const total = ref(0)
   const page = ref(1)
-  const pageSize = ref(20)
+  const sizes = getPageSizePreferences(100)
+  const pageSize = ref(sizes.pageSize)
   const loading = ref(false)
   const error = ref('')
   let requestVersion = 0
@@ -65,15 +69,17 @@ export default ui.view('PointChangesView', [], [], [], (_ctx) => {
     { value: 'increase', label: t(`${key}.increase`) },
     { value: 'decrease', label: t(`${key}.decrease`) },
   ])
-  const columns = computed(() => [
+  const allColumns = computed(() => [
     { key: 'created_at', label: t(`${key}.date`) },
-    { key: 'user', label: t(`${key}.user`) },
+    { key: 'user', label: t(`${key}.user`), minWidth: '7rem' },
     { key: 'source_type', label: t(`${key}.origin`) },
     { key: 'point_type', label: t(`${key}.type`) },
     { key: 'amount', label: t(`${key}.amount`), align: 'end' },
     { key: 'balance', label: t(`${key}.balance`), align: 'end' },
-    { key: 'source', label: t(`${key}.source`) },
+    { key: 'source', label: t('admin.users.notes'), minWidth: '5rem' },
   ])
+  const columnSettings = useListColumns('point-changes', () => allColumns.value)
+  const { columns } = columnSettings
   const formatter = computed(() => new Intl.NumberFormat(locale.value, { maximumFractionDigits: 8 }))
   const points = (value: number) => formatter.value.format(value)
   const signed = (value: number) => `${value > 0 ? '+' : ''}${points(value)}`
@@ -105,15 +111,20 @@ export default ui.view('PointChangesView', [], [], [], (_ctx) => {
     loading.value = true
     error.value = ''
     try {
-      const data = await listPointChanges({
+      const data = await readListPage(page.value, next => listPointChanges({
         ...applied,
         user_id: fixedUser.value || undefined,
-        page: page.value,
+        page: next,
         page_size: pageSize.value,
-      })
+      }), () => version === requestVersion)
       if (version !== requestVersion) return
+      page.value = data.page
       items.value = data.items
       total.value = data.total
+      const first = data.items[0]
+      if (fixedUser.value && first?.user_id === fixedUser.value) {
+        userLabel.value = first.email || first.username
+      }
     } catch {
       if (version !== requestVersion) return
       items.value = []
@@ -154,7 +165,10 @@ export default ui.view('PointChangesView', [], [], [], (_ctx) => {
     page.value = 1
     void load()
   }
-  watch(fixedUser, () => reset(), { immediate: true })
+  watch(fixedUser, () => {
+    userLabel.value = ''
+    reset()
+  }, { immediate: true })
   onBeforeUnmount(() => {
     requestVersion++
   })
@@ -193,7 +207,9 @@ export default ui.view('PointChangesView', [], [], [], (_ctx) => {
             </form>
             {fixedUser.value && (
               <div className="flex flex-wrap items-center gap-2">
-                <span className="wrap-anywhere">{t(`${key}.selectedUser`)} · {userLabel.value}</span>
+                <span className="wrap-anywhere">
+                  {t(`${key}.selectedUser`)}{userLabel.value && ` · ${userLabel.value}`}
+                </span>
                 <LiquidButton variant="ghost" size="sm" type="button" onClick={() => router.replace({ path: route.path })}>
                   {t(`${key}.allUsers`)}
                 </LiquidButton>
@@ -210,6 +226,7 @@ export default ui.view('PointChangesView', [], [], [], (_ctx) => {
         ),
         actions: () => (
           <>
+            {columnSettings.picker()}
             <LiquidButton disabled={loading.value} type="submit" form="point-change-search">
               <Icon name="search" size="sm" />{t('common.search')}
             </LiquidButton>
@@ -220,6 +237,7 @@ export default ui.view('PointChangesView', [], [], [], (_ctx) => {
         ),
         default: () => (
           <DataTable {...ui.props({
+            className: 'point-changes__table',
             columns: columns.value,
             data: items.value,
             loading: loading.value,
@@ -263,13 +281,14 @@ export default ui.view('PointChangesView', [], [], [], (_ctx) => {
                     {points(row.balance_after)}
                   </span>
                 ) : <span title={t(`${key}.snapshotUnavailable`)}>-</span>,
-              'cell-source': ({ row }: { row: PointChange }) => (
-                <div className="point-changes__detail">
-                  {row.source_id && <span className="tabular-nums">{row.source_id}</span>}
-                  {row.notes && <small>{row.notes}</small>}
-                  {!row.source_id && !row.notes && '—'}
-                </div>
-              ),
+              'cell-source': ({ row }: { row: PointChange }) => {
+                const note = row.notes?.trim()
+                return (
+                  <div className="point-changes__detail">
+                    {note && note !== row.source_id ? note : '—'}
+                  </div>
+                )
+              },
             },
           })} />
         ),
@@ -278,7 +297,7 @@ export default ui.view('PointChangesView', [], [], [], (_ctx) => {
             total: total.value,
             page: page.value,
             pageSize: pageSize.value,
-            pageSizeOptions: [20, 50, 100],
+            pageSizeOptions: sizes.pageSizes,
             onUpdatePage: changePage,
             onUpdatePageSize: changeSize,
           })} />

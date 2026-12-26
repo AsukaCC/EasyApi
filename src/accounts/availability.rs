@@ -47,43 +47,6 @@ pub(super) fn supports(
         && (platform != "openai" || kind != "oauth" || super::model_names::oauth_servable(model))
 }
 
-/// A 404 requires a nonempty pool and evidence that every persistent candidate
-/// rejects the model. An inconclusive diagnosis keeps the original 503.
-pub(crate) async fn unsupported_model(
-    db: &mut SqliteConnection,
-    keys: &Keys,
-    group: Option<&str>,
-    platform: &str,
-    model: &str,
-    owner: Option<&str>,
-) -> bool {
-    let Some(group) = group else {
-        return false;
-    };
-    unsupported_model_in_pool(
-        db,
-        keys,
-        &super::scheduling_pool::Pool::group(Some(group)),
-        platform,
-        model,
-        owner,
-    )
-    .await
-}
-
-pub(crate) async fn unsupported_model_in_pool(
-    db: &mut SqliteConnection,
-    keys: &Keys,
-    pool: &super::scheduling_pool::Pool,
-    platform: &str,
-    model: &str,
-    owner: Option<&str>,
-) -> bool {
-    diagnose(db, keys, pool, platform, model, owner)
-        .await
-        .unsupported
-}
-
 #[derive(Default)]
 pub(crate) struct Diagnosis {
     pub unsupported: bool,
@@ -119,7 +82,7 @@ fn model_reset(private: &PrivateFields, platform: &str, kind: &str, model: &str)
     let codex = (platform == "openai" && kind == "oauth")
         .then(|| super::model_names::codex_forward_model(target));
     let family = match platform {
-        "antigravity" => super::dispatch::gemini::quota_limits::shared_limit(target),
+        "antigravity" => super::dispatch::gemini::shared_limit(target),
         "openai"
             if crate::image_request::native_model(target)
                 || crate::image_request::native_model(model) =>

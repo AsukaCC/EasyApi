@@ -82,7 +82,6 @@ tower = { version = "0.5", features = ["util"] }
 tower-http = { version = "0.6", features = ["fs"] }
 uuid = { version = "1", features = ["v4", "v5", "v7", "serde"] }
 ryu-js = "1"
-webauthn-rs-core = "0.5.4"
 aws-sigv4 = "1"
 aws-credential-types = "1"
 tracing-core = "0.1"

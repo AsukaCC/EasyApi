@@ -1,11 +1,18 @@
+import DataTable from '@/components/common/DataTable'
+import ListPage from '@/components/layout/ListPage'
+import Pagination from '@/components/common/Pagination'
+import { useListColumns } from '@/composables/useListColumns'
+import { useLocalPagination } from '@/composables/useLocalPagination'
 import { LiquidButton, LiquidInput } from '@/components/liquid'
 import DateTimePicker from '@/components/common/DateTimePicker'
 import { formatDateWithOptions } from '@/utils/datetime'
-import { usePageLoading } from '@/composables/usePageLoading'
+import LoadingState from '@/components/common/LoadingState'
 import { ref, computed, onMounted, onUnmounted, nextTick } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import { useAppStore } from '@/stores'
 import LocaleSwitcher from '@/components/common/LocaleSwitcher'
+import SiteLogo from '@/components/common/SiteLogo'
+import { siteDisplayName } from '@/utils/siteName'
 import Icon from '@/components/icons/Icon'
 import { buildGatewayUrl } from '@/api/client'
 import { formatDateLocalInput, formatPointAmount, formatPoints } from '@/utils/format'
@@ -22,14 +29,9 @@ export default ui.view('KeyUsageView', [], [], [], (_ctx) => {
   // ==================== Site Settings (same as HomeView) ====================
 
   const siteName = computed(
-    () => appStore.cachedPublicSettings?.site_name || appStore.siteName || 'EasySub2api',
+    () => siteDisplayName(appStore.cachedPublicSettings?.site_name || appStore.siteName),
   )
-  const siteLogo = computed(() =>
-    sanitizeUrl(appStore.cachedPublicSettings?.site_logo || appStore.siteLogo || '', {
-      allowRelative: true,
-      allowDataUrl: true,
-    }),
-  )
+  const siteLogo = computed(() => appStore.cachedPublicSettings?.site_logo || appStore.siteLogo)
   const docUrl = computed(() => sanitizeUrl(appStore.cachedPublicSettings?.doc_url || appStore.docUrl || ''))
   const githubUrl = 'https://github.com/AsukaCC/EasySub2api'
 
@@ -51,8 +53,6 @@ export default ui.view('KeyUsageView', [], [], [], (_ctx) => {
   const keyVisible = ref(false)
   const isQuerying = ref(false)
   const showResults = ref(false)
-  const showLoading = ref(false)
-  usePageLoading(showLoading)
   const showDatePicker = ref(false)
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const resultData = ref<any>(null)
@@ -417,7 +417,15 @@ export default ui.view('KeyUsageView', [], [], [], (_ctx) => {
   })
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const modelStats = computed<any[]>(() => resultData.value?.model_stats || [])
+  interface ModelUsageRow extends Omit<DailyUsageRow, 'date' | 'cache_write_tokens'> {
+    model: string
+    cache_creation_tokens: number
+    total_tokens: number
+  }
+  const modelStats = computed<ModelUsageRow[]>(() => {
+    const rows = resultData.value?.model_stats
+    return Array.isArray(rows) ? rows : []
+  })
 
   interface DailyUsageRow {
     date: string
@@ -471,6 +479,47 @@ export default ui.view('KeyUsageView', [], [], [], (_ctx) => {
     }
   }
 
+  // The public endpoint returns both complete datasets with the quota snapshot.
+  // Paging and column changes must not send the key again.
+  function createBreakdown<T extends DailyUsageRow | ModelUsageRow>(byDay: boolean, rows: () => T[]) {
+    const key = byDay ? 'date' : 'model'
+    const paging = useLocalPagination(rows)
+    const count = (key: string, label: string) => ({ key, label: t('keyUsage.' + label), formatter: fmtNum })
+    const columns = useListColumns('key-usage-' + key, () => [
+      { key, label: t('keyUsage.' + key), cellClass: 'font-semibold' },
+      count('requests', 'requests'), count('input_tokens', 'inputTokens'), count('output_tokens', 'outputTokens'),
+      ...(byDay ? [count('cache_read_tokens', 'cacheReadTokens'), count('cache_write_tokens', 'cacheWriteTokens')] : [
+        count('cache_creation_tokens', 'cacheCreationTokens'), count('cache_read_tokens', 'cacheReadTokens'),
+        count('total_tokens', 'totalTokens'),
+      ]),
+      { key: 'actual_cost', label: t('keyUsage.cost'), formatter: points },
+    ])
+    const render = () => (
+      <ListPage className="flex-none md:max-h-[65dvh]"
+        filters={<h3 className="text-sm font-semibold">{t(byDay ? 'keyUsage.dailyDetail' : 'keyUsage.modelStats')}</h3>}
+        actions={<>
+          {byDay && dailyUsageOptions.value.map(option => (
+            <LiquidButton key={option.value} type="button" size="sm" aria-pressed={dailyUsageDays.value === option.value}
+              variant={dailyUsageDays.value === option.value ? 'secondary' : 'ghost'}
+              onClick={() => setDailyUsageDays(option.value)}>
+              {option.label}
+            </LiquidButton>
+          ))}
+          {columns.picker()}
+        </>}
+        pagination={<Pagination page={paging.page.value} pageSize={paging.pageSize.value} total={paging.total.value}
+          onUpdatePage={paging.updatePage} onUpdatePageSize={paging.updateSize} />}>
+        <DataTable rowKey={key} data={paging.rows.value} columns={columns.columns.value} slots={{
+          empty: () => t('keyUsage.noDailyUsage'),
+          ['cell-' + key]: ({ value }: { value: string }) => <span className="block max-w-64 truncate font-semibold" title={value}>{value || '-'}</span>,
+        }} />
+      </ListPage>
+    )
+    return { render, reset: paging.reset }
+  }
+  const dailyList = createBreakdown(true, () => dailyUsageRows.value)
+  const modelList = createBreakdown(false, () => modelStats.value)
+
   // ==================== API Query ====================
 
   async function fetchUsage(key: string) {
@@ -497,13 +546,13 @@ export default ui.view('KeyUsageView', [], [], [], (_ctx) => {
 
     isQuerying.value = true
     showResults.value = true
-    showLoading.value = true
     resultData.value = null
 
     try {
       const data = await fetchUsage(key)
+      dailyList.reset()
+      modelList.reset()
       resultData.value = data
-      showLoading.value = false
       showDatePicker.value = true
 
       // Trigger ring animations after DOM update
@@ -514,7 +563,6 @@ export default ui.view('KeyUsageView', [], [], [], (_ctx) => {
       appStore.showSuccess(t('keyUsage.querySuccess'))
     } catch (err) {
       showResults.value = false
-      showLoading.value = false
       appStore.showError((err as Error).message || t('keyUsage.queryFailedRetry'))
     } finally {
       isQuerying.value = false
@@ -574,7 +622,6 @@ export default ui.view('KeyUsageView', [], [], [], (_ctx) => {
     customStartDate,
     customEndDate,
     showDatePicker,
-    showLoading,
     statusInfo,
     ringGridClass,
     ringItems,
@@ -586,14 +633,6 @@ export default ui.view('KeyUsageView', [], [], [], (_ctx) => {
     formatResetTime,
     detailRows,
     usageStatCells,
-    dailyUsageOptions,
-    setDailyUsageDays,
-    dailyUsageDays,
-    dailyUsageRows,
-    fmtNum,
-    points,
-    showDailyUsage,
-    modelStats,
     resultData,
     showResults,
     currentYear,
@@ -613,20 +652,7 @@ export default ui.view('KeyUsageView', [], [], [], (_ctx) => {
                     className: 'views-key-usage-view__router-link',
                   })}
                 >
-                  {
-                    <div data-s-17c07df90="" className="views-key-usage-view__panel-2">
-                      {
-                        <img
-                          {...ui.dom({
-                            'data-s-17c07df90': '',
-                            src: $.siteLogo || '/logo.svg',
-                            alt: 'Logo',
-                            className: 'views-key-usage-view__image',
-                          })}
-                        />
-                      }
-                    </div>
-                  }
+                  <SiteLogo src={$.siteLogo} className="size-10" customClassName="rounded-xl shadow-md" />
                   {
                     <span data-s-17c07df90="" className="views-key-usage-view__text">
                       {ui.text($.siteName)}
@@ -811,74 +837,10 @@ export default ui.view('KeyUsageView', [], [], [], (_ctx) => {
                     </div>
                   }
                   {
-                    <LiquidButton
-                      {...ui.props({
-                        'data-s-17c07df90': '',
-                        onClick: $.queryKey,
-                        disabled: $.isQuerying,
-                        className: 'views-key-usage-view__action-2',
-                      })}
-                    >
-                      {$.isQuerying ? (
-                        <svg
-                          data-s-17c07df90=""
-                          className="views-key-usage-view__icon-2"
-                          viewBox="0 0 24 24"
-                          fill="none"
-                        >
-                          {
-                            <circle
-                              {...ui.dom({
-                                'data-s-17c07df90': '',
-                                cx: '12',
-                                cy: '12',
-                                r: '10',
-                                stroke: 'currentColor',
-                                strokeWidth: '3',
-                                opacity: '0.25',
-                              })}
-                            />
-                          }
-                          {
-                            <path
-                              {...ui.dom({
-                                'data-s-17c07df90': '',
-                                d: 'M12 2a10 10 0 0 1 10 10',
-                                stroke: 'currentColor',
-                                strokeWidth: '3',
-                                strokeLinecap: 'round',
-                              })}
-                            />
-                          }
-                        </svg>
-                      ) : (
-                        <svg
-                          {...ui.dom({
-                            'data-s-17c07df90': '',
-                            className: 'views-key-usage-view__icon-3',
-                            viewBox: '0 0 24 24',
-                            fill: 'none',
-                            stroke: 'currentColor',
-                            strokeWidth: '2.5',
-                            strokeLinecap: 'round',
-                            strokeLinejoin: 'round',
-                          })}
-                        >
-                          {<circle {...ui.dom({ 'data-s-17c07df90': '', cx: '11', cy: '11', r: '8' })} />}
-                          {
-                            <line
-                              {...ui.dom({
-                                'data-s-17c07df90': '',
-                                x1: '21',
-                                y1: '21',
-                                x2: '16.65',
-                                y2: '16.65',
-                              })}
-                            />
-                          }
-                        </svg>
-                      )}{' '}
-                      {ui.text($.isQuerying ? $.t('keyUsage.querying') : $.t('keyUsage.query'))}
+                    <LiquidButton className="h-12 gap-2 rounded-xl px-7" onClick={$.queryKey}
+                      loading={$.isQuerying} loadingText={$.t('keyUsage.querying')}>
+                      <Icon name="search" size="sm" />
+                      {$.t('keyUsage.query')}
                     </LiquidButton>
                   }
                 </div>
@@ -972,56 +934,8 @@ export default ui.view('KeyUsageView', [], [], [], (_ctx) => {
           }
           {$.showResults ? (
             <div data-s-17c07df90="">
-              {$.showLoading ? (
-                <div data-s-17c07df90="" className="views-key-usage-view__panel-11">
-                  {
-                    <div data-s-17c07df90="" className="views-key-usage-view__panel-12">
-                      {
-                        <div data-s-17c07df90="" className="views-key-usage-view__panel-13">
-                          {<div data-s-17c07df90="" className="views-key-usage-view__panel-14 skeleton" />}
-                          {
-                            <div data-s-17c07df90="" className="views-key-usage-view__panel-15">
-                              {
-                                <div
-                                  data-s-17c07df90=""
-                                  className="views-key-usage-view__panel-16 skeleton"
-                                />
-                              }
-                            </div>
-                          }
-                        </div>
-                      }
-                      {
-                        <div data-s-17c07df90="" className="views-key-usage-view__panel-13">
-                          {<div data-s-17c07df90="" className="views-key-usage-view__panel-14 skeleton" />}
-                          {
-                            <div data-s-17c07df90="" className="views-key-usage-view__panel-15">
-                              {
-                                <div
-                                  data-s-17c07df90=""
-                                  className="views-key-usage-view__panel-16 skeleton"
-                                />
-                              }
-                            </div>
-                          }
-                        </div>
-                      }
-                    </div>
-                  }
-                  {
-                    <div data-s-17c07df90="" className="views-key-usage-view__panel-13">
-                      {<div data-s-17c07df90="" className="views-key-usage-view__panel-17 skeleton" />}
-                      {
-                        <div data-s-17c07df90="" className="views-key-usage-view__panel-18">
-                          {<div data-s-17c07df90="" className="views-key-usage-view__panel-19 skeleton" />}
-                          {<div data-s-17c07df90="" className="views-key-usage-view__panel-20 skeleton" />}
-                          {<div data-s-17c07df90="" className="views-key-usage-view__panel-21 skeleton" />}
-                          {<div data-s-17c07df90="" className="views-key-usage-view__panel-22 skeleton" />}
-                        </div>
-                      }
-                    </div>
-                  }
-                </div>
+              {$.isQuerying ? (
+                <LoadingState variant="section" />
               ) : $.resultData ? (
                 <div data-s-17c07df90="" className="views-key-usage-view__panel-11">
                   {$.statusInfo ? (
@@ -1441,268 +1355,8 @@ export default ui.view('KeyUsageView', [], [], [], (_ctx) => {
                       }
                     </div>
                   ) : null}
-                  {$.showDailyUsage ? (
-                    <div
-                      data-s-17c07df90=""
-                      className="views-key-usage-view__panel-29 fade-up fade-up-delay-4"
-                    >
-                      {
-                        <div data-s-17c07df90="" className="views-key-usage-view__panel-38">
-                          {
-                            <h3 data-s-17c07df90="" className="views-key-usage-view__heading-2">
-                              {ui.text($.t('keyUsage.dailyDetail'))}
-                            </h3>
-                          }
-                          {
-                            <div data-s-17c07df90="" className="views-key-usage-view__panel-39">
-                              {ui.list($.dailyUsageOptions, (option) => (
-                                <LiquidButton
-                                  key={option.value}
-                                  {...ui.props({
-                                    'data-s-17c07df90': '',
-                                    variant: 'ghost',
-                                    onClick: () => {
-                                      $.setDailyUsageDays(option.value)
-                                    },
-                                    className: [
-                                      'views-key-usage-view__action-5',
-                                      $.dailyUsageDays === option.value
-                                        ? 'views-key-usage-view__action-8'
-                                        : 'views-key-usage-view__action-9',
-                                    ],
-                                  })}
-                                >
-                                  {ui.text(option.label)}
-                                </LiquidButton>
-                              ))}
-                            </div>
-                          }
-                        </div>
-                      }
-                      {$.dailyUsageRows.length > 0 ? (
-                        <div data-s-17c07df90="" className="views-key-usage-view__panel-40">
-                          {
-                            <table data-s-17c07df90="" className="views-key-usage-view__table">
-                              {
-                                <thead data-s-17c07df90="">
-                                  {
-                                    <tr data-s-17c07df90="" className="views-key-usage-view__row">
-                                      {
-                                        <th data-s-17c07df90="" className="views-key-usage-view__heading-3">
-                                          {ui.text($.t('keyUsage.date'))}
-                                        </th>
-                                      }
-                                      {
-                                        <th data-s-17c07df90="" className="views-key-usage-view__heading-4">
-                                          {ui.text($.t('keyUsage.requests'))}
-                                        </th>
-                                      }
-                                      {
-                                        <th data-s-17c07df90="" className="views-key-usage-view__heading-4">
-                                          {ui.text($.t('keyUsage.inputTokens'))}
-                                        </th>
-                                      }
-                                      {
-                                        <th data-s-17c07df90="" className="views-key-usage-view__heading-4">
-                                          {ui.text($.t('keyUsage.outputTokens'))}
-                                        </th>
-                                      }
-                                      {
-                                        <th data-s-17c07df90="" className="views-key-usage-view__heading-4">
-                                          {ui.text($.t('keyUsage.cacheReadTokens'))}
-                                        </th>
-                                      }
-                                      {
-                                        <th data-s-17c07df90="" className="views-key-usage-view__heading-4">
-                                          {ui.text($.t('keyUsage.cacheWriteTokens'))}
-                                        </th>
-                                      }
-                                      {
-                                        <th data-s-17c07df90="" className="views-key-usage-view__heading-4">
-                                          {ui.text($.t('keyUsage.cost'))}
-                                        </th>
-                                      }
-                                    </tr>
-                                  }
-                                </thead>
-                              }
-                              {
-                                <tbody data-s-17c07df90="">
-                                  {ui.list($.dailyUsageRows, (row) => (
-                                    <tr
-                                      key={row.date}
-                                      data-s-17c07df90=""
-                                      className="views-key-usage-view__row-2"
-                                    >
-                                      {
-                                        <td data-s-17c07df90="" className="views-key-usage-view__cell">
-                                          {ui.text(row.date)}
-                                        </td>
-                                      }
-                                      {
-                                        <td data-s-17c07df90="" className="views-key-usage-view__cell-2">
-                                          {ui.text($.fmtNum(row.requests))}
-                                        </td>
-                                      }
-                                      {
-                                        <td data-s-17c07df90="" className="views-key-usage-view__cell-2">
-                                          {ui.text($.fmtNum(row.input_tokens))}
-                                        </td>
-                                      }
-                                      {
-                                        <td data-s-17c07df90="" className="views-key-usage-view__cell-2">
-                                          {ui.text($.fmtNum(row.output_tokens))}
-                                        </td>
-                                      }
-                                      {
-                                        <td data-s-17c07df90="" className="views-key-usage-view__cell-2">
-                                          {ui.text($.fmtNum(row.cache_read_tokens))}
-                                        </td>
-                                      }
-                                      {
-                                        <td data-s-17c07df90="" className="views-key-usage-view__cell-2">
-                                          {ui.text($.fmtNum(row.cache_write_tokens))}
-                                        </td>
-                                      }
-                                      {
-                                        <td data-s-17c07df90="" className="views-key-usage-view__cell-3">
-                                          {ui.text($.points(row.actual_cost))}
-                                        </td>
-                                      }
-                                    </tr>
-                                  ))}
-                                </tbody>
-                              }
-                            </table>
-                          }
-                        </div>
-                      ) : (
-                        <div data-s-17c07df90="" className="views-key-usage-view__panel-41">
-                          {ui.text($.t('keyUsage.noDailyUsage'))}
-                        </div>
-                      )}
-                    </div>
-                  ) : null}
-                  {$.modelStats.length > 0 ? (
-                    <div
-                      data-s-17c07df90=""
-                      className="views-key-usage-view__panel-29 fade-up fade-up-delay-4"
-                    >
-                      {
-                        <div data-s-17c07df90="" className="views-key-usage-view__panel-30">
-                          {
-                            <h3 data-s-17c07df90="" className="views-key-usage-view__heading-2">
-                              {ui.text($.t('keyUsage.modelStats'))}
-                            </h3>
-                          }
-                        </div>
-                      }
-                      {
-                        <div data-s-17c07df90="" className="views-key-usage-view__panel-40">
-                          {
-                            <table data-s-17c07df90="" className="views-key-usage-view__table">
-                              {
-                                <thead data-s-17c07df90="">
-                                  {
-                                    <tr data-s-17c07df90="" className="views-key-usage-view__row">
-                                      {
-                                        <th data-s-17c07df90="" className="views-key-usage-view__heading-3">
-                                          {ui.text($.t('keyUsage.model'))}
-                                        </th>
-                                      }
-                                      {
-                                        <th data-s-17c07df90="" className="views-key-usage-view__heading-4">
-                                          {ui.text($.t('keyUsage.requests'))}
-                                        </th>
-                                      }
-                                      {
-                                        <th data-s-17c07df90="" className="views-key-usage-view__heading-4">
-                                          {ui.text($.t('keyUsage.inputTokens'))}
-                                        </th>
-                                      }
-                                      {
-                                        <th data-s-17c07df90="" className="views-key-usage-view__heading-4">
-                                          {ui.text($.t('keyUsage.outputTokens'))}
-                                        </th>
-                                      }
-                                      {
-                                        <th data-s-17c07df90="" className="views-key-usage-view__heading-4">
-                                          {ui.text($.t('keyUsage.cacheCreationTokens'))}
-                                        </th>
-                                      }
-                                      {
-                                        <th data-s-17c07df90="" className="views-key-usage-view__heading-4">
-                                          {ui.text($.t('keyUsage.cacheReadTokens'))}
-                                        </th>
-                                      }
-                                      {
-                                        <th data-s-17c07df90="" className="views-key-usage-view__heading-4">
-                                          {ui.text($.t('keyUsage.totalTokens'))}
-                                        </th>
-                                      }
-                                      {
-                                        <th data-s-17c07df90="" className="views-key-usage-view__heading-4">
-                                          {ui.text($.t('keyUsage.cost'))}
-                                        </th>
-                                      }
-                                    </tr>
-                                  }
-                                </thead>
-                              }
-                              {
-                                <tbody data-s-17c07df90="">
-                                  {ui.list($.modelStats, (m, i) => (
-                                    <tr key={i} data-s-17c07df90="" className="views-key-usage-view__row-2">
-                                      {
-                                        <td data-s-17c07df90="" className="views-key-usage-view__cell">
-                                          {ui.text(m.model || '-')}
-                                        </td>
-                                      }
-                                      {
-                                        <td data-s-17c07df90="" className="views-key-usage-view__cell-2">
-                                          {ui.text($.fmtNum(m.requests))}
-                                        </td>
-                                      }
-                                      {
-                                        <td data-s-17c07df90="" className="views-key-usage-view__cell-2">
-                                          {ui.text($.fmtNum(m.input_tokens))}
-                                        </td>
-                                      }
-                                      {
-                                        <td data-s-17c07df90="" className="views-key-usage-view__cell-2">
-                                          {ui.text($.fmtNum(m.output_tokens))}
-                                        </td>
-                                      }
-                                      {
-                                        <td data-s-17c07df90="" className="views-key-usage-view__cell-2">
-                                          {ui.text($.fmtNum(m.cache_creation_tokens))}
-                                        </td>
-                                      }
-                                      {
-                                        <td data-s-17c07df90="" className="views-key-usage-view__cell-2">
-                                          {ui.text($.fmtNum(m.cache_read_tokens))}
-                                        </td>
-                                      }
-                                      {
-                                        <td data-s-17c07df90="" className="views-key-usage-view__cell-2">
-                                          {ui.text($.fmtNum(m.total_tokens))}
-                                        </td>
-                                      }
-                                      {
-                                        <td data-s-17c07df90="" className="views-key-usage-view__cell-3">
-                                          {ui.text($.points(m.actual_cost))}
-                                        </td>
-                                      }
-                                    </tr>
-                                  ))}
-                                </tbody>
-                              }
-                            </table>
-                          }
-                        </div>
-                      }
-                    </div>
-                  ) : null}
+                  {showDailyUsage.value && dailyList.render()}
+                  {modelStats.value.length > 0 && modelList.render()}
                 </div>
               ) : null}
             </div>

@@ -8,7 +8,6 @@ pub(super) struct Runtime {
     evaluation_interval_seconds: i64,
     distributed_lock: Lock,
     silencing: Silencing,
-    thresholds: Metrics,
 }
 #[derive(Default, Deserialize, Serialize)]
 #[serde(default)]

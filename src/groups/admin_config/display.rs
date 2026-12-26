@@ -35,34 +35,6 @@ impl DisplayPrice {
                 .iter()
                 .all(|i| i.units.values().next().is_none())
     }
-    pub(crate) fn apply_image_prices(&mut self, tiers: &[Option<Number>; 3]) {
-        if self.billing_mode != "image" || tiers.iter().all(Option::is_none) {
-            return;
-        }
-        self.intervals = ["1K", "2K", "4K"]
-            .into_iter()
-            .zip(tiers)
-            .filter_map(|(label, group)| {
-                let price = group
-                    .as_ref()
-                    .or_else(|| {
-                        self.intervals
-                            .iter()
-                            .filter(|i| i.tier_label == label)
-                            .find_map(|i| i.units.per_request_price.as_ref())
-                    })
-                    .or(self.units.per_request_price.as_ref())?;
-                Some(DisplayInterval {
-                    tier_label: label.into(),
-                    units: UnitPrices {
-                        per_request_price: Some(price.clone()),
-                        ..Default::default()
-                    },
-                    ..Default::default()
-                })
-            })
-            .collect();
-    }
     pub(crate) fn catalog(
         mode: String,
         units: UnitPrices,

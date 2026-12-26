@@ -17,16 +17,6 @@ pub(super) struct Provider {
     pool_retries: Option<u8>,
 }
 impl Provider {
-    fn message_for_monitor(
-        route: &crate::accounts::dispatch::Route,
-        raw: &[u8],
-    ) -> Option<zeroize::Zeroizing<String>> {
-        let message = super::count::response::upstream_message(raw)?;
-        route
-            .can_return_error_body(message.as_bytes())
-            .then(|| zeroize::Zeroizing::new(message.chars().take(600).collect()))
-    }
-
     pub(super) async fn read_body(
         response: &mut reqwest::Response,
         limit: usize,
@@ -51,177 +41,6 @@ impl Provider {
         .await
         .unwrap_or(false);
         (raw, complete)
-    }
-
-    pub async fn observe(
-        store: &Store,
-        route: &crate::accounts::dispatch::Route,
-        response: &mut reqwest::Response,
-        status: u16,
-        buffered: Option<(Vec<u8>, bool)>,
-    ) -> super::Result<Error> {
-        if let Some(model) = &route.antigravity_model {
-            let (body, complete) = match buffered {
-                Some(body) => body,
-                None => Self::read_body(response, 512 * 1024, Duration::from_secs(30)).await,
-            };
-            let rule = route
-                .apply_messages_error_rule(store, status, &body)
-                .await
-                .map_err(|_| Error::storage())?;
-            if !rule && status == 429 && route.handles_error(status) {
-                crate::accounts::dispatch::gemini::messages_rate_limit(store, route, model, &body)
-                    .await
-                    .map_err(|_| Error::storage())?;
-            }
-            if route.oauth_messages.is_some() {
-                let (code, kind, message) = match status {
-                    400 => (400, "invalid_request_error", "Invalid request"),
-                    401 => (
-                        502,
-                        "authentication_error",
-                        "Upstream authentication failed",
-                    ),
-                    403 => (502, "permission_error", "Upstream access forbidden"),
-                    429 => (429, "rate_limit_error", "Upstream rate limit exceeded"),
-                    529 => (503, "overloaded_error", "Upstream service overloaded"),
-                    _ => (502, "upstream_error", "Upstream request failed"),
-                };
-                return Ok(Error::new(code, kind, message).with_upstream_status(status));
-            }
-            let mut error = Error::new(status, "upstream_error", "Upstream request failed")
-                .with_upstream_status(status);
-            if complete && let Some(provider) = error.4.as_mut() {
-                provider.kind = crate::public_provider_error_type(&body);
-                provider.sample = Self::message_for_monitor(route, &body);
-                if route.can_return_error_body(&body)
-                    && serde_json::from_slice::<Value>(&body).is_ok()
-                {
-                    provider.client_body = Some(body.into_boxed_slice());
-                }
-            }
-            return Ok(error);
-        }
-        let needs_body = crate::accounts::cooldown::needs_body(route, status, response.headers());
-        if !needs_body {
-            // Header-only blocks must take effect even if the provider stalls sending its body.
-            crate::accounts::cooldown::observe(store, route, status, response.headers(), &[])
-                .await
-                .map_err(|_| Error::storage())?;
-        }
-        let diagnostics_limit = if needs_body { 64 * 1024 } else { 8192 };
-        let (limit, deadline) = if status == 400 {
-            (512 * 1024, Duration::from_secs(30))
-        } else {
-            (diagnostics_limit, Duration::from_millis(250))
-        };
-        let (raw, complete) = match buffered {
-            Some(body) => body,
-            None => Self::read_body(response, limit, deadline).await,
-        };
-        if needs_body {
-            crate::accounts::cooldown::observe(
-                store,
-                route,
-                status,
-                response.headers(),
-                &raw[..raw.len().min(diagnostics_limit)],
-            )
-            .await
-            .map_err(|_| Error::storage())?;
-        }
-        let kind = if complete {
-            crate::public_provider_error_type(&raw)
-        } else {
-            None
-        };
-        let compatibility = status == 400
-            && !route.passthrough
-            && store.8.failover_on_400
-            && route.handles_error(status)
-            && complete
-            && super::count::response::compatibility_rejection(&raw);
-        let retry = matches!(status, 401 | 403 | 429 | 500..) || compatibility;
-        // The exhausted-failover mapper has no special case for a compatible 400.
-        let mut error = if compatibility {
-            Error::new(502, "upstream_error", "Upstream request failed")
-        } else {
-            messages::provider_error(status)
-        };
-        if (400..500).contains(&status)
-            && !matches!(status, 401 | 403 | 429)
-            && !route.handles_error(status)
-        {
-            error = Error::new(
-                502,
-                "upstream_error",
-                "Upstream request failed after retries",
-            );
-        }
-        error.4 = Some(Box::new(Self {
-            diagnostic: None,
-            trace: None,
-            status: Some(status),
-            sample: if complete {
-                Self::message_for_monitor(route, &raw)
-            } else {
-                None
-            },
-            kind,
-            code: None,
-            pool_retries: if retry && !compatibility {
-                route.pool.as_ref().and_then(|p| p.retries(status))
-            } else {
-                None
-            },
-            retry_before_output: retry,
-            client_body: (!retry
-                && status == 400
-                && route.handles_error(status)
-                && complete
-                && route.can_return_error_body(&raw))
-            .then(|| raw.into_boxed_slice()),
-        }));
-        Ok(error)
-    }
-
-    pub(super) async fn stream_error(
-        store: &Store,
-        route: &crate::accounts::dispatch::Route,
-        headers: &reqwest::header::HeaderMap,
-        started: bool,
-        raw: &[u8],
-    ) -> super::Result<Error> {
-        // The fixed gateway treats only a pre-output overload as 529. All other
-        // named error frames use semantic 403, without 403 account side effects.
-        let overloaded = !started
-            && serde_json::from_slice::<Value>(raw)
-                .is_ok_and(|v| v["error"]["type"] == "overloaded_error");
-        let status = if overloaded { 529 } else { 403 };
-        if route.antigravity_model.is_some() {
-            return Ok(
-                Error::new(status, "upstream_error", "Upstream stream failed")
-                    .with_upstream_status(status),
-            );
-        }
-        if overloaded {
-            crate::accounts::cooldown::observe(store, route, status, headers, raw)
-                .await
-                .map_err(|_| Error::storage())?;
-        }
-        let mut e = messages::provider_error(status);
-        e.4 = Some(Box::new(Self {
-            diagnostic: None,
-            trace: None,
-            status: Some(status),
-            sample: Self::message_for_monitor(route, raw),
-            kind: None,
-            code: None,
-            client_body: None,
-            pool_retries: None,
-            retry_before_output: !started,
-        }));
-        Ok(e)
     }
 
     // WS error codes describe a turn, not an HTTP response to the upgrade.
@@ -327,43 +146,8 @@ impl Error {
         }
         self
     }
-    pub(super) fn pool_retries(&self) -> Option<u8> {
-        self.4.as_ref().and_then(|p| p.pool_retries)
-    }
-    pub(super) fn empty_antigravity_stream() -> Self {
-        let mut error = Self::new(502, "upstream_error", "Empty stream response from upstream")
-            .with_upstream_status(502);
-        if let Some(provider) = error.4.as_mut() {
-            provider.retry_before_output = true;
-            provider.pool_retries = Some(3);
-        }
-        error
-    }
-    pub(super) fn search_proxy_failure() -> Self {
-        Self::new(502, "upstream_error", "Search account proxy unavailable")
-            .with_upstream_status(502)
-            .retryable_rejection()
-    }
-    pub(super) fn retryable_rejection(mut self) -> Self {
-        if let Some(provider) = &mut self.4 {
-            provider.retry_before_output = true;
-        }
-        self
-    }
-    pub(super) fn retry_before_output(&self) -> bool {
-        self.4.as_ref().is_some_and(|p| p.retry_before_output)
-    }
     pub(super) fn upstream_status(&self) -> Option<u16> {
         self.4.as_ref().and_then(|p| p.status)
-    }
-    pub(super) fn after_retry(self, last: Option<u16>) -> Self {
-        if self.0 < 400
-            && self.4.is_none()
-            && let Some(status) = last
-        {
-            return self.with_upstream_status(status);
-        }
-        self
     }
     // Use the original error before replacing the message for user-visible history.
     fn ops_business_limited(&self) -> bool {
@@ -794,7 +578,7 @@ impl Attempt {
             let select=format!("SELECT (SELECT {full} FROM (SELECT ?1 error_type,?2 error_owner,?3 status_code,
                     ?4 upstream_status_code,lower(?1||' '||?5||' '||?6||' '||?7) diagnostic)),
                 (SELECT {detail} FROM (SELECT lower(trim(?1)) error_type,?2 error_owner,?3 status_code,?4 upstream_status_code,
-                    lower(?1||' '||?7) diagnostic))",full=crate::channel_monitor::aggregate::CATEGORY,detail=*crate::channel_monitor::sample::SQLITE_CLASSIFIER);
+                    lower(?1||' '||?7) diagnostic))",full=crate::channel_monitor::CATEGORY,detail=*crate::channel_monitor::sample::SQLITE_CLASSIFIER);
             let owner = match event.phase {
                 "upstream" => "provider",
                 "internal" => "system",

@@ -16,10 +16,10 @@ use totp_rs::{Algorithm, TOTP};
 
 #[derive(Clone, Copy)]
 pub(crate) enum Failure {
-    Off,
     Already,
     Missing,
     Code,
+    CodeUsed,
     SetupExpired,
     LoginExpired,
     Attempts,
@@ -36,21 +36,18 @@ impl IntoResponse for Failure {
     fn into_response(self) -> Response {
         use Failure::*;
         let (reason, msg) = match self {
-            Off => ("TOTP_NOT_ENABLED", "totp feature is not enabled"),
             Already => (
                 "TOTP_ALREADY_ENABLED",
                 "totp is already enabled for this account",
             ),
             Missing => ("TOTP_NOT_SETUP", "totp is not set up for this account"),
             Code => ("TOTP_INVALID_CODE", "invalid totp code"),
+            CodeUsed => (
+                "TOTP_CODE_ALREADY_USED",
+                "wait for a new authenticator code",
+            ),
             SetupExpired => ("TOTP_SETUP_EXPIRED", "totp setup session expired"),
-            LoginExpired => {
-                return (
-                    StatusCode::BAD_REQUEST,
-                    Json(json!({"code":400,"message":"Invalid or expired 2FA session"})),
-                )
-                    .into_response();
-            }
+            LoginExpired => ("TOTP_LOGIN_EXPIRED", "Invalid or expired 2FA session"),
             Attempts => (
                 "TOTP_TOO_MANY_ATTEMPTS",
                 "too many verification attempts, please try again later",
@@ -114,15 +111,15 @@ fn valid_code(code: &str) -> Result<(), Error> {
     Ok(())
 }
 async fn status(who: Subject, State(auth): State<Auth>) -> Reply {
-    let (enabled, feature, at) = auth.store.factor_status(&who.id).await?;
-    let mut data = json!({"enabled":enabled,"feature_enabled":feature});
+    let (enabled, at) = auth.store.factor_status(&who.id).await?;
+    let mut data = json!({"enabled":enabled,"feature_enabled":true});
     if let Some(at) = at {
         data["enabled_at"] = at.into();
     }
     Ok(success(data))
 }
 async fn method(who: Subject, State(auth): State<Auth>) -> Reply {
-    let (user, _, verify_email) = auth.store.factor_identity(&who).await?;
+    let (user, verify_email) = auth.store.factor_identity(&who).await?;
     let method = match Method::for_user(&user, verify_email) {
         Method::Email => "email",
         Method::Password => "password",
@@ -130,7 +127,7 @@ async fn method(who: Subject, State(auth): State<Auth>) -> Reply {
     Ok(success(json!({"method":method})))
 }
 async fn send_code(who: Subject, State(auth): State<Auth>, headers: HeaderMap) -> Reply {
-    let (user, _, verify_email) = auth.store.factor_identity(&who).await?;
+    let (user, verify_email) = auth.store.factor_identity(&who).await?;
     if !verify_email {
         return Err(Failure::EmailOff.into());
     }
@@ -144,7 +141,7 @@ async fn send_code(who: Subject, State(auth): State<Auth>, headers: HeaderMap) -
 }
 
 #[derive(Default, Deserialize)]
-struct Proof {
+struct SetupProof {
     #[serde(default)]
     password: String,
     #[serde(default)]
@@ -167,21 +164,14 @@ impl Method {
     }
 }
 
-async fn verify_identity(
+async fn verify_setup_identity(
     auth: &Auth,
     who: &Subject,
-    proof: Proof,
-    enroll: bool,
+    proof: SetupProof,
 ) -> Result<(Identity, Method), Error> {
-    let (user, feature, verify_email) = auth.store.factor_identity(who).await?;
-    if enroll && !feature {
-        return Err(Failure::Off.into());
-    }
-    if enroll && user.totp_enabled {
+    let (user, verify_email) = auth.store.factor_identity(who).await?;
+    if user.totp_enabled {
         return Err(Failure::Already.into());
-    }
-    if !enroll && !user.totp_enabled {
-        return Err(Failure::Missing.into());
     }
     let method = Method::for_user(&user, verify_email);
     match method {
@@ -203,14 +193,14 @@ async fn verify_identity(
                 })?;
         }
         Method::Password => {
-            super::passkeys::verify_password(auth, proof.password, &user.password_hash).await?;
+            super::password::verify_password(auth, proof.password, &user.password_hash).await?;
         }
     }
     Ok((user, method))
 }
-async fn setup(who: Subject, State(auth): State<Auth>, body: Input<Proof>) -> Reply {
+async fn setup(who: Subject, State(auth): State<Auth>, body: Input<SetupProof>) -> Reply {
     let proof = body.map(|body| body.0).unwrap_or_default();
-    let (user, method) = verify_identity(&auth, &who, proof, true).await?;
+    let (user, method) = verify_setup_identity(&auth, &who, proof).await?;
     let mut seed = vec![0; 20];
     getrandom::fill(&mut seed).map_err(|_| Error::Unavailable)?;
     let otp = generator(seed, &user.email)?;
@@ -235,12 +225,22 @@ async fn enable(who: Subject, State(auth): State<Auth>, body: Input<Enable>) -> 
         .await?;
     Ok(success(json!({"success":true})))
 }
-async fn disable(who: Subject, State(auth): State<Auth>, body: Input<Proof>) -> Reply {
-    let (_, method) =
-        verify_identity(&auth, &who, body.map_err(|_| Error::BadInput)?.0, false).await?;
-    auth.store.remove_factor(&who, method).await?;
+
+#[derive(Deserialize)]
+struct Disable {
+    password: String,
+    totp_code: String,
+}
+
+async fn disable(who: Subject, State(auth): State<Auth>, body: Input<Disable>) -> Reply {
+    let b = body.map_err(|_| Error::BadInput)?.0;
+    valid_code(&b.totp_code)?;
+    let hash = auth.store.factor_password_hash(&who).await?;
+    super::password::verify_password(&auth, b.password, &hash).await?;
+    auth.store.remove_factor(&who, &hash, &b.totp_code).await?;
     Ok(success(json!({"success":true})))
 }
+
 pub(super) async fn challenge(auth: &Auth, user: &Identity) -> Reply {
     let token = random_hex::<32>()?;
     auth.store.begin_factor_login(user, &token).await?;

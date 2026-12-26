@@ -26,7 +26,8 @@ struct Decoder<'a> {
 impl Decoder<'_> {
     fn eof(&self) -> Result<(), &'static str> {
         match self.mode {
-            Mode::Claude | Mode::Gemini => Ok(()),
+            #[cfg(test)]
+            Mode::Claude => Ok(()),
             Mode::Chat if self.seen_finish => Ok(()),
             Mode::Chat if self.seen_chat_json => {
                 Err("Chat Completions stream from /v1/chat/completions ended before [DONE]")
@@ -40,16 +41,12 @@ impl Decoder<'_> {
 
     async fn line(&mut self, line: &[u8], sender: &Sender<Value>) -> Result<bool, &'static str> {
         let line = String::from_utf8_lossy(line);
-        let data = if self.mode == Mode::Gemini {
-            line.trim().strip_prefix("data: ")
-        } else {
-            crate::responses_sse::data(line.trim())
-        };
+        let data = crate::responses_sse::data(line.trim());
         let Some(data) = data else {
             return Ok(false);
         };
         if data == "[DONE]" {
-            return if matches!(self.mode, Mode::Claude | Mode::Chat | Mode::Gemini) {
+            return if self.mode == Mode::Chat {
                 Ok(true)
             } else {
                 self.eof().map(|()| true)
@@ -66,10 +63,8 @@ impl Decoder<'_> {
             };
         };
         self.meter.observe(&v, |model| !(self.echoes_secret)(model));
-        if self.mode == Mode::Gemini {
-            return super::gemini::event(&v, sender).await;
-        }
         let content = |s: &str| sender.send(json!({"type":"content","text":s}));
+        #[cfg(test)]
         if self.mode == Mode::Claude {
             match v["type"].as_str() {
                 Some("content_block_delta") => {

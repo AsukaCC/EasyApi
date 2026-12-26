@@ -1,7 +1,10 @@
+import { usePageRequest } from '@/composables/usePageRequest'
+import { getPageSizePreferences } from '@/composables/usePersistedPageSize'
+import { useListColumns } from '@/composables/useListColumns'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@asukacc/liquid-sc/input-group'
 import { LiquidBadge, LiquidButton } from '@/components/liquid'
 import DateTimePicker from '@/components/common/DateTimePicker'
-import { computed, defineComponent, h, onMounted, reactive, ref, type PropType } from '@/ui/state'
+import { computed, defineComponent, h, onBeforeUnmount, onMounted, reactive, ref, type PropType } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import AppLayout from '@/components/layout/AppLayout'
 import AdminPageLayout from '@/components/layout/AdminPageLayout'
@@ -39,13 +42,18 @@ export default ui.view('AdminAffiliateRecordsTable', ['type'], ['onOpen'], [], (
   const loading = ref(true)
   const records = ref<AffiliateRecord[]>([])
   const filters = reactive({ search: '', start_at: '', end_at: '' })
-  const pagination = reactive({ page: 1, page_size: 20, total: 0 })
+  const sizes = getPageSizePreferences(100)
+  const pagination = reactive({ page: 1, page_size: sizes.pageSize, total: 0 })
   const overviewDialog = ref(false)
   const overviewLoading = ref(false)
   const selectedOverview = ref<AffiliateUserOverview | null>(null)
   let debounceTimer: ReturnType<typeof setTimeout> | null = null
+  onBeforeUnmount(() => { if (debounceTimer) clearTimeout(debounceTimer) })
 
-  const columns = computed<Column[]>(() => {
+  const searchLabel = computed(() => t(props.type === 'rebates'
+    ? 'admin.affiliates.records.rebateSearchPlaceholder'
+    : 'admin.affiliates.records.searchPlaceholder'))
+  const allColumns = computed<Column[]>(() => {
     if (props.type === 'invites') {
       return [
         { key: 'inviter', label: t('admin.affiliates.records.inviter'), sortable: true },
@@ -60,15 +68,15 @@ export default ui.view('AdminAffiliateRecordsTable', ['type'], ['onOpen'], [], (
         { key: 'order', label: t('admin.affiliates.records.order'), sortable: true },
         { key: 'inviter', label: t('admin.affiliates.records.inviter'), sortable: true },
         { key: 'invitee', label: t('admin.affiliates.records.invitee'), sortable: true },
-        { key: 'recipient', label: t('admin.affiliates.records.recipient'), sortable: true },
         { key: 'order_amount', label: t('admin.affiliates.records.orderAmount'), sortable: true },
-        { key: 'pay_amount', label: t('admin.affiliates.records.payAmount'), sortable: true },
         { key: 'rebate_amount', label: t('admin.affiliates.records.rebateAmount') },
-        { key: 'reversed_points', label: t('admin.affiliates.records.reversedPoints') },
         { key: 'net_rebate_points', label: t('admin.affiliates.records.netRebatePoints') },
+        { key: 'created_at', label: t('admin.affiliates.records.rebatedAt'), sortable: true },
+        { key: 'recipient', label: t('admin.affiliates.records.recipient'), sortable: true },
+        { key: 'reversed_points', label: t('admin.affiliates.records.reversedPoints') },
+        { key: 'pay_amount', label: t('admin.affiliates.records.payAmount'), sortable: true },
         { key: 'payment_type', label: t('admin.affiliates.records.paymentType'), sortable: true },
         { key: 'order_status', label: t('admin.affiliates.records.orderStatus'), sortable: true },
-        { key: 'created_at', label: t('admin.affiliates.records.rebatedAt'), sortable: true },
       ]
     }
     return [
@@ -85,6 +93,8 @@ export default ui.view('AdminAffiliateRecordsTable', ['type'], ['onOpen'], [], (
       { key: 'created_at', label: t('admin.affiliates.records.transferredAt'), sortable: true },
     ]
   })
+  const columnSettings = useListColumns('affiliate-' + props.type, () => allColumns.value)
+  const { columns } = columnSettings
 
   const sortStorageKey = computed(() => `admin-affiliate-${props.type}-table-sort`)
 
@@ -140,20 +150,29 @@ export default ui.view('AdminAffiliateRecordsTable', ['type'], ['onOpen'], [], (
     return affiliatesAPI.listTransferRecords(params)
   }
 
-  async function loadRecords() {
-    loading.value = true
-    try {
-      const res = await fetchRecords(buildParams())
-      records.value = res.items || []
-      pagination.total = res.total || 0
-    } catch (error) {
-      appStore.showError(extractI18nErrorMessage(error, t, 'admin.affiliates.errors', t('common.error')))
-    } finally {
-      loading.value = false
-    }
+  const request = usePageRequest(loading)
+  function loadRecords() {
+    if (debounceTimer) clearTimeout(debounceTimer)
+    const params = buildParams()
+    return request.load(pagination.page,
+      page => fetchRecords({ ...params, page }),
+      data => {
+        records.value = data.items
+        pagination.page = data.page
+        pagination.page_size = data.page_size
+        pagination.total = data.total
+      },
+      error => {
+        records.value = []
+        pagination.page = 1
+        pagination.total = 0
+        appStore.showError(extractI18nErrorMessage(error, t, 'admin.affiliates.errors', t('common.error')))
+      },
+    )
   }
 
   function debounceLoad() {
+    request.cancel()
     if (debounceTimer) clearTimeout(debounceTimer)
     debounceTimer = setTimeout(() => reloadFromFirstPage(), 300)
   }
@@ -207,6 +226,7 @@ export default ui.view('AdminAffiliateRecordsTable', ['type'], ['onOpen'], [], (
 
   function recordKey(row: AffiliateRecord) {
     if ('ledger_id' in row) return `transfer:${row.ledger_id}`
+    if ('admin_event_id' in row && row.admin_event_id) return 'admin:' + row.admin_event_id
     if ('order_id' in row) return `rebate:${row.order_id}:${row.rebate_recipient}:${row.recipient_id}`
     return `invite:${row.inviter_id}:${row.invitee_id}`
   }
@@ -221,7 +241,7 @@ export default ui.view('AdminAffiliateRecordsTable', ['type'], ['onOpen'], [], (
     emits: ['open'],
     setup(cellProps, { emit }) {
       return () => (
-        <div className="max-w-56 space-y-1">
+        <div className="max-w-48 space-y-1">
           {cellProps.clickable ? (
             <LiquidButton type="button" variant="ghost" size="sm" className="max-w-full px-0 font-semibold"
               title={cellProps.email} onClick={() => emit('open', cellProps.id)}>
@@ -230,8 +250,8 @@ export default ui.view('AdminAffiliateRecordsTable', ['type'], ['onOpen'], [], (
           ) : (
             <div className="truncate font-semibold" title={cellProps.email}>{cellProps.email || '-'}</div>
           )}
-          <div className="truncate text-xs text-muted-foreground tabular-nums" title={cellProps.username}>
-            #{cellProps.id} · {cellProps.username || '-'}
+          <div className="truncate text-xs text-muted-foreground tabular-nums" title={cellProps.id}>
+            {cellProps.username && <>{cellProps.username} · </>}#{cellProps.id}
           </div>
         </div>
       )
@@ -304,6 +324,7 @@ export default ui.view('AdminAffiliateRecordsTable', ['type'], ['onOpen'], [], (
   })
 
   const $ = ui.bindings({
+    searchLabel,
     loading,
     t,
     loadRecords,
@@ -334,12 +355,15 @@ export default ui.view('AdminAffiliateRecordsTable', ['type'], ['onOpen'], [], (
           {...ui.props({
             slots: {
               actions: () => (
-                <LiquidButton
-                  variant="outline" size="icon" disabled={$.loading} onClick={$.loadRecords}
-                  aria-label={$.t('common.refresh')} title={$.t('common.refresh')}
-                >
-                  <Icon name="refresh" size="md" className={$.loading ? 'animate-spin' : ''} />
-                </LiquidButton>
+                <>
+                  {columnSettings.picker()}
+                  <LiquidButton
+                    variant="outline" size="icon" disabled={$.loading} onClick={$.loadRecords}
+                    aria-label={$.t('common.refresh')} title={$.t('common.refresh')}
+                  >
+                    <Icon name="refresh" size="md" className={$.loading ? 'animate-spin' : ''} />
+                  </LiquidButton>
+                </>
               ),
               filters: () => (
                 <div className="flex w-full min-w-0 flex-wrap items-center gap-2">
@@ -349,8 +373,8 @@ export default ui.view('AdminAffiliateRecordsTable', ['type'], ['onOpen'], [], (
                     </InputGroupAddon>
                     <InputGroupInput
                       type="text"
-                      aria-label={$.t('admin.affiliates.records.searchPlaceholder')}
-                      placeholder={$.t('admin.affiliates.records.searchPlaceholder')}
+                      aria-label={$.searchLabel}
+                      placeholder={$.searchLabel}
                       value={$.filters.search}
                       onInput={$.debounceLoad}
                       onChange={(event) => { $.filters.search = event.currentTarget.value }}
@@ -360,6 +384,7 @@ export default ui.view('AdminAffiliateRecordsTable', ['type'], ['onOpen'], [], (
                     <DateTimePicker
                       type="date"
                       title={$.t('admin.affiliates.records.startAt')}
+                      placeholder={$.t('admin.affiliates.records.startAt')}
                       aria-label={$.t('admin.affiliates.records.startAt')}
                       modelValue={$.filters.start_at}
                       onUpdateModelValue={(value: string) => { $.filters.start_at = value }}
@@ -370,6 +395,7 @@ export default ui.view('AdminAffiliateRecordsTable', ['type'], ['onOpen'], [], (
                     <DateTimePicker
                       type="date"
                       title={$.t('admin.affiliates.records.endAt')}
+                      placeholder={$.t('admin.affiliates.records.endAt')}
                       aria-label={$.t('admin.affiliates.records.endAt')}
                       modelValue={$.filters.end_at}
                       onUpdateModelValue={(value: string) => { $.filters.end_at = value }}
@@ -391,7 +417,7 @@ export default ui.view('AdminAffiliateRecordsTable', ['type'], ['onOpen'], [], (
                     sortStorageKey: $.sortStorageKey,
                     onSort: $.handleSort,
                     slots: {
-                      'cell-inviter': ({ row }: any) => (
+                      'cell-inviter': ({ row }: any) => !row.inviter_id ? '—' : (
                         <UserCell
                           {...ui.props({
                             id: row.inviter_id,
@@ -438,15 +464,22 @@ export default ui.view('AdminAffiliateRecordsTable', ['type'], ['onOpen'], [], (
                       'cell-aff_code': ({ row }: any) => (
                         <code className="font-semibold tabular-nums">{row.aff_code || '-'}</code>
                       ),
-                      'cell-order': ({ row }: any) => (
+                      'cell-order': ({ row }: { row: AffiliateRebateRecord }) => row.admin_event_id ? (
+                        <div className="max-w-52 space-y-1">
+                          <div className="font-semibold">{$.t('admin.affiliates.records.adminRecharge')}</div>
+                          <div className="truncate text-xs tabular-nums text-muted-foreground" title={row.admin_event_id}>
+                            {row.admin_event_id}
+                          </div>
+                        </div>
+                      ) : (
                         <div className="max-w-52 space-y-1 tabular-nums">
                           <div className="font-semibold">#{row.order_id}</div>
-                          <div className="truncate text-xs text-muted-foreground" title={row.out_trade_no}>
+                          <div className="truncate text-xs text-muted-foreground" title={row.out_trade_no ?? undefined}>
                             {row.out_trade_no}
                           </div>
                         </div>
                       ),
-                      'cell-payment_type': ({ row }: any) => (
+                      'cell-payment_type': ({ row }: { row: AffiliateRebateRecord }) => row.admin_event_id ? '—' : (
                         <LiquidBadge size="sm" variant="secondary">
                           {$.t('payment.methods.' + row.payment_type, row.payment_type || '-')}
                         </LiquidBadge>
@@ -460,7 +493,7 @@ export default ui.view('AdminAffiliateRecordsTable', ['type'], ['onOpen'], [], (
                       'cell-order_amount': ({ row }: any) => (
                         <AmountText {...ui.props({ value: row.order_amount })} />
                       ),
-                      'cell-pay_amount': ({ row }: any) => (
+                      'cell-pay_amount': ({ row }: { row: AffiliateRebateRecord }) => row.pay_amount == null ? '—' : (
                         <span className="tabular-nums">
                           {ui.text($.formatCNY(row.pay_amount))}
                         </span>
@@ -515,6 +548,7 @@ export default ui.view('AdminAffiliateRecordsTable', ['type'], ['onOpen'], [], (
                     page: $.pagination.page,
                     total: $.pagination.total,
                     pageSize: $.pagination.page_size,
+                    pageSizeOptions: sizes.pageSizes,
                     onUpdatePage: $.handlePageChange,
                     onUpdatePageSize: $.handlePageSizeChange,
                   })}

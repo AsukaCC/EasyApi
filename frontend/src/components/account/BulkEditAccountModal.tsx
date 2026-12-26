@@ -164,7 +164,6 @@ export default ui.view(
     const enableBaseUrl = ref(false)
     const enableModelRestriction = ref(false)
     const enableCustomErrorCodes = ref(false)
-    const enableInterceptWarmup = ref(false)
     const enableProxy = ref(false)
     const enableConcurrency = ref(false)
     const enableLoadFactor = ref(false)
@@ -194,7 +193,6 @@ export default ui.view(
     )
     const selectedErrorCodes = ref<number[]>([])
     const customErrorCodeInput = ref<number | null>(null)
-    const interceptWarmupRequests = ref(false)
     const proxyId = ref<string | null>(null)
     const concurrency = ref(1)
     const loadFactor = ref<number | null>(null)
@@ -476,11 +474,6 @@ export default ui.view(
         credentialsChanged = true
       }
 
-      if (enableInterceptWarmup.value) {
-        credentials.intercept_warmup_requests = interceptWarmupRequests.value
-        credentialsChanged = true
-      }
-
       if (allOpenAIOAuth.value && enableOpenAIWSMode.value) {
         const extra = ensureExtra()
         extra.openai_oauth_responses_websockets_v2_mode = openaiOAuthResponsesWebSocketV2Mode.value
@@ -574,7 +567,6 @@ export default ui.view(
         (enableOpenAIImageSizeTiers.value && allOpenAIOAuth.value) ||
         enableModelRestriction.value ||
         (!includesApiKey.value && enableCustomErrorCodes.value) ||
-        enableInterceptWarmup.value ||
         enableProxy.value ||
         enableConcurrency.value ||
         enableLoadFactor.value ||
@@ -682,7 +674,6 @@ export default ui.view(
           enableBaseUrl.value = false
           enableModelRestriction.value = false
           enableCustomErrorCodes.value = false
-          enableInterceptWarmup.value = false
           enableProxy.value = false
           enableConcurrency.value = false
           enableLoadFactor.value = false
@@ -716,7 +707,6 @@ export default ui.view(
           modelMappings.value = []
           selectedErrorCodes.value = []
           customErrorCodeInput.value = null
-          interceptWarmupRequests.value = false
           proxyId.value = null
           concurrency.value = 1
           loadFactor.value = null
@@ -782,8 +772,6 @@ export default ui.view(
       addCustomErrorCode,
       customErrorCodeInput,
       removeErrorCode,
-      enableInterceptWarmup,
-      interceptWarmupRequests,
       enableProxy,
       proxyId,
       enableConcurrency,
@@ -1943,67 +1931,6 @@ export default ui.view(
                 ) : null}
               </div>
             )}
-            {
-              <div className="components-account-bulk-edit-account-modal__panel-3">
-                {
-                  <div className="components-account-bulk-edit-account-modal__panel-17">
-                    {
-                      <div className="components-account-bulk-edit-account-modal__panel-5">
-                        {
-                          <label
-                            id="bulk-edit-intercept-warmup-label"
-                            className="components-account-bulk-edit-account-modal__label input-label"
-                            htmlFor="bulk-edit-intercept-warmup-enabled"
-                          >
-                            {ui.text($.t('admin.accounts.interceptWarmupRequests'))}
-                          </label>
-                        }
-                        {
-                          <p className="components-account-bulk-edit-account-modal__description-3">
-                            {ui.text($.t('admin.accounts.interceptWarmupRequestsDesc'))}
-                          </p>
-                        }
-                      </div>
-                    }
-                    {
-                      <LiquidCheckboxField
-                        {...ui.props(
-                          {
-                            id: 'bulk-edit-intercept-warmup-enabled',
-                            type: 'checkbox',
-                            'aria-controls': 'bulk-edit-intercept-warmup-body',
-                            className: 'components-account-bulk-edit-account-modal__field',
-                          },
-                          ui.control(
-                            'input',
-                            'checkbox',
-                            $.enableInterceptWarmup,
-                            ($next: any) => {
-                              $.enableInterceptWarmup = $next
-                            },
-                            [],
-                            undefined,
-                          ),
-                        )}
-                      />
-                    }
-                  </div>
-                }
-                {$.enableInterceptWarmup ? (
-                  <div
-                    id="bulk-edit-intercept-warmup-body"
-                    className="components-account-bulk-edit-account-modal__panel-18"
-                  >
-                    {
-                      <LiquidSwitch
-                        checked={Boolean($.interceptWarmupRequests)}
-                        onCheckedChange={(checked) => { $.interceptWarmupRequests = checked }}
-                      />
-                    }
-                  </div>
-                ) : null}
-              </div>
-            }
             {
               <div className="components-account-bulk-edit-account-modal__panel-3">
                 {

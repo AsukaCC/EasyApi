@@ -1,7 +1,10 @@
+import { usePageRequest } from '@/composables/usePageRequest'
+import { getPageSizePreferences } from '@/composables/usePersistedPageSize'
+import { useOrderColumns } from '@/components/payment/useOrderColumns'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@asukacc/liquid-sc/tooltip'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@asukacc/liquid-sc/input-group'
 import { LiquidButton, LiquidSelect } from '@/components/liquid'
-import { ref, reactive, computed, onMounted } from '@/ui/state'
+import { ref, reactive, computed, onBeforeUnmount, onMounted } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import { useRouter } from '@/router/navigation'
 import { useAppStore } from '@/stores/app'
@@ -54,6 +57,7 @@ export default ui.view('AdminOrdersView', [], [], [], (_ctx) => {
   }
 
   const { t } = useI18n()
+  const columnSettings = useOrderColumns(true)
   const router = useRouter()
   const appStore = useAppStore()
 
@@ -61,7 +65,8 @@ export default ui.view('AdminOrdersView', [], [], [], (_ctx) => {
   const orders = ref<PaymentOrder[]>([])
   const orderSearch = ref('')
   const orderFilters = reactive({ status: '', payment_type: '', order_type: '' })
-  const orderPagination = reactive({ page: 1, page_size: 20, total: 0 })
+  const sizes = getPageSizePreferences(100)
+  const orderPagination = reactive({ page: 1, page_size: sizes.pageSize, total: 0 })
   const selectedOrder = ref<PaymentOrder | null>(null)
   const showDetailDialog = ref(false)
   const showRefundDialog = ref(false)
@@ -76,29 +81,38 @@ export default ui.view('AdminOrdersView', [], [], [], (_ctx) => {
   }
 
   let debounceTimer: ReturnType<typeof setTimeout> | null = null
+  onBeforeUnmount(() => { if (debounceTimer) clearTimeout(debounceTimer) })
   function debounceLoadOrders() {
+    request.cancel()
     if (debounceTimer) clearTimeout(debounceTimer)
-    debounceTimer = setTimeout(() => loadOrders(), 300)
+    debounceTimer = setTimeout(() => handleOrderPageChange(1), 300)
   }
 
-  async function loadOrders() {
-    ordersLoading.value = true
-    try {
-      const res = await adminPaymentAPI.getOrders({
-        page: orderPagination.page,
-        page_size: orderPagination.page_size,
-        keyword: orderSearch.value || undefined,
-        status: orderFilters.status || undefined,
-        payment_type: orderFilters.payment_type || undefined,
-        order_type: orderFilters.order_type || undefined,
-      })
-      orders.value = res.data.items || []
-      orderPagination.total = res.data.total || 0
-    } catch (err: unknown) {
-      appStore.showError(extractI18nErrorMessage(err, t, 'payment.errors', t('common.error')))
-    } finally {
-      ordersLoading.value = false
+  const request = usePageRequest(ordersLoading)
+  function loadOrders() {
+    if (debounceTimer) clearTimeout(debounceTimer)
+    const params = {
+      page_size: orderPagination.page_size,
+      keyword: orderSearch.value || undefined,
+      status: orderFilters.status || undefined,
+      payment_type: orderFilters.payment_type || undefined,
+      order_type: orderFilters.order_type || undefined,
     }
+    return request.load(orderPagination.page,
+      async page => (await adminPaymentAPI.getOrders({ ...params, page })).data,
+      data => {
+        orders.value = data.items
+        orderPagination.page = data.page
+        orderPagination.page_size = data.page_size
+        orderPagination.total = data.total
+      },
+      error => {
+        orders.value = []
+        orderPagination.page = 1
+        orderPagination.total = 0
+        appStore.showError(extractI18nErrorMessage(error, t, 'payment.errors', t('common.error')))
+      },
+    )
   }
 
   function handleOrderPageChange(page: number) {
@@ -292,12 +306,13 @@ export default ui.view('AdminOrdersView', [], [], [], (_ctx) => {
             'data-s-b09d4341d': '',
             slots: {
               actions: () => (
-                <LiquidButton
-                  variant="outline" size="icon" disabled={$.ordersLoading} onClick={$.loadOrders}
-                  aria-label={$.t('common.refresh')} title={$.t('common.refresh')}
-                >
-                  <Icon name="refresh" size="md" className={$.ordersLoading ? 'animate-spin' : ''} />
-                </LiquidButton>
+                <>
+                  {columnSettings.picker()}
+                  <LiquidButton variant="outline" size="icon-sm" disabled={$.ordersLoading} onClick={$.loadOrders}
+                    aria-label={$.t('common.refresh')} title={$.t('common.refresh')}>
+                    <Icon name="refresh" size="sm" className={$.ordersLoading ? 'animate-spin' : ''} />
+                  </LiquidButton>
+                </>
               ),
               filters: () => (
                 <div className="flex w-full min-w-0 flex-wrap items-center gap-2">
@@ -310,8 +325,10 @@ export default ui.view('AdminOrdersView', [], [], [], (_ctx) => {
                       aria-label={$.t('payment.admin.searchOrders')}
                       placeholder={$.t('payment.admin.searchOrders')}
                       value={$.orderSearch}
-                      onInput={$.debounceLoadOrders}
-                      onChange={(event) => { $.orderSearch = event.currentTarget.value }}
+                      onChange={(event) => {
+                        $.orderSearch = event.currentTarget.value
+                        $.debounceLoadOrders()
+                      }}
                     />
                   </InputGroup>
                   <div className="min-w-0 flex-[1_1_9rem] md:max-w-52">
@@ -320,7 +337,7 @@ export default ui.view('AdminOrdersView', [], [], [], (_ctx) => {
                       options={$.statusFilterOptions}
                       modelValue={$.orderFilters.status}
                       onUpdateModelValue={(value: string) => { $.orderFilters.status = value }}
-                      onChange={$.loadOrders}
+                      onChange={() => $.handleOrderPageChange(1)}
                     />
                   </div>
                   <LiquidSelect
@@ -330,7 +347,7 @@ export default ui.view('AdminOrdersView', [], [], [], (_ctx) => {
                     value={$.orderFilters.payment_type}
                     onChange={(value) => {
                       $.orderFilters.payment_type = value
-                      $.loadOrders()
+                      $.handleOrderPageChange(1)
                     }}
                   />
                   <LiquidSelect
@@ -340,7 +357,7 @@ export default ui.view('AdminOrdersView', [], [], [], (_ctx) => {
                     value={$.orderFilters.order_type}
                     onChange={(value) => {
                       $.orderFilters.order_type = value
-                      $.loadOrders()
+                      $.handleOrderPageChange(1)
                     }}
                   />
                 </div>
@@ -349,6 +366,7 @@ export default ui.view('AdminOrdersView', [], [], [], (_ctx) => {
                 <OrderTable
                   {...ui.props({
                     'data-s-b09d4341d': '',
+                    columns: columnSettings.columns.value,
                     orders: $.orders,
                     loading: $.ordersLoading,
                     showUser: true,
@@ -393,6 +411,7 @@ export default ui.view('AdminOrdersView', [], [], [], (_ctx) => {
                     page: $.orderPagination.page,
                     total: $.orderPagination.total,
                     pageSize: $.orderPagination.page_size,
+                    pageSizeOptions: sizes.pageSizes,
                     onUpdatePage: $.handleOrderPageChange,
                     onUpdatePageSize: $.handleOrderPageSizeChange,
                   })}

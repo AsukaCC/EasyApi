@@ -1,21 +1,18 @@
+#[cfg(test)]
 use axum::http::HeaderMap;
-use chrono::{DateTime, Timelike, Utc};
-use chrono_tz::Tz;
-use std::time::SystemTime;
+#[cfg(test)]
+use chrono::{DateTime, Utc};
+#[cfg(test)]
 mod fable;
+#[cfg(test)]
 mod usage;
+#[cfg(test)]
 pub(super) use usage::merge as merge_readings;
 
+#[cfg(test)]
 const HOUR: i64 = 3600 * 1_000_000;
 
-#[derive(sqlx::FromRow)]
-struct Previous {
-    start_us: Option<i64>,
-    end_us: Option<i64>,
-    envelope: Vec<u8>,
-    updated_at: String,
-}
-
+#[cfg(test)]
 fn reset_us(raw: &str, now: i64) -> Option<i64> {
     let mut seconds = raw.parse::<i64>().ok()?;
     if seconds > 100_000_000_000 {
@@ -27,79 +24,7 @@ fn reset_us(raw: &str, now: i64) -> Option<i64> {
         .then_some(end)
 }
 
-pub(crate) async fn observe(
-    store: &crate::Store,
-    id: &str,
-    credential_tag: &[u8],
-    headers: &HeaderMap,
-    zone: Tz,
-) -> super::Result<()> {
-    let status = headers
-        .get("anthropic-ratelimit-unified-5h-status")
-        .and_then(|h| h.to_str().ok())
-        .filter(|s| !s.is_empty() && s.len() <= 20);
-    let updates = usage::readings(headers);
-    if status.is_none() && updates.is_empty() {
-        return Ok(());
-    }
-    let now = DateTime::<Utc>::from(SystemTime::now());
-    let observed = now.timestamp_micros();
-    let reset = headers
-        .get("anthropic-ratelimit-unified-5h-reset")
-        .and_then(|h| h.to_str().ok())
-        .and_then(|value| reset_us(value, observed));
-    let mut tx = store.0.begin_with("BEGIN IMMEDIATE").await?;
-    let previous = sqlx::query_as::<_, Previous>(
-        "SELECT w.start_us,w.end_us,d.envelope,d.updated_at FROM managed_upstream_accounts a JOIN upstream_account_data d ON d.account_id=a.id
-         LEFT JOIN current_account_session_windows w ON w.account_id=a.id
-         WHERE a.id=? AND a.deleted_at IS NULL AND d.credential_tag=? AND (d.passive_observed_us IS NULL OR d.passive_observed_us<=?)")
-        .bind(id).bind(credential_tag).bind(observed).fetch_optional(&mut *tx).await?;
-    let Some(previous) = previous else {
-        return Ok(());
-    };
-    let (mut start, mut end) = (previous.start_us, previous.end_us);
-    let mut rollover = false;
-    if let Some(status) = status {
-        let expired = end.is_none_or(|stamp| stamp < observed);
-        if let Some(reset) = reset {
-            if expired || Some(reset) != end {
-                start = Some(reset - 5 * HOUR);
-                end = Some(reset);
-                rollover = expired;
-            }
-        } else if expired && matches!(status, "allowed" | "allowed_warning") {
-            let local = now.with_timezone(&zone);
-            let hour =
-                (now.timestamp() - i64::from(local.minute() * 60 + local.second())) * 1_000_000;
-            start = Some(hour);
-            end = Some(hour + 5 * HOUR);
-            rollover = true;
-        }
-        save(&mut tx, id, observed, start, end, status).await?;
-    }
-    if rollover || !updates.is_empty() {
-        let mut private = super::crypto::open(&store.1, id, &previous.envelope)?;
-        let extra = private.extra.get_or_insert_with(Default::default);
-        usage::merge(extra, updates, rollover, now);
-        if fable::recovered(headers) {
-            recover_fable(&mut tx, id, extra, now).await?;
-        }
-        sqlx::query("UPDATE upstream_account_data SET envelope=? WHERE account_id=?")
-            .bind(super::crypto::seal(&store.1, id, &private)?)
-            .bind(id)
-            .execute(&mut *tx)
-            .await?;
-        super::weekly::save(&mut tx, id, private.extra.as_ref(), &previous.updated_at).await?;
-    }
-    sqlx::query("UPDATE upstream_account_data SET passive_observed_us=? WHERE account_id=?")
-        .bind(observed)
-        .bind(id)
-        .execute(&mut *tx)
-        .await?;
-    tx.commit().await?;
-    Ok(())
-}
-
+#[cfg(test)]
 pub(super) async fn recover_fable(
     db: &mut sqlx::SqliteConnection,
     id: &str,

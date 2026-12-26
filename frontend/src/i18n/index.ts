@@ -1,7 +1,7 @@
 import { ref } from '@/ui/state'
 
 type LocaleCode = 'en' | 'zh'
-type LocaleNamespace = 'core' | 'app' | 'admin' | 'adminAccessKeys' | 'monitor' | 'mcp'
+type LocaleNamespace = 'core' | 'app' | 'admin' | 'adminAccessKeys' | 'mcp'
 type LocaleMessages = Record<string, any>
 
 const LOCALE_KEY = 'easysub2api_locale'
@@ -18,7 +18,6 @@ const namespaceLoaders: Record<
     app: () => import('./locales/en/app'),
     admin: () => import('./locales/en/admin'),
     adminAccessKeys: () => import('./locales/en/adminAccessKeys'),
-    monitor: () => import('./locales/en/channelMonitorV2'),
   },
   zh: {
     core: () => import('./locales/zh/core'),
@@ -26,7 +25,6 @@ const namespaceLoaders: Record<
     app: () => import('./locales/zh/app'),
     admin: () => import('./locales/zh/admin'),
     adminAccessKeys: () => import('./locales/zh/adminAccessKeys'),
-    monitor: () => import('./locales/zh/channelMonitorV2'),
   },
 }
 
@@ -41,7 +39,7 @@ const CORE_ONLY_PATHS = new Set([
   '/setup',
 ])
 
-const CORE_ONLY_PREFIXES = ['/oauth', '/wechat', '/dingtalk', '/oidc']
+const CORE_ONLY_PREFIXES = ['/oauth', '/wechat/payment']
 
 function isLocaleCode(value: string): value is LocaleCode {
   return value === 'en' || value === 'zh'
@@ -112,7 +110,6 @@ const loadedNamespaces = new Map<LocaleCode, Set<LocaleNamespace>>()
 function namespacesForPath(path: string): LocaleNamespace[] {
   const namespaces = new Set<LocaleNamespace>(['core', 'mcp'])
   const isAdmin = path.startsWith('/admin')
-  const isMonitor = path.includes('monitor') || path.includes('channel-status')
   const isCoreOnly =
     CORE_ONLY_PATHS.has(path) ||
     CORE_ONLY_PREFIXES.some((prefix) => path === prefix || path.startsWith(`${prefix}/`))
@@ -124,11 +121,7 @@ function namespacesForPath(path: string): LocaleNamespace[] {
   }
   // The personal usage view shares filters, columns and chart labels with traffic reports.
   if (path === '/usage') namespaces.add('admin')
-  if (isMonitor) {
-    namespaces.add('app')
-    namespaces.add('monitor')
-  }
-  if (!isCoreOnly && !isAdmin && !isMonitor) {
+  if (!isCoreOnly && !isAdmin) {
     namespaces.add('app')
   }
 

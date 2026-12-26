@@ -2,6 +2,7 @@ import { LiquidButton } from '@/components/liquid'
 import { ref, watch } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import { SortableList } from '@/ui/browser'
+import LoadingState from '@/components/common/LoadingState'
 import Icon from '@/components/icons/Icon'
 import ProviderCard from './ProviderCard'
 import type { ProviderInstance } from '@/types/payment'
@@ -67,169 +68,64 @@ export default ui.view(
 
     const $ = ui.bindings({ t, emit, onDragEnd, localProviders, isEnabled, getTypes })
     return () => (
-      <div className="card">
-        {
-          <div className="components-payment-payment-provider-list__panel">
-            {
-              <div className="components-payment-payment-provider-list__panel-2">
-                {
-                  <div>
-                    {
-                      <h2 className="components-payment-payment-provider-list__heading">
-                        {ui.text($.t('admin.settings.payment.providerManagement'))}
-                      </h2>
-                    }
-                    {
-                      <p className="components-payment-payment-provider-list__description">
-                        {ui.text($.t('admin.settings.payment.providerManagementDesc'))}
-                      </p>
-                    }
-                  </div>
-                }
-                {
-                  <div className="components-payment-payment-provider-list__panel-3">
-                    {
-                      <LiquidButton
-                        {...ui.props({
-                          variant: 'outline',
-                          size: 'sm',
-                          type: 'button',
-                          onClick: () => {
-                            $.emit('refresh')
-                          },
-                          disabled: ctx.props.loading,
-                          className: '',
-                          title: $.t('common.refresh'),
-                        })}
-                      >
-                        {
-                          <Icon
-                            {...ui.props({
-                              name: 'refresh',
-                              size: 'sm',
-                              className: ctx.props.loading
-                                ? 'components-payment-payment-provider-list__icon-2'
-                                : '',
-                            })}
-                          />
-                        }
-                      </LiquidButton>
-                    }
-                    {
-                      <LiquidButton
-                        {...ui.props({
-                          variant: ctx.props.canCreate ? 'default' : 'outline',
-                          size: 'sm',
-                          type: 'button',
-                          onClick: () => {
-                            $.emit('create')
-                          },
-                          disabled: !ctx.props.canCreate,
-                          className: ctx.props.canCreate
-                            ? ''
-                            : 'components-payment-payment-provider-list__action-2',
-                        })}
-                      >
-                        {ui.text($.t('admin.settings.payment.createProvider'))}
-                      </LiquidButton>
-                    }
-                  </div>
-                }
-              </div>
-            }
+      <section className="min-w-0 rounded-xl border border-border bg-card">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3">
+          <h2 className="text-base font-semibold">{$.t('admin.settings.payment.providerManagement')}</h2>
+          <div className="ms-auto flex flex-wrap items-center justify-end gap-2">
+            <LiquidButton variant="outline" size="icon-sm" type="button" disabled={props.loading}
+              aria-label={$.t('common.refresh')} title={$.t('common.refresh')} onClick={() => $.emit('refresh')}>
+              <Icon name="refresh" size="sm" className={props.loading ? 'animate-spin' : ''} />
+            </LiquidButton>
+            <LiquidButton variant={props.canCreate ? 'default' : 'outline'} size="sm" type="button"
+              onClick={() => $.emit('create')} disabled={!props.canCreate}>
+              {$.t('admin.settings.payment.createProvider')}
+            </LiquidButton>
           </div>
-        }
-        {
-          <div className="components-payment-payment-provider-list__panel-4">
-            {ctx.props.loading && !ctx.props.providers.length ? (
-              <div className="components-payment-payment-provider-list__panel-5">
-                {<div className="components-payment-payment-provider-list__panel-6" />}
-              </div>
-            ) : null}
-            {ctx.props.providers.length ? (
-              <SortableList
-                {...ui.props({
-                  animation: 200,
-                  handle: '.drag-handle',
-                  className: 'components-payment-payment-provider-list__sortable',
-                  onEnd: $.onDragEnd,
-                  modelValue: $.localProviders,
-                  onUpdateModelValue: ($next: any) => {
-                    $.localProviders = $next
-                  },
-                })}
-              >
-                {ui.list($.localProviders, (p) => (
-                  <div key={p.id} className="components-payment-payment-provider-list__panel-7">
-                    {
-                      <div className="components-payment-payment-provider-list__panel-8 drag-handle">
-                        {
-                          <svg
-                            className="components-payment-payment-provider-list__icon"
-                            viewBox="0 0 20 20"
-                            fill="currentColor"
-                          >
-                            {
-                              <path d="M7 2a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM13 2a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM7 8a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM13 8a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM7 14a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM13 14a2 2 0 1 0 0 4 2 2 0 0 0 0-4z" />
-                            }
-                          </svg>
-                        }
-                      </div>
-                    }
-                    {
-                      <div className="components-payment-payment-provider-list__panel-9">
-                        {
-                          <ProviderCard
-                            {...ui.props({
-                              provider: p,
-                              enabled: $.isEnabled(p.provider_key),
-                              availableTypes: $.getTypes(p.provider_key),
-                              onToggleField: (field: any) => $.emit('toggleField', p, field),
-                              onToggleType: (type: any) => $.emit('toggleType', p, type),
-                              onEdit: () => {
-                                $.emit('edit', p)
-                              },
-                              onDelete: () => {
-                                $.emit('delete', p)
-                              },
-                            })}
-                          />
-                        }
-                      </div>
-                    }
+        </div>
+        <div className="p-3 sm:p-4">
+          {props.providers.length ? (
+            <SortableList
+              {...ui.props({
+                animation: 200,
+                handle: '.drag-handle',
+                className: 'space-y-3',
+                onEnd: $.onDragEnd,
+                modelValue: $.localProviders,
+                onUpdateModelValue: (next: ProviderInstance[]) => {
+                  $.localProviders = next
+                },
+              })}
+            >
+              {ui.list($.localProviders, (p) => (
+                <div key={p.id} className="flex min-w-0 items-center gap-2">
+                  <div className="drag-handle shrink-0 cursor-grab touch-none text-muted-foreground" aria-hidden="true">
+                    <svg className="size-4" viewBox="0 0 20 20" fill="currentColor">
+                      <path d="M7 2a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM13 2a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM7 8a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM13 8a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM7 14a2 2 0 1 0 0 4 2 2 0 0 0 0-4zM13 14a2 2 0 1 0 0 4 2 2 0 0 0 0-4z" />
+                    </svg>
                   </div>
-                ))}
-              </SortableList>
-            ) : !ctx.props.loading ? (
-              <div className="components-payment-payment-provider-list__panel-10">
-                {
-                  <p className="components-payment-payment-provider-list__description-2">
-                    {ui.text(
-                      ctx.props.canCreate
-                        ? $.t('admin.settings.payment.noProviders')
-                        : $.t('admin.settings.payment.enableTypesFirst'),
-                    )}
-                  </p>
-                }
-                {ctx.props.canCreate ? (
-                  <LiquidButton
-                    {...ui.props({
-                      size: 'sm',
-                      type: 'button',
-                      onClick: () => {
-                        $.emit('create')
-                      },
-                      className: 'components-payment-payment-provider-list__action',
-                    })}
-                  >
-                    {ui.text($.t('admin.settings.payment.createProvider'))}
-                  </LiquidButton>
-                ) : null}
-              </div>
-            ) : null}
-          </div>
-        }
-      </div>
+                  <div className="min-w-0 flex-1">
+                    <ProviderCard {...ui.props({
+                      provider: p,
+                      enabled: $.isEnabled(p.provider_key),
+                      availableTypes: $.getTypes(p.provider_key),
+                      onToggleField: (field: 'enabled' | 'refund_enabled' | 'allow_user_refund') => $.emit('toggleField', p, field),
+                      onToggleType: (type: string) => $.emit('toggleType', p, type),
+                      onEdit: () => $.emit('edit', p),
+                      onDelete: () => $.emit('delete', p),
+                    })} />
+                  </div>
+                </div>
+              ))}
+            </SortableList>
+          ) : props.loading ? (
+            <LoadingState variant="section" />
+          ) : (
+            <p className="py-4 text-center text-sm text-muted-foreground">
+              {$.t(props.canCreate ? 'admin.settings.payment.noProviders' : 'admin.settings.payment.enableTypesFirst')}
+            </p>
+          )}
+        </div>
+      </section>
     )
   },
 )

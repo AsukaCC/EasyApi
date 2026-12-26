@@ -4,7 +4,6 @@ mod identity;
 #[cfg(feature = "legacy-postgres")]
 mod legacy;
 
-use super::connect_identity::Provider;
 use crate::{Store, user_directory::Error};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -65,29 +64,6 @@ struct Binding<'a> {
 }
 
 impl Binding<'_> {
-    fn canonical_key(&self) -> &str {
-        if self.provider == "wechat" && self.key.eq_ignore_ascii_case("wechat-main") {
-            "wechat-main"
-        } else {
-            self.key
-        }
-    }
-
-    fn wechat_aliases(&self) -> [Option<&str>; 2] {
-        [
-            (!self.key.eq_ignore_ascii_case("wechat-main")).then_some("wechat-main"),
-            (!self.key.eq_ignore_ascii_case("wechat")).then_some("wechat"),
-        ]
-    }
-
-    fn connect_provider(&self) -> Provider {
-        match self.provider {
-            "oidc" => Provider::Oidc,
-            "dingtalk" => Provider::Dingtalk,
-            _ => unreachable!("only connect providers have a connect index"),
-        }
-    }
-
     fn document(
         &self,
         kind: &str,
@@ -105,10 +81,7 @@ impl Binding<'_> {
             if original["id"] != id || original["provider_type"] != self.provider {
                 return Err(Error::Data);
             }
-            let same_key = original["provider_key"].as_str().is_some_and(|key| {
-                key == self.key
-                    || (self.provider == "wechat" && self.wechat_aliases().contains(&Some(key)))
-            });
+            let same_key = original["provider_key"] == self.key;
             let same_tuple = match kind {
                 "identity" => {
                     original["user_id"] == self.user && original["provider_subject"] == self.subject
@@ -147,7 +120,7 @@ impl Binding<'_> {
         });
         obj.insert("id".into(), id.into());
         obj.insert("provider_type".into(), self.provider.into());
-        obj.insert("provider_key".into(), self.canonical_key().into());
+        obj.insert("provider_key".into(), self.key.into());
         if let Some(meta) = metadata {
             obj.insert("metadata".into(), Value::Object(meta.clone()));
         } else {
@@ -194,10 +167,8 @@ pub(crate) async fn bind(
         return Err(Error::NotFound);
     }
     let provider = input.provider_type.trim().to_ascii_lowercase();
-    if !matches!(provider.as_str(), "email" | "oidc" | "dingtalk" | "wechat") {
-        return Err(invalid(
-            "provider_type must be one of email, oidc, wechat, or dingtalk",
-        ));
+    if provider != "email" {
+        return Err(invalid("provider_type must be email"));
     }
     let binding = Binding {
         store,
@@ -225,17 +196,9 @@ pub(crate) async fn bind(
             "channel, channel_app_id, and channel_subject are required when channel binding is provided",
         ));
     }
-    // Earlier candidates already have complete provider-specific indexes. Only a repair
-    // that needs the extra source documents or channels depends on the 0382 inventory.
-    let manifest = match (provider.as_str(), input.channel.is_some()) {
-        ("wechat", _) => "legacy_wechat_identity_manifest",
-        ("oidc", false) => "legacy_oidc_identity_manifest",
-        ("dingtalk", false) => "legacy_dingtalk_identity_manifest",
-        _ => "legacy_admin_identity_manifest",
-    };
-    let ready: bool = sqlx::query_scalar(&format!(
+    let ready: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM installation WHERE native_dispatch=1 AND NOT EXISTS(SELECT 1 FROM legacy_usage_manifest))
-         OR EXISTS(SELECT 1 FROM {manifest} JOIN legacy_usage_manifest USING(source_id,singleton))"))
+         OR EXISTS(SELECT 1 FROM legacy_admin_identity_manifest JOIN legacy_usage_manifest USING(source_id,singleton))")
         .fetch_one(&mut *db).await?;
     if !ready {
         return Err(super::Error::Unavailable.into());

@@ -1,3 +1,4 @@
+import { useInitialLoading } from '@/composables/usePageLoading'
 import { LiquidButton } from '@/components/liquid'
 import LoadingState from '@/components/common/LoadingState'
 import { computed, ref } from '@/ui/state'
@@ -173,6 +174,7 @@ export default ui.view(
       return safeValue.toFixed(4)
     }
 
+    const initialLoading = useInitialLoading(() => props.loading)
     const $ = ui.bindings({
       t,
       emit,
@@ -245,14 +247,8 @@ export default ui.view(
             ) : null}
           </div>
         }
-        {ctx.props.loading ? (
-          <LoadingState
-            {...ui.props({
-              'data-s-c70f8fa51': '',
-              variant: 'section',
-              className: 'components-charts-group-distribution-chart__panel-4',
-            })}
-          />
+        {initialLoading.value ? (
+          <LoadingState variant="section" />
         ) : $.displayGroupStats.length > 0 && $.chartData ? (
           <div data-s-c70f8fa51="" className="components-charts-group-distribution-chart__panel-5">
             {

@@ -250,26 +250,3 @@ async fn set_order(db: &mut SqliteConnection, input: Order, now: i64) -> Result<
     }
     Ok(json!({"message":"Reorder successful"}))
 }
-
-impl Store {
-    pub(crate) async fn ensure_sync_attribute(
-        db: &mut SqliteConnection,
-        key: &str,
-        name: &str,
-        kind: &str,
-        description: &str,
-    ) -> Result<()> {
-        require_source(db).await?;
-        if key.is_empty() || key.len() > 100 || name.is_empty() || name.len() > 255 {
-            return Err(Error::BatchWrite);
-        }
-        let now =
-            chrono::DateTime::<chrono::Utc>::from(std::time::SystemTime::now()).timestamp_micros();
-        sqlx::query("INSERT INTO user_attribute_definitions(id,key,name,description,type,options,validation,placeholder,enabled,created_us,updated_us)
-            VALUES(?,?,?,?,?,'[]','{}','',1,?,?)
-            ON CONFLICT(key) WHERE deleted_us IS NULL DO UPDATE SET name=excluded.name,updated_us=excluded.updated_us
-            WHERE user_attribute_definitions.name<>excluded.name")
-            .bind(uuid::Uuid::now_v7().to_string()).bind(key).bind(name).bind(description).bind(kind).bind(now).bind(now).execute(db).await?;
-        Ok(())
-    }
-}

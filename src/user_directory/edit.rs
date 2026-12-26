@@ -21,9 +21,7 @@ pub(crate) fn valid_email(s: &str) -> bool {
 
 pub(super) async fn hash_password(store: &crate::Store, raw: String) -> Result<String> {
     let password = zeroize::Zeroizing::new(raw);
-    if password.chars().count() < 6 || password.len() > 72 {
-        return Err(Error::BadUpdate);
-    }
+    crate::auth::validate_new_password(&password).map_err(crate::auth::Error::from)?;
     let slot = store
         .2
         .admin_hash_slots

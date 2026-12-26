@@ -8,13 +8,11 @@ import { ref, computed, readonly } from '@/ui/state'
 import { authAPI, isTotp2FARequired, type LoginResponse } from '@/api/auth'
 import { useAdminSettingsStore } from './adminSettings'
 import { useAppStore } from './app'
-import { passkeyAPI } from '@/api/passkey'
 import type {
   User,
   LoginRequest,
   RegisterRequest,
   AuthResponse,
-  ActionCaptchaRequestProof
 } from '@/types'
 
 const AUTH_TOKEN_KEY = 'auth_token'
@@ -32,9 +30,6 @@ interface PendingAuthSessionSummary {
   token_field: PendingAuthTokenField
   provider: string
   redirect?: string
-  adoption_required?: boolean
-  suggested_display_name?: string
-  suggested_avatar_url?: string
 }
 
 function normalizePendingAuthTokenField(value: unknown): PendingAuthTokenField {
@@ -59,9 +54,6 @@ function getPersistedPendingAuthSession(): PendingAuthSessionSummary | null {
       token_field: normalizePendingAuthTokenField(parsed?.token_field),
       provider,
       redirect: typeof parsed?.redirect === 'string' ? parsed.redirect : undefined,
-      adoption_required: typeof parsed?.adoption_required === 'boolean' ? parsed.adoption_required : undefined,
-      suggested_display_name: typeof parsed?.suggested_display_name === 'string' ? parsed.suggested_display_name : undefined,
-      suggested_avatar_url: typeof parsed?.suggested_avatar_url === 'string' ? parsed.suggested_avatar_url : undefined
     }
   } catch {
     localStorage.removeItem(PENDING_AUTH_SESSION_KEY)
@@ -296,17 +288,6 @@ export const useAuthStore = defineStore('auth', () => {
   async function login2FA(tempToken: string, totpCode: string): Promise<User> {
     try {
       const response = await authAPI.login2FA({ temp_token: tempToken, totp_code: totpCode })
-      setAuthFromResponse(response)
-      return user.value!
-    } catch (error) {
-      clearAuth({ preservePendingAuthSession: pendingAuthSession.value !== null })
-      throw error
-    }
-  }
-
-  async function loginWithPasskey(proof?: ActionCaptchaRequestProof): Promise<User> {
-    try {
-      const response = await passkeyAPI.login(proof)
       setAuthFromResponse(response)
       return user.value!
     } catch (error) {
@@ -586,7 +567,6 @@ export const useAuthStore = defineStore('auth', () => {
 
     // Actions
     login,
-    loginWithPasskey,
     login2FA,
     register,
     setToken,

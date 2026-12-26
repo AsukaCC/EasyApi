@@ -1,6 +1,7 @@
 import { defineConfig, loadEnv, Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import { resolve } from 'path'
+import { siteDisplayName } from './src/utils/siteName'
 
 function escapeHtml(value: string): string {
   return value.replace(
@@ -31,13 +32,11 @@ function isSafeImageUrl(value: string): boolean {
 
 function injectBranding(html: string, config: { site_name?: string; site_logo?: string }): string {
   let brandedHtml = html
-  const siteName = config.site_name?.trim()
-  if (siteName) {
-    brandedHtml = brandedHtml.replace(
-      /<title>[^<]*<\/title>/i,
-      `<title>${escapeHtml(siteName)} - AI API Gateway</title>`,
-    )
-  }
+  const siteName = siteDisplayName(config.site_name)
+  brandedHtml = brandedHtml.replace(
+    /<title>[^<]*<\/title>/i,
+    () => `<title>${escapeHtml(siteName)} - AI API Gateway</title>`,
+  )
 
   const siteLogo = config.site_logo?.trim()
   if (siteLogo && isSafeImageUrl(siteLogo)) {

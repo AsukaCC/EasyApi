@@ -1,182 +1,58 @@
-import { computed } from '@/ui/state'
+import { observer } from 'mobx-react-lite'
 import { useI18n } from '@/i18n'
 import type { OpsThroughputTrendPoint } from '@/api/admin/ops'
-import type { ChartState } from '../types'
-import { formatHistoryLabel, sumNumbers } from '../utils/opsFormatters'
-import HelpTooltip from '@/components/common/HelpTooltip'
-import EmptyState from '@/components/common/EmptyState'
+import { formatHistoryLabel } from '../utils/opsFormatters'
+import { LiquidCard } from '@/components/liquid'
 import D3LineChart from '@/components/charts/d3/D3LineChart'
+import type { D3LineTooltipItem } from '@/components/charts/d3/chartTypes'
+import { RuntimeHint, TrendPlaceholder } from './RuntimeControls'
 
-import * as ui from '@/ui/view'
+interface Props {
+  points: OpsThroughputTrendPoint[]
+  loading: boolean
+  timeRange: string
+  fullscreen: boolean
+}
 
-export default ui.view(
-  'OpsSwitchRateTrendChart',
-  ['points', 'loading', 'timeRange', 'fullscreen'],
-  [],
-  ['loading', 'fullscreen'],
-  (ctx) => {
-    interface Props {
-      points: OpsThroughputTrendPoint[]
-      loading: boolean
-      timeRange: string
-      fullscreen?: boolean
-    }
-
-    const props = ctx.inputs<Props>()
-    const { t } = useI18n()
-
-    const isDarkMode = computed(() => document.documentElement.classList.contains('dark'))
-    const colors = computed(() => ({
-      teal: '#0a84ff',
-      tealAlpha: '#0a84ff20',
-      grid: isDarkMode.value ? '#2e2e33' : '#e4e4e7',
-      text: isDarkMode.value ? '#9ca3af' : '#71717a',
-    }))
-
-    const totalRequests = computed(() => sumNumbers(props.points.map((p) => p.request_count)))
-
-    const chartData = computed(() => {
-      if (!props.points.length || totalRequests.value <= 0) return null
-      return {
-        labels: props.points.map((p) => formatHistoryLabel(p.bucket_start, props.timeRange)),
-        datasets: [
-          {
-            label: t('admin.ops.switchRate'),
-            data: props.points.map((p) => {
-              const requests = p.request_count ?? 0
-              const switches = p.switch_count ?? 0
-              if (requests <= 0) return 0
-              return switches / requests
-            }),
-            borderColor: colors.value.teal,
-            backgroundColor: colors.value.tealAlpha,
-            fill: true,
-            tension: 0.35,
-            pointRadius: 0,
-            pointHitRadius: 10,
-          },
-        ],
-      }
-    })
-
-    const state = computed<ChartState>(() => {
-      if (chartData.value) return 'ready'
-      if (props.loading) return 'loading'
-      return 'empty'
-    })
-
-    const options = computed(() => {
-      const c = colors.value
-      return {
-        responsive: true,
-        maintainAspectRatio: false,
-        interaction: { intersect: false, mode: 'index' as const },
-        plugins: {
-          legend: {
-            position: 'top' as const,
-            align: 'end' as const,
-            labels: { color: c.text, usePointStyle: true, boxWidth: 6, font: { size: 10 } },
-          },
-          tooltip: {
-            backgroundColor: isDarkMode.value ? '#1b1b1f' : '#ffffff',
-            titleColor: isDarkMode.value ? '#f3f4f6' : '#09090b',
-            bodyColor: isDarkMode.value ? '#d1d5db' : '#3f3f46',
-            borderColor: c.grid,
-            borderWidth: 1,
-            padding: 10,
-            displayColors: true,
-            callbacks: {
-              label: (context: any) => {
-                const value = typeof context?.parsed?.y === 'number' ? context.parsed.y : 0
-                return `${t('admin.ops.switchRate')}: ${value.toFixed(3)}`
-              },
-            },
-          },
-        },
-        scales: {
-          x: {
-            type: 'category' as const,
-            grid: { display: false },
-            ticks: {
-              color: c.text,
-              font: { size: 10 },
-              maxTicksLimit: 8,
-              autoSkip: true,
-              autoSkipPadding: 10,
-            },
-          },
-          y: {
-            type: 'linear' as const,
-            display: true,
-            position: 'left' as const,
-            grid: { color: c.grid, borderDash: [4, 4] },
-            ticks: {
-              color: c.text,
-              font: { size: 10 },
-              callback: (value: any) => Number(value).toFixed(3),
-            },
-          },
-        },
-      }
-    })
-
-    const $ = ui.bindings({ t, props, chartData, options, state })
-    return () => (
-      <div className="views-admin-ops-components-ops-switch-rate-trend-chart__panel card-body">
-        {
-          <div className="views-admin-ops-components-ops-switch-rate-trend-chart__panel-2">
-            {
-              <h3 className="views-admin-ops-components-ops-switch-rate-trend-chart__heading">
-                {
-                  <svg
-                    className="views-admin-ops-components-ops-switch-rate-trend-chart__icon"
-                    fill="none"
-                    viewBox="0 0 24 24"
-                    stroke="currentColor"
-                  >
-                    {
-                      <path
-                        {...ui.dom({
-                          strokeLinecap: 'round',
-                          strokeLinejoin: 'round',
-                          strokeWidth: '2',
-                          d: 'M7 7h10M7 12h6m-6 5h3',
-                        })}
-                      />
-                    }
-                  </svg>
-                }{' '}
-                {ui.text($.t('admin.ops.switchRateTrend'))}{' '}
-                {!$.props.fullscreen ? (
-                  <HelpTooltip {...ui.props({ content: $.t('admin.ops.tooltips.switchRateTrend') })} />
-                ) : null}
-              </h3>
-            }
-          </div>
-        }
-        {
-          <div className="views-admin-ops-components-ops-switch-rate-trend-chart__panel-3">
-            {$.state === 'ready' && $.chartData ? (
-              <D3LineChart {...ui.props({ data: $.chartData, options: $.options })} />
-            ) : (
-              <div className="views-admin-ops-components-ops-switch-rate-trend-chart__panel-4">
-                {$.state === 'loading' ? (
-                  <div className="views-admin-ops-components-ops-switch-rate-trend-chart__panel-5">
-                    {ui.text($.t('common.loading'))}
-                  </div>
-                ) : (
-                  <EmptyState
-                    {...ui.props({
-                      title: $.t('common.noData'),
-                      description: $.t('admin.ops.charts.emptyRequest'),
-                    })}
-                  />
-                )}
-              </div>
-            )}
-          </div>
-        }
+export default observer(function OpsSwitchRateTrendChart({ points, loading, timeRange, fullscreen }: Props) {
+  const { t } = useI18n()
+  const title = t('admin.ops.switchRateTrend')
+  const rate = t('admin.ops.switchRate')
+  const requests = points.reduce((total, point) => total + point.request_count, 0)
+  const switches = points.reduce((total, point) => total + (point.switch_count ?? 0), 0)
+  return (
+    <LiquidCard glass={false} className="min-w-0 gap-3 p-4" data-testid="switch-chart">
+      <div className="flex min-h-7 flex-wrap items-center justify-between gap-2">
+        <h2 className="flex items-center gap-1 text-sm font-semibold">
+          {title}
+          {!fullscreen && <RuntimeHint text={t('admin.ops.tooltips.switchRateTrend')} />}
+        </h2>
+        <span className="text-xs text-muted-foreground">{t('admin.ops.runtimeView.hours')}</span>
       </div>
-    )
-  },
-)
+      {requests > 0 ? (
+        <>
+          <div className="flex flex-wrap items-end gap-2">
+            <span className="text-xl font-semibold tabular-nums">{(switches / requests).toFixed(3)}</span>
+            <span className="mb-0.5 text-xs text-muted-foreground">{rate}</span>
+          </div>
+          <div className="runtime-chart">
+            <D3LineChart ariaLabel={title} data={{
+              labels: points.map(p => formatHistoryLabel(p.bucket_start, timeRange)),
+              datasets: [{
+                label: rate, data: points.map(p => p.request_count > 0 ? (p.switch_count ?? 0) / p.request_count : 0),
+                borderColor: '#0d9488', backgroundColor: '#0d948819', fill: true, tension: 0.3,
+                borderWidth: 2, pointRadius: points.length === 1 ? 3 : 0,
+              }],
+            }} options={{
+              plugins: {
+                legend: { display: false },
+                tooltip: { callbacks: { label: ({ raw }: D3LineTooltipItem) => rate + ' · ' + (raw?.toFixed(3) ?? '—') } },
+              },
+              scales: { x: { grid: { display: false }, ticks: { maxTicksLimit: 6 } }, y: { beginAtZero: true } },
+            }} />
+          </div>
+        </>
+      ) : <TrendPlaceholder loading={loading} text={t('admin.ops.runtimeView.noSwitches')} />}
+    </LiquidCard>
+  )
+})

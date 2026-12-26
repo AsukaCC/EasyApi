@@ -164,17 +164,40 @@ describe('feature route guard', () => {
     expect(path('/admin/settings/features/payment')?.redirect).toBe('/admin/orders/settings')
     expect(path('/admin/settings/features/affiliate')?.redirect).toBe('/admin/affiliates/settings')
     for (const old of ['/admin/ops/settings', '/admin/settings/features/ops-monitoring']) {
-      expect(path(old)).toMatchObject({ redirect: gatewayPaths.traffic, redirectQuery: { tab: 'settings' } })
+      expect(path(old)).toMatchObject({ redirect: gatewayPaths.traffic, redirectQuery: { settings: '1' } })
       expect(path(old)?.omitQueryOnRedirect).toEqual(expect.arrayContaining(['open_error_details', 'alert_rule_id', 'fullscreen']))
     }
     for (const [alias, target] of gatewayAliases) expect(path(alias)?.redirect).toBe(target)
   })
 
+  it.each(['/purchase', '/orders'])('opens %s for signed-in users independently of checkout', async path => {
+    const meta = routerHarness.routes.find(route => route.path === path)?.meta
+    expect(meta).toMatchObject({ requiresAuth: true, requiresAdmin: false })
+    expect(meta).not.toHaveProperty('userFeature')
+    expect(meta).not.toHaveProperty('requiresPayment')
+    for (const admin of [false, true]) {
+      authStore.isAdmin = admin
+      for (const enabled of [undefined, false, true]) {
+        appStore.publicSettingsLoaded = enabled !== undefined
+        appStore.cachedPublicSettings = enabled === undefined ? null : { payment_enabled: enabled }
+        const signedIn = runGuard(meta!, path)
+        await signedIn.navigation
+        expect(signedIn.next).toHaveBeenCalledWith()
+      }
+    }
+    expect(appStore.fetchPublicSettings).not.toHaveBeenCalled()
+    authStore.isAdmin = false
+    authStore.isAuthenticated = false
+    const visitor = runGuard(meta!, path)
+    await visitor.navigation
+    expect(visitor.next).toHaveBeenCalledWith({ path: '/login', query: { redirect: path } })
+  })
+
   it.each([
-    ['/purchase', 'payment', 'payment_enabled'],
+    ['/payment/qrcode', 'payment', 'payment_enabled'],
     ['/affiliate', 'affiliate', 'affiliate_enabled'],
     ['/available-channels', 'available-channels', 'available_channels_enabled'],
-  ] as const)('uses the same availability for direct access and personal navigation at %s', async (path, feature, key) => {
+  ] as const)('checks availability on protected feature routes at %s', async (path, feature, key) => {
     const meta = routerHarness.routes.find(route => route.path === path)?.meta
     expect(meta?.userFeature).toBe(feature)
     appStore.publicSettingsLoaded = true
@@ -292,7 +315,7 @@ describe('feature route guard', () => {
       return settings
     })
 
-    const { navigation, next } = runGuard({ requiresPayment: true }, '/purchase')
+    const { navigation, next } = runGuard({ requiresPayment: true }, '/payment/qrcode')
 
     await vi.waitFor(() => expect(appStore.fetchPublicSettings).toHaveBeenCalledTimes(1))
     expect(next).not.toHaveBeenCalled()
@@ -304,7 +327,7 @@ describe('feature route guard', () => {
   })
 
   it.each([
-    ['payment', { requiresPayment: true }, '/purchase'],
+    ['payment', { requiresPayment: true }, '/payment/qrcode'],
   ])('does not treat a failed %s settings load as explicitly disabled', async (_name, meta, path) => {
     appStore.fetchPublicSettings.mockResolvedValue(null)
 

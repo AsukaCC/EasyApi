@@ -4,19 +4,11 @@
  */
 
 import { apiClient } from './client'
-import {
-  resolveWeChatOAuthStartStrict,
-  prepareOAuthBindAccessTokenCookie,
-  type WeChatOAuthPublicSettings,
-} from './auth'
 import type {
   User,
   ChangePasswordRequest,
-  NotifyEmailEntry,
-  UserAuthProvider,
   UserAffiliateDetail,
   AffiliateCodeRegenerationResponse,
-  AffiliateTransferResponse,
   BindAffiliateCodeResponse,
   PlatformQuotasResponse,
 } from '@/types'
@@ -37,10 +29,8 @@ export async function getProfile(): Promise<User> {
  */
 export async function updateProfile(profile: {
   username?: string
-  avatar_url?: string | null
   balance_notify_enabled?: boolean
   balance_notify_threshold?: number | null
-  balance_notify_extra_emails?: NotifyEmailEntry[]
 }): Promise<User> {
   const { data } = await apiClient.put<User>('/user', profile)
   return data
@@ -117,74 +107,18 @@ export async function unbindAuthIdentity(provider: BindableOAuthProvider): Promi
   return data
 }
 
-export type BindableOAuthProvider = Exclude<UserAuthProvider, 'email'>
+export type BindableOAuthProvider = 'google'
 
-interface BuildOAuthBindingStartURLOptions {
-  redirectTo?: string
-  wechatOAuthSettings?: WeChatOAuthPublicSettings | null
-}
-
-export function resolveWeChatOAuthMode(): 'open' | 'mp' {
-  if (typeof navigator === 'undefined') {
-    return 'open'
-  }
-  return /MicroMessenger/i.test(navigator.userAgent) ? 'mp' : 'open'
-}
-
-function resolveWeChatOAuthBindingMode(
-  settings?: WeChatOAuthPublicSettings | null
-): 'open' | 'mp' | null {
-  if (settings) {
-    return resolveWeChatOAuthStartStrict(settings).mode
-  }
-  return resolveWeChatOAuthMode()
-}
-
-export function buildOAuthBindingStartURL(
-  provider: BindableOAuthProvider,
-  options: BuildOAuthBindingStartURLOptions = {}
-): string | null {
-  const redirectTo = options.redirectTo?.trim() || '/profile'
-  const apiBase = (import.meta.env.VITE_API_BASE_URL as string | undefined) || '/api/v1'
-  const normalized = apiBase.replace(/\/$/, '')
-  const params = new URLSearchParams({
-    redirect: redirectTo,
-    intent: 'bind_current_user'
+export async function startOAuthBinding(): Promise<{ authorize_url: string }> {
+  const { data } = await apiClient.post<{ authorize_url: string }>('/user/auth-identities/bind/start', {
+    provider: 'google',
+    redirect_to: '/profile',
   })
-
-  if (provider === 'wechat') {
-    const mode = resolveWeChatOAuthBindingMode(options.wechatOAuthSettings)
-    if (!mode) {
-      return null
-    }
-    params.set('mode', mode)
-  }
-
-  return `${normalized}/auth/oauth/${provider}/bind/start?${params.toString()}`
-}
-
-export async function startOAuthBinding(
-  provider: BindableOAuthProvider,
-  options: BuildOAuthBindingStartURLOptions = {}
-): Promise<void> {
-  if (typeof window === 'undefined') {
-    return
-  }
-  const startURL = buildOAuthBindingStartURL(provider, options)
-  if (!startURL) {
-    return
-  }
-  await prepareOAuthBindAccessTokenCookie()
-  window.location.href = startURL
-}
-
-export async function getAffiliateDetail(): Promise<UserAffiliateDetail> {
-  const { data } = await apiClient.get<UserAffiliateDetail>('/user/aff')
   return data
 }
 
-export async function transferAffiliateQuota(): Promise<AffiliateTransferResponse> {
-  const { data } = await apiClient.post<AffiliateTransferResponse>('/user/aff/transfer')
+export async function getAffiliateDetail(params?: { page: number; page_size: number }): Promise<UserAffiliateDetail> {
+  const { data } = await apiClient.get<UserAffiliateDetail>('/user/aff', { params })
   return data
 }
 
@@ -219,12 +153,10 @@ export const userAPI = {
   sendEmailBindingCode,
   bindEmailIdentity,
   unbindAuthIdentity,
-  buildOAuthBindingStartURL,
   startOAuthBinding,
   getAffiliateDetail,
   regenerateAffiliateCode,
   bindAffiliateCode,
-  transferAffiliateQuota,
   getMyPlatformQuotas,
 }
 

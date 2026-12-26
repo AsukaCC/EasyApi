@@ -162,54 +162,6 @@ async fn drive_quota_at(client: &Client, token: &str, url: &str) -> Result<(i64,
     Err(Error::GeminiTier("network error after 3 attempts".into()))
 }
 
-pub(super) async fn complete(
-    client: &Client,
-    token: &str,
-    mode: &str,
-    project_id: &str,
-    tiers: [Option<&str>; 2],
-    out: &mut Value,
-) -> Result<()> {
-    let fallback = tiers.into_iter().flatten().find_map(|t| tier(mode, t));
-    let mut id = project_id.to_owned();
-    let selected = match mode {
-        "ai_studio" => fallback.unwrap_or("aistudio_free"),
-        "code_assist" => {
-            let mut detected = None;
-            if let Some((found, kind)) = project(client, token).await {
-                if id.is_empty() {
-                    id = found;
-                }
-                detected = tier(mode, &kind);
-            }
-            if id.is_empty() {
-                return Err(Error::Bad(
-                    "Failed to exchange code: missing project_id for Code Assist OAuth: please fill Project ID (optional field) and regenerate the auth URL, or ensure your Google account has an ACTIVE GCP project",
-                ));
-            }
-            detected.or(fallback).unwrap_or("gcp_standard")
-        }
-        "google_one" => {
-            if id.is_empty() {
-                id=project(client,token).await.ok_or(Error::Bad("Failed to exchange code: google One accounts require a project_id, failed to auto-detect"))?.0;
-            }
-            let mut detected = None;
-            if let Ok((limit, usage)) = drive_quota(client, token).await {
-                out["extra"] = json!({"drive_storage_limit":limit,"drive_storage_usage":usage,
-                    "drive_tier_updated_at":chrono::DateTime::<chrono::Utc>::from(std::time::SystemTime::now()).to_rfc3339_opts(chrono::SecondsFormat::Secs,true)});
-                detected = storage_tier(limit);
-            }
-            detected.or(fallback).unwrap_or("google_one_free")
-        }
-        _ => return Err(Error::Storage),
-    };
-    out["tier_id"] = selected.into();
-    if !id.is_empty() {
-        out["project_id"] = id.into();
-    }
-    Ok(())
-}
-
 pub(super) fn storage_tier(limit: i64) -> Option<&'static str> {
     if limit > 100 * (1_i64 << 40) {
         Some("google_ai_ultra")

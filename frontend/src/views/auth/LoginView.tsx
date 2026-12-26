@@ -1,30 +1,22 @@
 import { shallowRef as handleRef } from '@/ui/state'
-import { LiquidButton, LiquidInput } from '@/components/liquid'
-import LoadingButtonContent from '@/components/common/LoadingButtonContent'
+import { AuthDivider, AuthField, AuthSubmit } from '@/components/auth/AuthForm'
 import { computed, ref, reactive, onMounted, watch } from '@/ui/state'
-import { useRouter } from '@/router/navigation'
+import { RouterLink, useRouter } from '@/router/navigation'
 import { useI18n } from '@/i18n'
 import { AuthLayout } from '@/components/layout'
-import DingTalkOAuthSection from '@/components/auth/DingTalkOAuthSection'
-import OidcOAuthSection from '@/components/auth/OidcOAuthSection'
-import WechatOAuthSection from '@/components/auth/WechatOAuthSection'
 import EmailOAuthButtons from '@/components/auth/EmailOAuthButtons'
 import TotpLoginModal from '@/components/auth/TotpLoginModal'
-import Icon from '@/components/icons/Icon'
 import TurnstileWidget from '@/components/CaptchaChallenge'
 import { useAuthStore, useAppStore } from '@/stores'
 import {
   buildOAuthLoginStartURL,
   isTotp2FARequired,
-  isWeChatWebOAuthEnabled,
   startOAuthLogin,
   type OAuthLoginStart,
 } from '@/api/auth'
-import type { ActionCaptchaRequestProof, TotpLoginResponse } from '@/types'
+import type { TotpLoginResponse } from '@/types'
 import { extractI18nErrorMessage } from '@/utils/apiError'
 import { clearAllAffiliateReferralCodes } from '@/utils/oauthAffiliate'
-import { RouterLink } from '@/router/navigation'
-import './LoginView.css'
 
 import * as ui from '@/ui/view'
 
@@ -40,9 +32,7 @@ export default ui.view('LoginView', [], [], [], (ctx) => {
   // ==================== State ====================
 
   const isLoading = ref<boolean>(false)
-  const passkeyLoading = ref<boolean>(false)
   const errorMessage = ref<string>('')
-  const showPassword = ref<boolean>(false)
   const publicSettingsLoaded = ref<boolean>(false)
 
   // Public settings
@@ -56,15 +46,10 @@ export default ui.view('LoginView', [], [], [], (ctx) => {
   const aliyunCaptchaSceneId = ref<string>('')
   const aliyunCaptchaPrefix = ref<string>('')
   const aliyunCaptchaRegion = ref<string>('cn')
-  const dingtalkOAuthEnabled = ref<boolean>(false)
-  const wechatOAuthEnabled = ref<boolean>(false)
   const backendModeEnabled = ref<boolean>(false)
-  const oidcOAuthEnabled = ref<boolean>(false)
-  const oidcOAuthProviderName = ref<string>('OIDC')
   const githubOAuthEnabled = ref<boolean>(false)
   const googleOAuthEnabled = ref<boolean>(false)
   const passwordResetEnabled = ref<boolean>(false)
-  const passkeyEnabled = ref<boolean>(false)
 
   // Turnstile
   const turnstileRef = handleRef<React.ComponentRef<typeof TurnstileWidget> | null>(null)
@@ -74,7 +59,7 @@ export default ui.view('LoginView', [], [], [], (ctx) => {
     () =>
       aliyunCaptchaEnabled.value && Boolean(aliyunCaptchaSceneId.value) && Boolean(aliyunCaptchaPrefix.value),
   )
-  // 动作触发式验证码（腾讯/阿里云）：提交、OAuth 启动、passkey 时弹窗验证
+  // 动作触发式验证码（腾讯/阿里云）：提交、OAuth 启动 时弹窗验证
   const actionCaptchaEnabled = computed(
     () => (tencentCaptchaEnabled.value && Boolean(tencentCaptchaAppId.value)) || aliyunCaptchaReady.value,
   )
@@ -101,22 +86,14 @@ export default ui.view('LoginView', [], [], [], (ctx) => {
 
   const validationToastMessage = computed(() => errors.email || errors.password || errors.turnstile || '')
 
-
   const authActionDisabled = computed(
-    () => isLoading.value || passkeyLoading.value || !publicSettingsLoaded.value,
-  )
-
-  const showPasskeyLogin = computed(
-    () => passkeyEnabled.value && typeof window.PublicKeyCredential !== 'undefined',
+    () => isLoading.value || !publicSettingsLoaded.value,
   )
 
   const showOAuthLogin = computed(
     () =>
       !backendModeEnabled.value &&
-      (dingtalkOAuthEnabled.value ||
-        wechatOAuthEnabled.value ||
-        oidcOAuthEnabled.value ||
-        githubOAuthEnabled.value ||
+      (githubOAuthEnabled.value ||
         googleOAuthEnabled.value),
   )
 
@@ -152,16 +129,10 @@ export default ui.view('LoginView', [], [], [], (ctx) => {
       aliyunCaptchaSceneId.value = settings.aliyun_captcha_scene_id || ''
       aliyunCaptchaPrefix.value = settings.aliyun_captcha_prefix || ''
       aliyunCaptchaRegion.value = settings.aliyun_captcha_region || 'cn'
-      dingtalkOAuthEnabled.value = settings.dingtalk_oauth_enabled ?? false
-      wechatOAuthEnabled.value = isWeChatWebOAuthEnabled(settings)
       backendModeEnabled.value = settings.backend_mode_enabled
-      oidcOAuthEnabled.value = settings.oidc_oauth_enabled
-      oidcOAuthProviderName.value = settings.oidc_oauth_provider_name || 'OIDC'
       githubOAuthEnabled.value = settings.github_oauth_enabled
       googleOAuthEnabled.value = settings.google_oauth_enabled
-      backendModeEnabled.value = settings.backend_mode_enabled
       passwordResetEnabled.value = settings.password_reset_enabled
-      passkeyEnabled.value = settings.passkey_enabled === true
     } catch (error) {
       console.error('Failed to load public settings:', error)
     } finally {
@@ -302,41 +273,6 @@ export default ui.view('LoginView', [], [], [], (ctx) => {
     }
   }
 
-  async function handlePasskeyLogin(): Promise<void> {
-    passkeyLoading.value = true
-    try {
-      let proof: ActionCaptchaRequestProof | undefined
-      if (actionCaptchaEnabled.value) {
-        const result = await turnstileRef.value?.verifyAction()
-        if (!result) return
-        proof = tencentCaptchaEnabled.value
-          ? {
-              tencent_captcha_ticket: result.token,
-              tencent_captcha_randstr: result.randstr,
-            }
-          : { turnstile_token: result.token }
-      }
-
-      await authStore.loginWithPasskey(proof)
-      clearAllAffiliateReferralCodes()
-      appStore.showSuccess(t('auth.loginSuccess'))
-      const redirectTo = (router.currentRoute.value.query.redirect as string) || '/dashboard'
-      await router.push(redirectTo)
-    } catch (error: unknown) {
-      const fallback =
-        error instanceof DOMException && error.name === 'NotAllowedError'
-          ? t('auth.passkeyCancelled')
-          : t('auth.passkeyFailed')
-      errorMessage.value = extractI18nErrorMessage(error, t, 'auth.errors', fallback)
-      appStore.showError(errorMessage.value)
-    } finally {
-      if (actionCaptchaEnabled.value) {
-        resetCaptchaProof()
-      }
-      passkeyLoading.value = false
-    }
-  }
-
   async function handleOAuthStart(request: OAuthLoginStart): Promise<void> {
     if (authActionDisabled.value) return
 
@@ -388,13 +324,7 @@ export default ui.view('LoginView', [], [], [], (ctx) => {
       const redirectTo = (router.currentRoute.value.query.redirect as string) || '/dashboard'
       await router.push(redirectTo)
     } catch (error: unknown) {
-      const err = error as { message?: string; response?: { data?: { message?: string } } }
-      const message = err.response?.data?.message || err.message || t('profile.totp.loginFailed')
-
-      if (totpModalRef.value) {
-        totpModalRef.value.setError(message)
-        totpModalRef.value.setVerifying(false)
-      }
+      totpModalRef.value?.setError(error)
     }
   }
 
@@ -413,7 +343,6 @@ export default ui.view('LoginView', [], [], [], (ctx) => {
     authActionDisabled,
     errors,
     formData,
-    showPassword,
     passwordResetEnabled,
     turnstileEnabled,
     turnstileSiteKey,
@@ -430,16 +359,9 @@ export default ui.view('LoginView', [], [], [], (ctx) => {
     captchaEnabled,
     isLoading,
     turnstileToken,
-    handlePasskeyLogin,
-    passkeyLoading,
-    showPasskeyLogin,
     githubOAuthEnabled,
     googleOAuthEnabled,
     handleOAuthStart,
-    dingtalkOAuthEnabled,
-    wechatOAuthEnabled,
-    oidcOAuthProviderName,
-    oidcOAuthEnabled,
     showOAuthLogin,
     totpTempToken,
     totpUserEmailMasked,
@@ -447,368 +369,103 @@ export default ui.view('LoginView', [], [], [], (ctx) => {
     handle2FACancel,
     show2FAModal,
   })
+
   return () => (
     <>
-      {
-        <AuthLayout
-          {...ui.props({
-            'data-s-8d8cebf7c': '',
-            slots: {
-              ...(!$.backendModeEnabled && $.publicSettingsLoaded && $.registrationEnabled
-                ? {
-                    footer: () => (
-                      <p data-s-8d8cebf7c="" className="views-auth-login-view__description-2">
-                        {ui.text($.t('auth.dontHaveAccount'))}{' '}
-                        {
-                          <RouterLink
-                            {...ui.props({
-                              'data-s-8d8cebf7c': '',
-                              to: '/register',
-                              className: 'views-auth-login-view__router-link-2',
-                            })}
-                          >
-                            {ui.text($.t('auth.signUp'))}
-                          </RouterLink>
-                        }
-                      </p>
-                    ),
-                  }
-                : {}),
-            },
-          })}
-        >
-          {
-            <div data-s-8d8cebf7c="" className="views-auth-login-view__panel">
-              {
-                <div data-s-8d8cebf7c="" className="views-auth-login-view__panel-2">
-                  {
-                    <h2 data-s-8d8cebf7c="" className="views-auth-login-view__heading">
-                      {ui.text($.t('auth.signIn'))}
-                    </h2>
-                  }
-                </div>
-              }
-              {
-                <form
-                  {...ui.dom({
-                    'data-s-8d8cebf7c': '',
-                    onSubmit: ui.event(['prevent'], $.handleLogin),
-                    className: 'views-auth-login-view__form',
-                  })}
-                >
-                  {
-                    <div data-s-8d8cebf7c="">
-                      {
-                        <label data-s-8d8cebf7c="" htmlFor="email" className="input-label">
-                          {ui.text($.t('auth.emailLabel'))}
-                        </label>
-                      }
-                      {
-                        <div data-s-8d8cebf7c="" className="views-auth-login-view__panel-3">
-                          {
-                            <div data-s-8d8cebf7c="" className="views-auth-login-view__panel-4">
-                              {
-                                <Icon
-                                  {...ui.props({
-                                    'data-s-8d8cebf7c': '',
-                                    name: 'mail',
-                                    size: 'md',
-                                    className: 'views-auth-login-view__icon',
-                                  })}
-                                />
-                              }
-                            </div>
-                          }
-                          {
-                            <LiquidInput
-                              {...ui.dom(
-                                {
-                                  'data-s-8d8cebf7c': '',
-                                  id: 'email',
-                                  type: 'email',
-                                  required: true,
-                                  autoFocus: true,
-                                  autoComplete: 'email',
-                                  disabled: $.authActionDisabled,
-                                  className: [
-                                    'views-auth-login-view__field input',
-                                    {
-                                      'input-error': $.errors.email,
-                                    },
-                                  ],
-                                  placeholder: $.t('auth.emailPlaceholder'),
-                                },
-                                ui.control(
-                                  'input',
-                                  'email',
-                                  $.formData.email,
-                                  ($next: any) => {
-                                    $.formData.email = $next
-                                  },
-                                  [],
-                                  undefined,
-                                ),
-                              )}
-                            />
-                          }
-                        </div>
-                      }
-                    </div>
-                  }
-                  {
-                    <div data-s-8d8cebf7c="">
-                      {
-                        <label data-s-8d8cebf7c="" htmlFor="password" className="input-label">
-                          {ui.text($.t('auth.passwordLabel'))}
-                        </label>
-                      }
-                      {
-                        <div data-s-8d8cebf7c="" className="views-auth-login-view__panel-3">
-                          {
-                            <div data-s-8d8cebf7c="" className="views-auth-login-view__panel-4">
-                              {
-                                <Icon
-                                  {...ui.props({
-                                    'data-s-8d8cebf7c': '',
-                                    name: 'lock',
-                                    size: 'md',
-                                    className: 'views-auth-login-view__icon',
-                                  })}
-                                />
-                              }
-                            </div>
-                          }
-                          {
-                            <LiquidInput passwordToggle={false}
-                              {...ui.dom(
-                                {
-                                  'data-s-8d8cebf7c': '',
-                                  id: 'password',
-                                  type: $.showPassword ? 'text' : 'password',
-                                  required: true,
-                                  autoComplete: 'current-password',
-                                  disabled: $.authActionDisabled,
-                                  className: [
-                                    'views-auth-login-view__field-2 input',
-                                    {
-                                      'input-error': $.errors.password,
-                                    },
-                                  ],
-                                  placeholder: $.t('auth.passwordPlaceholder'),
-                                },
-                                ui.control(
-                                  'input',
-                                  $.showPassword ? 'text' : 'password',
-                                  $.formData.password,
-                                  ($next: any) => {
-                                    $.formData.password = $next
-                                  },
-                                  [],
-                                  undefined,
-                                ),
-                              )}
-                            />
-                          }
-                          {
-                            <LiquidButton
-                              {...ui.props({
-                                'data-s-8d8cebf7c': '',
-                                variant: 'ghost',
-                                type: 'button',
-                                onClick: () => {
-                                  $.showPassword = !$.showPassword
-                                },
-                                disabled: $.authActionDisabled,
-                                className: 'views-auth-login-view__action',
-                              })}
-                            >
-                              {$.showPassword ? (
-                                <Icon {...ui.props({ 'data-s-8d8cebf7c': '', name: 'eyeOff', size: 'md' })} />
-                              ) : (
-                                <Icon {...ui.props({ 'data-s-8d8cebf7c': '', name: 'eye', size: 'md' })} />
-                              )}
-                            </LiquidButton>
-                          }
-                        </div>
-                      }
-                      {
-                        <div data-s-8d8cebf7c="" className="views-auth-login-view__panel-5">
-                          {<span data-s-8d8cebf7c="" />}
-                          {$.passwordResetEnabled && !$.backendModeEnabled ? (
-                            <RouterLink
-                              {...ui.props({
-                                'data-s-8d8cebf7c': '',
-                                to: '/forgot-password',
-                                className: 'views-auth-login-view__router-link',
-                              })}
-                            >
-                              {ui.text($.t('auth.forgotPassword'))}
-                            </RouterLink>
-                          ) : null}
-                        </div>
-                      }
-                    </div>
-                  }
-                  {$.captchaEnabled ? (
-                    <div data-s-8d8cebf7c="">
-                      {
-                        <TurnstileWidget
-                          {...ui.props({
-                            'data-s-8d8cebf7c': '',
-                            ref: ctx.attach('turnstileRef', turnstileRef),
-                            turnstileEnabled: $.turnstileEnabled,
-                            turnstileSiteKey: $.turnstileSiteKey,
-                            tencentEnabled: $.tencentCaptchaEnabled,
-                            tencentAppId: $.tencentCaptchaAppId,
-                            tencentRegion: $.tencentCaptchaRegion,
-                            aliyunEnabled: $.aliyunCaptchaEnabled,
-                            aliyunSceneId: $.aliyunCaptchaSceneId,
-                            aliyunPrefix: $.aliyunCaptchaPrefix,
-                            aliyunRegion: $.aliyunCaptchaRegion,
-                            onVerify: $.onTurnstileVerify,
-                            onExpire: $.onTurnstileExpire,
-                            onError: $.onTurnstileError,
-                          })}
-                        />
-                      }
-                    </div>
-                  ) : null}
-                  {
-                    <LiquidButton
-                      {...ui.props({
-                        'data-s-8d8cebf7c': '',
-                        'aria-busy': $.isLoading,
-                        type: 'submit',
-                        disabled: $.authActionDisabled || ($.turnstileEnabled && !$.turnstileToken),
-                        className: 'views-auth-login-view__action-2',
-                      })}
-                    >
-                      {
-                        <LoadingButtonContent
-                          {...ui.props({
-                            'data-s-8d8cebf7c': '',
-                            loading: $.isLoading,
-                            loadingText: $.t('auth.signingIn'),
-                          })}
-                        >
-                          {
-                            <Icon
-                              {...ui.props({
-                                'data-s-8d8cebf7c': '',
-                                name: 'login',
-                                size: 'md',
-                                className: 'views-auth-login-view__icon-3',
-                              })}
-                            />
-                          }{' '}
-                          {ui.text($.t('auth.signIn'))}
-                        </LoadingButtonContent>
-                      }
-                    </LiquidButton>
-                  }
-                  {$.showPasskeyLogin || $.showOAuthLogin ? (
-                    <div data-s-8d8cebf7c="" className="views-auth-login-view__panel-6">
-                      {
-                        <div data-s-8d8cebf7c="" className="views-auth-login-view__panel-7">
-                          {<div data-s-8d8cebf7c="" className="views-auth-login-view__panel-8" />}
-                          {
-                            <span data-s-8d8cebf7c="" className="views-auth-login-view__text">
-                              {ui.text($.t('auth.oauthOrContinue'))}
-                            </span>
-                          }
-                          {<div data-s-8d8cebf7c="" className="views-auth-login-view__panel-8" />}
-                        </div>
-                      }
-                      {$.showPasskeyLogin ? (
-                        <LiquidButton
-                          {...ui.props({
-                            'data-s-8d8cebf7c': '',
-                            variant: 'outline',
-                            'data-testid': 'passkey-login',
-                            type: 'button',
-                            className: 'views-auth-login-view__action-2',
-                            disabled: $.authActionDisabled,
-                            onClick: $.handlePasskeyLogin,
-                          })}
-                        >
-                          {
-                            <Icon
-                              {...ui.props({
-                                'data-s-8d8cebf7c': '',
-                                name: 'key',
-                                size: 'md',
-                                className: 'views-auth-login-view__icon-3',
-                              })}
-                            />
-                          }{' '}
-                          {ui.text(
-                            $.passkeyLoading ? $.t('auth.passkeySigningIn') : $.t('auth.passkeySignIn'),
-                          )}
-                        </LiquidButton>
-                      ) : null}
-                      {
-                        <EmailOAuthButtons
-                          {...ui.props({
-                            'data-s-8d8cebf7c': '',
-                            disabled: $.authActionDisabled,
-                            githubEnabled: $.githubOAuthEnabled,
-                            googleEnabled: $.googleOAuthEnabled,
-                            showDivider: false,
-                            onStart: $.handleOAuthStart,
-                          })}
-                        />
-                      }
-                      {$.dingtalkOAuthEnabled ? (
-                        <DingTalkOAuthSection
-                          {...ui.props({
-                            'data-s-8d8cebf7c': '',
-                            disabled: $.authActionDisabled,
-                            showDivider: false,
-                            onStart: $.handleOAuthStart,
-                          })}
-                        />
-                      ) : null}
-                      {$.wechatOAuthEnabled ? (
-                        <WechatOAuthSection
-                          {...ui.props({
-                            'data-s-8d8cebf7c': '',
-                            disabled: $.authActionDisabled,
-                            showDivider: false,
-                            onStart: $.handleOAuthStart,
-                          })}
-                        />
-                      ) : null}
-                      {$.oidcOAuthEnabled ? (
-                        <OidcOAuthSection
-                          {...ui.props({
-                            'data-s-8d8cebf7c': '',
-                            disabled: $.authActionDisabled,
-                            providerName: $.oidcOAuthProviderName,
-                            showDivider: false,
-                            onStart: $.handleOAuthStart,
-                          })}
-                        />
-                      ) : null}
-                    </div>
-                  ) : null}
-                </form>
-              }
-            </div>
-          }
-        </AuthLayout>
-      }
-      {$.show2FAModal ? (
+      <AuthLayout
+        variant="login"
+        slots={{
+          footer: !$.backendModeEnabled && $.publicSettingsLoaded && $.registrationEnabled
+            ? () => (
+                <p>
+                  {$.t('auth.dontHaveAccount')}{' '}
+                  <RouterLink className="auth-link" to="/register">{$.t('auth.signUp')}</RouterLink>
+                </p>
+              )
+            : undefined,
+        }}
+      >
+        <h2 className="login-title text-2xl font-semibold text-foreground sm:text-3xl">{$.t('auth.welcomeBack')}</h2>
+        <form className="auth-form" onSubmit={ui.event(['prevent'], $.handleLogin)}>
+          <AuthField
+            id="email"
+            icon="mail"
+            label={$.t('auth.emailLabel')}
+            type="email"
+            autoFocus
+            autoComplete="email"
+            required
+            disabled={$.authActionDisabled}
+            aria-invalid={Boolean($.errors.email)}
+            placeholder={$.t('auth.emailPlaceholder')}
+            value={$.formData.email}
+            onChange={(event) => { $.formData.email = event.currentTarget.value }}
+          />
+          <AuthField
+            id="password"
+            icon="lock"
+            label={$.t('auth.passwordLabel')}
+            type="password"
+            autoComplete="current-password"
+            required
+            disabled={$.authActionDisabled}
+            aria-invalid={Boolean($.errors.password)}
+            placeholder={$.t('auth.passwordPlaceholder')}
+            value={$.formData.password}
+            onChange={(event) => { $.formData.password = event.currentTarget.value }}
+            action={$.passwordResetEnabled && !$.backendModeEnabled && (
+              <RouterLink className="auth-link" to="/forgot-password">{$.t('auth.forgotPassword')}</RouterLink>
+            )}
+          />
+          {$.captchaEnabled && (
+            <TurnstileWidget
+              ref={ctx.attach('turnstileRef', turnstileRef)}
+              turnstileEnabled={$.turnstileEnabled}
+              turnstileSiteKey={$.turnstileSiteKey}
+              tencentEnabled={$.tencentCaptchaEnabled}
+              tencentAppId={$.tencentCaptchaAppId}
+              tencentRegion={$.tencentCaptchaRegion}
+              aliyunEnabled={$.aliyunCaptchaEnabled}
+              aliyunSceneId={$.aliyunCaptchaSceneId}
+              aliyunPrefix={$.aliyunCaptchaPrefix}
+              aliyunRegion={$.aliyunCaptchaRegion}
+              onVerify={$.onTurnstileVerify}
+              onExpire={$.onTurnstileExpire}
+              onError={$.onTurnstileError}
+            />
+          )}
+          <AuthSubmit
+            icon="arrowRight"
+            iconPosition="end"
+            loading={$.isLoading}
+            loadingText={$.t('auth.signingIn')}
+            disabled={$.authActionDisabled || ($.turnstileEnabled && !$.turnstileToken)}
+          >
+            {$.t('auth.signIn')}
+          </AuthSubmit>
+        </form>
+        {$.showOAuthLogin && (
+          <div className="grid min-w-0 grid-cols-1 gap-3">
+            <AuthDivider>{$.t('auth.oauthOrContinue')}</AuthDivider>
+            <EmailOAuthButtons
+              disabled={$.authActionDisabled}
+              githubEnabled={$.githubOAuthEnabled}
+              googleEnabled={$.googleOAuthEnabled}
+              showDivider={false}
+              onStart={$.handleOAuthStart}
+            />
+          </div>
+        )}
+      </AuthLayout>
+      {$.show2FAModal && (
         <TotpLoginModal
-          {...ui.props({
-            'data-s-8d8cebf7c': '',
-            ref: ctx.attach('totpModalRef', totpModalRef),
-            tempToken: $.totpTempToken,
-            userEmailMasked: $.totpUserEmailMasked,
-            onVerify: $.handle2FAVerify,
-            onCancel: $.handle2FACancel,
-          })}
+          ref={ctx.attach('totpModalRef', totpModalRef)}
+          tempToken={$.totpTempToken}
+          userEmailMasked={$.totpUserEmailMasked}
+          onVerify={$.handle2FAVerify}
+          onCancel={$.handle2FACancel}
         />
-      ) : null}
+      )}
     </>
   )
 })

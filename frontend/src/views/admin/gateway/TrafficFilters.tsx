@@ -12,13 +12,14 @@ import Icon from '@/components/icons/Icon'
 import { formatDateValue } from '@/utils/datetime'
 
 interface Props {
+  runtime?: boolean
   filters: Filters
   onChange: (filters: Filters) => void
   onRequests?: () => void
   onErrors?: () => void
 }
 
-export default observer(function TrafficFilters({ filters, onChange, onRequests, onErrors }: Props) {
+export default observer(function TrafficFilters({ runtime, filters, onChange, onRequests, onErrors }: Props) {
   const { t } = useI18n()
   const [advanced, setAdvanced] = useState(false)
   const [period, setPeriod] = useState<{ start: string, end: string } | null>(null)
@@ -48,17 +49,23 @@ export default observer(function TrafficFilters({ filters, onChange, onRequests,
     setPeriod(null)
   }
 
+  const actions = <>
+    {onRequests && <LiquidButton variant="outline" size="sm" className={runtime ? 'runtime-range' : undefined} onClick={onRequests}>
+      {runtime && <Icon name="document" size="sm" />}
+      {t('gatewayTraffic.rangeRequests')}
+    </LiquidButton>}
+    {onErrors && <LiquidButton variant="outline" size="sm" className={runtime ? 'runtime-range' : undefined} onClick={onErrors}>
+      {runtime && <Icon name="exclamationCircle" size="sm" />}
+      {t('gatewayTraffic.rangeErrors')}
+    </LiquidButton>}
+  </>
+
   return (
-    <section aria-label={t('gatewayTraffic.history')} className="grid gap-2">
+    <section aria-label={t('gatewayTraffic.history')} className={runtime ? 'runtime-filters grid min-w-0 basis-full gap-2 border-t border-border px-1 pt-2.5' : 'grid gap-2'}>
       <div className="flex min-w-0 flex-wrap items-center gap-2">
-        <h2 className="mr-auto text-sm font-semibold">{t('gatewayTraffic.history')}</h2>
-        {onRequests && <LiquidButton variant="outline" size="sm" onClick={onRequests}>
-          {t('gatewayTraffic.rangeRequests')}
-        </LiquidButton>}
-        {onErrors && <LiquidButton variant="outline" size="sm" onClick={onErrors}>
-          {t('gatewayTraffic.rangeErrors')}
-        </LiquidButton>}
-        <div className="grid min-w-0 basis-full grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-2 xl:basis-auto xl:grid-cols-[12rem_10rem_auto]">
+        {!runtime && <h2 className="mr-auto text-sm font-semibold">{t('gatewayTraffic.history')}</h2>}
+        {!runtime && actions}
+        <div className={runtime ? 'runtime-filters__select' : 'grid min-w-0 basis-full grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-2 xl:basis-auto xl:grid-cols-[12rem_10rem_auto]'}>
           <Select modelValue={filters.groupId} options={groupOptions} ariaLabel={t('gatewayTraffic.group')}
             onUpdateModelValue={(v: unknown) => onChange({ ...filters, groupId: String(v ?? '') })} />
           <Select modelValue={filters.timeRange} ariaLabel={t('gatewayTraffic.range')}
@@ -70,6 +77,7 @@ export default observer(function TrafficFilters({ filters, onChange, onRequests,
             <Icon name="filter" size="sm" />
           </LiquidButton>
         </div>
+        {runtime && <div className="runtime-filters__actions">{actions}</div>}
       </div>
       {custom && <LiquidButton variant="outline" size="sm" className="justify-self-start tabular-nums" onClick={openPeriod}>
         <Icon name="calendar" size="sm" />
@@ -79,7 +87,7 @@ export default observer(function TrafficFilters({ filters, onChange, onRequests,
         {t('gatewayTraffic.groupsFailed')}
         <LiquidButton variant="ghost" size="sm" onClick={() => setRetry(v => v + 1)}>{t('common.tryAgain')}</LiquidButton>
       </div>}
-      {advanced && <div className="grid grid-cols-2 gap-2 xl:ml-auto xl:w-[25rem]">
+      {advanced && <div className={runtime ? 'grid w-full max-w-[25rem] grid-cols-2 gap-2' : 'grid grid-cols-2 gap-2 xl:ml-auto xl:w-[25rem]'}>
         <Select modelValue={filters.platform} ariaLabel={t('gatewayTraffic.platform')}
           options={[{ value: '', label: t('gatewayTraffic.allPlatforms') }, { value: 'openai', label: 'OpenAI' }]}
           onUpdateModelValue={(v: unknown) => onChange({ ...filters, platform: v === 'openai' ? 'openai' : '' })} />

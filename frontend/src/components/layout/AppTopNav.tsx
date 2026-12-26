@@ -1,6 +1,7 @@
 import { SheetTrigger } from '@asukacc/liquid-sc/sheet'
 import { LiquidButton, buttonVariants } from '@/components/liquid'
 import Icon from '@/components/icons/Icon'
+import SiteLogo from '@/components/common/SiteLogo'
 import { useI18n } from '@/i18n'
 import { RouterLink } from '@/router/navigation'
 import './AppTopNav.css'
@@ -26,7 +27,7 @@ export default function AppTopNav({ title, home, logo, unread }: Props) {
       </SheetTrigger>
       <span className="min-w-0 truncate text-sm font-semibold">{title}</span>
       <RouterLink to={home} className={buttonVariants({ variant: 'ghost', size: 'icon-lg' })} aria-label={t('nav.goToDashboard')}>
-        <img className="size-7 rounded-lg object-contain" src={logo} alt="" />
+        <SiteLogo src={logo} className="size-7" />
       </RouterLink>
     </header>
   )

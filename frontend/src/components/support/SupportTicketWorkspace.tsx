@@ -1,3 +1,7 @@
+import LoadingState from '@/components/common/LoadingState'
+import { useInitialLoading, usePageLoading } from '@/composables/usePageLoading'
+import { readListPage } from '@/composables/usePageRequest'
+import { collectKeyOptions, collectPageOptions } from '@/utils/pageOptions'
 import { Badge } from '@asukacc/liquid-sc/badge'
 import { isSystemMessage, ticketLabel, ticketMessageText } from './ticketMessages'
 import AdminPageLayout from '@/components/layout/AdminPageLayout'
@@ -5,7 +9,7 @@ import TablePageLayout from '@/components/layout/TablePageLayout'
 import { getPageSizePreferences } from '@/composables/usePersistedPageSize'
 import { LiquidButton, LiquidEmpty, LiquidInput, LiquidTextarea } from '@/components/liquid'
 import { formatDateWithOptions } from '@/utils/datetime'
-import { computed, onMounted, reactive, ref, watch } from '@/ui/state'
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import { useRoute, useRouter } from '@/router/navigation'
 import { adminSupportTicketsAPI, supportTicketsAPI } from '@/api/supportTickets'
@@ -43,13 +47,15 @@ export default ui.view('SupportTicketWorkspace', [], [], ['admin'], (ctx) => {
   const detail = ref<SupportTicketDetail | null>(null)
   const summary = ref<SupportTicketSummary | null>(null)
   const selectedId = ref('')
-  const loading = ref(false)
+  const loading = ref(true)
+  const initialLoading = useInitialLoading(() => loading.value)
+  usePageLoading(loading)
   const submitting = ref(false)
   const showCreate = ref(false)
   const reply = ref('')
   const refundAmount = ref<number | null>(null)
-  const apiKeys = ref<ApiKey[]>([])
-  const orders = ref<PaymentOrder[]>([])
+  const apiKeys = ref<Pick<ApiKey, 'id' | 'name'>[]>([])
+  const orders = ref<Pick<PaymentOrder, 'id' | 'out_trade_no' | 'pay_amount'>[]>([])
   const filters = reactive<{
     category: SupportTicketCategory | ''
     status: SupportTicketStatus | ''
@@ -173,17 +179,21 @@ export default ui.view('SupportTicketWorkspace', [], [], ['admin'], (ctx) => {
     loading.value = true
     try {
       const request = admin.value ? adminSupportTicketsAPI.list : supportTicketsAPI.list
-      const response = await request({
-        page: pagination.page,
+      const params = {
         page_size: pagination.pageSize,
         category: filters.category,
         status: filters.status,
         search: filters.search || undefined,
         unread: filters.unread || undefined,
-      })
+      }
+      const result = await readListPage(pagination.page, async page => {
+        const { data } = await request({ ...params, page })
+        return { ...data, page: data.page ?? page, page_size: data.page_size ?? params.page_size }
+      }, () => version === listVersion)
       if (version !== listVersion) return
-      tickets.value = response.data.items || []
-      pagination.total = response.data.total || 0
+      tickets.value = result.items || []
+      pagination.page = result.page
+      pagination.total = result.total || 0
       await loadSummary()
     } catch (error) {
       if (version === listVersion) showTicketError(error)
@@ -229,15 +239,27 @@ export default ui.view('SupportTicketWorkspace', [], [], ['admin'], (ctx) => {
     void reload()
   }
 
+  let optionVersion = 0
+  onUnmounted(() => { ++optionVersion; ++listVersion })
   async function loadCreateOptions() {
-    const [keys, orderResponse] = await Promise.all([
-      keysAPI.list(1, 100),
-      paymentAPI.getMyOrders({ page: 1, page_size: 100 }),
+    const version = ++optionVersion
+    const current = () => version === optionVersion && showCreate.value
+    orders.value = []
+    apiKeys.value = []
+    await Promise.all([
+      collectKeyOptions(keysAPI.list, current).then(keys => {
+        if (keys && current()) apiKeys.value = keys
+      }),
+      collectPageOptions(
+        async page => (await paymentAPI.getMyOrders({ page, page_size: 100 })).data,
+        ({ status, id, out_trade_no, pay_amount }) =>
+          ['COMPLETED', 'REFUND_FAILED', 'REFUND_REQUESTED'].includes(status)
+            ? { id, out_trade_no, pay_amount } : undefined,
+        current,
+      ).then(eligible => {
+        if (eligible && current()) orders.value = eligible
+      }),
     ])
-    apiKeys.value = keys.items || []
-    orders.value = (orderResponse.data.items || []).filter((order) =>
-      ['COMPLETED', 'REFUND_FAILED', 'REFUND_REQUESTED'].includes(order.status),
-    )
   }
 
   async function openCreate(orderId = '') {
@@ -406,9 +428,9 @@ export default ui.view('SupportTicketWorkspace', [], [], ['admin'], (ctx) => {
   const renderList = () => (
     <section className="ticket-list" aria-label={t('tickets.list')}>
       <div className="ticket-list__rows" key={pagination.page}>
-        {!tickets.value.length && (
+        {initialLoading.value ? <LoadingState variant="section" /> : !tickets.value.length && (
           <LiquidEmpty className="p-6" role="status">
-            {t(loading.value ? 'common.loading' : hasFilters.value ? 'tickets.empty' : 'tickets.emptyTitle')}
+            {t(hasFilters.value ? 'tickets.empty' : 'tickets.emptyTitle')}
           </LiquidEmpty>
         )}
         {tickets.value.map(ticket => (
@@ -543,9 +565,10 @@ export default ui.view('SupportTicketWorkspace', [], [], ['admin'], (ctx) => {
     <div className="ticket-panels">
       {renderList()}
       {detail.value ? renderDetail(detail.value) : (
-        <div className="ticket-placeholder" role="status">
-          <Icon name="chat" size="xl" />
-          {t(selectedId.value ? 'common.loading' : 'tickets.selectHint')}
+        <div className="ticket-placeholder">
+          {selectedId.value ? <LoadingState variant="section" /> : (
+            <><Icon name="chat" size="xl" />{t('tickets.selectHint')}</>
+          )}
         </div>
       )}
     </div>
@@ -568,11 +591,11 @@ export default ui.view('SupportTicketWorkspace', [], [], ['admin'], (ctx) => {
             <LiquidInput maxLength={120} required value={draft.title} onChange={e => { draft.title = e.currentTarget.value }} />
           </label>
           <label className="grid gap-2">{t('tickets.apiKeyOptional')}
-            <Select options={keyOptions.value} modelValue={draft.apiKeyId} onUpdateModelValue={(value: string) => { draft.apiKeyId = value }} />
+            <Select options={keyOptions.value} searchable modelValue={draft.apiKeyId} onUpdateModelValue={(value: string) => { draft.apiKeyId = value }} />
           </label>
         </> : (
           <label className="grid gap-2">{t('tickets.order')}
-            <Select options={orderOptions.value} modelValue={draft.orderId} onUpdateModelValue={(value: string) => { draft.orderId = value }} />
+            <Select options={orderOptions.value} searchable modelValue={draft.orderId} onUpdateModelValue={(value: string) => { draft.orderId = value }} />
           </label>
         )}
         <label className="grid gap-2">{t(draft.category === 'REFUND' ? 'tickets.refundReason' : 'tickets.descriptionLabel')}

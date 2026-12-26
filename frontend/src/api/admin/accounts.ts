@@ -43,6 +43,7 @@ import type {
   AccountProfitResponse,
   AccountProfitListResponse,
   TempUnschedulableStatus,
+  AccountConfigFile,
   AdminDataPayload,
   AdminDataImportResult,
   CodexSessionImportRequest,
@@ -678,45 +679,24 @@ export async function syncFromCrs(params: {
   return data
 }
 
-export async function exportData(options?: {
-  ids?: string[]
-  filters?: {
-    platform?: string
-    type?: string
-    status?: string
-    group?: string
-    expiry_status?: string
-    subscription_tier?: string
-    search?: string
-    sort_by?: string
-    sort_order?: 'asc' | 'desc'
-  }
-  includeProxies?: boolean
-}): Promise<AdminDataPayload> {
-  const params: Record<string, string> = {}
-  if (options?.ids && options.ids.length > 0) {
-    params.ids = options.ids.join(',')
-  } else if (options?.filters) {
-    const { platform, type, status, group, expiry_status, subscription_tier, search, sort_by, sort_order } = options.filters
-    if (platform) params.platform = platform
-    if (type) params.type = type
-    if (status) params.status = status
-    if (group) params.group = group
-    if (expiry_status) params.expiry_status = expiry_status
-    if (subscription_tier) params.subscription_tier = subscription_tier
-    if (search) params.search = search
-    if (sort_by) params.sort_by = sort_by
-    if (sort_order) params.sort_order = sort_order
-  }
-  if (options?.includeProxies === false) {
-    params.include_proxies = 'false'
-  }
-  const { data } = await apiClient.get<AdminDataPayload>('/admin/accounts/data', { params })
+export interface OriginalAccountDownload {
+  text: string
+  exported: number
+  skipped: number
+}
+
+export async function exportSelected<T extends 'config' | 'original'>(
+  format: T, ids: readonly string[],
+): Promise<T extends 'config' ? AccountConfigFile : OriginalAccountDownload> {
+  if (!ids.length) throw new Error('Account selection required')
+  const { data } = await apiClient.post('/admin/accounts/data/export', {
+    format, account_ids: [...ids],
+  })
   return data
 }
 
 export async function importData(payload: {
-  data: AdminDataPayload
+  data: AdminDataPayload | AccountConfigFile
   skip_default_group_bind?: boolean
 }, idempotencyKey?: string): Promise<AdminDataImportResult> {
   const { data } = await apiClient.post<AdminDataImportResult>('/admin/accounts/data', {
@@ -996,7 +976,7 @@ export const accountsAPI = {
   bulkUpdate,
   previewFromCrs,
   syncFromCrs,
-  exportData,
+  exportSelected,
   importData,
   importCodexSession,
   createOpenAICodexPAT,

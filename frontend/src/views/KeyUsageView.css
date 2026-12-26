@@ -16,11 +16,6 @@
   transform-origin: 50% 50%;
 }
 
-/* Skeleton loading */
-.skeleton[data-s-17c07df90] {
-  border-radius: 8px;
-}
-
 /* Fade up animation */
 @keyframes fade-up-kv-17c07df90 {
 from { opacity: 0; transform: translateY(16px);

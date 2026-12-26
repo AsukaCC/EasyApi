@@ -1,378 +1,100 @@
-import { LiquidButton } from '@/components/liquid'
-import { computed, ref, watch } from '@/ui/state'
+import { useRef } from 'react'
+import { observer } from 'mobx-react-lite'
 import { useI18n } from '@/i18n'
 import { formatDateValue } from '@/utils/datetime'
-import type {
-  OpsThroughputGroupBreakdownItem,
-  OpsThroughputPlatformBreakdownItem,
-  OpsThroughputTrendPoint,
-} from '@/api/admin/ops'
-import type { ChartState } from '../types'
-import { formatHistoryLabel, sumNumbers } from '../utils/opsFormatters'
-import HelpTooltip from '@/components/common/HelpTooltip'
-import EmptyState from '@/components/common/EmptyState'
-import D3LineChart from '@/components/charts/d3/D3LineChart'
-import type { D3LineChartHandle } from '@/components/charts/d3/chartTypes'
 import { formatNumber } from '@/utils/format'
+import type { OpsThroughputTrendResponse } from '@/api/admin/ops'
+import { formatHistoryLabel } from '../utils/opsFormatters'
+import D3LineChart from '@/components/charts/d3/D3LineChart'
+import type { D3LineChartHandle, D3LineTooltipItem } from '@/components/charts/d3/chartTypes'
+import { LiquidButton, LiquidCard } from '@/components/liquid'
+import { RuntimeAction, RuntimeHint, TrendPlaceholder } from './RuntimeControls'
 
-import * as ui from '@/ui/view'
+interface Props {
+  points: OpsThroughputTrendResponse['points']
+  byPlatform: NonNullable<OpsThroughputTrendResponse['by_platform']>
+  topGroups: NonNullable<OpsThroughputTrendResponse['top_groups']>
+  loading: boolean
+  timeRange: string
+  fullscreen: boolean
+  onSelectPlatform: (platform: string) => void
+  onSelectGroup: (id: string) => void
+  onOpenDetails: () => void
+}
 
-export default ui.view(
-  'OpsThroughputTrendChart',
-  ['points', 'loading', 'timeRange', 'byPlatform', 'topGroups', 'fullscreen'],
-  ['onSelectPlatform', 'onSelectGroup', 'onOpenDetails'],
-  ['loading', 'fullscreen'],
-  (ctx) => {
-    interface Props {
-      points: OpsThroughputTrendPoint[]
-      loading: boolean
-      timeRange: string
-      byPlatform?: OpsThroughputPlatformBreakdownItem[]
-      topGroups?: OpsThroughputGroupBreakdownItem[]
-      fullscreen?: boolean
-    }
+export default observer(function OpsThroughputTrendChart(props: Props) {
+  const { timeRange, points, loading, fullscreen, byPlatform, topGroups } = props
+  const { t } = useI18n()
+  const chart = useRef<D3LineChartHandle>(null)
+  const ready = points.some(item => item.request_count > 0)
+  const title = t('admin.ops.throughputTrend')
+  const tps = t('admin.ops.tpsK')
+  const groups = topGroups.length ? topGroups.map(group => ({
+    id: group.group_id, name: group.group_name || '#' + group.group_id, count: group.request_count,
+    select: () => props.onSelectGroup(group.group_id),
+  })) : byPlatform.map(item => ({
+    id: item.platform, name: item.platform, count: item.request_count, select: () => props.onSelectPlatform(item.platform),
+  }))
+  const download = () => {
+    const url = chart.current?.toDataUrl()
+    if (!url) return
+    const link = document.createElement('a')
+    link.href = url
+    link.download = 'ops-throughput-' + formatDateValue(new Date(), 'YYYY-MM-DD-HH-mm-ss', undefined, 'UTC') + '.svg'
+    link.click()
+  }
 
-    const props = ctx.inputs<Props>()
-    const { t } = useI18n()
-    const emit = ctx.events<{
-      (e: 'selectPlatform', platform: string): void
-      (e: 'selectGroup', groupId: string): void
-      (e: 'openDetails'): void
-    }>()
-
-    const throughputChartRef = ref<D3LineChartHandle | null>(null)
-    watch(
-      () => props.timeRange,
-      () => {
-        setTimeout(() => {
-          throughputChartRef.value?.resetZoom()
-        }, 100)
-      },
-    )
-
-    const isDarkMode = computed(() => document.documentElement.classList.contains('dark'))
-    const colors = computed(() => ({
-      blue: '#3b82f6',
-      blueAlpha: '#3b82f620',
-      green: '#10b981',
-      greenAlpha: '#10b98120',
-      grid: isDarkMode.value ? '#2e2e33' : '#e4e4e7',
-      text: isDarkMode.value ? '#9ca3af' : '#71717a',
-    }))
-
-    const totalRequests = computed(() => sumNumbers(props.points.map((p) => p.request_count)))
-
-    const chartData = computed(() => {
-      if (!props.points.length || totalRequests.value <= 0) return null
-      return {
-        labels: props.points.map((p) => formatHistoryLabel(p.bucket_start, props.timeRange)),
-        datasets: [
-          {
-            label: 'QPS',
-            data: props.points.map((p) => p.qps ?? 0),
-            borderColor: colors.value.blue,
-            backgroundColor: colors.value.blueAlpha,
-            fill: true,
-            tension: 0.4,
-            pointRadius: 0,
-            pointHitRadius: 10,
-          },
-          {
-            label: t('admin.ops.tpsK'),
-            data: props.points.map((p) => (p.tps ?? 0) / 1000),
-            borderColor: colors.value.green,
-            backgroundColor: colors.value.greenAlpha,
-            fill: true,
-            tension: 0.4,
-            pointRadius: 0,
-            pointHitRadius: 10,
-            yAxisID: 'y1',
-          },
-        ],
-      }
-    })
-
-    const state = computed<ChartState>(() => {
-      if (chartData.value) return 'ready'
-      if (props.loading) return 'loading'
-      return 'empty'
-    })
-
-    const options = computed(() => {
-      const c = colors.value
-      return {
-        responsive: true,
-        maintainAspectRatio: false,
-        interaction: { intersect: false, mode: 'index' as const },
-        plugins: {
-          legend: {
-            position: 'top' as const,
-            align: 'end' as const,
-            labels: { color: c.text, usePointStyle: true, boxWidth: 6, font: { size: 10 } },
-          },
-          tooltip: {
-            backgroundColor: isDarkMode.value ? '#1b1b1f' : '#ffffff',
-            titleColor: isDarkMode.value ? '#f3f4f6' : '#09090b',
-            bodyColor: isDarkMode.value ? '#d1d5db' : '#3f3f46',
-            borderColor: c.grid,
-            borderWidth: 1,
-            padding: 10,
-            displayColors: true,
-            callbacks: {
-              label: (context: any) => {
-                let label = context.dataset.label || ''
-                if (label) label += ': '
-                if (context.raw !== null) label += context.parsed.y.toFixed(1)
-                return label
+  return (
+    <LiquidCard glass={false} className="min-w-0 gap-3 p-4" data-testid="throughput-chart">
+      <div className="flex flex-wrap items-center justify-between gap-2" data-testid="throughput-chart-header">
+        <h2 className="flex items-center gap-1 text-sm font-semibold">
+          {title}
+          {!fullscreen && <RuntimeHint text={t('admin.ops.tooltips.throughputTrend')} />}
+        </h2>
+        {!fullscreen && <div className="flex gap-1" data-testid="throughput-chart-toolbar">
+          <RuntimeAction icon="document" label={t('admin.ops.requestDetails.title')} disabled={!ready} onClick={props.onOpenDetails} />
+          <RuntimeAction icon="refresh" label={t('admin.ops.charts.resetZoomHint')} disabled={!ready} onClick={() => chart.current?.resetZoom()} />
+          <RuntimeAction icon="download" label={t('admin.ops.charts.downloadChartHint')} disabled={!ready} onClick={download} />
+        </div>}
+      </div>
+      {groups.length > 0 && (
+        <div className="flex min-w-0 flex-wrap gap-1.5">
+          {groups.map(group => (
+            <LiquidButton key={group.id} type="button" size="sm" variant="secondary" title={group.name}
+              className="h-7 min-w-0 max-w-full gap-2 px-2 text-xs font-medium" onClick={group.select}>
+              <span className="truncate">{group.name}</span>
+              <span className="tabular-nums text-muted-foreground">{formatNumber(group.count)}</span>
+            </LiquidButton>
+          ))}
+        </div>
+      )}
+      {ready ? (
+        <div className="runtime-chart">
+          <D3LineChart ref={chart} key={timeRange} ariaLabel={title} data={{
+            labels: points.map(p => formatHistoryLabel(p.bucket_start, timeRange)),
+            datasets: [
+              { label: 'QPS', data: points.map(p => p.qps), borderColor: '#3b82f6', backgroundColor: '#3b82f617',
+                tension: 0.3, borderWidth: 2, pointRadius: points.length === 1 ? 3 : 0, fill: true },
+              { label: tps, data: points.map(p => p.tps / 1000), borderColor: '#10b981', backgroundColor: '#10b98114',
+                tension: 0.3, borderWidth: 2, pointRadius: points.length === 1 ? 3 : 0, fill: true, yAxisID: 'y1' },
+            ],
+          }} options={{
+            plugins: {
+              legend: { position: 'top', align: 'end' },
+              tooltip: { callbacks: { label: ({ dataset, raw }: D3LineTooltipItem) => dataset.label + ' · ' + (raw?.toFixed(1) ?? '—') } },
+              zoom: {
+                pan: { enabled: true, mode: 'x', modifierKey: 'ctrl' },
+                zoom: { wheel: { enabled: true }, pinch: { enabled: true }, mode: 'x' },
               },
             },
-          },
-          zoom: {
-            pan: { enabled: true, mode: 'x' as const, modifierKey: 'ctrl' as const },
-            zoom: { wheel: { enabled: true }, pinch: { enabled: true }, mode: 'x' as const },
-          },
-        },
-        scales: {
-          x: {
-            type: 'category' as const,
-            grid: { display: false },
-            ticks: {
-              color: c.text,
-              font: { size: 10 },
-              maxTicksLimit: 8,
-              autoSkip: true,
-              autoSkipPadding: 10,
+            scales: {
+              x: { grid: { display: false }, ticks: { maxTicksLimit: 8 } },
+              y: { position: 'left', beginAtZero: true },
+              y1: { display: true, position: 'right', beginAtZero: true, grid: { display: false } },
             },
-          },
-          y: {
-            type: 'linear' as const,
-            display: true,
-            position: 'left' as const,
-            grid: { color: c.grid, borderDash: [4, 4] },
-            ticks: { color: c.text, font: { size: 10 } },
-          },
-          y1: {
-            type: 'linear' as const,
-            display: true,
-            position: 'right' as const,
-            grid: { display: false },
-            ticks: { color: c.green, font: { size: 10 } },
-          },
-        },
-      }
-    })
-
-    function resetZoom() {
-      throughputChartRef.value?.resetZoom()
-    }
-
-    function downloadChart() {
-      const url = throughputChartRef.value?.toDataUrl()
-      if (!url) return
-      const a = document.createElement('a')
-      a.href = url
-      a.download = `ops-throughput-${formatDateValue(new Date(), 'YYYY-MM-DD-HH-mm-ss', undefined, 'UTC')}.svg`
-      a.click()
-    }
-
-    const $ = ui.bindings({
-      t,
-      props,
-      state,
-      emit,
-      resetZoom,
-      downloadChart,
-      formatNumber,
-      chartData,
-      options,
-    })
-    return () => (
-      <div className="views-admin-ops-components-ops-throughput-trend-chart__panel card-body">
-        {
-          <div
-            data-testid="throughput-chart-header"
-            className="views-admin-ops-components-ops-throughput-trend-chart__panel-2"
-          >
-            {
-              <h3 className="views-admin-ops-components-ops-throughput-trend-chart__heading">
-                {
-                  <svg
-                    className="views-admin-ops-components-ops-throughput-trend-chart__icon"
-                    fill="none"
-                    viewBox="0 0 24 24"
-                    stroke="currentColor"
-                  >
-                    {
-                      <path
-                        {...ui.dom({
-                          strokeLinecap: 'round',
-                          strokeLinejoin: 'round',
-                          strokeWidth: '2',
-                          d: 'M13 7h8m0 0v8m0-8l-8 8-4-4-6 6',
-                        })}
-                      />
-                    }
-                  </svg>
-                }{' '}
-                {ui.text($.t('admin.ops.throughputTrend'))}{' '}
-                {!$.props.fullscreen ? (
-                  <HelpTooltip {...ui.props({ content: $.t('admin.ops.tooltips.throughputTrend') })} />
-                ) : null}
-              </h3>
-            }
-            {
-              <div
-                data-testid="throughput-chart-toolbar"
-                className="views-admin-ops-components-ops-throughput-trend-chart__panel-3"
-              >
-                {
-                  <span className="views-admin-ops-components-ops-throughput-trend-chart__text">
-                    {<span className="views-admin-ops-components-ops-throughput-trend-chart__text-2" />}
-                    {'QPS'}
-                  </span>
-                }
-                {
-                  <span className="views-admin-ops-components-ops-throughput-trend-chart__text">
-                    {<span className="views-admin-ops-components-ops-throughput-trend-chart__text-3" />}
-                    {ui.text($.t('admin.ops.tpsK'))}
-                  </span>
-                }
-                {!$.props.fullscreen ? (
-                  <>
-                    {
-                      <LiquidButton
-                        {...ui.props({
-                          variant: 'ghost',
-                          type: 'button',
-                          className: 'views-admin-ops-components-ops-throughput-trend-chart__action',
-                          disabled: $.state !== 'ready',
-                          title: $.t('admin.ops.requestDetails.title'),
-                          onClick: () => {
-                            $.emit('openDetails')
-                          },
-                        })}
-                      >
-                        {ui.text($.t('admin.ops.requestDetails.details'))}
-                      </LiquidButton>
-                    }
-                    {
-                      <LiquidButton
-                        {...ui.props({
-                          variant: 'ghost',
-                          type: 'button',
-                          className: 'views-admin-ops-components-ops-throughput-trend-chart__action',
-                          disabled: $.state !== 'ready',
-                          title: $.t('admin.ops.charts.resetZoomHint'),
-                          onClick: $.resetZoom,
-                        })}
-                      >
-                        {ui.text($.t('admin.ops.charts.resetZoom'))}
-                      </LiquidButton>
-                    }
-                    {
-                      <LiquidButton
-                        {...ui.props({
-                          variant: 'ghost',
-                          type: 'button',
-                          className: 'views-admin-ops-components-ops-throughput-trend-chart__action',
-                          disabled: $.state !== 'ready',
-                          title: $.t('admin.ops.charts.downloadChartHint'),
-                          onClick: $.downloadChart,
-                        })}
-                      >
-                        {ui.text($.t('admin.ops.charts.downloadChart'))}
-                      </LiquidButton>
-                    }
-                  </>
-                ) : null}
-              </div>
-            }
-          </div>
-        }
-        {($.props.topGroups?.length ?? 0) > 0 ? (
-          <div className="views-admin-ops-components-ops-throughput-trend-chart__panel-4">
-            {ui.list($.props.topGroups, (g) => (
-              <LiquidButton
-                key={g.group_id}
-                {...ui.props({
-                  variant: 'ghost',
-                  type: 'button',
-                  className: 'views-admin-ops-components-ops-throughput-trend-chart__action-2',
-                  onClick: () => {
-                    $.emit('selectGroup', g.group_id)
-                  },
-                })}
-              >
-                {
-                  <span className="views-admin-ops-components-ops-throughput-trend-chart__text-4">
-                    {ui.text(g.group_name || `#${g.group_id}`)}
-                  </span>
-                }
-                {
-                  <span className="views-admin-ops-components-ops-throughput-trend-chart__text-5">
-                    {ui.text($.formatNumber(g.request_count))}
-                  </span>
-                }
-              </LiquidButton>
-            ))}
-          </div>
-        ) : ($.props.byPlatform?.length ?? 0) > 0 ? (
-          <div className="views-admin-ops-components-ops-throughput-trend-chart__panel-4">
-            {ui.list($.props.byPlatform, (p) => (
-              <LiquidButton
-                key={p.platform}
-                {...ui.props({
-                  variant: 'ghost',
-                  type: 'button',
-                  className: 'views-admin-ops-components-ops-throughput-trend-chart__action-2',
-                  onClick: () => {
-                    $.emit('selectPlatform', p.platform)
-                  },
-                })}
-              >
-                {
-                  <span className="views-admin-ops-components-ops-throughput-trend-chart__text-6">
-                    {ui.text(p.platform)}
-                  </span>
-                }
-                {
-                  <span className="views-admin-ops-components-ops-throughput-trend-chart__text-5">
-                    {ui.text($.formatNumber(p.request_count))}
-                  </span>
-                }
-              </LiquidButton>
-            ))}
-          </div>
-        ) : null}
-        {
-          <div className="views-admin-ops-components-ops-throughput-trend-chart__panel-5">
-            {$.state === 'ready' && $.chartData ? (
-              <D3LineChart
-                {...ui.props({
-                  ref: ctx.attach('throughputChartRef', throughputChartRef),
-                  data: $.chartData,
-                  options: $.options,
-                })}
-              />
-            ) : (
-              <div className="views-admin-ops-components-ops-throughput-trend-chart__panel-6">
-                {$.state === 'loading' ? (
-                  <div className="views-admin-ops-components-ops-throughput-trend-chart__panel-7">
-                    {ui.text($.t('common.loading'))}
-                  </div>
-                ) : (
-                  <EmptyState
-                    {...ui.props({
-                      title: $.t('common.noData'),
-                      description: $.t('admin.ops.charts.emptyRequest'),
-                    })}
-                  />
-                )}
-              </div>
-            )}
-          </div>
-        }
-      </div>
-    )
-  },
-)
+          }} />
+        </div>
+      ) : <TrendPlaceholder loading={loading} text={t('admin.ops.runtimeView.noRequests')} />}
+    </LiquidCard>
+  )
+})

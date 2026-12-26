@@ -1,19 +1,17 @@
+#[cfg(test)]
 use super::{Input, Mode, ProbeRequest};
+#[cfg(test)]
 use crate::accounts::anthropic_apikey::messages_url;
-use crate::{
-    Store,
-    accounts::{
-        dispatch,
-        dto::PrivateFields,
-        vertex::{self, Publisher},
-    },
-    proxies::ForwardProxy,
-};
+use crate::accounts::dispatch;
+#[cfg(test)]
+use crate::accounts::dto::PrivateFields;
 use axum::http::{HeaderMap, HeaderValue, header::CONTENT_TYPE};
 use serde_json::{Value, json};
 
+#[cfg(test)]
 const DEFAULT_MODEL: &str = "claude-sonnet-4-6";
 
+#[cfg(test)]
 pub(in crate::accounts) fn test_model(
     fields: &PrivateFields,
     requested: &str,
@@ -72,29 +70,7 @@ pub(in crate::accounts) fn payload(model: Option<&str>) -> Result<Value, &'stati
     Ok(body)
 }
 
-pub(super) async fn vertex(
-    store: &Store,
-    id: &str,
-    fields: &PrivateFields,
-    request: &Input,
-    proxy: Option<&ForwardProxy>,
-) -> Result<ProbeRequest, &'static str> {
-    let model = test_model(fields, &request.model_id, true);
-    let payload = payload(None)?;
-    let (url, name, bearer) =
-        vertex::target(Publisher::Anthropic, store, id, fields, &model, proxy).await?;
-    let mut headers = HeaderMap::new();
-    headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
-    headers.insert(name, bearer);
-    Ok(ProbeRequest {
-        mode: Mode::Claude,
-        model,
-        url,
-        headers,
-        payload,
-    })
-}
-
+#[cfg(test)]
 fn message_payload(model: &str) -> Value {
     json!({"model":model,"messages":[{"role":"user","content":[{"type":"text","text":"hi"}]}],
         "max_tokens":1024,"temperature":1,"stream":true})
@@ -130,6 +106,7 @@ pub(in crate::accounts) fn oauth_endpoint(
     ))
 }
 
+#[cfg(test)]
 pub(super) fn oauth(fields: &PrivateFields, selected: &str) -> Result<ProbeRequest, &'static str> {
     // The account modal applies model_mapping to API keys only. OAuth always uses the
     // provider's Messages endpoint, even when the imported account has a base URL.
@@ -148,6 +125,7 @@ pub(super) fn oauth(fields: &PrivateFields, selected: &str) -> Result<ProbeReque
     })
 }
 
+#[cfg(test)]
 pub(super) fn api_key(
     fields: &PrivateFields,
     request: &Input,

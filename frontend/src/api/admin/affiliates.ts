@@ -47,8 +47,9 @@ export interface AffiliateInviteRecord {
 }
 
 export interface AffiliateRebateRecord {
-  order_id: string
-  out_trade_no: string
+  order_id: string | null
+  out_trade_no: string | null
+  admin_event_id?: string
   inviter_id: string
   inviter_email: string
   inviter_username: string
@@ -60,7 +61,7 @@ export interface AffiliateRebateRecord {
   recipient_username: string
   rebate_recipient: 'inviter' | 'invitee'
   order_amount: number
-  pay_amount: number
+  pay_amount: number | null
   rebate_amount: number
   reserved_reversal_points: number
   reversed_points: number
@@ -116,40 +117,6 @@ export interface SimpleUser {
   username: string
 }
 
-export interface AffiliateBindingRewardConfig {
-  inviter_points: number
-  inviter_validity_days: number
-  invitee_points: number
-  invitee_validity_days: number
-}
-
-export interface AffiliateRewardBackfillPreview {
-  config: AffiliateBindingRewardConfig
-  eligible_relations: number
-  estimated_inviter_grants: number
-  estimated_invitee_grants: number
-  estimated_inviter_points: number
-  estimated_invitee_points: number
-  preview_token: string
-}
-
-export interface AffiliateRewardBackfillRun {
-  id: string
-  status: 'pending' | 'running' | 'completed' | 'failed'
-  config: AffiliateBindingRewardConfig
-  eligible_relations: number
-  processed_relations: number
-  inviter_grants: number
-  invitee_grants: number
-  inviter_points_granted: number
-  invitee_points_granted: number
-  error_message?: string
-  created_at: string
-  started_at?: string
-  completed_at?: string
-  updated_at: string
-}
-
 export async function listUsers(
   params: ListAffiliateUsersParams = {},
 ): Promise<PaginatedResponse<AffiliateAdminEntry>> {
@@ -170,6 +137,21 @@ export async function lookupUsers(q: string): Promise<SimpleUser[]> {
   const { data } = await apiClient.get<SimpleUser[]>(
     '/admin/affiliates/users/lookup',
     { params: { q } },
+  )
+  return data
+}
+
+export async function lookupInviters(q: string): Promise<SimpleUser[]> {
+  const { data } = await apiClient.get<SimpleUser[]>('/admin/affiliates/users/lookup', {
+    params: { q, purpose: 'inviter' },
+  })
+  return data
+}
+
+export async function updateInviter(userId: string, expected: string | null, next: string | null) {
+  const { data } = await apiClient.put<{ changed: boolean; inviter_id: string | null }>(
+    '/admin/users/' + encodeURIComponent(userId) + '/inviter',
+    { expected_inviter_id: expected, inviter_id: next },
   )
   return data
 }
@@ -256,33 +238,11 @@ export async function getUserOverview(
   return data
 }
 
-export async function previewRewardBackfill(): Promise<AffiliateRewardBackfillPreview> {
-  const { data } = await apiClient.get<AffiliateRewardBackfillPreview>(
-    '/admin/affiliates/reward-backfill/preview',
-  )
-  return data
-}
-
-export async function startRewardBackfill(
-  previewToken: string,
-): Promise<AffiliateRewardBackfillRun> {
-  const { data } = await apiClient.post<AffiliateRewardBackfillRun>(
-    '/admin/affiliates/reward-backfill',
-    { preview_token: previewToken, confirm: true },
-  )
-  return data
-}
-
-export async function getRewardBackfill(id: string): Promise<AffiliateRewardBackfillRun> {
-  const { data } = await apiClient.get<AffiliateRewardBackfillRun>(
-    `/admin/affiliates/reward-backfill/${id}`,
-  )
-  return data
-}
-
 export const affiliatesAPI = {
   listUsers,
   lookupUsers,
+  lookupInviters,
+  updateInviter,
   updateUserSettings,
   clearUserSettings,
   batchSetRate,
@@ -290,9 +250,6 @@ export const affiliatesAPI = {
   listRebateRecords,
   listTransferRecords,
   getUserOverview,
-  previewRewardBackfill,
-  startRewardBackfill,
-  getRewardBackfill,
 }
 
 export default affiliatesAPI

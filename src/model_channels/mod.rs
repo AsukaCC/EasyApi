@@ -36,16 +36,6 @@ enum Error {
     Locked,
 }
 type Result<T> = std::result::Result<T, Error>;
-const INVALID: Error = Error::Http(
-    StatusCode::BAD_REQUEST,
-    "VALIDATION_ERROR",
-    "Invalid channel configuration",
-);
-const MISSING: Error = Error::Http(
-    StatusCode::NOT_FOUND,
-    "CHANNEL_NOT_FOUND",
-    "channel not found",
-);
 impl From<sqlx::Error> for Error {
     fn from(e: sqlx::Error) -> Self {
         Self::Auth(e.into())

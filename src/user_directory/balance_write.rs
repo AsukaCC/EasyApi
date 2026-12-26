@@ -234,12 +234,18 @@ async fn execute(
         notes,
         now,
     };
-    let bonus = if op == "add" && kind != "bonus" {
+    let is_recharge = op == "add" && kind != "bonus";
+    let bonus = if is_recharge {
         policy::recharge_rewards(db, num.units(2).ok_or(Error::BadUpdate)?).await?
     } else {
         Amount::default()
     };
-    cmd.apply(db, op, kind, amount, bonus).await?;
+    let event_id = cmd.apply(db, op, kind, amount, bonus).await?;
+    if is_recharge {
+        // Only the principal participates. The wallet, referral and receipt commit together.
+        use crate::affiliates::rebate::{self, Source};
+        rebate::accrue(db, id, Source::AdminEvent(event_id), amount, now).await?;
+    }
     let data = detail::read(db, id, true).await?;
     if let Some(digest) = receipt_key {
         one(sqlx::query("INSERT INTO admin_wallet_receipts(key_digest,fingerprint,response,expires_at) VALUES(?,?,?,?)").bind(&digest[..]).bind(&fp[..]).bind(data.to_string()).bind(time.expires).execute(db).await?)?;

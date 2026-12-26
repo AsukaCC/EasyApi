@@ -9,15 +9,6 @@ use std::time::SystemTime;
 
 pub(super) const OVERRIDE: &str = "account_scheduling_threshold";
 
-pub(super) const ANTHROPIC_USAGE_FIELDS: &[&str] = &[
-    "session_window_utilization",
-    "passive_usage_7d_utilization",
-    "passive_usage_7d_reset",
-    "passive_usage_7d_oi_utilization",
-    "passive_usage_7d_oi_reset",
-    "passive_usage_sampled_at",
-];
-
 pub(super) const CODEX_USAGE_FIELDS: &[&str] = &[
     "codex_primary_used_percent",
     "codex_primary_reset_after_seconds",

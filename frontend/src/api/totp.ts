@@ -25,7 +25,7 @@ export async function getStatus(): Promise<TotpStatus> {
 
 /**
  * Get verification method for TOTP operations
- * @returns Method ('email' or 'password') required for setup/disable
+ * @returns Method ('email' or 'password') required for setup
  */
 export async function getVerificationMethod(): Promise<TotpVerificationMethod> {
   const { data } = await apiClient.get<TotpVerificationMethod>('/user/totp/verification-method')
@@ -63,7 +63,7 @@ export async function enable(request: TotpEnableRequest): Promise<TotpEnableResp
 
 /**
  * Disable TOTP for current user
- * @param request - Email code or password depending on verification method
+ * @param request - Current password and an unused six-digit authenticator code
  * @returns Success response
  */
 export async function disable(request: TotpDisableRequest): Promise<{ success: boolean }> {

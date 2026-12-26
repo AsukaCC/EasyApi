@@ -1,6 +1,6 @@
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { filterQuery, forTrafficTab, readTrafficQuery, snapshotParams, type TrafficTab } from '../traffic'
+import { filterQuery, forTrafficSettings, forTrafficTab, readTrafficQuery, snapshotParams, type TrafficTab } from '../traffic'
 import { fetchSnapshot, useSample, useTraffic } from '../useTraffic'
 
 const api = vi.hoisted(() => ({
@@ -21,8 +21,18 @@ describe('traffic links', () => {
     const rule = { ...shared, open_alert_rules: 'true', alert_rule_id: 'rule' }
     expect(readTrafficQuery(rule, 'auto')).toMatchObject({ selected: 'alerts', rule: 'rule' })
     expect(forTrafficTab(rule, 'overview')).toEqual(shared)
+    expect(forTrafficSettings(rule, 'alerts')).toEqual({ ...shared, tab: 'alerts', settings: '1' })
+    expect(forTrafficSettings({ ...shared, tab: 'analysis', view: 'errors' }, 'analysis')).toEqual({
+      ...shared, tab: 'analysis', view: 'errors', settings: '1',
+    })
     expect(forTrafficTab(query, 'runtime')).toEqual({ ...shared, tab: 'runtime' })
-    expect(forTrafficTab(query, 'settings')).not.toHaveProperty('fullscreen')
+    expect(readTrafficQuery({ tab: 'settings', fullscreen: '1' }, 'auto')).toMatchObject({
+      configure: true, selected: 'overview', fullscreen: false,
+    })
+    expect(readTrafficQuery({ tab: 'runtime', settings: '1' }, 'auto')).toMatchObject({
+      configure: true, selected: 'runtime',
+    })
+    expect(forTrafficTab({ ...shared, settings: '1' }, 'alerts')).not.toHaveProperty('settings')
   })
 
   it('converts custom times to UTC and removes the old bounds for relative ranges', () => {
@@ -60,7 +70,7 @@ describe('traffic data', () => {
     vi.restoreAllMocks()
   })
 
-  it('keeps one snapshot across analysis and runtime, without polling it on logs or settings', async () => {
+  it('keeps one snapshot across analysis and runtime, without polling it on logs or billing', async () => {
     const { result, rerender } = renderHook((tab: TrafficTab) => useTraffic(tab, filters, true, true),
       { initialProps: 'overview' as TrafficTab })
     await waitFor(() => expect(result.current.loading).toBe(false))
@@ -73,7 +83,7 @@ describe('traffic data', () => {
     expect(result.current.seconds).toBe(0)
     rerender('logs')
     expect(result.current.snapshot.value).toBeUndefined()
-    rerender('settings')
+    rerender('billing')
     expect(api.getDashboardSnapshotV2).toHaveBeenCalledTimes(1)
     expect(api.getAdvancedSettings).toHaveBeenCalledTimes(1)
     expect(realtime).toHaveBeenCalledTimes(1)

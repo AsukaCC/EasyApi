@@ -403,7 +403,7 @@ async fn v76_upgrade_keeps_existing_users_without_avatars() {
 }
 
 #[tokio::test]
-async fn v77_upgrade_keeps_native_avatar_without_source_id() {
+async fn v77_upgrade_discards_native_avatar_without_source_id() {
     validate_session_upgrade(77).await;
 }
 
@@ -919,20 +919,14 @@ async fn validate_session_upgrade(version: usize) {
             0
         );
     }
-    if version == 77 {
-        let native: (String, Option<String>) =
-            sqlx::query_as("SELECT url,source_id FROM user_avatars")
-                .fetch_one(&pool)
-                .await
-                .unwrap();
-        assert_eq!(native, ("https://example.test/avatar".into(), None));
-    }
-    if version == 76 {
+    if version == 76 || version == 77 {
         assert_eq!(
-            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM user_avatars")
-                .fetch_one(&pool)
-                .await
-                .unwrap(),
+            sqlx::query_scalar::<_, i64>(
+                "SELECT count(*) FROM sqlite_schema WHERE name='user_avatars'"
+            )
+            .fetch_one(&pool)
+            .await
+            .unwrap(),
             0
         );
     }
@@ -1296,8 +1290,12 @@ async fn validate_session_upgrade(version: usize) {
         .unwrap(),
         ("prior".into(), false, false)
     );
-    let policy:(bool,bool,bool,i64)=sqlx::query_as("SELECT totp_enabled,step_up_enabled,mfa_verified,step_up_until FROM panel_settings CROSS JOIN auth_sessions WHERE sid='prior'").fetch_one(&pool).await.unwrap();
-    assert_eq!(policy, (false, false, false, 0));
+    let policy:(bool,bool,i64)=sqlx::query_as("SELECT step_up_enabled,mfa_verified,step_up_until FROM panel_settings CROSS JOIN auth_sessions WHERE sid='prior'").fetch_one(&pool).await.unwrap();
+    assert_eq!(policy, (false, false, 0));
+    let switches: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM pragma_table_info('panel_settings') WHERE name IN ('totp_enabled','passkey_enabled')"
+    ).fetch_one(&pool).await.unwrap();
+    assert_eq!(switches, 0);
     assert_eq!(
         sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM legacy_user_stage")
             .fetch_one(&pool)
@@ -4075,7 +4073,9 @@ async fn gateway_policy_v473_starts_on_deployment_and_preserves_upstream_and_his
     drop(Store::open(&path).await.unwrap());
     let (revision, policy): (i64, Option<String>) =
         sqlx::query_as("SELECT revision,policy FROM openai_gateway_policy WHERE singleton=1")
-            .fetch_one(&pool).await.unwrap();
+            .fetch_one(&pool)
+            .await
+            .unwrap();
     assert_eq!((revision, policy), (0, None));
     let existing: (String,String) = sqlx::query_as(
         "SELECT openai_upstream,openai_advanced_scheduler_enabled FROM panel_settings WHERE singleton=1"
@@ -4084,6 +4084,8 @@ async fn gateway_policy_v473_starts_on_deployment_and_preserves_upstream_and_his
     assert_eq!(existing.1, "true");
     drop(Store::open(&path).await.unwrap());
     let count: i64 = sqlx::query_scalar("SELECT count(*) FROM openai_gateway_policy")
-        .fetch_one(&pool).await.unwrap();
-    assert_eq!(count,1);
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(count, 1);
 }

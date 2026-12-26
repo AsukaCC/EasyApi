@@ -33,8 +33,6 @@ impl Request {
     }
     fn validate(&self) -> Result<()> {
         if !edit::valid_email(&self.email)
-            || self.password.chars().count() < 6
-            || self.password.len() > 72
             || self
                 .username
                 .as_ref()

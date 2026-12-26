@@ -45,23 +45,6 @@ impl Pending {
     }
 }
 
-pub(super) async fn find(g: &Gateway, auth: &mut usage::Authorized, task: &str) -> Result<Job> {
-    let group = auth
-        .row
-        .group_id
-        .as_deref()
-        .ok_or_else(super::lookup::missing)?;
-    read(
-        &mut auth.tx,
-        &g.store,
-        &auth.row.user_id,
-        &auth.row.id,
-        group,
-        task,
-        auth.now,
-    )
-    .await
-}
 async fn read(
     db: &mut sqlx::SqliteConnection,
     store: &Store,

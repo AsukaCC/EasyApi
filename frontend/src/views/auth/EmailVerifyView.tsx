@@ -8,6 +8,7 @@ import { AuthLayout } from '@/components/layout'
 import Icon from '@/components/icons/Icon'
 import TurnstileWidget from '@/components/CaptchaChallenge'
 import { useAuthStore, useAppStore } from '@/stores'
+import { siteDisplayName } from '@/utils/siteName'
 import {
   persistOAuthTokenContext,
   isOAuthLoginCompletion,
@@ -80,10 +81,6 @@ export default ui.view('EmailVerifyView', [], [], [], (ctx) => {
   const pendingAuthTokenField = ref<PendingAuthTokenField>('pending_auth_token')
   const pendingProvider = ref<string>('')
   const pendingRedirect = ref<string>('')
-  const pendingAdoptionDecision = ref<{
-    adoptDisplayName?: boolean
-    adoptAvatar?: boolean
-  } | null>(null)
   const hasRegisterData = ref<boolean>(false)
 
   // Public settings
@@ -96,7 +93,6 @@ export default ui.view('EmailVerifyView', [], [], [], (ctx) => {
   const aliyunCaptchaSceneId = ref<string>('')
   const aliyunCaptchaPrefix = ref<string>('')
   const aliyunCaptchaRegion = ref<string>('cn')
-  const siteName = ref<string>('EasySub2api')
   const registrationEmailSuffixWhitelist = ref<string[]>([])
   // 域名限量注册开关：开启时非白名单域名可注册 1 个账户（由后端判定），前端不做白名单预检。
   const emailDomainQuotaEnabled = ref<boolean>(false)
@@ -159,12 +155,6 @@ export default ui.view('EmailVerifyView', [], [], [], (ctx) => {
           registerData.pending_auth_token_field || activePendingSession?.token_field || 'pending_auth_token'
         pendingProvider.value = registerData.pending_provider || activePendingSession?.provider || ''
         pendingRedirect.value = registerData.pending_redirect || activePendingSession?.redirect || ''
-        pendingAdoptionDecision.value = registerData.pending_adoption_decision
-          ? {
-              adoptDisplayName: registerData.pending_adoption_decision.adopt_display_name === true,
-              adoptAvatar: registerData.pending_adoption_decision.adopt_avatar === true,
-            }
-          : null
         hasRegisterData.value = !!(email.value && password.value)
       } catch {
         hasRegisterData.value = false
@@ -191,7 +181,6 @@ export default ui.view('EmailVerifyView', [], [], [], (ctx) => {
       aliyunCaptchaSceneId.value = settings.aliyun_captcha_scene_id || ''
       aliyunCaptchaPrefix.value = settings.aliyun_captcha_prefix || ''
       aliyunCaptchaRegion.value = settings.aliyun_captcha_region || 'cn'
-      siteName.value = settings.site_name || 'EasySub2api'
       registrationEmailSuffixWhitelist.value = normalizeRegistrationEmailSuffixWhitelist(
         settings.registration_email_suffix_whitelist || [],
       )
@@ -309,17 +298,6 @@ export default ui.view('EmailVerifyView', [], [], [], (ctx) => {
     return emailDomainQuotaEnabled.value || isPendingOAuthFlow() || Boolean(pendingAuthToken.value.trim())
   }
 
-  function resolvePendingOAuthCallbackRoute(provider: string): string {
-    switch (provider.trim().toLowerCase()) {
-      case 'oidc':
-        return '/auth/oidc/callback'
-      case 'wechat':
-        return '/auth/wechat/callback'
-      default:
-        return '/auth/callback'
-    }
-  }
-
   function isPendingOAuthSessionResponse(data: PendingOAuthCreateAccountResponse): boolean {
     return data.auth_result === 'pending_session'
   }
@@ -388,7 +366,7 @@ export default ui.view('EmailVerifyView', [], [], [], (ctx) => {
           pendingSendCodeSession.redirect,
         )
         await router.push(
-          resolvePendingOAuthCallbackRoute(pendingSendCodeSession.provider || pendingProvider.value),
+          '/auth/callback',
         )
         return
       }
@@ -511,12 +489,6 @@ export default ui.view('EmailVerifyView', [], [], [], (ctx) => {
         if (invitationCode.value) {
           payload.invitation_code = invitationCode.value
         }
-        if (pendingAdoptionDecision.value?.adoptDisplayName !== undefined) {
-          payload.adopt_display_name = pendingAdoptionDecision.value.adoptDisplayName
-        }
-        if (pendingAdoptionDecision.value?.adoptAvatar !== undefined) {
-          payload.adopt_avatar = pendingAdoptionDecision.value.adoptAvatar
-        }
 
         const { data } = await apiClient.post<PendingOAuthCreateAccountResponse>(
           '/auth/oauth/pending/create-account',
@@ -525,7 +497,7 @@ export default ui.view('EmailVerifyView', [], [], [], (ctx) => {
         if (isPendingOAuthSessionResponse(data)) {
           sessionStorage.removeItem('register_data')
           persistPendingOAuthSession(data.provider || pendingProvider.value, data.redirect)
-          await router.push(resolvePendingOAuthCallbackRoute(data.provider || pendingProvider.value))
+          await router.push('/auth/callback')
           return
         }
         if (!isOAuthLoginCompletion(data)) {
@@ -562,7 +534,7 @@ export default ui.view('EmailVerifyView', [], [], [], (ctx) => {
       clearAllAffiliateReferralCodes()
 
       // Show success toast
-      appStore.showSuccess(t('auth.accountCreatedSuccess', { siteName: siteName.value }))
+      appStore.showSuccess(t('auth.accountCreatedSuccess', { siteName: siteDisplayName(appStore.siteName) }))
 
       // Redirect to dashboard
       await router.push(pendingRedirect.value || '/dashboard')

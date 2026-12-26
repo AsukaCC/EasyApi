@@ -23,22 +23,23 @@ describe('request rule changes', () => {
     })
   })
 
-  it('never submits a synchronized version, sends both client bounds for comparison', () => {
-    const after = initialRules({ ...sample, min_codex_version: '1.1.0', openai_codex_client_version_synced: '2.2.0' })
+  it('excludes legacy client settings and synchronized values from all new edits', () => {
+    const after = initialRules({ ...sample, min_codex_version: '1.1.0', openai_codex_client_version_synced: '2.2.0',
+      codex_cli_only_whitelist: 'invalid legacy data', codex_cli_only_engine_fingerprint_signals: 'invalid' })
+    expect(after).not.toHaveProperty('min_codex_version')
+    expect(after).not.toHaveProperty('codex_cli_only_engine_fingerprint_signals')
+    expect(rulePatch(before, after)).toEqual({ changes: {}, expected: {} })
+    after.openai_codex_client_version = '1.5.1'
     expect(rulePatch(before, after)).toEqual({
-      changes: { min_codex_version: '1.1.0', max_codex_version: '2.0.0' },
-      expected: { min_codex_version: '', max_codex_version: '2.0.0' },
+      changes: { openai_codex_client_version: '1.5.1' }, expected: { openai_codex_client_version: '' },
     })
   })
 
-  it('blocks invalid client entries, thresholds and versions', () => {
-    expect(ruleError(before, { ...before, allowed: [{ originator: 'example', agents: '', skip: false }] })).toBe('allowed')
-    expect(ruleError(before, { ...before, signals: [{ type: 'header_exact', match: '/', required: true }] })).toBe('signals')
+  it('blocks invalid scheduling thresholds and malformed service tier rules', () => {
     for (const openai of [0, NaN, 101, 5.5]) {
-      expect(ruleError(before, initialRules({ ...sample, account_scheduling_thresholds: { openai } }))).toBe('threshold')
+      expect(ruleError(initialRules({ ...sample, account_scheduling_thresholds: { openai } }))).toBe('threshold')
     }
-    expect(ruleError(before, initialRules({ ...sample, min_codex_version: '0.1' }))).toBe('version')
-    expect(() => initialRules({ ...sample, codex_cli_only_whitelist: 'not-json' })).toThrow()
+    expect(() => initialRules({ ...sample, openai_fast_policy_settings: { rules: null! } })).toThrow()
   })
 
   it('keeps explicit Fast/Flex rule order, model targets and applicable fallback actions', () => {

@@ -1,4 +1,4 @@
-/* Table views share one opaque surface. Only the middle pane scrolls on desktop. */
+/* Table views share a panel with solid data rows. Only the middle pane scrolls on desktop. */
 .list-page {
   display: flex;
   flex-direction: column;
@@ -49,6 +49,10 @@
 
 .list-toolbar__filters {
   flex: 1 1 20rem;
+}
+
+.list-toolbar__filters:has(> h2:only-child) {
+  flex-basis: auto;
 }
 
 .list-toolbar__actions {
@@ -127,16 +131,35 @@
 }
 
 /* Use opaque cells so pinned columns stay legible while the table scrolls. */
+.list-page .data-table__body {
+  background: var(--card);
+}
+
 .list-page .data-table__row.is-striped:not(.is-selected):not(:hover) > .data-table__body-cell {
-  background: color-mix(in srgb, var(--foreground) 3%, var(--card));
+  background: var(--table-stripe, color-mix(in srgb, var(--foreground) 3%, var(--card)));
 }
 
 .list-page .data-table__row:not(.is-selected):hover > .data-table__body-cell {
-  background: color-mix(in srgb, var(--foreground) 6%, var(--card));
+  background: var(--table-hover, color-mix(in srgb, var(--foreground) 6%, var(--card)));
 }
 
 .list-page__footer {
   margin-top: auto;
+}
+
+/* Short lists keep their horizontal scroll bar and pagination next to the last row. */
+.list-page--fit {
+  flex-grow: 0;
+}
+.list-page--fit .list-page__body {
+  min-height: 0;
+}
+.list-page--fit .data-table,
+.list-page--fit .data-table__viewport {
+  flex-basis: auto;
+}
+.list-page--fit .list-page__footer {
+  margin-top: 0;
 }
 
 @media (max-height: 36rem), (max-width: 767px) {

@@ -79,10 +79,10 @@ pub(super) async fn handle(
         || input.email.contains(['\n', '\r'])
         || !email_address::EmailAddress::is_valid(&input.email)
         || input.token.is_empty()
-        || input.new_password.chars().count() < 6
     {
         return Err(Error::BadInput);
     }
+    super::validate_new_password(&input.new_password)?;
     let permit = auth
         .bcrypt_slots
         .clone()
@@ -90,9 +90,6 @@ pub(super) async fn handle(
         .map_err(|_| Error::Rate)?;
     let (owner, version) = auth.store.consume_reset(&input.email, &input.token).await?;
     let password = Zeroizing::new(input.new_password);
-    if password.len() > 72 {
-        return Err(Error::PasswordHashFailed);
-    }
     let hash = tokio::task::spawn_blocking(move || {
         let _permit = permit;
         bcrypt::hash(password.as_bytes(), 10)

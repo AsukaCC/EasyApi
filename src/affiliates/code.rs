@@ -69,24 +69,17 @@ pub(super) async fn owner(
     db: &mut SqliteConnection,
     headers: &HeaderMap,
 ) -> Result<String, Response> {
-    let (user, role) = store
+    let (user, _) = store
         .panel_owner_role_on(db, headers)
         .await
         .map_err(IntoResponse::into_response)?;
     let policy = affiliate(db)
         .await
         .map_err(|err| Error::from(err).into_response())?;
-    if role != "admin" && !policy.affiliate_user_visible {
+    if !policy.affiliate_user_visible {
         return Err((
             StatusCode::NOT_FOUND,
             Json(json!({"code":404,"message":"Feature is disabled"})),
-        )
-            .into_response());
-    }
-    if !policy.affiliate_enabled {
-        return Err((
-            StatusCode::NOT_FOUND,
-            Json(json!({"code":404,"message":"feature is disabled","reason":"FEATURE_DISABLED"})),
         )
             .into_response());
     }

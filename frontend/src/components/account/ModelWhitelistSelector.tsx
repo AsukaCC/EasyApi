@@ -281,7 +281,9 @@ export default ui.view(
       document.removeEventListener('keydown', handleEscape)
     })
 
+    const showAllTags = ref(false)
     const $ = ui.bindings({
+      showAllTags,
       closeDropdown,
       toggleDropdown,
       showDropdown,
@@ -338,7 +340,7 @@ export default ui.view(
                           {ui.text($.t('common.selectOption'))}
                         </span>
                       ) : null}
-                      {ui.list(ctx.props.modelValue, (model) => (
+                      {ui.list($.showAllTags ? ctx.props.modelValue : ctx.props.modelValue.slice(0, 3), (model) => (
                         <span key={model} data-s-822d981e6="" className="model-whitelist__tag">
                           {
                             <span data-s-822d981e6="" className="model-whitelist__tag-content">
@@ -575,6 +577,12 @@ export default ui.view(
           }
           {
             <div data-s-822d981e6="" className="model-whitelist__actions">
+              {ctx.props.modelValue.length > 3 && (
+                <LiquidButton type="button" variant="ghost" size="sm" aria-expanded={$.showAllTags}
+                  onClick={() => { $.showAllTags = !$.showAllTags }}>
+                  {$.t($.showAllTags ? 'common.collapse' : 'common.expand')} ({ctx.props.modelValue.length})
+                </LiquidButton>
+              )}
               {$.canSyncUpstream && ctx.props.showSyncButton ? (
                 <LiquidButton
                   {...ui.props({

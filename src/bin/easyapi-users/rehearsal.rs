@@ -288,7 +288,6 @@ pub(super) async fn run(
             "setting_rows_audit":stage.setting_rows_audit,
             "provider_default_grant_records":report.linked_rows["user_provider_default_grants"],
             "mcp_grant_records":report.linked_rows["mcp_oauth_grants"],
-            "avatar_records":report.linked_rows["user_avatars"],
             "attribute_audit":{"definitions":report.linked_rows["user_attribute_definitions"],
             "values":report.linked_rows["user_attribute_values"]},
             "last_step":barrier,

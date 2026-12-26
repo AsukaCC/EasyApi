@@ -6,13 +6,14 @@ import Icon from '@/components/icons/Icon'
 import { useI18n } from '@/i18n'
 import { useAppStore, useAuthStore } from '@/stores'
 import { RouterLink, useRoute, useRouter } from '@/router/navigation'
-import { sanitizeUrl } from '@/utils/url'
+import { siteDisplayName } from '@/utils/siteName'
+import SiteLogo from '@/components/common/SiteLogo'
 import SystemUpdatesDialog from '@/views/admin/SystemUpdatesView'
 import AppNavUserModule from './AppNavUserModule'
 import AppTopNav from './AppTopNav'
 import SidebarMenu, { RailHint } from './SidebarMenu'
 import { useDeviceLayout, useNavigation } from './useNavigation'
-import type { Workspace } from './navigationItems'
+import { workspaceHome, type Workspace } from './navigationItems'
 import './AppSidebar.css'
 
 interface PickerProps {
@@ -52,34 +53,31 @@ export default observer(function AppSidebar({ pageTitle }: { pageTitle: string }
   const { t } = useI18n()
   const layout = useDeviceLayout()
   const menus = useNavigation()
-  const [choice, setChoice] = useState<Workspace>()
-  const [guide, setGuide] = useState<string>()
+  const [guide, setGuide] = useState<{ area: Workspace; target: string }>()
   const [updatesOpen, setUpdatesOpen] = useState(false)
   const missedHeaderControl = useRef<Element | null>(null)
   const admin = auth.isAdmin
   const routeArea = route.path.startsWith('/admin/') ? 'admin' : 'personal'
-  const area = admin ? choice ?? routeArea : 'personal'
+  const area = admin ? guide?.area ?? routeArea : 'personal'
   const desktop = layout === 'desktop'
   const tablet = layout === 'tablet'
   const compact = tablet || (appStore.sidebarCollapsed && !guide)
   const drawerOpen = !desktop && appStore.mobileOpen
-  const siteLogo = sanitizeUrl(appStore.siteLogo || '', { allowRelative: true, allowDataUrl: true }) || '/logo.svg'
-  const siteName = appStore.siteName?.trim()
-  const projectName = siteName && siteName !== 'EasySub2api' ? siteName : 'EasyApi'
+  const siteLogo = appStore.siteLogo
+  const projectName = siteDisplayName(appStore.siteName)
   const showUpdates = admin && !auth.isSimpleMode
   const fromBookmark = route.path === '/admin/dashboard' && route.hash === '#system-updates'
   const updatesVisible = showUpdates && (updatesOpen || fromBookmark)
   const version = (appStore.currentVersion || appStore.siteVersion || '').trim().replace(/^v(?=\d)/i, '')
   const versionLabel = version ? 'v' + version : ''
   const updateLabel = t('nav.settingsUpdates')
-  const home = area === 'admin' ? '/admin/dashboard' : '/dashboard'
+  const home = workspaceHome[area]
 
   useEffect(() => {
     if (showUpdates) void appStore.loadRunningVersion()
   }, [appStore, showUpdates])
 
   useEffect(() => {
-    setChoice(undefined)
     setGuide(undefined)
     setUpdatesOpen(false)
     appStore.setMobileOpen(false)
@@ -92,8 +90,7 @@ export default observer(function AppSidebar({ pageTitle }: { pageTitle: string }
   useEffect(() => {
     const reveal = (next: Workspace, target: string) => {
       if (next === 'admin' && !admin) return
-      setChoice(next)
-      setGuide(target)
+      setGuide({ area: next, target })
       if (!desktop) appStore.setMobileOpen(true)
     }
     const showAdmin = (event: Event) => reveal('admin', (event as CustomEvent<string>).detail)
@@ -101,7 +98,6 @@ export default observer(function AppSidebar({ pageTitle }: { pageTitle: string }
     const finish = () => {
       if (!guide) return
       setGuide(undefined)
-      setChoice(undefined)
       appStore.setMobileOpen(false)
     }
     window.addEventListener('app:finish-menu-guide', finish)
@@ -117,6 +113,12 @@ export default observer(function AppSidebar({ pageTitle }: { pageTitle: string }
   function close() {
     appStore.setMobileOpen(false)
     setGuide(undefined)
+  }
+
+  function switchWorkspace(next: Workspace) {
+    close()
+    const destination = workspaceHome[next]
+    if (route.fullPath !== destination) void router.push(destination)
   }
 
   function closeUpdates() {
@@ -156,38 +158,40 @@ export default observer(function AppSidebar({ pageTitle }: { pageTitle: string }
     return (
       <aside className="nav-panel" data-compact={rail || undefined} data-drawer={drawer || undefined}
         aria-label={t(area === 'admin' ? 'nav.adminWorkspace' : 'nav.personalWorkspace')}>
-        <div className="nav-head" onPointerDownCapture={trackHeaderTap} onClickCapture={filterHeaderClick}>
-          <RouterLink className={buttonVariants({ variant: 'ghost', size: 'icon-lg', className: 'nav-brand' })}
-            to={home} aria-label={t('nav.goToDashboard')} onClick={close}>
-            <img src={siteLogo} className="size-8 shrink-0 rounded-lg object-contain" alt="" />
-          </RouterLink>
-          {(!rail || showUpdates) && (
-            <div className="flex min-w-0 flex-col items-start gap-0.5">
-              {!rail && <span className="nav-site max-w-full truncate" title={projectName}>{projectName}</span>}
-              {showUpdates && (
-                <RailHint label={versionLabel ? updateLabel + ' · ' + versionLabel : updateLabel}>
-                  <LiquidButton type="button" variant="ghost" size="sm" className="nav-update"
-                    aria-label={updateLabel} aria-description={versionLabel || undefined}
-                    aria-haspopup="dialog" aria-expanded={updatesVisible}
-                    onClick={() => { close(); setUpdatesOpen(true) }}>
-                    <LiquidBadge variant="success" size="sm" glass={false}
-                      className={rail ? 'nav-version [&>svg]:size-4.5!' : 'nav-version'}>
-                      {!rail && versionLabel && <span className="truncate">{versionLabel}</span>}
-                      <Icon name="arrowUpCircle" size={rail ? 'md' : 'xs'} strokeWidth={2} />
-                    </LiquidBadge>
-                  </LiquidButton>
-                </RailHint>
-              )}
-            </div>
-          )}
-          {tablet && rail ? <SheetTrigger render={toggle} /> : toggle}
+        <div className="nav-body">
+          <div className="nav-head" onPointerDownCapture={trackHeaderTap} onClickCapture={filterHeaderClick}>
+            <RouterLink className={buttonVariants({ variant: 'ghost', size: 'icon-lg', className: 'nav-brand' })}
+              to={home} aria-label={t('nav.goToDashboard')} onClick={close}>
+              <SiteLogo src={siteLogo} className="size-8" />
+            </RouterLink>
+            {(!rail || showUpdates) && (
+              <div className="flex min-w-0 flex-col items-start gap-0.5">
+                {!rail && <span className="nav-site max-w-full truncate" title={projectName}>{projectName}</span>}
+                {showUpdates && (
+                  <RailHint label={versionLabel ? updateLabel + ' · ' + versionLabel : updateLabel}>
+                    <LiquidButton type="button" variant="ghost" size="sm" className="nav-update"
+                      aria-label={updateLabel} aria-description={versionLabel || undefined}
+                      aria-haspopup="dialog" aria-expanded={updatesVisible}
+                      onClick={() => { close(); setUpdatesOpen(true) }}>
+                      <LiquidBadge variant="success" size="sm" glass={false}
+                        className={rail ? 'nav-version [&>svg]:size-4.5!' : 'nav-version'}>
+                        {!rail && versionLabel && <span className="truncate">{versionLabel}</span>}
+                        <Icon name="arrowUpCircle" size={rail ? 'md' : 'xs'} strokeWidth={2} />
+                      </LiquidBadge>
+                    </LiquidButton>
+                  </RailHint>
+                )}
+              </div>
+            )}
+            {tablet && rail ? <SheetTrigger render={toggle} /> : toggle}
+          </div>
+          {admin && <WorkspacePicker area={area} compact={rail} unread={menus.unread}
+            select={switchWorkspace} />}
+          <SidebarMenu key={area} area={area} path={route.path} sections={menus[area]} compact={rail}
+            drawer={drawer} navigate={close} guide={guide?.target} />
         </div>
-        {admin && <WorkspacePicker area={area} compact={rail} unread={menus.unread}
-          select={key => { setChoice(key); setGuide(undefined) }} />}
-        <SidebarMenu key={area} area={area} path={route.path} sections={menus[area]} compact={rail}
-          drawer={drawer} navigate={close} guide={guide} />
         <div className="nav-footer">
-          <AppNavUserModule compact={rail} onNavigate={close} />
+          <AppNavUserModule compact={rail} drawer={drawer} onNavigate={close} />
         </div>
       </aside>
     )

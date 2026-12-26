@@ -546,9 +546,8 @@ export default ui.view('AccountTestModal', ['show', 'account'], ['onClose'], ['s
                     disabled: $.loadingModels || $.status === 'connecting',
                     valueKey: 'id',
                     labelKey: 'display_name',
-                    placeholder: $.loadingModels
-                      ? $.t('common.loading') + '...'
-                      : $.t('admin.accounts.selectTestModel'),
+                    loading: $.loadingModels,
+                    placeholder: $.t('admin.accounts.selectTestModel'),
                     modelValue: $.selectedModelId,
                     onUpdateModelValue: ($next: any) => {
                       $.selectedModelId = $next

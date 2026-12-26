@@ -47,7 +47,7 @@ impl Store {
                     .rows_affected();
         }
         tx.commit().await?;
-        self.17.cleaned(
+        self.13.cleaned(
             DateTime::from_timestamp(DateTime::<Utc>::from(SystemTime::now()).timestamp(), 0)
                 .ok_or(Fault::Storage)?,
             removed[1],
@@ -87,7 +87,7 @@ mod tests {
             2
         );
         let state = store
-            .17
+            .13
             .status(&super::super::config::Config::default().policy);
         assert_eq!(state["last_cleanup_deleted_hit"], 1);
         assert_eq!(state["last_cleanup_deleted_non_hit"], 1);

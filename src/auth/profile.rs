@@ -62,11 +62,11 @@ pub(super) async fn toggle_email(
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct ProfileChanges {
     pub username: Option<String>,
     pub balance_notify_enabled: Option<bool>,
     balance_notify_threshold: Option<Number>,
-    avatar_url: Option<String>,
 }
 
 pub(super) async fn update(
@@ -76,7 +76,7 @@ pub(super) async fn update(
 ) -> Result<Json<Value>, Error> {
     let claims = auth.store.claims(&headers)?;
     auth.store.session_identity(&claims).await?;
-    let mut changes = body.map_err(|_| Error::BadInput)?.0;
+    let changes = body.map_err(|_| Error::BadInput)?.0;
     if changes.username.as_ref().is_some_and(|v| v.len() > 100) {
         return Err(Error::BadInput);
     }
@@ -85,26 +85,9 @@ pub(super) async fn update(
         .as_ref()
         .map(threshold)
         .transpose()?;
-    let avatar = if let Some(raw) = changes.avatar_url.take() {
-        let permit = auth
-            .avatar_slots
-            .clone()
-            .try_acquire_owned()
-            .map_err(|_| Error::Rate)?;
-        Some(
-            tokio::task::spawn_blocking(move || {
-                let _permit = permit;
-                super::avatar::Avatar::parse(raw)
-            })
-            .await
-            .map_err(|_| Error::Unavailable)??,
-        )
-    } else {
-        None
-    };
     Ok(success(
         auth.store
-            .update_profile(&claims, &changes, threshold, avatar)
+            .update_profile(&claims, &changes, threshold)
             .await?,
     ))
 }

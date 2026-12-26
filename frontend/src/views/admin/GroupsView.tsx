@@ -1,14 +1,11 @@
+import DialogSection from '@/components/common/DialogSection'
+import { readListPage } from '@/composables/usePageRequest'
+import ColumnPicker from '@/components/common/ColumnPicker'
 import { RouterLink } from '@/router/navigation'
 import { gatewayPaths } from '@/router/gateway'
 import { buttonVariants, LiquidButton, LiquidSwitch, LiquidInput, LiquidTextarea, LiquidCheckboxField } from '@/components/liquid'
 import { Badge } from '@asukacc/liquid-sc/badge'
 import { GroupColorField, GroupColorPicker, groupColor, nextGroupColor } from '@/components/admin/group/GroupColor'
-import {
-  DropdownMenu,
-  DropdownMenuCheckboxItem,
-  DropdownMenuContent,
-  DropdownMenuTrigger,
-} from '@asukacc/liquid-sc/dropdown-menu'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@asukacc/liquid-sc/input-group'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@asukacc/liquid-sc/tooltip'
 import { formatDateValue } from '@/utils/datetime'
@@ -62,6 +59,38 @@ import { normalizeGroupOpenAIFast, supportsGroupOpenAIFast } from './groupsOpenA
 import './GroupsView.css'
 
 import * as ui from '@/ui/view'
+
+function ExclusiveGroupOption({ checked, onChange, ...props }: {
+  checked: boolean
+  onChange: (value: boolean) => void
+  'data-tour'?: string
+}) {
+  const { t } = useI18n()
+  const label = t('admin.groups.form.exclusive')
+  return (
+    <div {...props} className="flex min-w-0 items-center justify-between gap-4">
+      <span className="inline-flex min-w-0 items-center gap-1 text-sm font-medium">
+        {label}
+        <Tooltip>
+          <TooltipTrigger render={<LiquidButton type="button" size="icon-sm" variant="ghost" aria-label={t('admin.groups.exclusiveTooltip.title')} />}>
+            <Icon name="questionCircle" size="sm" />
+          </TooltipTrigger>
+          <TooltipContent glass={false} className="max-w-[min(18rem,80vw)]">
+            <div className="grid min-w-0 gap-1.5 text-start">
+              <strong>{t('admin.groups.exclusiveTooltip.title')}</strong>
+              <p>{t('admin.groups.exclusiveTooltip.description')}</p>
+              <p>{t('admin.groups.exclusiveTooltip.example')} {t('admin.groups.exclusiveTooltip.exampleContent')}</p>
+            </div>
+          </TooltipContent>
+        </Tooltip>
+      </span>
+      <span className="inline-flex shrink-0 items-center gap-2 text-sm">
+        <LiquidSwitch className="shrink-0" checked={checked} aria-label={label} onCheckedChange={onChange} />
+        {t(checked ? 'admin.groups.exclusive' : 'admin.groups.public')}
+      </span>
+    </div>
+  )
+}
 
 export default ui.view('GroupsView', [], [], [], () => {
   const { t, locale } = useI18n()
@@ -521,8 +550,8 @@ export default ui.view('GroupsView', [], [], [], () => {
     const { signal } = currentController
     loading.value = true
     try {
-      const response = await adminAPI.groups.list(
-        pagination.page,
+      const response = await readListPage(pagination.page, next => adminAPI.groups.list(
+        next,
         pagination.page_size,
         {
           status: filters.status as any,
@@ -532,8 +561,9 @@ export default ui.view('GroupsView', [], [], [], () => {
           sort_order: sortState.sort_order,
         },
         { signal },
-      )
+      ), () => !signal.aborted)
       if (signal.aborted) return
+      pagination.page = response.page
       groups.value = response.items
       pagination.total = response.total
       pagination.pages = response.pages
@@ -1164,32 +1194,7 @@ export default ui.view('GroupsView', [], [], [], () => {
                     <TooltipContent>{$.t('common.refresh')}</TooltipContent>
                   </Tooltip>
 
-                  <DropdownMenu>
-                    <DropdownMenuTrigger
-                      render={
-                        <LiquidButton
-                          type="button"
-                          variant="outline"
-                          aria-label={$.t('admin.groups.columnSettings')}
-                        />
-                      }
-                    >
-                      <Icon name="grid" size="sm" />
-                      <span className="hidden sm:inline">{$.t('admin.groups.columnSettings')}</span>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end">
-                      {$.toggleableColumns.map((col) => (
-                        <DropdownMenuCheckboxItem
-                          key={col.key}
-                          closeOnClick={false}
-                          checked={$.isColumnVisible(col.key)}
-                          onCheckedChange={() => $.toggleColumn(col.key)}
-                        >
-                          {col.label}
-                        </DropdownMenuCheckboxItem>
-                      ))}
-                    </DropdownMenuContent>
-                  </DropdownMenu>
+                  <ColumnPicker columns={$.toggleableColumns} isVisible={$.isColumnVisible} onToggle={$.toggleColumn} />
 
                   <LiquidButton
                     type="button"
@@ -1343,7 +1348,7 @@ export default ui.view('GroupsView', [], [], [], () => {
                                 render={
                                   <span
                                     className={`inline-flex items-center gap-1 text-xs font-medium tabular-nums ${
-                                      limitedCount > 0 ? 'text-warning' : 'text-muted-foreground/70'
+                                      limitedCount > 0 ? 'text-warning' : 'text-muted-foreground dark:text-muted-foreground/70'
                                     }`}
                                   />
                                 }
@@ -1610,7 +1615,7 @@ export default ui.view('GroupsView', [], [], [], () => {
             'data-s-cf547b76d': '',
             show: $.showCreateModal,
             title: $.t('admin.groups.createGroup'),
-            width: 'normal',
+            width: 'wide',
             onClose: $.closeCreateModal,
             slots: {
               footer: () => (
@@ -1664,44 +1669,46 @@ export default ui.view('GroupsView', [], [], [], () => {
                 'data-s-cf547b76d': '',
                 id: 'create-group-form',
                 onSubmit: ui.event(['prevent'], $.handleCreateGroup),
-                className: 'views-admin-groups-view__form',
+                className: 'grid min-w-0 grid-cols-1 gap-3',
               })}
             >
-              {
-                <div data-s-cf547b76d="">
-                  {
-                    <label data-s-cf547b76d="" className="input-label">
-                      {ui.text($.t('admin.groups.form.name'))}
-                    </label>
-                  }
-                  {
-                    <LiquidInput
-                      {...ui.dom(
-                        {
-                          'data-s-cf547b76d': '',
-                          type: 'text',
-                          required: true,
-                          className: 'input',
-                          placeholder: $.t('admin.groups.enterGroupName'),
-                          'data-tour': 'group-form-name',
-                        },
-                        ui.control(
-                          'input',
-                          'text',
-                          $.createForm.name,
-                          ($next: any) => {
-                            $.createForm.name = $next
+              <div className="grid min-w-0 grid-cols-1 items-end gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
+                {
+                  <div data-s-cf547b76d="">
+                    {
+                      <label data-s-cf547b76d="" className="input-label">
+                        {ui.text($.t('admin.groups.form.name'))}
+                      </label>
+                    }
+                    {
+                      <LiquidInput
+                        {...ui.dom(
+                          {
+                            'data-s-cf547b76d': '',
+                            type: 'text',
+                            required: true,
+                            className: 'input',
+                            placeholder: $.t('admin.groups.enterGroupName'),
+                            'data-tour': 'group-form-name',
                           },
-                          [],
-                          undefined,
-                        ),
-                      )}
-                    />
-                  }
-                </div>
-              }
-              <GroupColorField label={$.t('admin.groups.form.color')} value={$.createForm.color}
-                onChange={color => { $.createForm.color = color }} />
+                          ui.control(
+                            'input',
+                            'text',
+                            $.createForm.name,
+                            ($next: any) => {
+                              $.createForm.name = $next
+                            },
+                            [],
+                            undefined,
+                          ),
+                        )}
+                      />
+                    }
+                  </div>
+                }
+                <GroupColorField label={$.t('admin.groups.form.color')} value={$.createForm.color}
+                  onChange={color => { $.createForm.color = color }} />
+              </div>
               {
                 <div data-s-cf547b76d="">
                   {
@@ -1714,7 +1721,7 @@ export default ui.view('GroupsView', [], [], [], () => {
                       {...ui.dom(
                         {
                           'data-s-cf547b76d': '',
-                          rows: '3',
+                          rows: '2',
                           className: 'input',
                           placeholder: $.t('admin.groups.optionalDescription'),
                         },
@@ -1733,949 +1740,863 @@ export default ui.view('GroupsView', [], [], [], () => {
                   }
                 </div>
               }
-              {
-                <GroupTranslationsFields
-                  {...ui.props({
-                    'data-s-cf547b76d': '',
-                    modelValue: $.createForm.i18n,
-                    onUpdateModelValue: ($next: any) => {
-                      $.createForm.i18n = $next
-                    },
-                  })}
-                />
-              }
-              {$.copyAccountsGroupOptions.length > 0 ? (
-                <div data-s-cf547b76d="">
-                  {
-                    <div data-s-cf547b76d="" className="views-admin-groups-view__panel-15">
-                      {
-                        <label data-s-cf547b76d="" className="views-admin-groups-view__label">
-                          {ui.text($.t('admin.groups.copyAccounts.title'))}
-                        </label>
-                      }
-                      {
-                        <div data-s-cf547b76d="" className="views-admin-groups-view__panel-16">
-                          {
-                            <Icon
-                              {...ui.props({
-                                'data-s-cf547b76d': '',
-                                name: 'questionCircle',
-                                size: 'sm',
-                                strokeWidth: 2,
-                                className: 'views-admin-groups-view__icon-4',
-                              })}
-                            />
-                          }
-                          {
-                            <div data-s-cf547b76d="" className="views-admin-groups-view__panel-17">
-                              {
-                                <div data-s-cf547b76d="" className="views-admin-groups-view__panel-18">
-                                  {
-                                    <p data-s-cf547b76d="" className="views-admin-groups-view__description">
-                                      {ui.text($.t('admin.groups.copyAccounts.tooltip'))}
-                                    </p>
-                                  }
-                                  {<div data-s-cf547b76d="" className="views-admin-groups-view__panel-19" />}
-                                </div>
-                              }
-                            </div>
-                          }
-                        </div>
-                      }
-                    </div>
-                  }
-                  {$.createForm.copy_accounts_from_group_ids.length > 0 ? (
-                    <div data-s-cf547b76d="" className="views-admin-groups-view__panel-20">
-                      {ui.list($.createForm.copy_accounts_from_group_ids, (groupId) => (
-                        <span key={groupId} data-s-cf547b76d="" className="views-admin-groups-view__text-17">
-                          {ui.text(
-                            $.copyAccountsGroupOptions.find((o) => o.value === groupId)?.label ||
-                              `#${groupId}`,
-                          )}{' '}
-                          {
-                            <LiquidButton
-                              {...ui.props({
-                                'data-s-cf547b76d': '',
-                                variant: 'ghost',
-                                type: 'button',
-                                onClick: () => {
-                                  $.createForm.copy_accounts_from_group_ids =
-                                    $.createForm.copy_accounts_from_group_ids.filter((id) => id !== groupId)
-                                },
-                                className: 'views-admin-groups-view__action-8',
-                              })}
-                            >
-                              {<Icon {...ui.props({ 'data-s-cf547b76d': '', name: 'x', size: 'xs' })} />}
-                            </LiquidButton>
-                          }
-                        </span>
-                      ))}
-                    </div>
-                  ) : null}
-                  {
-                    <Select
-                      {...ui.props({
-                        'data-s-cf547b76d': '',
-                        modelValue: null,
-                        options: [
-                          {
-                            value: null,
-                            label: $.t('admin.groups.copyAccounts.selectPlaceholder'),
-                          },
-                          ...$.copyAccountsGroupOptions.map((opt) => ({
-                            ...opt,
-                            disabled: $.createForm.copy_accounts_from_group_ids.includes(opt.value),
-                          })),
-                        ],
-                        onChange: (value: any) => {
-                          const val = String(value ?? '')
-                          if (val && !$.createForm.copy_accounts_from_group_ids.includes(val)) {
-                            $.createForm.copy_accounts_from_group_ids.push(val)
-                          }
-                        },
-                      })}
-                    />
-                  }
-                  {
-                    <p data-s-cf547b76d="" className="input-hint">
-                      {ui.text($.t('admin.groups.copyAccounts.hint'))}
-                    </p>
-                  }
-                </div>
-              ) : null}
-              {
-                <div data-s-cf547b76d="">
-                  {
-                    <label data-s-cf547b76d="" className="input-label">
-                      {ui.text($.t('admin.groups.form.rateMultiplier'))}
-                    </label>
-                  }
-                  {
-                    <LiquidInput
-                      {...ui.dom(
-                        {
-                          'data-s-cf547b76d': '',
-                          type: 'number',
-                          step: '0.001',
-                          min: '0.001',
-                          required: true,
-                          className: 'input',
-                          'data-tour': 'group-form-multiplier',
-                        },
-                        ui.control(
-                          'input',
-                          'number',
-                          $.createForm.rate_multiplier,
-                          ($next: any) => {
-                            $.createForm.rate_multiplier = $next
-                          },
-                          ['number'],
-                          undefined,
-                        ),
-                      )}
-                    />
-                  }
-                  {
-                    <p data-s-cf547b76d="" className="input-hint">
-                      {ui.text($.t('admin.groups.rateMultiplierHint'))}
-                    </p>
-                  }
-                </div>
-              }
-              {
-                <div data-s-cf547b76d="">
-                  {
-                    <label data-s-cf547b76d="" className="input-label">
-                      {ui.text($.t('admin.groups.form.rpmLimit'))}
-                    </label>
-                  }
-                  {
-                    <LiquidInput
-                      {...ui.dom(
-                        {
-                          'data-s-cf547b76d': '',
-                          type: 'number',
-                          min: '0',
-                          step: '1',
-                          className: 'input',
-                          placeholder: $.t('admin.groups.form.rpmLimitPlaceholder'),
-                        },
-                        ui.control(
-                          'input',
-                          'number',
-                          $.createForm.rpm_limit,
-                          ($next: any) => {
-                            $.createForm.rpm_limit = $next
-                          },
-                          ['number'],
-                          undefined,
-                        ),
-                      )}
-                    />
-                  }
-                  {
-                    <p data-s-cf547b76d="" className="input-hint">
-                      {ui.text($.t('admin.groups.form.rpmLimitHint'))}
-                    </p>
-                  }
-                </div>
-              }
-              {
-                <OpenAIFastPolicyFields
-                  {...ui.props({
-                    'data-s-cf547b76d': '',
-                    idPrefix: 'create-group-fast',
-                    ultrafast: $.createForm.force_openai_ultrafast,
-                    onUpdateUltrafast: ($next: any) => {
-                      $.createForm.force_openai_ultrafast = $next
-                    },
-                    force: $.createForm.force_openai_fast,
-                    onUpdateForce: ($next: any) => {
-                      $.createForm.force_openai_fast = $next
-                    },
-                    free: $.createForm.free_openai_fast,
-                    onUpdateFree: ($next: any) => {
-                      $.createForm.free_openai_fast = $next
-                    },
-                  })}
-                />
-              }
-                <div data-s-cf547b76d="" data-tour="group-form-exclusive">
-                  {
-                    <div data-s-cf547b76d="" className="views-admin-groups-view__panel-15">
-                      {
-                        <label data-s-cf547b76d="" className="views-admin-groups-view__label">
-                          {ui.text($.t('admin.groups.form.exclusive'))}
-                        </label>
-                      }
-                      {
-                        <div data-s-cf547b76d="" className="views-admin-groups-view__panel-16">
-                          {
-                            <Icon
-                              {...ui.props({
-                                'data-s-cf547b76d': '',
-                                name: 'questionCircle',
-                                size: 'sm',
-                                strokeWidth: 2,
-                                className: 'views-admin-groups-view__icon-4',
-                              })}
-                            />
-                          }
-                          {
-                            <div data-s-cf547b76d="" className="views-admin-groups-view__panel-17">
-                              {
-                                <div data-s-cf547b76d="" className="views-admin-groups-view__panel-18">
-                                  {
-                                    <p data-s-cf547b76d="" className="views-admin-groups-view__description-2">
-                                      {ui.text($.t('admin.groups.exclusiveTooltip.title'))}
-                                    </p>
-                                  }
-                                  {
-                                    <p data-s-cf547b76d="" className="views-admin-groups-view__description-3">
-                                      {ui.text($.t('admin.groups.exclusiveTooltip.description'))}
-                                    </p>
-                                  }
-                                  {
-                                    <div data-s-cf547b76d="" className="views-admin-groups-view__panel-21">
-                                      {
-                                        <p
-                                          data-s-cf547b76d=""
-                                          className="views-admin-groups-view__description"
-                                        >
-                                          {
-                                            <span
-                                              data-s-cf547b76d=""
-                                              className="views-admin-groups-view__text-18"
-                                            >
-                                              {
-                                                <Icon
-                                                  {...ui.props({
-                                                    'data-s-cf547b76d': '',
-                                                    name: 'lightbulb',
-                                                    size: 'xs',
-                                                  })}
-                                                />
-                                              }{' '}
-                                              {ui.text($.t('admin.groups.exclusiveTooltip.example'))}
-                                            </span>
-                                          }{' '}
-                                          {ui.text($.t('admin.groups.exclusiveTooltip.exampleContent'))}
-                                        </p>
-                                      }
-                                    </div>
-                                  }
-                                  {<div data-s-cf547b76d="" className="views-admin-groups-view__panel-19" />}
-                                </div>
-                              }
-                            </div>
-                          }
-                        </div>
-                      }
-                    </div>
-                  }
-                  {
-                    <div data-s-cf547b76d="" className="views-admin-groups-view__panel-22">
-                      <LiquidSwitch
-                        checked={$.createForm.is_exclusive}
-                        aria-label={$.t('admin.groups.form.exclusive')}
-                        onCheckedChange={(checked) => {
-                          $.createForm.is_exclusive = checked
-                        }}
-                      />
-                      {
-                        <span data-s-cf547b76d="" className="views-admin-groups-view__text-19">
-                          {ui.text(
-                            $.createForm.is_exclusive
-                              ? $.t('admin.groups.exclusive')
-                              : $.t('admin.groups.public'),
-                          )}
-                        </span>
-                      }
-                    </div>
-                  }
-                </div>
-              {
-                <div data-s-cf547b76d="" className="views-admin-groups-view__panel-25">
-                  {
-                    <div data-s-cf547b76d="" className="views-admin-groups-view__panel-26">
-                      {
-                        <div data-s-cf547b76d="">
-                          {
-                            <label data-s-cf547b76d="" className="views-admin-groups-view__label">
-                              {ui.text(
-                                $.t('admin.groups.modelsList.title', {
-                                  endpoint: '/v1/models',
-                                }),
-                              )}
-                            </label>
-                          }
-                          {
-                            <p data-s-cf547b76d="" className="views-admin-groups-view__description-4">
-                              {ui.text(
-                                $.t('admin.groups.modelsList.hint', {
-                                  endpoint: '/v1/models',
-                                }),
-                              )}
-                            </p>
-                          }
-                        </div>
-                      }
-                      <LiquidSwitch
-                        checked={$.createModelsListState.enabled}
-                        aria-label={$.t('admin.groups.modelsList.title', { endpoint: '/v1/models' })}
-                        onCheckedChange={(checked) => {
-                          $.createModelsListState.enabled = checked
-                        }}
-                      />
-                    </div>
-                  }
-                  {$.createModelsListState.enabled ? (
-                    <div data-s-cf547b76d="" className="views-admin-groups-view__panel-27">
-                      {!$.createModelsListLoading && $.createModelsListState.items.length > 0 ? (
-                        <div data-s-cf547b76d="" className="views-admin-groups-view__panel-28">
-                          {
-                            <span data-s-cf547b76d="" className="views-admin-groups-view__text-10">
-                              {ui.text(
-                                $.t('admin.groups.modelsList.selectedSummary', {
-                                  selected: $.createModelsListSelectedCount,
-                                  total: $.createModelsListState.items.length,
-                                }),
-                              )}
-                            </span>
-                          }
-                          {
-                            <div data-s-cf547b76d="" className="views-admin-groups-view__panel-29">
-                              {
-                                <LiquidButton
-                                  {...ui.props({
-                                    'data-s-cf547b76d': '',
-                                    variant: 'ghost',
-                                    type: 'button',
-                                    className: 'views-admin-groups-view__action-9',
-                                    onClick: () => {
-                                      $.selectAllModelsListItems($.createModelsListState)
-                                    },
-                                  })}
-                                >
-                                  {ui.text($.t('admin.groups.modelsList.selectAll'))}
-                                </LiquidButton>
-                              }
-                              {
-                                <LiquidButton
-                                  {...ui.props({
-                                    'data-s-cf547b76d': '',
-                                    variant: 'ghost',
-                                    type: 'button',
-                                    className: 'views-admin-groups-view__action-10',
-                                    onClick: () => {
-                                      $.invertModelsListSelection($.createModelsListState)
-                                    },
-                                  })}
-                                >
-                                  {ui.text($.t('admin.groups.modelsList.invertSelection'))}
-                                </LiquidButton>
-                              }
-                            </div>
-                          }
-                        </div>
-                      ) : null}
-                      {
-                        <div data-s-cf547b76d="" className="views-admin-groups-view__panel-30">
-                          {$.createModelsListLoading ? (
-                            <p data-s-cf547b76d="" className="views-admin-groups-view__description-5">
-                              {ui.text($.t('admin.groups.modelsList.loading'))}
-                            </p>
-                          ) : $.createModelsListState.items.length === 0 ? (
-                            <p data-s-cf547b76d="" className="views-admin-groups-view__description-5">
-                              {ui.text($.t('admin.groups.modelsList.empty'))}
-                            </p>
-                          ) : null}
-                          {ui.list($.createModelsListState.items, (item, index) => (
-                            <div
-                              key={item.id}
-                              data-s-cf547b76d=""
-                              className="views-admin-groups-view__panel-31"
-                            >
-                              {
-                                <LiquidCheckboxField
-                                  {...ui.props(
-                                    {
-                                      'data-s-cf547b76d': '',
-                                      type: 'checkbox',
-                                      className: 'views-admin-groups-view__field-4',
-                                    },
-                                    ui.control(
-                                      'input',
-                                      'checkbox',
-                                      item.selected,
-                                      ($next: any) => {
-                                        item.selected = $next
-                                      },
-                                      [],
-                                      undefined,
-                                    ),
-                                  )}
-                                />
-                              }
-                              {
-                                <span data-s-cf547b76d="" className="views-admin-groups-view__text-20">
-                                  {ui.text(item.id)}
-                                </span>
-                              }
-                              {
-                                <LiquidButton
-                                  {...ui.props({
-                                    'data-s-cf547b76d': '',
-                                    variant: 'ghost',
-                                    type: 'button',
-                                    disabled: index === 0,
-                                    className: 'views-admin-groups-view__action-11',
-                                    onClick: () => {
-                                      $.moveCreateModelsListItem(index, index - 1)
-                                    },
-                                  })}
-                                >
-                                  {
-                                    <Icon
-                                      {...ui.props({ 'data-s-cf547b76d': '', name: 'arrowUp', size: 'sm' })}
-                                    />
-                                  }
-                                </LiquidButton>
-                              }
-                              {
-                                <LiquidButton
-                                  {...ui.props({
-                                    'data-s-cf547b76d': '',
-                                    variant: 'ghost',
-                                    type: 'button',
-                                    disabled: index === $.createModelsListState.items.length - 1,
-                                    className: 'views-admin-groups-view__action-11',
-                                    onClick: () => {
-                                      $.moveCreateModelsListItem(index, index + 1)
-                                    },
-                                  })}
-                                >
-                                  {
-                                    <Icon
-                                      {...ui.props({ 'data-s-cf547b76d': '', name: 'arrowDown', size: 'sm' })}
-                                    />
-                                  }
-                                </LiquidButton>
-                              }
-                            </div>
-                          ))}
-                        </div>
-                      }
-                    </div>
-                  ) : null}
-                </div>
-              }
-              <div data-s-cf547b76d="" className="group-form__section">
-                <div className="flex items-center justify-between gap-3">
-                  <span>{ui.text($.t('admin.groups.allowImageGeneration'))}</span>
-                  <LiquidSwitch
-                    checked={$.createForm.allow_image_generation}
-                    aria-label={$.t('admin.groups.allowImageGeneration')}
-                    onCheckedChange={(checked) => {
-                      $.createForm.allow_image_generation = checked
-                    }}
+              <div className="grid min-w-0 grid-cols-1 items-end gap-3 sm:has-[>:nth-child(2)]:grid-cols-2">
+                {
+                  <GroupTranslationsFields
+                    {...ui.props({
+                      'data-s-cf547b76d': '',
+                      modelValue: $.createForm.i18n,
+                      onUpdateModelValue: ($next: any) => {
+                        $.createForm.i18n = $next
+                      },
+                    })}
                   />
-                </div>
+                }
+                {$.copyAccountsGroupOptions.length > 0 ? (
+                  <div data-s-cf547b76d="">
+                    {
+                      <div data-s-cf547b76d="" className="views-admin-groups-view__panel-15">
+                        {
+                          <label data-s-cf547b76d="" className="views-admin-groups-view__label">
+                            {ui.text($.t('admin.groups.copyAccounts.title'))}
+                          </label>
+                        }
+                        {
+                          <div data-s-cf547b76d="" className="views-admin-groups-view__panel-16">
+                            {
+                              <Icon
+                                {...ui.props({
+                                  'data-s-cf547b76d': '',
+                                  name: 'questionCircle',
+                                  size: 'sm',
+                                  strokeWidth: 2,
+                                  className: 'views-admin-groups-view__icon-4',
+                                })}
+                              />
+                            }
+                            {
+                              <div data-s-cf547b76d="" className="views-admin-groups-view__panel-17">
+                                {
+                                  <div data-s-cf547b76d="" className="views-admin-groups-view__panel-18">
+                                    {
+                                      <p data-s-cf547b76d="" className="views-admin-groups-view__description">
+                                        {ui.text($.t('admin.groups.copyAccounts.tooltip'))}
+                                      </p>
+                                    }
+                                    {<div data-s-cf547b76d="" className="views-admin-groups-view__panel-19" />}
+                                  </div>
+                                }
+                              </div>
+                            }
+                          </div>
+                        }
+                      </div>
+                    }
+                    {$.createForm.copy_accounts_from_group_ids.length > 0 ? (
+                      <div data-s-cf547b76d="" className="views-admin-groups-view__panel-20">
+                        {ui.list($.createForm.copy_accounts_from_group_ids, (groupId) => (
+                          <span key={groupId} data-s-cf547b76d="" className="views-admin-groups-view__text-17">
+                            {ui.text(
+                              $.copyAccountsGroupOptions.find((o) => o.value === groupId)?.label ||
+                                `#${groupId}`,
+                            )}{' '}
+                            {
+                              <LiquidButton
+                                {...ui.props({
+                                  'data-s-cf547b76d': '',
+                                  variant: 'ghost',
+                                  type: 'button',
+                                  onClick: () => {
+                                    $.createForm.copy_accounts_from_group_ids =
+                                      $.createForm.copy_accounts_from_group_ids.filter((id) => id !== groupId)
+                                  },
+                                  className: 'views-admin-groups-view__action-8',
+                                })}
+                              >
+                                {<Icon {...ui.props({ 'data-s-cf547b76d': '', name: 'x', size: 'xs' })} />}
+                              </LiquidButton>
+                            }
+                          </span>
+                        ))}
+                      </div>
+                    ) : null}
+                    {
+                      <Select
+                        {...ui.props({
+                          'data-s-cf547b76d': '',
+                          modelValue: null,
+                          options: [
+                            {
+                              value: null,
+                              label: $.t('admin.groups.copyAccounts.selectPlaceholder'),
+                            },
+                            ...$.copyAccountsGroupOptions.map((opt) => ({
+                              ...opt,
+                              disabled: $.createForm.copy_accounts_from_group_ids.includes(opt.value),
+                            })),
+                          ],
+                          onChange: (value: any) => {
+                            const val = String(value ?? '')
+                            if (val && !$.createForm.copy_accounts_from_group_ids.includes(val)) {
+                              $.createForm.copy_accounts_from_group_ids.push(val)
+                            }
+                          },
+                        })}
+                      />
+                    }
+                    {
+                      <p data-s-cf547b76d="" className="input-hint">
+                        {ui.text($.t('admin.groups.copyAccounts.hint'))}
+                      </p>
+                    }
+                  </div>
+                ) : null}
               </div>
-              {
-                <div data-s-cf547b76d="" className="views-admin-groups-view__panel-47">
-                  {
-                    <h4 data-s-cf547b76d="" className="views-admin-groups-view__heading">
-                      {ui.text($.t('admin.groups.openaiLive.title'))}
-                    </h4>
-                  }
-                  {
-                    <div data-s-cf547b76d="" className="views-admin-groups-view__panel-53">
-                      {
-                        <label data-s-cf547b76d="" className="views-admin-groups-view__label-8">
-                          {ui.text($.t('admin.groups.openaiLive.allow'))}
-                        </label>
-                      }
-                      <LiquidSwitch
-                        checked={$.createForm.allow_live}
-                        aria-label={$.t('admin.groups.openaiLive.allow')}
-                        onCheckedChange={() => {
-                          void $.toggleLive('create')
-                        }}
+              <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
+                {
+                  <div data-s-cf547b76d="">
+                    {
+                      <label data-s-cf547b76d="" className="input-label">
+                        {ui.text($.t('admin.groups.form.rateMultiplier'))}
+                      </label>
+                    }
+                    {
+                      <LiquidInput
+                        {...ui.dom(
+                          {
+                            'data-s-cf547b76d': '',
+                            type: 'number',
+                            step: '0.001',
+                            min: '0.001',
+                            required: true,
+                            className: 'input',
+                            'data-tour': 'group-form-multiplier',
+                          },
+                          ui.control(
+                            'input',
+                            'number',
+                            $.createForm.rate_multiplier,
+                            ($next: any) => {
+                              $.createForm.rate_multiplier = $next
+                            },
+                            ['number'],
+                            undefined,
+                          ),
+                        )}
                       />
-                    </div>
-                  }
-                  {
-                    <p data-s-cf547b76d="" className="views-admin-groups-view__description-11">
-                      {ui.text($.t('admin.groups.openaiLive.hint'))}
-                    </p>
-                  }
-                </div>
-              }
-              {
-                <div data-s-cf547b76d="" className="views-admin-groups-view__panel-47">
-                  {
-                    <h4 data-s-cf547b76d="" className="views-admin-groups-view__heading">
-                      {ui.text($.t('admin.groups.ccsCodexWebsocket.title'))}
-                    </h4>
-                  }
-                  {
-                    <div data-s-cf547b76d="" className="views-admin-groups-view__panel-53">
-                      {
-                        <label data-s-cf547b76d="" className="views-admin-groups-view__label-8">
-                          {ui.text($.t('admin.groups.ccsCodexWebsocket.allow'))}
-                        </label>
-                      }
-                      <LiquidSwitch
-                        checked={$.createForm.ccs_codex_ws_enabled}
-                        aria-label={$.t('admin.groups.ccsCodexWebsocket.allow')}
-                        onCheckedChange={(checked) => {
-                          $.createForm.ccs_codex_ws_enabled = checked
-                        }}
+                    }
+                    {
+                      <p data-s-cf547b76d="" className="input-hint">
+                        {ui.text($.t('admin.groups.rateMultiplierHint'))}
+                      </p>
+                    }
+                  </div>
+                }
+                {
+                  <div data-s-cf547b76d="">
+                    {
+                      <label data-s-cf547b76d="" className="input-label">
+                        {ui.text($.t('admin.groups.form.rpmLimit'))}
+                      </label>
+                    }
+                    {
+                      <LiquidInput
+                        {...ui.dom(
+                          {
+                            'data-s-cf547b76d': '',
+                            type: 'number',
+                            min: '0',
+                            step: '1',
+                            className: 'input',
+                            placeholder: $.t('admin.groups.form.rpmLimitPlaceholder'),
+                          },
+                          ui.control(
+                            'input',
+                            'number',
+                            $.createForm.rpm_limit,
+                            ($next: any) => {
+                              $.createForm.rpm_limit = $next
+                            },
+                            ['number'],
+                            undefined,
+                          ),
+                        )}
                       />
-                    </div>
-                  }
-                  {
-                    <p data-s-cf547b76d="" className="views-admin-groups-view__description-11">
-                      {ui.text($.t('admin.groups.ccsCodexWebsocket.hint'))}
-                    </p>
-                  }
-                </div>
-              }
-              {
-                <div data-s-cf547b76d="" className="views-admin-groups-view__panel-47">
-                  {
-                    <h4 data-s-cf547b76d="" className="views-admin-groups-view__heading">
-                      {ui.text($.t('admin.groups.openaiMessages.title'))}
-                    </h4>
-                  }
-                  {
-                    <div data-s-cf547b76d="" className="views-admin-groups-view__panel-53">
-                      {
-                        <label data-s-cf547b76d="" className="views-admin-groups-view__label-8">
-                          {ui.text($.t('admin.groups.openaiMessages.allowDispatch'))}
-                        </label>
-                      }
-                      <LiquidSwitch
-                        checked={$.createForm.allow_messages_dispatch}
-                        aria-label={$.t('admin.groups.openaiMessages.allowDispatch')}
-                        onCheckedChange={(checked) => {
-                          $.createForm.allow_messages_dispatch = checked
-                        }}
-                      />
-                    </div>
-                  }
-                  {
-                    <p data-s-cf547b76d="" className="views-admin-groups-view__description-11">
-                      {ui.text($.t('admin.groups.openaiMessages.allowDispatchHint'))}
-                    </p>
-                  }
-                  {$.createForm.allow_messages_dispatch ? (
-                    <div data-s-cf547b76d="" className="views-admin-groups-view__panel-46">
-                      {
-                        <div data-s-cf547b76d="" className="views-admin-groups-view__panel-54">
-                          {
-                            <div data-s-cf547b76d="" className="views-admin-groups-view__panel-55">
-                              {
-                                <div data-s-cf547b76d="" className="views-admin-groups-view__panel-56">
-                                  {<div data-s-cf547b76d="" className="views-admin-groups-view__panel-57" />}
-                                  {
-                                    <label data-s-cf547b76d="" className="views-admin-groups-view__label-9">
-                                      {ui.text($.t('admin.groups.openaiMessages.familyMappingTitle'))}
-                                    </label>
-                                  }
-                                </div>
-                              }
-                              {
-                                <p data-s-cf547b76d="" className="views-admin-groups-view__description-4">
-                                  {ui.text($.t('admin.groups.openaiMessages.familyMappingHint'))}
-                                </p>
-                              }
-                            </div>
-                          }
-                          {
-                            <div data-s-cf547b76d="" className="views-admin-groups-view__panel-58">
-                              {
-                                <div data-s-cf547b76d="" className="views-admin-groups-view__panel-59">
-                                  {
-                                    <div data-s-cf547b76d="">
+                    }
+                    {
+                      <p data-s-cf547b76d="" className="input-hint">
+                        {ui.text($.t('admin.groups.form.rpmLimitHint'))}
+                      </p>
+                    }
+                  </div>
+                }
+              </div>
+              <ExclusiveGroupOption data-tour="group-form-exclusive" checked={$.createForm.is_exclusive}
+                onChange={value => { $.createForm.is_exclusive = value }} />
+              <DialogSection title={$.t('admin.groups.modelsAndAccess')}>
+                {
+                  <OpenAIFastPolicyFields
+                    {...ui.props({
+                      'data-s-cf547b76d': '',
+                      idPrefix: 'create-group-fast',
+                      ultrafast: $.createForm.force_openai_ultrafast,
+                      onUpdateUltrafast: ($next: any) => {
+                        $.createForm.force_openai_ultrafast = $next
+                      },
+                      force: $.createForm.force_openai_fast,
+                      onUpdateForce: ($next: any) => {
+                        $.createForm.force_openai_fast = $next
+                      },
+                      free: $.createForm.free_openai_fast,
+                      onUpdateFree: ($next: any) => {
+                        $.createForm.free_openai_fast = $next
+                      },
+                    })}
+                  />
+                }
+                {
+                  <div data-s-cf547b76d="" className="views-admin-groups-view__panel-25">
+                    {
+                      <div data-s-cf547b76d="" className="views-admin-groups-view__panel-26">
+                        {
+                          <div data-s-cf547b76d="">
+                            {
+                              <label data-s-cf547b76d="" className="views-admin-groups-view__label">
+                                {ui.text(
+                                  $.t('admin.groups.modelsList.title', {
+                                    endpoint: '/v1/models',
+                                  }),
+                                )}
+                              </label>
+                            }
+                            {
+                              <p data-s-cf547b76d="" className="views-admin-groups-view__description-4">
+                                {ui.text(
+                                  $.t('admin.groups.modelsList.hint', {
+                                    endpoint: '/v1/models',
+                                  }),
+                                )}
+                              </p>
+                            }
+                          </div>
+                        }
+                        <LiquidSwitch
+                          checked={$.createModelsListState.enabled}
+                          aria-label={$.t('admin.groups.modelsList.title', { endpoint: '/v1/models' })}
+                          onCheckedChange={(checked) => {
+                            $.createModelsListState.enabled = checked
+                          }}
+                        />
+                      </div>
+                    }
+                    {$.createModelsListState.enabled ? (
+                      <div data-s-cf547b76d="" className="views-admin-groups-view__panel-27">
+                        {!$.createModelsListLoading && $.createModelsListState.items.length > 0 ? (
+                          <div data-s-cf547b76d="" className="views-admin-groups-view__panel-28">
+                            {
+                              <span data-s-cf547b76d="" className="views-admin-groups-view__text-10">
+                                {ui.text(
+                                  $.t('admin.groups.modelsList.selectedSummary', {
+                                    selected: $.createModelsListSelectedCount,
+                                    total: $.createModelsListState.items.length,
+                                  }),
+                                )}
+                              </span>
+                            }
+                            {
+                              <div data-s-cf547b76d="" className="views-admin-groups-view__panel-29">
+                                {
+                                  <LiquidButton
+                                    {...ui.props({
+                                      'data-s-cf547b76d': '',
+                                      variant: 'ghost',
+                                      type: 'button',
+                                      className: 'views-admin-groups-view__action-9',
+                                      onClick: () => {
+                                        $.selectAllModelsListItems($.createModelsListState)
+                                      },
+                                    })}
+                                  >
+                                    {ui.text($.t('admin.groups.modelsList.selectAll'))}
+                                  </LiquidButton>
+                                }
+                                {
+                                  <LiquidButton
+                                    {...ui.props({
+                                      'data-s-cf547b76d': '',
+                                      variant: 'ghost',
+                                      type: 'button',
+                                      className: 'views-admin-groups-view__action-10',
+                                      onClick: () => {
+                                        $.invertModelsListSelection($.createModelsListState)
+                                      },
+                                    })}
+                                  >
+                                    {ui.text($.t('admin.groups.modelsList.invertSelection'))}
+                                  </LiquidButton>
+                                }
+                              </div>
+                            }
+                          </div>
+                        ) : null}
+                        {
+                          <div data-s-cf547b76d="" className="views-admin-groups-view__panel-30">
+                            {$.createModelsListLoading ? (
+                              <p data-s-cf547b76d="" className="views-admin-groups-view__description-5">
+                                {ui.text($.t('admin.groups.modelsList.loading'))}
+                              </p>
+                            ) : $.createModelsListState.items.length === 0 ? (
+                              <p data-s-cf547b76d="" className="views-admin-groups-view__description-5">
+                                {ui.text($.t('admin.groups.modelsList.empty'))}
+                              </p>
+                            ) : null}
+                            {ui.list($.createModelsListState.items, (item, index) => (
+                              <div
+                                key={item.id}
+                                data-s-cf547b76d=""
+                                className="views-admin-groups-view__panel-31"
+                              >
+                                {
+                                  <LiquidCheckboxField
+                                    {...ui.props(
                                       {
-                                        <label data-s-cf547b76d="" className="input-label">
-                                          {ui.text($.t('admin.groups.openaiMessages.opusModel'))}
-                                        </label>
-                                      }
-                                      {
-                                        <LiquidInput
-                                          {...ui.dom(
-                                            {
-                                              'data-s-cf547b76d': '',
-                                              type: 'text',
-                                              placeholder: $.t(
-                                                'admin.groups.openaiMessages.opusModelPlaceholder',
-                                              ),
-                                              className: 'input',
-                                            },
-                                            ui.control(
-                                              'input',
-                                              'text',
-                                              $.createForm.opus_mapped_model,
-                                              ($next: any) => {
-                                                $.createForm.opus_mapped_model = $next
-                                              },
-                                              [],
-                                              undefined,
-                                            ),
-                                          )}
-                                        />
-                                      }
-                                    </div>
-                                  }
-                                  {
-                                    <div data-s-cf547b76d="">
-                                      {
-                                        <label data-s-cf547b76d="" className="input-label">
-                                          {ui.text($.t('admin.groups.openaiMessages.sonnetModel'))}
-                                        </label>
-                                      }
-                                      {
-                                        <LiquidInput
-                                          {...ui.dom(
-                                            {
-                                              'data-s-cf547b76d': '',
-                                              type: 'text',
-                                              placeholder: $.t(
-                                                'admin.groups.openaiMessages.sonnetModelPlaceholder',
-                                              ),
-                                              className: 'input',
-                                            },
-                                            ui.control(
-                                              'input',
-                                              'text',
-                                              $.createForm.sonnet_mapped_model,
-                                              ($next: any) => {
-                                                $.createForm.sonnet_mapped_model = $next
-                                              },
-                                              [],
-                                              undefined,
-                                            ),
-                                          )}
-                                        />
-                                      }
-                                    </div>
-                                  }
-                                  {
-                                    <div data-s-cf547b76d="">
-                                      {
-                                        <label data-s-cf547b76d="" className="input-label">
-                                          {ui.text($.t('admin.groups.openaiMessages.haikuModel'))}
-                                        </label>
-                                      }
-                                      {
-                                        <LiquidInput
-                                          {...ui.dom(
-                                            {
-                                              'data-s-cf547b76d': '',
-                                              type: 'text',
-                                              placeholder: $.t(
-                                                'admin.groups.openaiMessages.haikuModelPlaceholder',
-                                              ),
-                                              className: 'input',
-                                            },
-                                            ui.control(
-                                              'input',
-                                              'text',
-                                              $.createForm.haiku_mapped_model,
-                                              ($next: any) => {
-                                                $.createForm.haiku_mapped_model = $next
-                                              },
-                                              [],
-                                              undefined,
-                                            ),
-                                          )}
-                                        />
-                                      }
-                                    </div>
-                                  }
-                                </div>
-                              }
-                            </div>
-                          }
-                        </div>
-                      }
-                      {
-                        <div data-s-cf547b76d="" className="views-admin-groups-view__panel-60">
-                          {
-                            <div data-s-cf547b76d="" className="views-admin-groups-view__panel-61">
-                              {
-                                <div data-s-cf547b76d="" className="views-admin-groups-view__panel-62">
-                                  {
-                                    <div data-s-cf547b76d="">
-                                      {
-                                        <div
-                                          data-s-cf547b76d=""
-                                          className="views-admin-groups-view__panel-56"
-                                        >
-                                          {
-                                            <div
-                                              data-s-cf547b76d=""
-                                              className="views-admin-groups-view__panel-63"
-                                            />
-                                          }
-                                          {
-                                            <label
-                                              data-s-cf547b76d=""
-                                              className="views-admin-groups-view__label-10"
-                                            >
-                                              {ui.text($.t('admin.groups.openaiMessages.exactMappingTitle'))}
-                                            </label>
-                                          }
-                                        </div>
-                                      }
-                                      {
-                                        <p
-                                          data-s-cf547b76d=""
-                                          className="views-admin-groups-view__description-12"
-                                        >
-                                          {ui.text($.t('admin.groups.openaiMessages.exactMappingHint'))}
-                                        </p>
-                                      }
-                                    </div>
-                                  }
-                                </div>
-                              }
-                            </div>
-                          }
-                          {
-                            <div data-s-cf547b76d="" className="views-admin-groups-view__panel-64">
-                              {$.createForm.exact_model_mappings.length === 0 ? (
-                                <div data-s-cf547b76d="" className="views-admin-groups-view__panel-65">
-                                  {
-                                    <span data-s-cf547b76d="">
-                                      {ui.text($.t('admin.groups.openaiMessages.noExactMappings'))}
-                                    </span>
-                                  }
-                                  {
-                                    <LiquidButton
-                                      {...ui.props({
                                         'data-s-cf547b76d': '',
-                                        variant: 'ghost',
-                                        type: 'button',
-                                        onClick: $.addCreateMessagesDispatchMapping,
-                                        className: 'views-admin-groups-view__action-13',
-                                      })}
-                                    >
-                                      {
-                                        <Icon
-                                          {...ui.props({ 'data-s-cf547b76d': '', name: 'plus', size: 'sm' })}
-                                        />
-                                      }{' '}
-                                      {ui.text($.t('admin.groups.openaiMessages.addExactMapping'))}
-                                    </LiquidButton>
-                                  }
-                                </div>
-                              ) : (
-                                <div data-s-cf547b76d="" className="views-admin-groups-view__panel-66">
-                                  {ui.list($.createForm.exact_model_mappings, (row) => (
-                                    <div
-                                      key={$.getCreateMessagesDispatchRowKey(row)}
-                                      data-s-cf547b76d=""
-                                      className="views-admin-groups-view__panel-67"
-                                    >
-                                      {
-                                        <div
-                                          data-s-cf547b76d=""
-                                          className="views-admin-groups-view__panel-68"
-                                        >
-                                          {
-                                            <div
-                                              data-s-cf547b76d=""
-                                              className="views-admin-groups-view__panel-69"
-                                            >
+                                        type: 'checkbox',
+                                        className: 'views-admin-groups-view__field-4',
+                                      },
+                                      ui.control(
+                                        'input',
+                                        'checkbox',
+                                        item.selected,
+                                        ($next: any) => {
+                                          item.selected = $next
+                                        },
+                                        [],
+                                        undefined,
+                                      ),
+                                    )}
+                                  />
+                                }
+                                {
+                                  <span data-s-cf547b76d="" className="views-admin-groups-view__text-20">
+                                    {ui.text(item.id)}
+                                  </span>
+                                }
+                                {
+                                  <LiquidButton
+                                    {...ui.props({
+                                      'data-s-cf547b76d': '',
+                                      variant: 'ghost',
+                                      type: 'button',
+                                      disabled: index === 0,
+                                      className: 'views-admin-groups-view__action-11',
+                                      onClick: () => {
+                                        $.moveCreateModelsListItem(index, index - 1)
+                                      },
+                                    })}
+                                  >
+                                    {
+                                      <Icon
+                                        {...ui.props({ 'data-s-cf547b76d': '', name: 'arrowUp', size: 'sm' })}
+                                      />
+                                    }
+                                  </LiquidButton>
+                                }
+                                {
+                                  <LiquidButton
+                                    {...ui.props({
+                                      'data-s-cf547b76d': '',
+                                      variant: 'ghost',
+                                      type: 'button',
+                                      disabled: index === $.createModelsListState.items.length - 1,
+                                      className: 'views-admin-groups-view__action-11',
+                                      onClick: () => {
+                                        $.moveCreateModelsListItem(index, index + 1)
+                                      },
+                                    })}
+                                  >
+                                    {
+                                      <Icon
+                                        {...ui.props({ 'data-s-cf547b76d': '', name: 'arrowDown', size: 'sm' })}
+                                      />
+                                    }
+                                  </LiquidButton>
+                                }
+                              </div>
+                            ))}
+                          </div>
+                        }
+                      </div>
+                    ) : null}
+                  </div>
+                }
+                <div data-s-cf547b76d="" className="group-form__section">
+                  <div className="flex items-center justify-between gap-3">
+                    <span>{ui.text($.t('admin.groups.allowImageGeneration'))}</span>
+                    <LiquidSwitch
+                      checked={$.createForm.allow_image_generation}
+                      aria-label={$.t('admin.groups.allowImageGeneration')}
+                      onCheckedChange={(checked) => {
+                        $.createForm.allow_image_generation = checked
+                      }}
+                    />
+                  </div>
+                </div>
+                {
+                  <div data-s-cf547b76d="" className="views-admin-groups-view__panel-47">
+                    {
+                      <h4 data-s-cf547b76d="" className="views-admin-groups-view__heading">
+                        {ui.text($.t('admin.groups.openaiLive.title'))}
+                      </h4>
+                    }
+                    {
+                      <div data-s-cf547b76d="" className="views-admin-groups-view__panel-53">
+                        {
+                          <label data-s-cf547b76d="" className="views-admin-groups-view__label-8">
+                            {ui.text($.t('admin.groups.openaiLive.allow'))}
+                          </label>
+                        }
+                        <LiquidSwitch
+                          checked={$.createForm.allow_live}
+                          aria-label={$.t('admin.groups.openaiLive.allow')}
+                          onCheckedChange={() => {
+                            void $.toggleLive('create')
+                          }}
+                        />
+                      </div>
+                    }
+                    {
+                      <p data-s-cf547b76d="" className="views-admin-groups-view__description-11">
+                        {ui.text($.t('admin.groups.openaiLive.hint'))}
+                      </p>
+                    }
+                  </div>
+                }
+                {
+                  <div data-s-cf547b76d="" className="views-admin-groups-view__panel-47">
+                    {
+                      <h4 data-s-cf547b76d="" className="views-admin-groups-view__heading">
+                        {ui.text($.t('admin.groups.ccsCodexWebsocket.title'))}
+                      </h4>
+                    }
+                    {
+                      <div data-s-cf547b76d="" className="views-admin-groups-view__panel-53">
+                        {
+                          <label data-s-cf547b76d="" className="views-admin-groups-view__label-8">
+                            {ui.text($.t('admin.groups.ccsCodexWebsocket.allow'))}
+                          </label>
+                        }
+                        <LiquidSwitch
+                          checked={$.createForm.ccs_codex_ws_enabled}
+                          aria-label={$.t('admin.groups.ccsCodexWebsocket.allow')}
+                          onCheckedChange={(checked) => {
+                            $.createForm.ccs_codex_ws_enabled = checked
+                          }}
+                        />
+                      </div>
+                    }
+                    {
+                      <p data-s-cf547b76d="" className="views-admin-groups-view__description-11">
+                        {ui.text($.t('admin.groups.ccsCodexWebsocket.hint'))}
+                      </p>
+                    }
+                  </div>
+                }
+                {
+                  <div data-s-cf547b76d="" className="views-admin-groups-view__panel-47">
+                    {
+                      <h4 data-s-cf547b76d="" className="views-admin-groups-view__heading">
+                        {ui.text($.t('admin.groups.openaiMessages.title'))}
+                      </h4>
+                    }
+                    {
+                      <div data-s-cf547b76d="" className="views-admin-groups-view__panel-53">
+                        {
+                          <label data-s-cf547b76d="" className="views-admin-groups-view__label-8">
+                            {ui.text($.t('admin.groups.openaiMessages.allowDispatch'))}
+                          </label>
+                        }
+                        <LiquidSwitch
+                          checked={$.createForm.allow_messages_dispatch}
+                          aria-label={$.t('admin.groups.openaiMessages.allowDispatch')}
+                          onCheckedChange={(checked) => {
+                            $.createForm.allow_messages_dispatch = checked
+                          }}
+                        />
+                      </div>
+                    }
+                    {
+                      <p data-s-cf547b76d="" className="views-admin-groups-view__description-11">
+                        {ui.text($.t('admin.groups.openaiMessages.allowDispatchHint'))}
+                      </p>
+                    }
+                    {$.createForm.allow_messages_dispatch ? (
+                      <div data-s-cf547b76d="" className="views-admin-groups-view__panel-46">
+                        {
+                          <div data-s-cf547b76d="" className="views-admin-groups-view__panel-54">
+                            {
+                              <div data-s-cf547b76d="" className="views-admin-groups-view__panel-55">
+                                {
+                                  <div data-s-cf547b76d="" className="views-admin-groups-view__panel-56">
+                                    {<div data-s-cf547b76d="" className="views-admin-groups-view__panel-57" />}
+                                    {
+                                      <label data-s-cf547b76d="" className="views-admin-groups-view__label-9">
+                                        {ui.text($.t('admin.groups.openaiMessages.familyMappingTitle'))}
+                                      </label>
+                                    }
+                                  </div>
+                                }
+                                {
+                                  <p data-s-cf547b76d="" className="views-admin-groups-view__description-4">
+                                    {ui.text($.t('admin.groups.openaiMessages.familyMappingHint'))}
+                                  </p>
+                                }
+                              </div>
+                            }
+                            {
+                              <div data-s-cf547b76d="" className="views-admin-groups-view__panel-58">
+                                {
+                                  <div data-s-cf547b76d="" className="views-admin-groups-view__panel-59">
+                                    {
+                                      <div data-s-cf547b76d="">
+                                        {
+                                          <label data-s-cf547b76d="" className="input-label">
+                                            {ui.text($.t('admin.groups.openaiMessages.opusModel'))}
+                                          </label>
+                                        }
+                                        {
+                                          <LiquidInput
+                                            {...ui.dom(
                                               {
-                                                <div data-s-cf547b76d="">
-                                                  {
-                                                    <label data-s-cf547b76d="" className="input-label">
-                                                      {ui.text(
-                                                        $.t('admin.groups.openaiMessages.claudeModel'),
-                                                      )}
-                                                    </label>
-                                                  }
-                                                  {
-                                                    <LiquidInput
-                                                      {...ui.dom(
-                                                        {
-                                                          'data-s-cf547b76d': '',
-                                                          type: 'text',
-                                                          placeholder: $.t(
-                                                            'admin.groups.openaiMessages.claudeModelPlaceholder',
-                                                          ),
-                                                          className: 'views-admin-groups-view__field-8 input',
-                                                        },
-                                                        ui.control(
-                                                          'input',
-                                                          'text',
-                                                          row.claude_model,
-                                                          ($next: any) => {
-                                                            row.claude_model = $next
-                                                          },
-                                                          [],
-                                                          undefined,
-                                                        ),
-                                                      )}
-                                                    />
-                                                  }
-                                                </div>
-                                              }
-                                              {
-                                                <div
-                                                  data-s-cf547b76d=""
-                                                  className="views-admin-groups-view__panel-70"
-                                                >
-                                                  {
-                                                    <Icon
-                                                      {...ui.props({
-                                                        'data-s-cf547b76d': '',
-                                                        name: 'arrowRight',
-                                                        size: 'sm',
-                                                        className: 'views-admin-groups-view__icon-6',
-                                                      })}
-                                                    />
-                                                  }
-                                                </div>
-                                              }
-                                              {
-                                                <div data-s-cf547b76d="">
-                                                  {
-                                                    <label data-s-cf547b76d="" className="input-label">
-                                                      {ui.text(
-                                                        $.t('admin.groups.openaiMessages.targetModel'),
-                                                      )}
-                                                    </label>
-                                                  }
-                                                  {
-                                                    <LiquidInput
-                                                      {...ui.dom(
-                                                        {
-                                                          'data-s-cf547b76d': '',
-                                                          type: 'text',
-                                                          placeholder: $.t(
-                                                            'admin.groups.openaiMessages.targetModelPlaceholder',
-                                                          ),
-                                                          className: 'views-admin-groups-view__field-8 input',
-                                                        },
-                                                        ui.control(
-                                                          'input',
-                                                          'text',
-                                                          row.target_model,
-                                                          ($next: any) => {
-                                                            row.target_model = $next
-                                                          },
-                                                          [],
-                                                          undefined,
-                                                        ),
-                                                      )}
-                                                    />
-                                                  }
-                                                </div>
-                                              }
-                                            </div>
-                                          }
-                                          {
-                                            <LiquidButton
-                                              {...ui.props({
                                                 'data-s-cf547b76d': '',
-                                                variant: 'ghost',
-                                                type: 'button',
-                                                onClick: () => {
-                                                  $.removeCreateMessagesDispatchMapping(row)
+                                                type: 'text',
+                                                placeholder: $.t(
+                                                  'admin.groups.openaiMessages.opusModelPlaceholder',
+                                                ),
+                                                className: 'input',
+                                              },
+                                              ui.control(
+                                                'input',
+                                                'text',
+                                                $.createForm.opus_mapped_model,
+                                                ($next: any) => {
+                                                  $.createForm.opus_mapped_model = $next
                                                 },
-                                                className: 'views-admin-groups-view__action-14',
-                                                title: $.t('admin.groups.openaiMessages.removeExactMapping'),
-                                              })}
-                                            >
+                                                [],
+                                                undefined,
+                                              ),
+                                            )}
+                                          />
+                                        }
+                                      </div>
+                                    }
+                                    {
+                                      <div data-s-cf547b76d="">
+                                        {
+                                          <label data-s-cf547b76d="" className="input-label">
+                                            {ui.text($.t('admin.groups.openaiMessages.sonnetModel'))}
+                                          </label>
+                                        }
+                                        {
+                                          <LiquidInput
+                                            {...ui.dom(
                                               {
-                                                <Icon
-                                                  {...ui.props({
-                                                    'data-s-cf547b76d': '',
-                                                    name: 'trash',
-                                                    size: 'sm',
-                                                  })}
-                                                />
-                                              }
-                                            </LiquidButton>
-                                          }
-                                        </div>
-                                      }
-                                    </div>
-                                  ))}
-                                  {
-                                    <LiquidButton
-                                      {...ui.props({
-                                        'data-s-cf547b76d': '',
-                                        variant: 'ghost',
-                                        type: 'button',
-                                        onClick: $.addCreateMessagesDispatchMapping,
-                                        className: 'views-admin-groups-view__action-15',
-                                      })}
-                                    >
-                                      {
-                                        <Icon
-                                          {...ui.props({ 'data-s-cf547b76d': '', name: 'plus', size: 'sm' })}
-                                        />
-                                      }{' '}
-                                      {ui.text($.t('admin.groups.openaiMessages.addExactMapping'))}
-                                    </LiquidButton>
-                                  }
-                                </div>
-                              )}
-                            </div>
-                          }
-                        </div>
-                      }
-                    </div>
-                  ) : null}
-                </div>
-              }
+                                                'data-s-cf547b76d': '',
+                                                type: 'text',
+                                                placeholder: $.t(
+                                                  'admin.groups.openaiMessages.sonnetModelPlaceholder',
+                                                ),
+                                                className: 'input',
+                                              },
+                                              ui.control(
+                                                'input',
+                                                'text',
+                                                $.createForm.sonnet_mapped_model,
+                                                ($next: any) => {
+                                                  $.createForm.sonnet_mapped_model = $next
+                                                },
+                                                [],
+                                                undefined,
+                                              ),
+                                            )}
+                                          />
+                                        }
+                                      </div>
+                                    }
+                                    {
+                                      <div data-s-cf547b76d="">
+                                        {
+                                          <label data-s-cf547b76d="" className="input-label">
+                                            {ui.text($.t('admin.groups.openaiMessages.haikuModel'))}
+                                          </label>
+                                        }
+                                        {
+                                          <LiquidInput
+                                            {...ui.dom(
+                                              {
+                                                'data-s-cf547b76d': '',
+                                                type: 'text',
+                                                placeholder: $.t(
+                                                  'admin.groups.openaiMessages.haikuModelPlaceholder',
+                                                ),
+                                                className: 'input',
+                                              },
+                                              ui.control(
+                                                'input',
+                                                'text',
+                                                $.createForm.haiku_mapped_model,
+                                                ($next: any) => {
+                                                  $.createForm.haiku_mapped_model = $next
+                                                },
+                                                [],
+                                                undefined,
+                                              ),
+                                            )}
+                                          />
+                                        }
+                                      </div>
+                                    }
+                                  </div>
+                                }
+                              </div>
+                            }
+                          </div>
+                        }
+                        {
+                          <div data-s-cf547b76d="" className="views-admin-groups-view__panel-60">
+                            {
+                              <div data-s-cf547b76d="" className="views-admin-groups-view__panel-61">
+                                {
+                                  <div data-s-cf547b76d="" className="views-admin-groups-view__panel-62">
+                                    {
+                                      <div data-s-cf547b76d="">
+                                        {
+                                          <div
+                                            data-s-cf547b76d=""
+                                            className="views-admin-groups-view__panel-56"
+                                          >
+                                            {
+                                              <div
+                                                data-s-cf547b76d=""
+                                                className="views-admin-groups-view__panel-63"
+                                              />
+                                            }
+                                            {
+                                              <label
+                                                data-s-cf547b76d=""
+                                                className="views-admin-groups-view__label-10"
+                                              >
+                                                {ui.text($.t('admin.groups.openaiMessages.exactMappingTitle'))}
+                                              </label>
+                                            }
+                                          </div>
+                                        }
+                                        {
+                                          <p
+                                            data-s-cf547b76d=""
+                                            className="views-admin-groups-view__description-12"
+                                          >
+                                            {ui.text($.t('admin.groups.openaiMessages.exactMappingHint'))}
+                                          </p>
+                                        }
+                                      </div>
+                                    }
+                                  </div>
+                                }
+                              </div>
+                            }
+                            {
+                              <div data-s-cf547b76d="" className="views-admin-groups-view__panel-64">
+                                {$.createForm.exact_model_mappings.length === 0 ? (
+                                  <div data-s-cf547b76d="" className="views-admin-groups-view__panel-65">
+                                    {
+                                      <span data-s-cf547b76d="">
+                                        {ui.text($.t('admin.groups.openaiMessages.noExactMappings'))}
+                                      </span>
+                                    }
+                                    {
+                                      <LiquidButton
+                                        {...ui.props({
+                                          'data-s-cf547b76d': '',
+                                          variant: 'ghost',
+                                          type: 'button',
+                                          onClick: $.addCreateMessagesDispatchMapping,
+                                          className: 'views-admin-groups-view__action-13',
+                                        })}
+                                      >
+                                        {
+                                          <Icon
+                                            {...ui.props({ 'data-s-cf547b76d': '', name: 'plus', size: 'sm' })}
+                                          />
+                                        }{' '}
+                                        {ui.text($.t('admin.groups.openaiMessages.addExactMapping'))}
+                                      </LiquidButton>
+                                    }
+                                  </div>
+                                ) : (
+                                  <div data-s-cf547b76d="" className="views-admin-groups-view__panel-66">
+                                    {ui.list($.createForm.exact_model_mappings, (row) => (
+                                      <div
+                                        key={$.getCreateMessagesDispatchRowKey(row)}
+                                        data-s-cf547b76d=""
+                                        className="views-admin-groups-view__panel-67"
+                                      >
+                                        {
+                                          <div
+                                            data-s-cf547b76d=""
+                                            className="views-admin-groups-view__panel-68"
+                                          >
+                                            {
+                                              <div
+                                                data-s-cf547b76d=""
+                                                className="views-admin-groups-view__panel-69"
+                                              >
+                                                {
+                                                  <div data-s-cf547b76d="">
+                                                    {
+                                                      <label data-s-cf547b76d="" className="input-label">
+                                                        {ui.text(
+                                                          $.t('admin.groups.openaiMessages.claudeModel'),
+                                                        )}
+                                                      </label>
+                                                    }
+                                                    {
+                                                      <LiquidInput
+                                                        {...ui.dom(
+                                                          {
+                                                            'data-s-cf547b76d': '',
+                                                            type: 'text',
+                                                            placeholder: $.t(
+                                                              'admin.groups.openaiMessages.claudeModelPlaceholder',
+                                                            ),
+                                                            className: 'views-admin-groups-view__field-8 input',
+                                                          },
+                                                          ui.control(
+                                                            'input',
+                                                            'text',
+                                                            row.claude_model,
+                                                            ($next: any) => {
+                                                              row.claude_model = $next
+                                                            },
+                                                            [],
+                                                            undefined,
+                                                          ),
+                                                        )}
+                                                      />
+                                                    }
+                                                  </div>
+                                                }
+                                                {
+                                                  <div
+                                                    data-s-cf547b76d=""
+                                                    className="views-admin-groups-view__panel-70"
+                                                  >
+                                                    {
+                                                      <Icon
+                                                        {...ui.props({
+                                                          'data-s-cf547b76d': '',
+                                                          name: 'arrowRight',
+                                                          size: 'sm',
+                                                          className: 'views-admin-groups-view__icon-6',
+                                                        })}
+                                                      />
+                                                    }
+                                                  </div>
+                                                }
+                                                {
+                                                  <div data-s-cf547b76d="">
+                                                    {
+                                                      <label data-s-cf547b76d="" className="input-label">
+                                                        {ui.text(
+                                                          $.t('admin.groups.openaiMessages.targetModel'),
+                                                        )}
+                                                      </label>
+                                                    }
+                                                    {
+                                                      <LiquidInput
+                                                        {...ui.dom(
+                                                          {
+                                                            'data-s-cf547b76d': '',
+                                                            type: 'text',
+                                                            placeholder: $.t(
+                                                              'admin.groups.openaiMessages.targetModelPlaceholder',
+                                                            ),
+                                                            className: 'views-admin-groups-view__field-8 input',
+                                                          },
+                                                          ui.control(
+                                                            'input',
+                                                            'text',
+                                                            row.target_model,
+                                                            ($next: any) => {
+                                                              row.target_model = $next
+                                                            },
+                                                            [],
+                                                            undefined,
+                                                          ),
+                                                        )}
+                                                      />
+                                                    }
+                                                  </div>
+                                                }
+                                              </div>
+                                            }
+                                            {
+                                              <LiquidButton
+                                                {...ui.props({
+                                                  'data-s-cf547b76d': '',
+                                                  variant: 'ghost',
+                                                  type: 'button',
+                                                  onClick: () => {
+                                                    $.removeCreateMessagesDispatchMapping(row)
+                                                  },
+                                                  className: 'views-admin-groups-view__action-14',
+                                                  title: $.t('admin.groups.openaiMessages.removeExactMapping'),
+                                                })}
+                                              >
+                                                {
+                                                  <Icon
+                                                    {...ui.props({
+                                                      'data-s-cf547b76d': '',
+                                                      name: 'trash',
+                                                      size: 'sm',
+                                                    })}
+                                                  />
+                                                }
+                                              </LiquidButton>
+                                            }
+                                          </div>
+                                        }
+                                      </div>
+                                    ))}
+                                    {
+                                      <LiquidButton
+                                        {...ui.props({
+                                          'data-s-cf547b76d': '',
+                                          variant: 'ghost',
+                                          type: 'button',
+                                          onClick: $.addCreateMessagesDispatchMapping,
+                                          className: 'views-admin-groups-view__action-15',
+                                        })}
+                                      >
+                                        {
+                                          <Icon
+                                            {...ui.props({ 'data-s-cf547b76d': '', name: 'plus', size: 'sm' })}
+                                          />
+                                        }{' '}
+                                        {ui.text($.t('admin.groups.openaiMessages.addExactMapping'))}
+                                      </LiquidButton>
+                                    }
+                                  </div>
+                                )}
+                              </div>
+                            }
+                          </div>
+                        }
+                      </div>
+                    ) : null}
+                  </div>
+                }
+              </DialogSection>
             </form>
           }
         </BaseDialog>
@@ -2686,7 +2607,7 @@ export default ui.view('GroupsView', [], [], [], () => {
             'data-s-cf547b76d': '',
             show: $.showEditModal,
             title: $.t('admin.groups.editGroup'),
-            width: 'extra-wide',
+            width: 'wide',
             onClose: $.closeEditModal,
             slots: {
               footer: () => (
@@ -2743,40 +2664,42 @@ export default ui.view('GroupsView', [], [], [], () => {
                 className: 'group-form',
               })}
             >
-              {
-                <div data-s-cf547b76d="">
-                  {
-                    <label data-s-cf547b76d="" className="input-label">
-                      {ui.text($.t('admin.groups.form.name'))}
-                    </label>
-                  }
-                  {
-                    <LiquidInput
-                      {...ui.dom(
-                        {
-                          'data-s-cf547b76d': '',
-                          type: 'text',
-                          required: true,
-                          className: 'input',
-                          'data-tour': 'edit-group-form-name',
-                        },
-                        ui.control(
-                          'input',
-                          'text',
-                          $.editForm.name,
-                          ($next: any) => {
-                            $.editForm.name = $next
+              <div className="grid min-w-0 grid-cols-1 items-end gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
+                {
+                  <div data-s-cf547b76d="">
+                    {
+                      <label data-s-cf547b76d="" className="input-label">
+                        {ui.text($.t('admin.groups.form.name'))}
+                      </label>
+                    }
+                    {
+                      <LiquidInput
+                        {...ui.dom(
+                          {
+                            'data-s-cf547b76d': '',
+                            type: 'text',
+                            required: true,
+                            className: 'input',
+                            'data-tour': 'edit-group-form-name',
                           },
-                          [],
-                          undefined,
-                        ),
-                      )}
-                    />
-                  }
-                </div>
-              }
-              <GroupColorField label={$.t('admin.groups.form.color')} value={$.editForm.color}
-                onChange={color => { $.editForm.color = color }} />
+                          ui.control(
+                            'input',
+                            'text',
+                            $.editForm.name,
+                            ($next: any) => {
+                              $.editForm.name = $next
+                            },
+                            [],
+                            undefined,
+                          ),
+                        )}
+                      />
+                    }
+                  </div>
+                }
+                <GroupColorField label={$.t('admin.groups.form.color')} value={$.editForm.color}
+                  onChange={color => { $.editForm.color = color }} />
+              </div>
               {
                 <div data-s-cf547b76d="">
                   {
@@ -2787,7 +2710,7 @@ export default ui.view('GroupsView', [], [], [], () => {
                   {
                     <LiquidTextarea
                       {...ui.dom(
-                        { 'data-s-cf547b76d': '', rows: '3', className: 'input' },
+                        { 'data-s-cf547b76d': '', rows: '2', className: 'input' },
                         ui.control(
                           'textarea',
                           '',
@@ -2803,906 +2726,860 @@ export default ui.view('GroupsView', [], [], [], () => {
                   }
                 </div>
               }
-              {
-                <GroupTranslationsFields
-                  {...ui.props({
-                    'data-s-cf547b76d': '',
-                    modelValue: $.editForm.i18n,
-                    onUpdateModelValue: ($next: any) => {
-                      $.editForm.i18n = $next
-                    },
-                  })}
-                />
-              }
-              {$.copyAccountsGroupOptionsForEdit.length > 0 ? (
-                <div data-s-cf547b76d="">
-                  {
-                    <div data-s-cf547b76d="" className="group-form__label-row">
-                      {
-                        <label data-s-cf547b76d="" className="input-label">
-                          {ui.text($.t('admin.groups.copyAccounts.title'))}
-                        </label>
-                      }
-                      {
-                        <HelpTooltip
-                          {...ui.props({
-                            'data-s-cf547b76d': '',
-                            content: $.t('admin.groups.copyAccounts.tooltipEdit'),
-                          })}
-                        />
-                      }
-                    </div>
-                  }
-                  {$.editForm.copy_accounts_from_group_ids.length > 0 ? (
-                    <div data-s-cf547b76d="" className="views-admin-groups-view__panel-20">
-                      {ui.list($.editForm.copy_accounts_from_group_ids, (groupId) => (
-                        <span key={groupId} data-s-cf547b76d="" className="views-admin-groups-view__text-17">
-                          {ui.text(
-                            $.copyAccountsGroupOptionsForEdit.find((o) => o.value === groupId)?.label ||
-                              `#${groupId}`,
-                          )}{' '}
-                          {
-                            <LiquidButton
-                              {...ui.props({
-                                'data-s-cf547b76d': '',
-                                variant: 'ghost',
-                                type: 'button',
-                                onClick: () => {
-                                  $.editForm.copy_accounts_from_group_ids =
-                                    $.editForm.copy_accounts_from_group_ids.filter((id) => id !== groupId)
-                                },
-                                className: 'views-admin-groups-view__action-8',
-                              })}
-                            >
-                              {<Icon {...ui.props({ 'data-s-cf547b76d': '', name: 'x', size: 'xs' })} />}
-                            </LiquidButton>
-                          }
-                        </span>
-                      ))}
-                    </div>
-                  ) : null}
-                  {
-                    <Select
-                      {...ui.props({
-                        'data-s-cf547b76d': '',
-                        modelValue: null,
-                        options: [
-                          {
-                            value: null,
-                            label: $.t('admin.groups.copyAccounts.selectPlaceholder'),
-                          },
-                          ...$.copyAccountsGroupOptionsForEdit.map((opt) => ({
-                            ...opt,
-                            disabled: $.editForm.copy_accounts_from_group_ids.includes(opt.value),
-                          })),
-                        ],
-                        onChange: (value: any) => {
-                          const val = String(value ?? '')
-                          if (val && !$.editForm.copy_accounts_from_group_ids.includes(val)) {
-                            $.editForm.copy_accounts_from_group_ids.push(val)
-                          }
-                        },
-                      })}
-                    />
-                  }
-                  {
-                    <p data-s-cf547b76d="" className="input-hint">
-                      {ui.text($.t('admin.groups.copyAccounts.hintEdit'))}
-                    </p>
-                  }
-                </div>
-              ) : null}
-              {
-                <div data-s-cf547b76d="">
-                  {
-                    <label data-s-cf547b76d="" className="input-label">
-                      {ui.text($.t('admin.groups.form.rateMultiplier'))}
-                    </label>
-                  }
-                  {
-                    <LiquidInput
-                      {...ui.dom(
+              <div className="grid min-w-0 grid-cols-1 items-end gap-3 sm:has-[>:nth-child(2)]:grid-cols-2">
+                {
+                  <GroupTranslationsFields
+                    {...ui.props({
+                      'data-s-cf547b76d': '',
+                      modelValue: $.editForm.i18n,
+                      onUpdateModelValue: ($next: any) => {
+                        $.editForm.i18n = $next
+                      },
+                    })}
+                  />
+                }
+                {$.copyAccountsGroupOptionsForEdit.length > 0 ? (
+                  <div data-s-cf547b76d="">
+                    {
+                      <div data-s-cf547b76d="" className="group-form__label-row">
                         {
-                          'data-s-cf547b76d': '',
-                          type: 'number',
-                          step: '0.001',
-                          min: '0.001',
-                          required: true,
-                          className: 'input',
-                          'data-tour': 'group-form-multiplier',
-                        },
-                        ui.control(
-                          'input',
-                          'number',
-                          $.editForm.rate_multiplier,
-                          ($next: any) => {
-                            $.editForm.rate_multiplier = $next
-                          },
-                          ['number'],
-                          undefined,
-                        ),
-                      )}
-                    />
-                  }
-                </div>
-              }
-              {
-                <div data-s-cf547b76d="">
-                  {
-                    <label data-s-cf547b76d="" className="input-label">
-                      {ui.text($.t('admin.groups.form.rpmLimit'))}
-                    </label>
-                  }
-                  {
-                    <LiquidInput
-                      {...ui.dom(
+                          <label data-s-cf547b76d="" className="input-label">
+                            {ui.text($.t('admin.groups.copyAccounts.title'))}
+                          </label>
+                        }
                         {
+                          <HelpTooltip
+                            {...ui.props({
+                              'data-s-cf547b76d': '',
+                              content: $.t('admin.groups.copyAccounts.tooltipEdit'),
+                            })}
+                          />
+                        }
+                      </div>
+                    }
+                    {$.editForm.copy_accounts_from_group_ids.length > 0 ? (
+                      <div data-s-cf547b76d="" className="views-admin-groups-view__panel-20">
+                        {ui.list($.editForm.copy_accounts_from_group_ids, (groupId) => (
+                          <span key={groupId} data-s-cf547b76d="" className="views-admin-groups-view__text-17">
+                            {ui.text(
+                              $.copyAccountsGroupOptionsForEdit.find((o) => o.value === groupId)?.label ||
+                                `#${groupId}`,
+                            )}{' '}
+                            {
+                              <LiquidButton
+                                {...ui.props({
+                                  'data-s-cf547b76d': '',
+                                  variant: 'ghost',
+                                  type: 'button',
+                                  onClick: () => {
+                                    $.editForm.copy_accounts_from_group_ids =
+                                      $.editForm.copy_accounts_from_group_ids.filter((id) => id !== groupId)
+                                  },
+                                  className: 'views-admin-groups-view__action-8',
+                                })}
+                              >
+                                {<Icon {...ui.props({ 'data-s-cf547b76d': '', name: 'x', size: 'xs' })} />}
+                              </LiquidButton>
+                            }
+                          </span>
+                        ))}
+                      </div>
+                    ) : null}
+                    {
+                      <Select
+                        {...ui.props({
                           'data-s-cf547b76d': '',
-                          type: 'number',
-                          min: '0',
-                          step: '1',
-                          className: 'input',
-                          placeholder: $.t('admin.groups.form.rpmLimitPlaceholder'),
-                        },
-                        ui.control(
-                          'input',
-                          'number',
-                          $.editForm.rpm_limit,
-                          ($next: any) => {
-                            $.editForm.rpm_limit = $next
+                          modelValue: null,
+                          options: [
+                            {
+                              value: null,
+                              label: $.t('admin.groups.copyAccounts.selectPlaceholder'),
+                            },
+                            ...$.copyAccountsGroupOptionsForEdit.map((opt) => ({
+                              ...opt,
+                              disabled: $.editForm.copy_accounts_from_group_ids.includes(opt.value),
+                            })),
+                          ],
+                          onChange: (value: any) => {
+                            const val = String(value ?? '')
+                            if (val && !$.editForm.copy_accounts_from_group_ids.includes(val)) {
+                              $.editForm.copy_accounts_from_group_ids.push(val)
+                            }
                           },
-                          ['number'],
-                          undefined,
-                        ),
-                      )}
-                    />
-                  }
-                  {
-                    <p data-s-cf547b76d="" className="input-hint">
-                      {ui.text($.t('admin.groups.form.rpmLimitHint'))}
-                    </p>
-                  }
-                </div>
-              }
-              {
-                <OpenAIFastPolicyFields
-                  {...ui.props({
-                    'data-s-cf547b76d': '',
-                    idPrefix: 'edit-group-fast',
-                    ultrafast: $.editForm.force_openai_ultrafast,
-                    onUpdateUltrafast: ($next: any) => {
-                      $.editForm.force_openai_ultrafast = $next
-                    },
-                    force: $.editForm.force_openai_fast,
-                    onUpdateForce: ($next: any) => {
-                      $.editForm.force_openai_fast = $next
-                    },
-                    free: $.editForm.free_openai_fast,
-                    onUpdateFree: ($next: any) => {
-                      $.editForm.free_openai_fast = $next
-                    },
-                  })}
-                />
-              }
-                <div data-s-cf547b76d="">
-                  {
-                    <div data-s-cf547b76d="" className="group-form__label-row">
-                      {
-                        <label data-s-cf547b76d="" className="input-label">
-                          {ui.text($.t('admin.groups.form.exclusive'))}
-                        </label>
-                      }
-                      {
-                        <HelpTooltip {...ui.props({ 'data-s-cf547b76d': '' })}>
-                          {
-                            <p data-s-cf547b76d="" className="group-form__tip-title">
-                              {ui.text($.t('admin.groups.exclusiveTooltip.title'))}
-                            </p>
-                          }
-                          {
-                            <p data-s-cf547b76d="">
-                              {ui.text($.t('admin.groups.exclusiveTooltip.description'))}
-                            </p>
-                          }
-                          {
-                            <p data-s-cf547b76d="" className="group-form__tip-example">
-                              {
-                                <Icon
-                                  {...ui.props({ 'data-s-cf547b76d': '', name: 'lightbulb', size: 'xs' })}
-                                />
-                              }{' '}
-                              {ui.text($.t('admin.groups.exclusiveTooltip.example'))}{' '}
-                              {ui.text($.t('admin.groups.exclusiveTooltip.exampleContent'))}
-                            </p>
-                          }
-                        </HelpTooltip>
-                      }
-                    </div>
-                  }
-                  {
-                    <div data-s-cf547b76d="" className="views-admin-groups-view__panel-22">
-                      <LiquidSwitch
-                        checked={$.editForm.is_exclusive}
-                        aria-label={$.t('admin.groups.form.exclusive')}
-                        onCheckedChange={(checked) => {
-                          $.editForm.is_exclusive = checked
-                        }}
+                        })}
                       />
-                      {
-                        <span data-s-cf547b76d="" className="views-admin-groups-view__text-19">
-                          {ui.text(
-                            $.editForm.is_exclusive
-                              ? $.t('admin.groups.exclusive')
-                              : $.t('admin.groups.public'),
-                          )}
-                        </span>
-                      }
-                    </div>
-                  }
-                </div>
-              {
-                <div data-s-cf547b76d="">
-                  {
-                    <label data-s-cf547b76d="" className="input-label">
-                      {ui.text($.t('admin.groups.form.status'))}
-                    </label>
-                  }
-                  {
-                    <Select
-                      {...ui.props({
-                        'data-s-cf547b76d': '',
-                        options: $.editStatusOptions,
-                        modelValue: $.editForm.status,
-                        onUpdateModelValue: ($next: any) => {
-                          $.editForm.status = $next
-                        },
-                      })}
-                    />
-                  }
-                </div>
-              }
-              {
-                <div data-s-cf547b76d="" className="group-form__section">
-                  {
-                    <div data-s-cf547b76d="" className="views-admin-groups-view__panel-26">
-                      {
-                        <div data-s-cf547b76d="">
-                          {
-                            <label data-s-cf547b76d="" className="input-label">
-                              {ui.text(
-                                $.t('admin.groups.modelsList.title', {
-                                  endpoint: '/v1/models',
-                                }),
-                              )}
-                            </label>
-                          }
-                          {
-                            <p data-s-cf547b76d="" className="views-admin-groups-view__description-4">
-                              {ui.text(
-                                $.t('admin.groups.modelsList.hint', {
-                                  endpoint: '/v1/models',
-                                }),
-                              )}
-                            </p>
-                          }
-                        </div>
-                      }
-                      <LiquidSwitch
-                        checked={$.editModelsListState.enabled}
-                        aria-label={$.t('admin.groups.modelsList.title', { endpoint: '/v1/models' })}
-                        onCheckedChange={(checked) => {
-                          $.editModelsListState.enabled = checked
-                        }}
-                      />
-                    </div>
-                  }
-                  {$.editModelsListState.enabled ? (
-                    <div data-s-cf547b76d="" className="views-admin-groups-view__panel-27">
-                      {!$.editModelsListLoading && $.editModelsListState.items.length > 0 ? (
-                        <div data-s-cf547b76d="" className="views-admin-groups-view__panel-28">
-                          {
-                            <span data-s-cf547b76d="" className="views-admin-groups-view__text-10">
-                              {ui.text(
-                                $.t('admin.groups.modelsList.selectedSummary', {
-                                  selected: $.editModelsListSelectedCount,
-                                  total: $.editModelsListState.items.length,
-                                }),
-                              )}
-                            </span>
-                          }
-                          {
-                            <div data-s-cf547b76d="" className="views-admin-groups-view__panel-29">
-                              {
-                                <LiquidButton
-                                  {...ui.props({
-                                    'data-s-cf547b76d': '',
-                                    variant: 'ghost',
-                                    type: 'button',
-                                    className: 'views-admin-groups-view__action-9',
-                                    onClick: () => {
-                                      $.selectAllModelsListItems($.editModelsListState)
-                                    },
-                                  })}
-                                >
-                                  {ui.text($.t('admin.groups.modelsList.selectAll'))}
-                                </LiquidButton>
-                              }
-                              {
-                                <LiquidButton
-                                  {...ui.props({
-                                    'data-s-cf547b76d': '',
-                                    variant: 'ghost',
-                                    type: 'button',
-                                    className: 'views-admin-groups-view__action-10',
-                                    onClick: () => {
-                                      $.invertModelsListSelection($.editModelsListState)
-                                    },
-                                  })}
-                                >
-                                  {ui.text($.t('admin.groups.modelsList.invertSelection'))}
-                                </LiquidButton>
-                              }
-                            </div>
-                          }
-                        </div>
-                      ) : null}
-                      {
-                        <div data-s-cf547b76d="" className="views-admin-groups-view__panel-30">
-                          {$.editModelsListLoading ? (
-                            <p data-s-cf547b76d="" className="views-admin-groups-view__description-5">
-                              {ui.text($.t('admin.groups.modelsList.loading'))}
-                            </p>
-                          ) : $.editModelsListState.items.length === 0 ? (
-                            <p data-s-cf547b76d="" className="views-admin-groups-view__description-5">
-                              {ui.text($.t('admin.groups.modelsList.empty'))}
-                            </p>
-                          ) : null}
-                          {ui.list($.editModelsListState.items, (item, index) => (
-                            <div
-                              key={item.id}
-                              data-s-cf547b76d=""
-                              className="views-admin-groups-view__panel-31"
-                            >
-                              {
-                                <LiquidCheckboxField
-                                  {...ui.props(
-                                    {
-                                      'data-s-cf547b76d': '',
-                                      type: 'checkbox',
-                                      className: 'views-admin-groups-view__field-4',
-                                    },
-                                    ui.control(
-                                      'input',
-                                      'checkbox',
-                                      item.selected,
-                                      ($next: any) => {
-                                        item.selected = $next
-                                      },
-                                      [],
-                                      undefined,
-                                    ),
-                                  )}
-                                />
-                              }
-                              {
-                                <span data-s-cf547b76d="" className="views-admin-groups-view__text-20">
-                                  {ui.text(item.id)}
-                                </span>
-                              }
-                              {
-                                <LiquidButton
-                                  {...ui.props({
-                                    'data-s-cf547b76d': '',
-                                    variant: 'ghost',
-                                    type: 'button',
-                                    disabled: index === 0,
-                                    className: 'views-admin-groups-view__action-11',
-                                    onClick: () => {
-                                      $.moveEditModelsListItem(index, index - 1)
-                                    },
-                                  })}
-                                >
-                                  {
-                                    <Icon
-                                      {...ui.props({ 'data-s-cf547b76d': '', name: 'arrowUp', size: 'sm' })}
-                                    />
-                                  }
-                                </LiquidButton>
-                              }
-                              {
-                                <LiquidButton
-                                  {...ui.props({
-                                    'data-s-cf547b76d': '',
-                                    variant: 'ghost',
-                                    type: 'button',
-                                    disabled: index === $.editModelsListState.items.length - 1,
-                                    className: 'views-admin-groups-view__action-11',
-                                    onClick: () => {
-                                      $.moveEditModelsListItem(index, index + 1)
-                                    },
-                                  })}
-                                >
-                                  {
-                                    <Icon
-                                      {...ui.props({ 'data-s-cf547b76d': '', name: 'arrowDown', size: 'sm' })}
-                                    />
-                                  }
-                                </LiquidButton>
-                              }
-                            </div>
-                          ))}
-                        </div>
-                      }
-                    </div>
-                  ) : null}
-                </div>
-              }
-                <div data-s-cf547b76d="" className="group-form__section">
-                  <div className="flex items-center justify-between gap-3">
-                    <span>{ui.text($.t('admin.groups.allowImageGeneration'))}</span>
-                    <LiquidSwitch
-                      checked={$.editForm.allow_image_generation}
-                      aria-label={$.t('admin.groups.allowImageGeneration')}
-                      onCheckedChange={(checked) => {
-                        $.editForm.allow_image_generation = checked
-                      }}
-                    />
+                    }
+                    {
+                      <p data-s-cf547b76d="" className="input-hint">
+                        {ui.text($.t('admin.groups.copyAccounts.hintEdit'))}
+                      </p>
+                    }
                   </div>
-                </div>
-              {
-                <div data-s-cf547b76d="" className="views-admin-groups-view__panel-47">
-                  {
-                    <h4 data-s-cf547b76d="" className="views-admin-groups-view__heading">
-                      {ui.text($.t('admin.groups.openaiLive.title'))}
-                    </h4>
-                  }
-                  {
-                    <div data-s-cf547b76d="" className="views-admin-groups-view__panel-53">
-                      {
-                        <label data-s-cf547b76d="" className="views-admin-groups-view__label-8">
-                          {ui.text($.t('admin.groups.openaiLive.allow'))}
-                        </label>
-                      }
-                      <LiquidSwitch
-                        checked={$.editForm.allow_live}
-                        aria-label={$.t('admin.groups.openaiLive.allow')}
-                        onCheckedChange={() => {
-                          void $.toggleLive('edit')
-                        }}
+                ) : null}
+              </div>
+              <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
+                {
+                  <div data-s-cf547b76d="">
+                    {
+                      <label data-s-cf547b76d="" className="input-label">
+                        {ui.text($.t('admin.groups.form.rateMultiplier'))}
+                      </label>
+                    }
+                    {
+                      <LiquidInput
+                        {...ui.dom(
+                          {
+                            'data-s-cf547b76d': '',
+                            type: 'number',
+                            step: '0.001',
+                            min: '0.001',
+                            required: true,
+                            className: 'input',
+                            'data-tour': 'group-form-multiplier',
+                          },
+                          ui.control(
+                            'input',
+                            'number',
+                            $.editForm.rate_multiplier,
+                            ($next: any) => {
+                              $.editForm.rate_multiplier = $next
+                            },
+                            ['number'],
+                            undefined,
+                          ),
+                        )}
                       />
-                    </div>
-                  }
-                  {
-                    <p data-s-cf547b76d="" className="views-admin-groups-view__description-11">
-                      {ui.text($.t('admin.groups.openaiLive.hint'))}
-                    </p>
-                  }
-                </div>
-              }
-              {
-                <div data-s-cf547b76d="" className="views-admin-groups-view__panel-47">
-                  {
-                    <h4 data-s-cf547b76d="" className="views-admin-groups-view__heading">
-                      {ui.text($.t('admin.groups.ccsCodexWebsocket.title'))}
-                    </h4>
-                  }
-                  {
-                    <div data-s-cf547b76d="" className="views-admin-groups-view__panel-53">
-                      {
-                        <label data-s-cf547b76d="" className="views-admin-groups-view__label-8">
-                          {ui.text($.t('admin.groups.ccsCodexWebsocket.allow'))}
-                        </label>
-                      }
-                      <LiquidSwitch
-                        checked={$.editForm.ccs_codex_ws_enabled}
-                        aria-label={$.t('admin.groups.ccsCodexWebsocket.allow')}
-                        onCheckedChange={(checked) => {
-                          $.editForm.ccs_codex_ws_enabled = checked
-                        }}
+                    }
+                  </div>
+                }
+                {
+                  <div data-s-cf547b76d="">
+                    {
+                      <label data-s-cf547b76d="" className="input-label">
+                        {ui.text($.t('admin.groups.form.rpmLimit'))}
+                      </label>
+                    }
+                    {
+                      <LiquidInput
+                        {...ui.dom(
+                          {
+                            'data-s-cf547b76d': '',
+                            type: 'number',
+                            min: '0',
+                            step: '1',
+                            className: 'input',
+                            placeholder: $.t('admin.groups.form.rpmLimitPlaceholder'),
+                          },
+                          ui.control(
+                            'input',
+                            'number',
+                            $.editForm.rpm_limit,
+                            ($next: any) => {
+                              $.editForm.rpm_limit = $next
+                            },
+                            ['number'],
+                            undefined,
+                          ),
+                        )}
                       />
-                    </div>
-                  }
-                  {
-                    <p data-s-cf547b76d="" className="views-admin-groups-view__description-11">
-                      {ui.text($.t('admin.groups.ccsCodexWebsocket.hint'))}
-                    </p>
-                  }
-                </div>
-              }
-              {
-                <div data-s-cf547b76d="" className="views-admin-groups-view__panel-47">
-                  {
-                    <h4 data-s-cf547b76d="" className="views-admin-groups-view__heading">
-                      {ui.text($.t('admin.groups.openaiMessages.title'))}
-                    </h4>
-                  }
-                  {
-                    <div data-s-cf547b76d="" className="views-admin-groups-view__panel-53">
-                      {
-                        <label data-s-cf547b76d="" className="views-admin-groups-view__label-8">
-                          {ui.text($.t('admin.groups.openaiMessages.allowDispatch'))}
-                        </label>
-                      }
-                      <LiquidSwitch
-                        checked={$.editForm.allow_messages_dispatch}
-                        aria-label={$.t('admin.groups.openaiMessages.allowDispatch')}
-                        onCheckedChange={(checked) => {
-                          $.editForm.allow_messages_dispatch = checked
-                        }}
+                    }
+                    {
+                      <p data-s-cf547b76d="" className="input-hint">
+                        {ui.text($.t('admin.groups.form.rpmLimitHint'))}
+                      </p>
+                    }
+                  </div>
+                }
+              </div>
+              <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
+              <ExclusiveGroupOption checked={$.editForm.is_exclusive}
+                onChange={value => { $.editForm.is_exclusive = value }} />
+                {
+                  <div data-s-cf547b76d="">
+                    {
+                      <label data-s-cf547b76d="" className="input-label">
+                        {ui.text($.t('admin.groups.form.status'))}
+                      </label>
+                    }
+                    {
+                      <Select
+                        {...ui.props({
+                          'data-s-cf547b76d': '',
+                          options: $.editStatusOptions,
+                          modelValue: $.editForm.status,
+                          onUpdateModelValue: ($next: any) => {
+                            $.editForm.status = $next
+                          },
+                        })}
                       />
-                    </div>
-                  }
-                  {
-                    <p data-s-cf547b76d="" className="views-admin-groups-view__description-11">
-                      {ui.text($.t('admin.groups.openaiMessages.allowDispatchHint'))}
-                    </p>
-                  }
-                  {$.editForm.allow_messages_dispatch ? (
-                    <div data-s-cf547b76d="" className="views-admin-groups-view__panel-46">
-                      {
-                        <div data-s-cf547b76d="" className="views-admin-groups-view__panel-54">
-                          {
-                            <div data-s-cf547b76d="" className="views-admin-groups-view__panel-55">
-                              {
-                                <div data-s-cf547b76d="" className="views-admin-groups-view__panel-56">
-                                  {<div data-s-cf547b76d="" className="views-admin-groups-view__panel-57" />}
-                                  {
-                                    <label data-s-cf547b76d="" className="views-admin-groups-view__label-9">
-                                      {ui.text($.t('admin.groups.openaiMessages.familyMappingTitle'))}
-                                    </label>
-                                  }
-                                </div>
-                              }
-                              {
-                                <p data-s-cf547b76d="" className="views-admin-groups-view__description-4">
-                                  {ui.text($.t('admin.groups.openaiMessages.familyMappingHint'))}
-                                </p>
-                              }
-                            </div>
-                          }
-                          {
-                            <div data-s-cf547b76d="" className="views-admin-groups-view__panel-58">
-                              {
-                                <div data-s-cf547b76d="" className="views-admin-groups-view__panel-59">
-                                  {
-                                    <div data-s-cf547b76d="">
+                    }
+                  </div>
+                }
+              </div>
+              <DialogSection title={$.t('admin.groups.modelsAndAccess')}>
+                {
+                  <OpenAIFastPolicyFields
+                    {...ui.props({
+                      'data-s-cf547b76d': '',
+                      idPrefix: 'edit-group-fast',
+                      ultrafast: $.editForm.force_openai_ultrafast,
+                      onUpdateUltrafast: ($next: any) => {
+                        $.editForm.force_openai_ultrafast = $next
+                      },
+                      force: $.editForm.force_openai_fast,
+                      onUpdateForce: ($next: any) => {
+                        $.editForm.force_openai_fast = $next
+                      },
+                      free: $.editForm.free_openai_fast,
+                      onUpdateFree: ($next: any) => {
+                        $.editForm.free_openai_fast = $next
+                      },
+                    })}
+                  />
+                }
+                {
+                  <div data-s-cf547b76d="" className="group-form__section">
+                    {
+                      <div data-s-cf547b76d="" className="views-admin-groups-view__panel-26">
+                        {
+                          <div data-s-cf547b76d="">
+                            {
+                              <label data-s-cf547b76d="" className="input-label">
+                                {ui.text(
+                                  $.t('admin.groups.modelsList.title', {
+                                    endpoint: '/v1/models',
+                                  }),
+                                )}
+                              </label>
+                            }
+                            {
+                              <p data-s-cf547b76d="" className="views-admin-groups-view__description-4">
+                                {ui.text(
+                                  $.t('admin.groups.modelsList.hint', {
+                                    endpoint: '/v1/models',
+                                  }),
+                                )}
+                              </p>
+                            }
+                          </div>
+                        }
+                        <LiquidSwitch
+                          checked={$.editModelsListState.enabled}
+                          aria-label={$.t('admin.groups.modelsList.title', { endpoint: '/v1/models' })}
+                          onCheckedChange={(checked) => {
+                            $.editModelsListState.enabled = checked
+                          }}
+                        />
+                      </div>
+                    }
+                    {$.editModelsListState.enabled ? (
+                      <div data-s-cf547b76d="" className="views-admin-groups-view__panel-27">
+                        {!$.editModelsListLoading && $.editModelsListState.items.length > 0 ? (
+                          <div data-s-cf547b76d="" className="views-admin-groups-view__panel-28">
+                            {
+                              <span data-s-cf547b76d="" className="views-admin-groups-view__text-10">
+                                {ui.text(
+                                  $.t('admin.groups.modelsList.selectedSummary', {
+                                    selected: $.editModelsListSelectedCount,
+                                    total: $.editModelsListState.items.length,
+                                  }),
+                                )}
+                              </span>
+                            }
+                            {
+                              <div data-s-cf547b76d="" className="views-admin-groups-view__panel-29">
+                                {
+                                  <LiquidButton
+                                    {...ui.props({
+                                      'data-s-cf547b76d': '',
+                                      variant: 'ghost',
+                                      type: 'button',
+                                      className: 'views-admin-groups-view__action-9',
+                                      onClick: () => {
+                                        $.selectAllModelsListItems($.editModelsListState)
+                                      },
+                                    })}
+                                  >
+                                    {ui.text($.t('admin.groups.modelsList.selectAll'))}
+                                  </LiquidButton>
+                                }
+                                {
+                                  <LiquidButton
+                                    {...ui.props({
+                                      'data-s-cf547b76d': '',
+                                      variant: 'ghost',
+                                      type: 'button',
+                                      className: 'views-admin-groups-view__action-10',
+                                      onClick: () => {
+                                        $.invertModelsListSelection($.editModelsListState)
+                                      },
+                                    })}
+                                  >
+                                    {ui.text($.t('admin.groups.modelsList.invertSelection'))}
+                                  </LiquidButton>
+                                }
+                              </div>
+                            }
+                          </div>
+                        ) : null}
+                        {
+                          <div data-s-cf547b76d="" className="views-admin-groups-view__panel-30">
+                            {$.editModelsListLoading ? (
+                              <p data-s-cf547b76d="" className="views-admin-groups-view__description-5">
+                                {ui.text($.t('admin.groups.modelsList.loading'))}
+                              </p>
+                            ) : $.editModelsListState.items.length === 0 ? (
+                              <p data-s-cf547b76d="" className="views-admin-groups-view__description-5">
+                                {ui.text($.t('admin.groups.modelsList.empty'))}
+                              </p>
+                            ) : null}
+                            {ui.list($.editModelsListState.items, (item, index) => (
+                              <div
+                                key={item.id}
+                                data-s-cf547b76d=""
+                                className="views-admin-groups-view__panel-31"
+                              >
+                                {
+                                  <LiquidCheckboxField
+                                    {...ui.props(
                                       {
-                                        <label data-s-cf547b76d="" className="input-label">
-                                          {ui.text($.t('admin.groups.openaiMessages.opusModel'))}
-                                        </label>
-                                      }
-                                      {
-                                        <LiquidInput
-                                          {...ui.dom(
-                                            {
-                                              'data-s-cf547b76d': '',
-                                              type: 'text',
-                                              placeholder: $.t(
-                                                'admin.groups.openaiMessages.opusModelPlaceholder',
-                                              ),
-                                              className: 'input',
-                                            },
-                                            ui.control(
-                                              'input',
-                                              'text',
-                                              $.editForm.opus_mapped_model,
-                                              ($next: any) => {
-                                                $.editForm.opus_mapped_model = $next
-                                              },
-                                              [],
-                                              undefined,
-                                            ),
-                                          )}
-                                        />
-                                      }
-                                    </div>
-                                  }
-                                  {
-                                    <div data-s-cf547b76d="">
-                                      {
-                                        <label data-s-cf547b76d="" className="input-label">
-                                          {ui.text($.t('admin.groups.openaiMessages.sonnetModel'))}
-                                        </label>
-                                      }
-                                      {
-                                        <LiquidInput
-                                          {...ui.dom(
-                                            {
-                                              'data-s-cf547b76d': '',
-                                              type: 'text',
-                                              placeholder: $.t(
-                                                'admin.groups.openaiMessages.sonnetModelPlaceholder',
-                                              ),
-                                              className: 'input',
-                                            },
-                                            ui.control(
-                                              'input',
-                                              'text',
-                                              $.editForm.sonnet_mapped_model,
-                                              ($next: any) => {
-                                                $.editForm.sonnet_mapped_model = $next
-                                              },
-                                              [],
-                                              undefined,
-                                            ),
-                                          )}
-                                        />
-                                      }
-                                    </div>
-                                  }
-                                  {
-                                    <div data-s-cf547b76d="">
-                                      {
-                                        <label data-s-cf547b76d="" className="input-label">
-                                          {ui.text($.t('admin.groups.openaiMessages.haikuModel'))}
-                                        </label>
-                                      }
-                                      {
-                                        <LiquidInput
-                                          {...ui.dom(
-                                            {
-                                              'data-s-cf547b76d': '',
-                                              type: 'text',
-                                              placeholder: $.t(
-                                                'admin.groups.openaiMessages.haikuModelPlaceholder',
-                                              ),
-                                              className: 'input',
-                                            },
-                                            ui.control(
-                                              'input',
-                                              'text',
-                                              $.editForm.haiku_mapped_model,
-                                              ($next: any) => {
-                                                $.editForm.haiku_mapped_model = $next
-                                              },
-                                              [],
-                                              undefined,
-                                            ),
-                                          )}
-                                        />
-                                      }
-                                    </div>
-                                  }
-                                </div>
-                              }
-                            </div>
-                          }
-                        </div>
-                      }
-                      {
-                        <div data-s-cf547b76d="" className="views-admin-groups-view__panel-60">
-                          {
-                            <div data-s-cf547b76d="" className="views-admin-groups-view__panel-61">
-                              {
-                                <div data-s-cf547b76d="" className="views-admin-groups-view__panel-62">
-                                  {
-                                    <div data-s-cf547b76d="">
-                                      {
-                                        <div
-                                          data-s-cf547b76d=""
-                                          className="views-admin-groups-view__panel-56"
-                                        >
-                                          {
-                                            <div
-                                              data-s-cf547b76d=""
-                                              className="views-admin-groups-view__panel-63"
-                                            />
-                                          }
-                                          {
-                                            <label
-                                              data-s-cf547b76d=""
-                                              className="views-admin-groups-view__label-10"
-                                            >
-                                              {ui.text($.t('admin.groups.openaiMessages.exactMappingTitle'))}
-                                            </label>
-                                          }
-                                        </div>
-                                      }
-                                      {
-                                        <p
-                                          data-s-cf547b76d=""
-                                          className="views-admin-groups-view__description-12"
-                                        >
-                                          {ui.text($.t('admin.groups.openaiMessages.exactMappingHint'))}
-                                        </p>
-                                      }
-                                    </div>
-                                  }
-                                </div>
-                              }
-                            </div>
-                          }
-                          {
-                            <div data-s-cf547b76d="" className="views-admin-groups-view__panel-64">
-                              {$.editForm.exact_model_mappings.length === 0 ? (
-                                <div data-s-cf547b76d="" className="views-admin-groups-view__panel-65">
-                                  {
-                                    <span data-s-cf547b76d="">
-                                      {ui.text($.t('admin.groups.openaiMessages.noExactMappings'))}
-                                    </span>
-                                  }
-                                  {
-                                    <LiquidButton
-                                      {...ui.props({
                                         'data-s-cf547b76d': '',
-                                        variant: 'ghost',
-                                        type: 'button',
-                                        onClick: $.addEditMessagesDispatchMapping,
-                                        className: 'views-admin-groups-view__action-13',
-                                      })}
-                                    >
-                                      {
-                                        <Icon
-                                          {...ui.props({ 'data-s-cf547b76d': '', name: 'plus', size: 'sm' })}
-                                        />
-                                      }{' '}
-                                      {ui.text($.t('admin.groups.openaiMessages.addExactMapping'))}
-                                    </LiquidButton>
-                                  }
-                                </div>
-                              ) : (
-                                <div data-s-cf547b76d="" className="views-admin-groups-view__panel-66">
-                                  {ui.list($.editForm.exact_model_mappings, (row) => (
-                                    <div
-                                      key={$.getEditMessagesDispatchRowKey(row)}
-                                      data-s-cf547b76d=""
-                                      className="views-admin-groups-view__panel-67"
-                                    >
-                                      {
-                                        <div
-                                          data-s-cf547b76d=""
-                                          className="views-admin-groups-view__panel-68"
-                                        >
-                                          {
-                                            <div
-                                              data-s-cf547b76d=""
-                                              className="views-admin-groups-view__panel-69"
-                                            >
+                                        type: 'checkbox',
+                                        className: 'views-admin-groups-view__field-4',
+                                      },
+                                      ui.control(
+                                        'input',
+                                        'checkbox',
+                                        item.selected,
+                                        ($next: any) => {
+                                          item.selected = $next
+                                        },
+                                        [],
+                                        undefined,
+                                      ),
+                                    )}
+                                  />
+                                }
+                                {
+                                  <span data-s-cf547b76d="" className="views-admin-groups-view__text-20">
+                                    {ui.text(item.id)}
+                                  </span>
+                                }
+                                {
+                                  <LiquidButton
+                                    {...ui.props({
+                                      'data-s-cf547b76d': '',
+                                      variant: 'ghost',
+                                      type: 'button',
+                                      disabled: index === 0,
+                                      className: 'views-admin-groups-view__action-11',
+                                      onClick: () => {
+                                        $.moveEditModelsListItem(index, index - 1)
+                                      },
+                                    })}
+                                  >
+                                    {
+                                      <Icon
+                                        {...ui.props({ 'data-s-cf547b76d': '', name: 'arrowUp', size: 'sm' })}
+                                      />
+                                    }
+                                  </LiquidButton>
+                                }
+                                {
+                                  <LiquidButton
+                                    {...ui.props({
+                                      'data-s-cf547b76d': '',
+                                      variant: 'ghost',
+                                      type: 'button',
+                                      disabled: index === $.editModelsListState.items.length - 1,
+                                      className: 'views-admin-groups-view__action-11',
+                                      onClick: () => {
+                                        $.moveEditModelsListItem(index, index + 1)
+                                      },
+                                    })}
+                                  >
+                                    {
+                                      <Icon
+                                        {...ui.props({ 'data-s-cf547b76d': '', name: 'arrowDown', size: 'sm' })}
+                                      />
+                                    }
+                                  </LiquidButton>
+                                }
+                              </div>
+                            ))}
+                          </div>
+                        }
+                      </div>
+                    ) : null}
+                  </div>
+                }
+                  <div data-s-cf547b76d="" className="group-form__section">
+                    <div className="flex items-center justify-between gap-3">
+                      <span>{ui.text($.t('admin.groups.allowImageGeneration'))}</span>
+                      <LiquidSwitch
+                        checked={$.editForm.allow_image_generation}
+                        aria-label={$.t('admin.groups.allowImageGeneration')}
+                        onCheckedChange={(checked) => {
+                          $.editForm.allow_image_generation = checked
+                        }}
+                      />
+                    </div>
+                  </div>
+                {
+                  <div data-s-cf547b76d="" className="views-admin-groups-view__panel-47">
+                    {
+                      <h4 data-s-cf547b76d="" className="views-admin-groups-view__heading">
+                        {ui.text($.t('admin.groups.openaiLive.title'))}
+                      </h4>
+                    }
+                    {
+                      <div data-s-cf547b76d="" className="views-admin-groups-view__panel-53">
+                        {
+                          <label data-s-cf547b76d="" className="views-admin-groups-view__label-8">
+                            {ui.text($.t('admin.groups.openaiLive.allow'))}
+                          </label>
+                        }
+                        <LiquidSwitch
+                          checked={$.editForm.allow_live}
+                          aria-label={$.t('admin.groups.openaiLive.allow')}
+                          onCheckedChange={() => {
+                            void $.toggleLive('edit')
+                          }}
+                        />
+                      </div>
+                    }
+                    {
+                      <p data-s-cf547b76d="" className="views-admin-groups-view__description-11">
+                        {ui.text($.t('admin.groups.openaiLive.hint'))}
+                      </p>
+                    }
+                  </div>
+                }
+                {
+                  <div data-s-cf547b76d="" className="views-admin-groups-view__panel-47">
+                    {
+                      <h4 data-s-cf547b76d="" className="views-admin-groups-view__heading">
+                        {ui.text($.t('admin.groups.ccsCodexWebsocket.title'))}
+                      </h4>
+                    }
+                    {
+                      <div data-s-cf547b76d="" className="views-admin-groups-view__panel-53">
+                        {
+                          <label data-s-cf547b76d="" className="views-admin-groups-view__label-8">
+                            {ui.text($.t('admin.groups.ccsCodexWebsocket.allow'))}
+                          </label>
+                        }
+                        <LiquidSwitch
+                          checked={$.editForm.ccs_codex_ws_enabled}
+                          aria-label={$.t('admin.groups.ccsCodexWebsocket.allow')}
+                          onCheckedChange={(checked) => {
+                            $.editForm.ccs_codex_ws_enabled = checked
+                          }}
+                        />
+                      </div>
+                    }
+                    {
+                      <p data-s-cf547b76d="" className="views-admin-groups-view__description-11">
+                        {ui.text($.t('admin.groups.ccsCodexWebsocket.hint'))}
+                      </p>
+                    }
+                  </div>
+                }
+                {
+                  <div data-s-cf547b76d="" className="views-admin-groups-view__panel-47">
+                    {
+                      <h4 data-s-cf547b76d="" className="views-admin-groups-view__heading">
+                        {ui.text($.t('admin.groups.openaiMessages.title'))}
+                      </h4>
+                    }
+                    {
+                      <div data-s-cf547b76d="" className="views-admin-groups-view__panel-53">
+                        {
+                          <label data-s-cf547b76d="" className="views-admin-groups-view__label-8">
+                            {ui.text($.t('admin.groups.openaiMessages.allowDispatch'))}
+                          </label>
+                        }
+                        <LiquidSwitch
+                          checked={$.editForm.allow_messages_dispatch}
+                          aria-label={$.t('admin.groups.openaiMessages.allowDispatch')}
+                          onCheckedChange={(checked) => {
+                            $.editForm.allow_messages_dispatch = checked
+                          }}
+                        />
+                      </div>
+                    }
+                    {
+                      <p data-s-cf547b76d="" className="views-admin-groups-view__description-11">
+                        {ui.text($.t('admin.groups.openaiMessages.allowDispatchHint'))}
+                      </p>
+                    }
+                    {$.editForm.allow_messages_dispatch ? (
+                      <div data-s-cf547b76d="" className="views-admin-groups-view__panel-46">
+                        {
+                          <div data-s-cf547b76d="" className="views-admin-groups-view__panel-54">
+                            {
+                              <div data-s-cf547b76d="" className="views-admin-groups-view__panel-55">
+                                {
+                                  <div data-s-cf547b76d="" className="views-admin-groups-view__panel-56">
+                                    {<div data-s-cf547b76d="" className="views-admin-groups-view__panel-57" />}
+                                    {
+                                      <label data-s-cf547b76d="" className="views-admin-groups-view__label-9">
+                                        {ui.text($.t('admin.groups.openaiMessages.familyMappingTitle'))}
+                                      </label>
+                                    }
+                                  </div>
+                                }
+                                {
+                                  <p data-s-cf547b76d="" className="views-admin-groups-view__description-4">
+                                    {ui.text($.t('admin.groups.openaiMessages.familyMappingHint'))}
+                                  </p>
+                                }
+                              </div>
+                            }
+                            {
+                              <div data-s-cf547b76d="" className="views-admin-groups-view__panel-58">
+                                {
+                                  <div data-s-cf547b76d="" className="views-admin-groups-view__panel-59">
+                                    {
+                                      <div data-s-cf547b76d="">
+                                        {
+                                          <label data-s-cf547b76d="" className="input-label">
+                                            {ui.text($.t('admin.groups.openaiMessages.opusModel'))}
+                                          </label>
+                                        }
+                                        {
+                                          <LiquidInput
+                                            {...ui.dom(
                                               {
-                                                <div data-s-cf547b76d="">
-                                                  {
-                                                    <label data-s-cf547b76d="" className="input-label">
-                                                      {ui.text(
-                                                        $.t('admin.groups.openaiMessages.claudeModel'),
-                                                      )}
-                                                    </label>
-                                                  }
-                                                  {
-                                                    <LiquidInput
-                                                      {...ui.dom(
-                                                        {
-                                                          'data-s-cf547b76d': '',
-                                                          type: 'text',
-                                                          placeholder: $.t(
-                                                            'admin.groups.openaiMessages.claudeModelPlaceholder',
-                                                          ),
-                                                          className: 'views-admin-groups-view__field-8 input',
-                                                        },
-                                                        ui.control(
-                                                          'input',
-                                                          'text',
-                                                          row.claude_model,
-                                                          ($next: any) => {
-                                                            row.claude_model = $next
-                                                          },
-                                                          [],
-                                                          undefined,
-                                                        ),
-                                                      )}
-                                                    />
-                                                  }
-                                                </div>
-                                              }
-                                              {
-                                                <div
-                                                  data-s-cf547b76d=""
-                                                  className="views-admin-groups-view__panel-70"
-                                                >
-                                                  {
-                                                    <Icon
-                                                      {...ui.props({
-                                                        'data-s-cf547b76d': '',
-                                                        name: 'arrowRight',
-                                                        size: 'sm',
-                                                        className: 'views-admin-groups-view__icon-6',
-                                                      })}
-                                                    />
-                                                  }
-                                                </div>
-                                              }
-                                              {
-                                                <div data-s-cf547b76d="">
-                                                  {
-                                                    <label data-s-cf547b76d="" className="input-label">
-                                                      {ui.text(
-                                                        $.t('admin.groups.openaiMessages.targetModel'),
-                                                      )}
-                                                    </label>
-                                                  }
-                                                  {
-                                                    <LiquidInput
-                                                      {...ui.dom(
-                                                        {
-                                                          'data-s-cf547b76d': '',
-                                                          type: 'text',
-                                                          placeholder: $.t(
-                                                            'admin.groups.openaiMessages.targetModelPlaceholder',
-                                                          ),
-                                                          className: 'views-admin-groups-view__field-8 input',
-                                                        },
-                                                        ui.control(
-                                                          'input',
-                                                          'text',
-                                                          row.target_model,
-                                                          ($next: any) => {
-                                                            row.target_model = $next
-                                                          },
-                                                          [],
-                                                          undefined,
-                                                        ),
-                                                      )}
-                                                    />
-                                                  }
-                                                </div>
-                                              }
-                                            </div>
-                                          }
-                                          {
-                                            <LiquidButton
-                                              {...ui.props({
                                                 'data-s-cf547b76d': '',
-                                                variant: 'ghost',
-                                                type: 'button',
-                                                onClick: () => {
-                                                  $.removeEditMessagesDispatchMapping(row)
+                                                type: 'text',
+                                                placeholder: $.t(
+                                                  'admin.groups.openaiMessages.opusModelPlaceholder',
+                                                ),
+                                                className: 'input',
+                                              },
+                                              ui.control(
+                                                'input',
+                                                'text',
+                                                $.editForm.opus_mapped_model,
+                                                ($next: any) => {
+                                                  $.editForm.opus_mapped_model = $next
                                                 },
-                                                className: 'views-admin-groups-view__action-14',
-                                                title: $.t('admin.groups.openaiMessages.removeExactMapping'),
-                                              })}
-                                            >
+                                                [],
+                                                undefined,
+                                              ),
+                                            )}
+                                          />
+                                        }
+                                      </div>
+                                    }
+                                    {
+                                      <div data-s-cf547b76d="">
+                                        {
+                                          <label data-s-cf547b76d="" className="input-label">
+                                            {ui.text($.t('admin.groups.openaiMessages.sonnetModel'))}
+                                          </label>
+                                        }
+                                        {
+                                          <LiquidInput
+                                            {...ui.dom(
                                               {
-                                                <Icon
-                                                  {...ui.props({
-                                                    'data-s-cf547b76d': '',
-                                                    name: 'trash',
-                                                    size: 'sm',
-                                                  })}
-                                                />
-                                              }
-                                            </LiquidButton>
-                                          }
-                                        </div>
-                                      }
-                                    </div>
-                                  ))}
-                                  {
-                                    <LiquidButton
-                                      {...ui.props({
-                                        'data-s-cf547b76d': '',
-                                        variant: 'ghost',
-                                        type: 'button',
-                                        onClick: $.addEditMessagesDispatchMapping,
-                                        className: 'views-admin-groups-view__action-15',
-                                      })}
-                                    >
-                                      {
-                                        <Icon
-                                          {...ui.props({ 'data-s-cf547b76d': '', name: 'plus', size: 'sm' })}
-                                        />
-                                      }{' '}
-                                      {ui.text($.t('admin.groups.openaiMessages.addExactMapping'))}
-                                    </LiquidButton>
-                                  }
-                                </div>
-                              )}
-                            </div>
-                          }
-                        </div>
-                      }
-                    </div>
-                  ) : null}
-                </div>
-              }
+                                                'data-s-cf547b76d': '',
+                                                type: 'text',
+                                                placeholder: $.t(
+                                                  'admin.groups.openaiMessages.sonnetModelPlaceholder',
+                                                ),
+                                                className: 'input',
+                                              },
+                                              ui.control(
+                                                'input',
+                                                'text',
+                                                $.editForm.sonnet_mapped_model,
+                                                ($next: any) => {
+                                                  $.editForm.sonnet_mapped_model = $next
+                                                },
+                                                [],
+                                                undefined,
+                                              ),
+                                            )}
+                                          />
+                                        }
+                                      </div>
+                                    }
+                                    {
+                                      <div data-s-cf547b76d="">
+                                        {
+                                          <label data-s-cf547b76d="" className="input-label">
+                                            {ui.text($.t('admin.groups.openaiMessages.haikuModel'))}
+                                          </label>
+                                        }
+                                        {
+                                          <LiquidInput
+                                            {...ui.dom(
+                                              {
+                                                'data-s-cf547b76d': '',
+                                                type: 'text',
+                                                placeholder: $.t(
+                                                  'admin.groups.openaiMessages.haikuModelPlaceholder',
+                                                ),
+                                                className: 'input',
+                                              },
+                                              ui.control(
+                                                'input',
+                                                'text',
+                                                $.editForm.haiku_mapped_model,
+                                                ($next: any) => {
+                                                  $.editForm.haiku_mapped_model = $next
+                                                },
+                                                [],
+                                                undefined,
+                                              ),
+                                            )}
+                                          />
+                                        }
+                                      </div>
+                                    }
+                                  </div>
+                                }
+                              </div>
+                            }
+                          </div>
+                        }
+                        {
+                          <div data-s-cf547b76d="" className="views-admin-groups-view__panel-60">
+                            {
+                              <div data-s-cf547b76d="" className="views-admin-groups-view__panel-61">
+                                {
+                                  <div data-s-cf547b76d="" className="views-admin-groups-view__panel-62">
+                                    {
+                                      <div data-s-cf547b76d="">
+                                        {
+                                          <div
+                                            data-s-cf547b76d=""
+                                            className="views-admin-groups-view__panel-56"
+                                          >
+                                            {
+                                              <div
+                                                data-s-cf547b76d=""
+                                                className="views-admin-groups-view__panel-63"
+                                              />
+                                            }
+                                            {
+                                              <label
+                                                data-s-cf547b76d=""
+                                                className="views-admin-groups-view__label-10"
+                                              >
+                                                {ui.text($.t('admin.groups.openaiMessages.exactMappingTitle'))}
+                                              </label>
+                                            }
+                                          </div>
+                                        }
+                                        {
+                                          <p
+                                            data-s-cf547b76d=""
+                                            className="views-admin-groups-view__description-12"
+                                          >
+                                            {ui.text($.t('admin.groups.openaiMessages.exactMappingHint'))}
+                                          </p>
+                                        }
+                                      </div>
+                                    }
+                                  </div>
+                                }
+                              </div>
+                            }
+                            {
+                              <div data-s-cf547b76d="" className="views-admin-groups-view__panel-64">
+                                {$.editForm.exact_model_mappings.length === 0 ? (
+                                  <div data-s-cf547b76d="" className="views-admin-groups-view__panel-65">
+                                    {
+                                      <span data-s-cf547b76d="">
+                                        {ui.text($.t('admin.groups.openaiMessages.noExactMappings'))}
+                                      </span>
+                                    }
+                                    {
+                                      <LiquidButton
+                                        {...ui.props({
+                                          'data-s-cf547b76d': '',
+                                          variant: 'ghost',
+                                          type: 'button',
+                                          onClick: $.addEditMessagesDispatchMapping,
+                                          className: 'views-admin-groups-view__action-13',
+                                        })}
+                                      >
+                                        {
+                                          <Icon
+                                            {...ui.props({ 'data-s-cf547b76d': '', name: 'plus', size: 'sm' })}
+                                          />
+                                        }{' '}
+                                        {ui.text($.t('admin.groups.openaiMessages.addExactMapping'))}
+                                      </LiquidButton>
+                                    }
+                                  </div>
+                                ) : (
+                                  <div data-s-cf547b76d="" className="views-admin-groups-view__panel-66">
+                                    {ui.list($.editForm.exact_model_mappings, (row) => (
+                                      <div
+                                        key={$.getEditMessagesDispatchRowKey(row)}
+                                        data-s-cf547b76d=""
+                                        className="views-admin-groups-view__panel-67"
+                                      >
+                                        {
+                                          <div
+                                            data-s-cf547b76d=""
+                                            className="views-admin-groups-view__panel-68"
+                                          >
+                                            {
+                                              <div
+                                                data-s-cf547b76d=""
+                                                className="views-admin-groups-view__panel-69"
+                                              >
+                                                {
+                                                  <div data-s-cf547b76d="">
+                                                    {
+                                                      <label data-s-cf547b76d="" className="input-label">
+                                                        {ui.text(
+                                                          $.t('admin.groups.openaiMessages.claudeModel'),
+                                                        )}
+                                                      </label>
+                                                    }
+                                                    {
+                                                      <LiquidInput
+                                                        {...ui.dom(
+                                                          {
+                                                            'data-s-cf547b76d': '',
+                                                            type: 'text',
+                                                            placeholder: $.t(
+                                                              'admin.groups.openaiMessages.claudeModelPlaceholder',
+                                                            ),
+                                                            className: 'views-admin-groups-view__field-8 input',
+                                                          },
+                                                          ui.control(
+                                                            'input',
+                                                            'text',
+                                                            row.claude_model,
+                                                            ($next: any) => {
+                                                              row.claude_model = $next
+                                                            },
+                                                            [],
+                                                            undefined,
+                                                          ),
+                                                        )}
+                                                      />
+                                                    }
+                                                  </div>
+                                                }
+                                                {
+                                                  <div
+                                                    data-s-cf547b76d=""
+                                                    className="views-admin-groups-view__panel-70"
+                                                  >
+                                                    {
+                                                      <Icon
+                                                        {...ui.props({
+                                                          'data-s-cf547b76d': '',
+                                                          name: 'arrowRight',
+                                                          size: 'sm',
+                                                          className: 'views-admin-groups-view__icon-6',
+                                                        })}
+                                                      />
+                                                    }
+                                                  </div>
+                                                }
+                                                {
+                                                  <div data-s-cf547b76d="">
+                                                    {
+                                                      <label data-s-cf547b76d="" className="input-label">
+                                                        {ui.text(
+                                                          $.t('admin.groups.openaiMessages.targetModel'),
+                                                        )}
+                                                      </label>
+                                                    }
+                                                    {
+                                                      <LiquidInput
+                                                        {...ui.dom(
+                                                          {
+                                                            'data-s-cf547b76d': '',
+                                                            type: 'text',
+                                                            placeholder: $.t(
+                                                              'admin.groups.openaiMessages.targetModelPlaceholder',
+                                                            ),
+                                                            className: 'views-admin-groups-view__field-8 input',
+                                                          },
+                                                          ui.control(
+                                                            'input',
+                                                            'text',
+                                                            row.target_model,
+                                                            ($next: any) => {
+                                                              row.target_model = $next
+                                                            },
+                                                            [],
+                                                            undefined,
+                                                          ),
+                                                        )}
+                                                      />
+                                                    }
+                                                  </div>
+                                                }
+                                              </div>
+                                            }
+                                            {
+                                              <LiquidButton
+                                                {...ui.props({
+                                                  'data-s-cf547b76d': '',
+                                                  variant: 'ghost',
+                                                  type: 'button',
+                                                  onClick: () => {
+                                                    $.removeEditMessagesDispatchMapping(row)
+                                                  },
+                                                  className: 'views-admin-groups-view__action-14',
+                                                  title: $.t('admin.groups.openaiMessages.removeExactMapping'),
+                                                })}
+                                              >
+                                                {
+                                                  <Icon
+                                                    {...ui.props({
+                                                      'data-s-cf547b76d': '',
+                                                      name: 'trash',
+                                                      size: 'sm',
+                                                    })}
+                                                  />
+                                                }
+                                              </LiquidButton>
+                                            }
+                                          </div>
+                                        }
+                                      </div>
+                                    ))}
+                                    {
+                                      <LiquidButton
+                                        {...ui.props({
+                                          'data-s-cf547b76d': '',
+                                          variant: 'ghost',
+                                          type: 'button',
+                                          onClick: $.addEditMessagesDispatchMapping,
+                                          className: 'views-admin-groups-view__action-15',
+                                        })}
+                                      >
+                                        {
+                                          <Icon
+                                            {...ui.props({ 'data-s-cf547b76d': '', name: 'plus', size: 'sm' })}
+                                          />
+                                        }{' '}
+                                        {ui.text($.t('admin.groups.openaiMessages.addExactMapping'))}
+                                      </LiquidButton>
+                                    }
+                                  </div>
+                                )}
+                              </div>
+                            }
+                          </div>
+                        }
+                      </div>
+                    ) : null}
+                  </div>
+                }
+              </DialogSection>
             </form>
           ) : null}
         </BaseDialog>

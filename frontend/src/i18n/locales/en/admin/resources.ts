@@ -523,6 +523,8 @@ export default {
       failedToLoadUser: 'Failed to load user info',
       userDeletedBadge: 'Deleted',
       tokenRanking: {
+        metric: 'Ranking metric',
+        limit: 'Ranking limit',
         subtitle: 'Per-user token usage for the current filters and time range',
         rowHint: "View this user's request records",
         userCount: '{count} users',

@@ -1,11 +1,12 @@
+import { useInitialLoading, usePageLoading } from '@/composables/usePageLoading'
 import { gatewayPaths, requestRecordQuery } from '@/router/gateway'
-import { LiquidButton } from '@/components/liquid'
+import { observer } from 'mobx-react-lite'
+import { DashboardStat, TokenSummary } from '@/components/dashboard/DashboardStats'
+import { LiquidButton, LiquidCard } from '@/components/liquid'
 import { formatDateValue } from '@/utils/datetime'
-import { ref, computed, onMounted } from '@/ui/state'
+import { ref, computed, onMounted, onUnmounted } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import { useRouter } from '@/router/navigation'
-import { useAppStore } from '@/stores/app'
-import { scheduleIdle } from '@/utils/scheduleIdle'
 import { adminAPI } from '@/api/admin'
 import type {
   DashboardStats,
@@ -25,21 +26,82 @@ import TokenUsageTrend from '@/components/charts/TokenUsageTrend'
 import D3LineChart from '@/components/charts/d3/D3LineChart'
 import { useThemeColors } from '@/composables/useThemeColors'
 import { chartPalette } from '@/components/charts/d3/chartPalette'
-import { formatPoints } from '@/utils/format'
+import type { D3LineTooltipItem } from '@/components/charts/d3/chartTypes'
+import { formatDashboardCost, trendTimeTicks } from '@/components/dashboard/format'
+import { formatCompactNumber, formatUsagePoints } from '@/utils/format'
+import * as ui from '@/ui/view'
 import './DashboardView.css'
 
-import * as ui from '@/ui/view'
+const Overview = observer(function Overview({ stats }: { stats: DashboardStats }) {
+  const { t } = useI18n()
+  const duration = stats.average_duration_ms
+  const performance = [
+    ['RPM', formatCompactNumber(stats.rpm)],
+    ['TPM', formatCompactNumber(stats.tpm)],
+    [t('admin.dashboard.avgResponse'), duration >= 1000 ? (duration / 1000).toFixed(2) + 's' : Math.round(duration) + 'ms'],
+    [t('admin.dashboard.activeUsers'), stats.active_users.toLocaleString()],
+  ] as const
 
-export default ui.view('DashboardView', [], [], [], (_ctx) => {
+  return (
+    <>
+      <div className="home-stats grid gap-3">
+        <DashboardStat icon="key" label={t('admin.dashboard.apiKeys')} value={stats.total_api_keys.toLocaleString()}>
+          <span className="size-1.5 rounded-full bg-emerald-500" />
+          {stats.active_api_keys.toLocaleString()} {t('common.active')}
+        </DashboardStat>
+        <DashboardStat icon="server" label={t('admin.dashboard.accounts')} value={stats.total_accounts.toLocaleString()}>
+          <span className="size-1.5 rounded-full bg-emerald-500" />
+          {stats.normal_accounts.toLocaleString()} {t('common.active')}
+          {stats.error_accounts > 0 && (
+            <span className="text-destructive">{stats.error_accounts.toLocaleString()} {t('common.error')}</span>
+          )}
+        </DashboardStat>
+        <DashboardStat icon="chartBar" label={t('admin.dashboard.todayRequests')} value={stats.today_requests.toLocaleString()}>
+          {t('admin.dashboard.totalRequests')} {stats.total_requests.toLocaleString()}
+        </DashboardStat>
+        <DashboardStat icon="users" label={t('admin.dashboard.users')} value={stats.total_users.toLocaleString()}>
+          {t('admin.dashboard.newUsersToday')} <span className="text-success">+{stats.today_new_users.toLocaleString()}</span>
+        </DashboardStat>
+      </div>
+      <div className="home-tokens grid gap-3">
+        {(['today', 'total'] as const).map(period => (
+          <TokenSummary key={period} stats={stats} period={period}>
+            <div className="flex flex-wrap justify-between gap-x-3 gap-y-1 border-t border-border pt-2.5 text-xs text-muted-foreground">
+              <span>{t('usage.accountCost')} <strong className="font-medium text-foreground">
+                {formatDashboardCost(stats[`${period}_account_cost`])}
+              </strong></span>
+              <span>{t('usage.standardCost')} <strong className="font-medium text-foreground">
+                {formatDashboardCost(stats[`${period}_cost`])}
+              </strong></span>
+            </div>
+          </TokenSummary>
+        ))}
+      </div>
+      <LiquidCard glass={false} className="gap-0 p-3.5 sm:px-5">
+        <dl aria-label={t('admin.dashboard.performance')} className="admin-performance grid gap-y-3 tabular-nums">
+          {performance.map(([label, value]) => (
+            <div key={label} className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-2">
+              <dt className="text-xs text-muted-foreground">{label}</dt>
+              <dd className="break-words text-sm font-semibold">{value}</dd>
+            </div>
+          ))}
+        </dl>
+      </LiquidCard>
+    </>
+  )
+})
+
+export default ui.view('DashboardView', [], [], [], () => {
   const { t } = useI18n()
 
-  const appStore = useAppStore()
   const router = useRouter()
   const stats = ref<DashboardStats | null>(null)
-  const loading = ref(false)
-  const chartsLoading = ref(false)
-  const userTrendLoading = ref(false)
-  const rankingLoading = ref(false)
+  const chartError = ref(false)
+  const userTrendError = ref(false)
+  const chartsLoading = ref(true)
+  const userTrendLoading = ref(true)
+  const initialTrend = useInitialLoading(() => userTrendLoading.value)
+  const rankingLoading = ref(true)
   const rankingError = ref(false)
 
   // Chart data
@@ -106,22 +168,18 @@ export default ui.view('DashboardView', [], [], [], (_ctx) => {
           color: chartColors.value.text,
           usePointStyle: true,
           pointStyle: 'circle',
-          padding: 15,
+          padding: 8,
           font: {
             size: 11,
           },
         },
       },
       tooltip: {
-        itemSort: (a: any, b: any) => {
-          const aValue = typeof a?.raw === 'number' ? a.raw : Number(a?.parsed?.y ?? 0)
-          const bValue = typeof b?.raw === 'number' ? b.raw : Number(b?.parsed?.y ?? 0)
-          return bValue - aValue
-        },
+        itemSort: (a: D3LineTooltipItem, b: D3LineTooltipItem) => Number(b.raw) - Number(a.raw),
         callbacks: {
-          label: (context: any) => {
+          label: (context: D3LineTooltipItem) => {
             const value =
-              userTrendMetric.value === 'actual_cost' ? formatPoints(context.raw) : formatTokens(context.raw)
+              userTrendMetric.value === 'actual_cost' ? formatUsagePoints(context.raw) : formatCompactNumber(context.raw ?? 0)
             return `${context.dataset.label}: ${value}`
           },
         },
@@ -133,6 +191,7 @@ export default ui.view('DashboardView', [], [], [], (_ctx) => {
           color: chartColors.value.grid,
         },
         ticks: {
+          ...trendTimeTicks(userTrendChartData.value?.[0]?.labels ?? []),
           color: chartColors.value.text,
           font: {
             size: 10,
@@ -150,8 +209,8 @@ export default ui.view('DashboardView', [], [], [], (_ctx) => {
           },
           callback: (value: string | number) =>
             userTrendMetric.value === 'actual_cost'
-              ? formatPoints(Number(value))
-              : formatTokens(Number(value)),
+              ? formatUsagePoints(Number(value))
+              : formatCompactNumber(Number(value)),
         },
       },
     },
@@ -210,47 +269,6 @@ export default ui.view('DashboardView', [], [], [], (_ctx) => {
     return plots
   })
 
-  // Format helpers
-  const formatTokens = (value: number | undefined): string => {
-    if (value === undefined || value === null) return '0'
-    if (value >= 1_000_000_000) {
-      return `${(value / 1_000_000_000).toFixed(2)}B`
-    } else if (value >= 1_000_000) {
-      return `${(value / 1_000_000).toFixed(2)}M`
-    } else if (value >= 1_000) {
-      return `${(value / 1_000).toFixed(2)}K`
-    }
-    return value.toLocaleString()
-  }
-
-  const toFiniteNumber = (value: unknown): number => {
-    const numberValue = Number(value)
-    return Number.isFinite(numberValue) ? numberValue : 0
-  }
-
-  const formatNumber = (value: number | null | undefined): string => {
-    return toFiniteNumber(value).toLocaleString()
-  }
-
-  const formatCost = (value: number | null | undefined): string => {
-    const safeValue = toFiniteNumber(value)
-    if (safeValue >= 1000) {
-      return (safeValue / 1000).toFixed(2) + 'K'
-    } else if (safeValue >= 1) {
-      return safeValue.toFixed(2)
-    } else if (safeValue >= 0.01) {
-      return safeValue.toFixed(3)
-    }
-    return safeValue.toFixed(4)
-  }
-
-  const formatDuration = (ms: number): string => {
-    if (ms >= 1000) {
-      return `${(ms / 1000).toFixed(2)}s`
-    }
-    return `${Math.round(ms)}ms`
-  }
-
   const goToUserUsage = (item: UserSpendingRankingItem) => {
     void router.push({
       path: gatewayPaths.traffic,
@@ -265,7 +283,8 @@ export default ui.view('DashboardView', [], [], [], (_ctx) => {
 
   // Date range change handler
   const onDateRangeChange = (range: { startDate: string; endDate: string; preset: string | null }) => {
-    // Auto-select granularity based on date range
+    startDate.value = range.startDate
+    endDate.value = range.endDate
     const start = new Date(range.startDate)
     const end = new Date(range.endDate)
     const daysDiff = Math.ceil((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24))
@@ -277,15 +296,12 @@ export default ui.view('DashboardView', [], [], [], (_ctx) => {
       granularity.value = 'day'
     }
 
-    loadChartData()
+    refresh(false)
   }
 
-  // Load data
-  const loadDashboardSnapshot = async (includeStats: boolean, includeModelStats = false) => {
+  const loadDashboardSnapshot = async (includeStats: boolean) => {
     const currentSeq = ++chartLoadSeq
-    if (includeStats && !stats.value) {
-      loading.value = true
-    }
+    chartError.value = false
     chartsLoading.value = true
     try {
       const response = await adminAPI.dashboard.getSnapshotV2({
@@ -295,33 +311,31 @@ export default ui.view('DashboardView', [], [], [], (_ctx) => {
         granularity: granularity.value,
         include_stats: includeStats,
         include_trend: true,
-        include_model_stats: includeModelStats,
+        include_model_stats: true,
         include_group_stats: false,
         include_users_trend: false,
       })
       if (currentSeq !== chartLoadSeq) return
-      if (includeStats && response.stats) {
+      if (includeStats) {
+        if (!response.stats) {
+          chartError.value = true
+          return
+        }
         stats.value = response.stats
       }
-      trendData.value = response.trend || []
-      if (includeModelStats) {
-        modelStats.value = response.models || []
-      }
-    } catch (error) {
-      if (currentSeq !== chartLoadSeq) return
-      appStore.showError(t('admin.dashboard.failedToLoad'))
-      console.error('Error loading dashboard snapshot:', error)
+      trendData.value = response.trend ?? []
+      modelStats.value = response.models ?? []
+    } catch {
+      if (currentSeq === chartLoadSeq) chartError.value = true
     } finally {
-      if (currentSeq === chartLoadSeq) {
-        loading.value = false
-        chartsLoading.value = false
-      }
+      if (currentSeq === chartLoadSeq) chartsLoading.value = false
     }
   }
 
   const loadUsersTrend = async () => {
     const currentSeq = ++usersTrendLoadSeq
     userTrendLoading.value = true
+    userTrendError.value = false
     try {
       const response = await adminAPI.dashboard.getUserUsageTrend({
         start_date: startDate.value,
@@ -333,9 +347,9 @@ export default ui.view('DashboardView', [], [], [], (_ctx) => {
       })
       if (currentSeq !== usersTrendLoadSeq) return
       userTrend.value = response.trend || []
-    } catch (error) {
+    } catch {
       if (currentSeq !== usersTrendLoadSeq) return
-      console.error('Error loading users trend:', error)
+      userTrendError.value = true
       userTrend.value = []
     } finally {
       if (currentSeq === usersTrendLoadSeq) {
@@ -366,9 +380,8 @@ export default ui.view('DashboardView', [], [], [], (_ctx) => {
       rankingTotalActualCost.value = response.total_actual_cost || 0
       rankingTotalRequests.value = response.total_requests || 0
       rankingTotalTokens.value = response.total_tokens || 0
-    } catch (error) {
+    } catch {
       if (currentSeq !== rankingLoadSeq) return
-      console.error('Error loading user spending ranking:', error)
       rankingItems.value = []
       rankingTotalActualCost.value = 0
       rankingTotalRequests.value = 0
@@ -381,657 +394,99 @@ export default ui.view('DashboardView', [], [], [], (_ctx) => {
     }
   }
 
-  const loadDashboardStats = async () => {
-    await Promise.all([loadDashboardSnapshot(true, false), loadUsersTrend(), loadUserSpendingRanking()])
-    scheduleIdle(() => {
-      void loadModelDistribution()
-    })
+  // One snapshot keeps the distribution and trend on the same date range.
+  function refresh(includeStats = true) {
+    void loadDashboardSnapshot(includeStats || !stats.value)
+    void loadUsersTrend()
+    void loadUserSpendingRanking()
   }
 
-  const loadModelDistribution = async () => {
-    try {
-      const response = await adminAPI.dashboard.getSnapshotV2({
-        start_date: startDate.value,
-        end_date: endDate.value,
-        timezone: browserTimezone,
-        granularity: granularity.value,
-        include_stats: false,
-        include_trend: false,
-        include_model_stats: true,
-        include_group_stats: false,
-        include_users_trend: false,
-      })
-      modelStats.value = response.models || []
-    } catch (error) {
-      console.error('Error loading dashboard model distribution:', error)
-    }
-  }
-
-  const loadChartData = async () => {
-    await Promise.all([loadDashboardSnapshot(false, true), loadUsersTrend(), loadUserSpendingRanking()])
-  }
-
-  onMounted(() => {
-    loadDashboardStats()
+  onMounted(() => refresh())
+  onUnmounted(() => {
+    chartLoadSeq++
+    usersTrendLoadSeq++
+    rankingLoadSeq++
   })
 
-  const $ = ui.bindings({
-    loading,
-    t,
-    stats,
-    formatNumber,
-    formatTokens,
-    formatPoints,
-    formatCost,
-    formatDuration,
-    onDateRangeChange,
-    startDate,
-    endDate,
-    loadDashboardStats,
-    chartsLoading,
-    granularityOptions,
-    loadChartData,
-    granularity,
-    modelStats,
-    rankingItems,
-    rankingTotalActualCost,
-    rankingTotalRequests,
-    rankingTotalTokens,
-    rankingLoading,
-    rankingError,
-    goToUserUsage,
-    trendData,
-    userTrendMetric,
-    setUserTrendMetric,
-    userTrendLoading,
-    userTrendChartData,
-    lineOptions,
-  })
+  const busy = computed(() => chartsLoading.value || userTrendLoading.value || rankingLoading.value)
+
+  usePageLoading(busy)
+
+  function failure(retry: () => void) {
+    return (
+      <div role="alert" className="flex min-h-32 flex-wrap items-center justify-center gap-3 text-sm text-destructive">
+        {t('admin.dashboard.failedToLoad')}
+        <LiquidButton type="button" variant="outline" size="sm" onClick={retry}>{t('common.retry')}</LiquidButton>
+      </div>
+    )
+  }
+
   return () => (
     <AppLayout>
-      <AdminPageLayout table={false} slots={{
-        filters: () => !$.loading && $.stats && (
-          <>
-            <span className="text-sm text-muted-foreground">{ui.text($.t('admin.dashboard.timeRange'))}</span>
-            <DateRangePicker
-              onChange={$.onDateRangeChange}
-              startDate={$.startDate}
-              onUpdateStartDate={(date: string) => { $.startDate = date }}
-              endDate={$.endDate}
-              onUpdateEndDate={(date: string) => { $.endDate = date }}
-            />
-            <Select className="w-36" ariaLabel={$.t('admin.dashboard.granularity')}
-              options={$.granularityOptions} modelValue={$.granularity}
-              onUpdateModelValue={(next: 'day' | 'hour') => { $.granularity = next }}
-              onChange={$.loadChartData} />
-          </>
-        ),
-        actions: () => !$.loading && $.stats && (
-          <LiquidButton variant="outline" onClick={$.loadDashboardStats} disabled={$.chartsLoading}>
-            <Icon name="refresh" size="sm" />{ui.text($.t('common.refresh'))}
-          </LiquidButton>
-        ),
-      }}>
-          {$.loading ? (
-            <LoadingState variant="page" />
-          ) : $.stats ? (
+      <div className="admin-home min-w-0">
+        <AdminPageLayout table={false} slots={{
+          filters: () => (
             <>
-              {
-                <div data-s-a634a10a6="" className="admin-stat-grid">
-                  {
-                    <div data-s-a634a10a6="" className="views-admin-dashboard-view__panel-4 card">
-                      {
-                        <div data-s-a634a10a6="" className="views-admin-dashboard-view__panel-5">
-                          {
-                            <div data-s-a634a10a6="" className="views-admin-dashboard-view__panel-6">
-                              {
-                                <Icon
-                                  {...ui.props({
-                                    'data-s-a634a10a6': '',
-                                    name: 'key',
-                                    size: 'md',
-                                    className: 'views-admin-dashboard-view__icon',
-                                    strokeWidth: 2,
-                                  })}
-                                />
-                              }
-                            </div>
-                          }
-                          {
-                            <div data-s-a634a10a6="">
-                              {
-                                <p data-s-a634a10a6="" className="views-admin-dashboard-view__description">
-                                  {ui.text($.t('admin.dashboard.apiKeys'))}
-                                </p>
-                              }
-                              {
-                                <p data-s-a634a10a6="" className="views-admin-dashboard-view__description-2">
-                                  {ui.text($.stats.total_api_keys)}
-                                </p>
-                              }
-                              {
-                                <p data-s-a634a10a6="" className="views-admin-dashboard-view__description-3">
-                                  {ui.text($.stats.active_api_keys)} {ui.text($.t('common.active'))}
-                                </p>
-                              }
-                            </div>
-                          }
-                        </div>
-                      }
-                    </div>
-                  }
-                  {
-                    <div data-s-a634a10a6="" className="views-admin-dashboard-view__panel-4 card">
-                      {
-                        <div data-s-a634a10a6="" className="views-admin-dashboard-view__panel-5">
-                          {
-                            <div data-s-a634a10a6="" className="views-admin-dashboard-view__panel-7">
-                              {
-                                <Icon
-                                  {...ui.props({
-                                    'data-s-a634a10a6': '',
-                                    name: 'server',
-                                    size: 'md',
-                                    className: 'views-admin-dashboard-view__icon-2',
-                                    strokeWidth: 2,
-                                  })}
-                                />
-                              }
-                            </div>
-                          }
-                          {
-                            <div data-s-a634a10a6="">
-                              {
-                                <p data-s-a634a10a6="" className="views-admin-dashboard-view__description">
-                                  {ui.text($.t('admin.dashboard.accounts'))}
-                                </p>
-                              }
-                              {
-                                <p data-s-a634a10a6="" className="views-admin-dashboard-view__description-2">
-                                  {ui.text($.stats.total_accounts)}
-                                </p>
-                              }
-                              {
-                                <p data-s-a634a10a6="" className="views-admin-dashboard-view__description-4">
-                                  {
-                                    <span data-s-a634a10a6="" className="views-admin-dashboard-view__text">
-                                      {ui.text($.stats.normal_accounts)} {ui.text($.t('common.active'))}
-                                    </span>
-                                  }
-                                  {$.stats.error_accounts > 0 ? (
-                                    <span data-s-a634a10a6="" className="views-admin-dashboard-view__text-2">
-                                      {ui.text($.stats.error_accounts)} {ui.text($.t('common.error'))}
-                                    </span>
-                                  ) : null}
-                                </p>
-                              }
-                            </div>
-                          }
-                        </div>
-                      }
-                    </div>
-                  }
-                  {
-                    <div data-s-a634a10a6="" className="views-admin-dashboard-view__panel-4 card">
-                      {
-                        <div data-s-a634a10a6="" className="views-admin-dashboard-view__panel-5">
-                          {
-                            <div data-s-a634a10a6="" className="views-admin-dashboard-view__panel-8">
-                              {
-                                <Icon
-                                  {...ui.props({
-                                    'data-s-a634a10a6': '',
-                                    name: 'chart',
-                                    size: 'md',
-                                    className: 'views-admin-dashboard-view__text',
-                                    strokeWidth: 2,
-                                  })}
-                                />
-                              }
-                            </div>
-                          }
-                          {
-                            <div data-s-a634a10a6="">
-                              {
-                                <p data-s-a634a10a6="" className="views-admin-dashboard-view__description">
-                                  {ui.text($.t('admin.dashboard.todayRequests'))}
-                                </p>
-                              }
-                              {
-                                <p data-s-a634a10a6="" className="views-admin-dashboard-view__description-2">
-                                  {ui.text($.stats.today_requests)}
-                                </p>
-                              }
-                              {
-                                <p data-s-a634a10a6="" className="views-admin-dashboard-view__description-5">
-                                  {ui.text($.t('common.total'))}
-                                  {': '}
-                                  {ui.text($.formatNumber($.stats.total_requests))}
-                                </p>
-                              }
-                            </div>
-                          }
-                        </div>
-                      }
-                    </div>
-                  }
-                  {
-                    <div data-s-a634a10a6="" className="views-admin-dashboard-view__panel-4 card">
-                      {
-                        <div data-s-a634a10a6="" className="views-admin-dashboard-view__panel-5">
-                          {
-                            <div data-s-a634a10a6="" className="views-admin-dashboard-view__panel-9">
-                              {
-                                <Icon
-                                  {...ui.props({
-                                    'data-s-a634a10a6': '',
-                                    name: 'userPlus',
-                                    size: 'md',
-                                    className: 'views-admin-dashboard-view__icon-3',
-                                    strokeWidth: 2,
-                                  })}
-                                />
-                              }
-                            </div>
-                          }
-                          {
-                            <div data-s-a634a10a6="">
-                              {
-                                <p data-s-a634a10a6="" className="views-admin-dashboard-view__description">
-                                  {ui.text($.t('admin.dashboard.users'))}
-                                </p>
-                              }
-                              {
-                                <p data-s-a634a10a6="" className="views-admin-dashboard-view__description-6">
-                                  {' +'}
-                                  {ui.text($.stats.today_new_users)}
-                                </p>
-                              }
-                              {
-                                <p data-s-a634a10a6="" className="views-admin-dashboard-view__description-5">
-                                  {ui.text($.t('common.total'))}
-                                  {': '}
-                                  {ui.text($.formatNumber($.stats.total_users))}
-                                </p>
-                              }
-                            </div>
-                          }
-                        </div>
-                      }
-                    </div>
-                  }
-                </div>
-              }
-              {
-                <div data-s-a634a10a6="" className="admin-stat-grid">
-                  {
-                    <div data-s-a634a10a6="" className="views-admin-dashboard-view__panel-4 card">
-                      {
-                        <div data-s-a634a10a6="" className="views-admin-dashboard-view__panel-5">
-                          {
-                            <div data-s-a634a10a6="" className="views-admin-dashboard-view__panel-10">
-                              {
-                                <Icon
-                                  {...ui.props({
-                                    'data-s-a634a10a6': '',
-                                    name: 'cube',
-                                    size: 'md',
-                                    className: 'views-admin-dashboard-view__icon-4',
-                                    strokeWidth: 2,
-                                  })}
-                                />
-                              }
-                            </div>
-                          }
-                          {
-                            <div data-s-a634a10a6="">
-                              {
-                                <p data-s-a634a10a6="" className="views-admin-dashboard-view__description">
-                                  {ui.text($.t('admin.dashboard.todayTokens'))}
-                                </p>
-                              }
-                              {
-                                <p data-s-a634a10a6="" className="views-admin-dashboard-view__description-2">
-                                  {ui.text($.formatTokens($.stats.today_tokens))}
-                                </p>
-                              }
-                              {
-                                <p data-s-a634a10a6="" className="views-admin-dashboard-view__description-4">
-                                  {
-                                    <span
-                                      {...ui.dom({
-                                        'data-s-a634a10a6': '',
-                                        className: 'views-admin-dashboard-view__text',
-                                        title: $.t('admin.dashboard.actual'),
-                                      })}
-                                    >
-                                      {ui.text($.formatPoints($.stats.today_actual_cost))}
-                                    </span>
-                                  }
-                                  {
-                                    <span data-s-a634a10a6="" className="views-admin-dashboard-view__text-3">
-                                      {' / '}
-                                    </span>
-                                  }
-                                  {
-                                    <span
-                                      {...ui.dom({
-                                        'data-s-a634a10a6': '',
-                                        className: 'views-admin-dashboard-view__text-4',
-                                        title: $.t('admin.dashboard.accountCost'),
-                                      })}
-                                    >
-                                      {'$'}
-                                      {ui.text($.formatCost($.stats.today_account_cost))}
-                                    </span>
-                                  }
-                                  {
-                                    <span data-s-a634a10a6="" className="views-admin-dashboard-view__text-3">
-                                      {' / '}
-                                    </span>
-                                  }
-                                  {
-                                    <span
-                                      {...ui.dom({
-                                        'data-s-a634a10a6': '',
-                                        className: 'views-admin-dashboard-view__text-3',
-                                        title: $.t('admin.dashboard.standard'),
-                                      })}
-                                    >
-                                      {'$'}
-                                      {ui.text($.formatCost($.stats.today_cost))}
-                                    </span>
-                                  }
-                                </p>
-                              }
-                            </div>
-                          }
-                        </div>
-                      }
-                    </div>
-                  }
-                  {
-                    <div data-s-a634a10a6="" className="views-admin-dashboard-view__panel-4 card">
-                      {
-                        <div data-s-a634a10a6="" className="views-admin-dashboard-view__panel-5">
-                          {
-                            <div data-s-a634a10a6="" className="views-admin-dashboard-view__panel-11">
-                              {
-                                <Icon
-                                  {...ui.props({
-                                    'data-s-a634a10a6': '',
-                                    name: 'database',
-                                    size: 'md',
-                                    className: 'views-admin-dashboard-view__icon-5',
-                                    strokeWidth: 2,
-                                  })}
-                                />
-                              }
-                            </div>
-                          }
-                          {
-                            <div data-s-a634a10a6="">
-                              {
-                                <p data-s-a634a10a6="" className="views-admin-dashboard-view__description">
-                                  {ui.text($.t('admin.dashboard.totalTokens'))}
-                                </p>
-                              }
-                              {
-                                <p data-s-a634a10a6="" className="views-admin-dashboard-view__description-2">
-                                  {ui.text($.formatTokens($.stats.total_tokens))}
-                                </p>
-                              }
-                              {
-                                <p data-s-a634a10a6="" className="views-admin-dashboard-view__description-4">
-                                  {
-                                    <span
-                                      {...ui.dom({
-                                        'data-s-a634a10a6': '',
-                                        className: 'views-admin-dashboard-view__text',
-                                        title: $.t('admin.dashboard.actual'),
-                                      })}
-                                    >
-                                      {ui.text($.formatPoints($.stats.total_actual_cost))}
-                                    </span>
-                                  }
-                                  {
-                                    <span data-s-a634a10a6="" className="views-admin-dashboard-view__text-3">
-                                      {' / '}
-                                    </span>
-                                  }
-                                  {
-                                    <span
-                                      {...ui.dom({
-                                        'data-s-a634a10a6': '',
-                                        className: 'views-admin-dashboard-view__text-4',
-                                        title: $.t('admin.dashboard.accountCost'),
-                                      })}
-                                    >
-                                      {'$'}
-                                      {ui.text($.formatCost($.stats.total_account_cost))}
-                                    </span>
-                                  }
-                                  {
-                                    <span data-s-a634a10a6="" className="views-admin-dashboard-view__text-3">
-                                      {' / '}
-                                    </span>
-                                  }
-                                  {
-                                    <span
-                                      {...ui.dom({
-                                        'data-s-a634a10a6': '',
-                                        className: 'views-admin-dashboard-view__text-3',
-                                        title: $.t('admin.dashboard.standard'),
-                                      })}
-                                    >
-                                      {'$'}
-                                      {ui.text($.formatCost($.stats.total_cost))}
-                                    </span>
-                                  }
-                                </p>
-                              }
-                            </div>
-                          }
-                        </div>
-                      }
-                    </div>
-                  }
-                  {
-                    <div data-s-a634a10a6="" className="views-admin-dashboard-view__panel-4 card">
-                      {
-                        <div data-s-a634a10a6="" className="views-admin-dashboard-view__panel-5">
-                          {
-                            <div data-s-a634a10a6="" className="views-admin-dashboard-view__panel-12">
-                              {
-                                <Icon
-                                  {...ui.props({
-                                    'data-s-a634a10a6': '',
-                                    name: 'bolt',
-                                    size: 'md',
-                                    className: 'views-admin-dashboard-view__icon-6',
-                                    strokeWidth: 2,
-                                  })}
-                                />
-                              }
-                            </div>
-                          }
-                          {
-                            <div data-s-a634a10a6="" className="views-admin-dashboard-view__panel-13">
-                              {
-                                <p data-s-a634a10a6="" className="views-admin-dashboard-view__description">
-                                  {ui.text($.t('admin.dashboard.performance'))}
-                                </p>
-                              }
-                              {
-                                <div data-s-a634a10a6="" className="views-admin-dashboard-view__panel-14">
-                                  {
-                                    <p
-                                      data-s-a634a10a6=""
-                                      className="views-admin-dashboard-view__description-2"
-                                    >
-                                      {ui.text($.formatTokens($.stats.rpm))}
-                                    </p>
-                                  }
-                                  {
-                                    <span
-                                      data-s-a634a10a6=""
-                                      className="views-admin-dashboard-view__description-5"
-                                    >
-                                      {'RPM'}
-                                    </span>
-                                  }
-                                </div>
-                              }
-                              {
-                                <div data-s-a634a10a6="" className="views-admin-dashboard-view__panel-14">
-                                  {
-                                    <p
-                                      data-s-a634a10a6=""
-                                      className="views-admin-dashboard-view__description-7"
-                                    >
-                                      {ui.text($.formatTokens($.stats.tpm))}
-                                    </p>
-                                  }
-                                  {
-                                    <span
-                                      data-s-a634a10a6=""
-                                      className="views-admin-dashboard-view__description-5"
-                                    >
-                                      {'TPM'}
-                                    </span>
-                                  }
-                                </div>
-                              }
-                            </div>
-                          }
-                        </div>
-                      }
-                    </div>
-                  }
-                  {
-                    <div data-s-a634a10a6="" className="views-admin-dashboard-view__panel-4 card">
-                      {
-                        <div data-s-a634a10a6="" className="views-admin-dashboard-view__panel-5">
-                          {
-                            <div data-s-a634a10a6="" className="views-admin-dashboard-view__panel-15">
-                              {
-                                <Icon
-                                  {...ui.props({
-                                    'data-s-a634a10a6': '',
-                                    name: 'clock',
-                                    size: 'md',
-                                    className: 'views-admin-dashboard-view__icon-7',
-                                    strokeWidth: 2,
-                                  })}
-                                />
-                              }
-                            </div>
-                          }
-                          {
-                            <div data-s-a634a10a6="">
-                              {
-                                <p data-s-a634a10a6="" className="views-admin-dashboard-view__description">
-                                  {ui.text($.t('admin.dashboard.avgResponse'))}
-                                </p>
-                              }
-                              {
-                                <p data-s-a634a10a6="" className="views-admin-dashboard-view__description-2">
-                                  {ui.text($.formatDuration($.stats.average_duration_ms))}
-                                </p>
-                              }
-                              {
-                                <p data-s-a634a10a6="" className="views-admin-dashboard-view__description-5">
-                                  {ui.text($.stats.active_users)}{' '}
-                                  {ui.text($.t('admin.dashboard.activeUsers'))}
-                                </p>
-                              }
-                            </div>
-                          }
-                        </div>
-                      }
-                    </div>
-                  }
-                </div>
-              }
-              {
-                <div data-s-a634a10a6="" className="page-stack">
-                  {
-                    <div className="grid min-w-0 gap-(--page-gap) xl:grid-cols-2">
-                      {
-                        <ModelDistributionChart
-                          {...ui.props({
-                            'data-s-a634a10a6': '',
-                            modelStats: $.modelStats,
-                            enableRankingView: true,
-                            rankingItems: $.rankingItems,
-                            rankingTotalActualCost: $.rankingTotalActualCost,
-                            rankingTotalRequests: $.rankingTotalRequests,
-                            rankingTotalTokens: $.rankingTotalTokens,
-                            loading: $.chartsLoading,
-                            rankingLoading: $.rankingLoading,
-                            rankingError: $.rankingError,
-                            startDate: $.startDate,
-                            endDate: $.endDate,
-                            onRankingClick: $.goToUserUsage,
-                          })}
-                        />
-                      }
-                      {
-                        <TokenUsageTrend
-                          {...ui.props({
-                            'data-s-a634a10a6': '',
-                            trendData: $.trendData,
-                            loading: $.chartsLoading,
-                          })}
-                        />
-                      }
-                    </div>
-                  }
-                  {
-                    <section data-s-a634a10a6="" className="dashboard-usage-chart card">
-                      {
-                        <div data-s-a634a10a6="" className="dashboard-usage-chart__header">
-                          {
-                            <h3 data-s-a634a10a6="" className="dashboard-usage-chart__title">
-                              {ui.text($.t('admin.dashboard.recentUsage'))}
-                              {' (Top 12) '}
-                            </h3>
-                          }
-                          {
-                            <div className="flex gap-1 rounded-lg bg-muted p-1">
-                              {(['tokens', 'actual_cost'] as const).map(metric => (
-                                <LiquidButton key={metric} type="button" size="sm"
-                                  data-test={metric === 'tokens' ? 'user-trend-metric-tokens' : 'user-trend-metric-points'}
-                                  variant={$.userTrendMetric === metric ? 'outline' : 'ghost'}
-                                  aria-pressed={$.userTrendMetric === metric} onClick={() => $.setUserTrendMetric(metric)}>
-                                  {ui.text($.t(metric === 'tokens' ? 'admin.dashboard.metricTokens' : 'admin.dashboard.metricActualCost'))}
-                                </LiquidButton>
-                              ))}
-                            </div>
-                          }
-                        </div>
-                      }
-                      {
-                        $.userTrendLoading ? (
-                          <LoadingState variant="section" size="md" className="dashboard-usage-chart__state" />
-                        ) : $.userTrendChartData ? (
-                          $.userTrendChartData.map((data, index) => (
-                            <div key={index} className="dashboard-usage-chart__body">
-                              <D3LineChart className="dashboard-usage-chart__plot" data={data}
-                                ariaLabel={$.t('admin.dashboard.recentUsage') + ' ' + (index + 1)} options={$.lineOptions} />
-                            </div>
-                          ))
-                        ) : (
-                          <div className="dashboard-usage-chart__state">{ui.text($.t('admin.dashboard.noDataAvailable'))}</div>
-                        )
-                      }
-                    </section>
-                  }
-                </div>
-              }
+              <DateRangePicker startDate={startDate.value} endDate={endDate.value}
+                onUpdateStartDate={(date: string) => { startDate.value = date }}
+                onUpdateEndDate={(date: string) => { endDate.value = date }}
+                onChange={onDateRangeChange} />
+              <Select className="w-32" ariaLabel={t('admin.dashboard.granularity')}
+                options={granularityOptions.value} modelValue={granularity.value}
+                onUpdateModelValue={(next: 'day' | 'hour') => { granularity.value = next }}
+                onChange={() => refresh(false)} />
             </>
-          ) : null}
-      </AdminPageLayout>
+          ),
+          actions: () => (
+            <LiquidButton type="button" size="icon-sm" variant="outline" disabled={busy.value}
+              onClick={() => refresh()} aria-label={t('common.refresh')} title={t('common.refresh')}>
+              <Icon name="refresh" size="sm" className={busy.value ? 'animate-spin' : ''} />
+            </LiquidButton>
+          ),
+        }}>
+          {stats.value ? <Overview stats={stats.value} /> : !chartError.value && <LoadingState variant="section" />}
+          <LiquidCard glass={false} className="min-w-0 gap-4 p-3.5 sm:p-5">
+            {chartError.value ? failure(() => refresh()) : (
+              <div className="admin-report">
+                <TokenUsageTrend embedded trendData={trendData.value} loading={chartsLoading.value} />
+                <ModelDistributionChart embedded modelStats={modelStats.value} enableRankingView
+                  rankingItems={rankingItems.value} rankingTotalActualCost={rankingTotalActualCost.value}
+                  rankingTotalRequests={rankingTotalRequests.value} rankingTotalTokens={rankingTotalTokens.value}
+                  loading={chartsLoading.value} rankingLoading={rankingLoading.value} rankingError={rankingError.value}
+                  startDate={startDate.value} endDate={endDate.value} onRankingClick={goToUserUsage} />
+              </div>
+            )}
+          </LiquidCard>
+          <LiquidCard glass={false} className="min-w-0 gap-4 p-3.5 sm:p-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="text-base font-semibold">{t('admin.dashboard.userUsageTrend')}</h2>
+              <div className="flex gap-1 rounded-lg bg-muted p-1">
+                {(['tokens', 'actual_cost'] as const).map(metric => (
+                  <LiquidButton key={metric} type="button" size="sm" variant="ghost"
+                    data-test={metric === 'tokens' ? 'user-trend-metric-tokens' : 'user-trend-metric-points'}
+                    aria-pressed={userTrendMetric.value === metric}
+                    className="px-2.5 text-xs aria-pressed:bg-card aria-pressed:text-primary aria-pressed:shadow-xs"
+                    onClick={() => setUserTrendMetric(metric)}>
+                    {t(metric === 'tokens' ? 'admin.dashboard.metricTokens' : 'admin.dashboard.metricActualCost')}
+                  </LiquidButton>
+                ))}
+              </div>
+            </div>
+            {initialTrend.value ? <LoadingState variant="section" /> : userTrendError.value ? failure(loadUsersTrend)
+              : userTrendChartData.value ? userTrendChartData.value.map((data, index) => (
+                <div key={index} className="dashboard-usage-chart__body">
+                  <D3LineChart data={data} ariaLabel={t('admin.dashboard.recentUsage') + ' ' + (index + 1)}
+                    options={lineOptions.value} />
+                </div>
+              )) : (
+                <div className="dashboard-empty">
+                  <Icon name="chartBar" size="lg" />
+                  {t('admin.dashboard.noDataAvailable')}
+                </div>
+              )}
+          </LiquidCard>
+        </AdminPageLayout>
+      </div>
     </AppLayout>
   )
 })

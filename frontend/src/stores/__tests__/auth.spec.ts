@@ -22,12 +22,6 @@ vi.mock('@/api/auth', () => ({
   isTotp2FARequired: (response: any) => response?.requires_2fa === true,
 }))
 
-vi.mock('@/api/passkey', () => ({
-  passkeyAPI: {
-    login: vi.fn(),
-  },
-}))
-
 const fakeUser = {
   id: 1,
   username: 'testuser',
@@ -235,7 +229,7 @@ describe('useAuthStore', () => {
         JSON.stringify({
           token: 'pending-token',
           token_field: 'pending_auth_token',
-          provider: 'wechat',
+          provider: 'google',
           redirect: '/profile',
         })
       )
@@ -247,7 +241,7 @@ describe('useAuthStore', () => {
       expect(store.pendingAuthSession).toEqual({
         token: 'pending-token',
         token_field: 'pending_auth_token',
-        provider: 'wechat',
+        provider: 'google',
         redirect: '/profile',
       })
     })
@@ -260,7 +254,7 @@ describe('useAuthStore', () => {
       store.setPendingAuthSession({
         token: 'pending-token',
         token_field: 'pending_auth_token',
-        provider: 'wechat',
+        provider: 'google',
         redirect: '/profile',
       })
 
@@ -268,7 +262,7 @@ describe('useAuthStore', () => {
       expect(JSON.parse(localStorage.getItem('pending_auth_session') || 'null')).toEqual({
         token: 'pending-token',
         token_field: 'pending_auth_token',
-        provider: 'wechat',
+        provider: 'google',
         redirect: '/profile',
       })
 
@@ -284,10 +278,8 @@ describe('useAuthStore', () => {
       firstStore.setPendingAuthSession({
         token: '',
         token_field: 'pending_oauth_token',
-        provider: 'oidc',
+        provider: 'google',
         redirect: '/welcome',
-        adoption_required: true,
-        suggested_display_name: 'OIDC Nick'
       })
 
       resetStores()
@@ -299,11 +291,8 @@ describe('useAuthStore', () => {
       expect(restoredStore.pendingAuthSession).toEqual({
         token: '',
         token_field: 'pending_oauth_token',
-        provider: 'oidc',
+        provider: 'google',
         redirect: '/welcome',
-        adoption_required: true,
-        suggested_display_name: 'OIDC Nick',
-        suggested_avatar_url: undefined
       })
     })
 
@@ -312,7 +301,7 @@ describe('useAuthStore', () => {
       store.setPendingAuthSession({
         token: 'pending-token',
         token_field: 'pending_auth_token',
-        provider: 'oidc',
+        provider: 'google',
         redirect: '/register',
       })
       mockRegister.mockRejectedValue(new Error('Register failed'))
@@ -325,7 +314,7 @@ describe('useAuthStore', () => {
       expect(store.pendingAuthSession).toEqual({
         token: 'pending-token',
         token_field: 'pending_auth_token',
-        provider: 'oidc',
+        provider: 'google',
         redirect: '/register',
       })
     })

@@ -18,12 +18,10 @@ impl Store {
     ) -> Result<Value, Error> {
         self.backend_registration_guard().await?;
         let mut tx = self.0.begin().await?;
-        let visible = crate::settings::affiliate(&mut tx)
-            .await?
-            .affiliate_user_visible;
+        let incentives = crate::settings::affiliate(&mut tx).await?.affiliate_enabled;
         let enabled: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM registration_settings WHERE name='invitation_code_enabled' AND value='true')")
             .fetch_one(&mut *tx).await?;
-        if !visible || !enabled {
+        if !incentives || !enabled {
             return Ok(json!({"valid":false,"error_code":"INVITATION_CODE_DISABLED"}));
         }
         let input = body.map_err(|_| Error::BadInput)?.0;

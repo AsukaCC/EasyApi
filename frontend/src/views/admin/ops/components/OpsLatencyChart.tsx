@@ -1,3 +1,5 @@
+import { useInitialLoading, usePageLoading } from '@/composables/usePageLoading'
+import LoadingState from '@/components/common/LoadingState'
 import { computed } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import type { OpsLatencyHistogramResponse } from '@/api/admin/ops'
@@ -26,9 +28,11 @@ export default ui.view('OpsLatencyChart', ['latencyData', 'loading'], [], ['load
 
   const hasData = computed(() => (props.latencyData?.total_requests ?? 0) > 0)
 
+  const initial = useInitialLoading(() => props.loading)
+  usePageLoading(() => props.loading)
   const state = computed<ChartState>(() => {
     if (hasData.value) return 'ready'
-    if (props.loading) return 'loading'
+    if (initial.value) return 'loading'
     return 'empty'
   })
 
@@ -110,9 +114,7 @@ export default ui.view('OpsLatencyChart', ['latencyData', 'loading'], [], ['load
           ) : (
             <div className="views-admin-ops-components-ops-latency-chart__panel-4">
               {$.state === 'loading' ? (
-                <div className="views-admin-ops-components-ops-latency-chart__panel-5">
-                  {ui.text($.t('common.loading'))}
-                </div>
+                <LoadingState variant="section" />
               ) : (
                 <EmptyState
                   {...ui.props({

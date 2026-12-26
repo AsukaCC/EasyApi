@@ -20,7 +20,6 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use snapshot::Snapshot;
 use sqlx::SqliteConnection;
-use std::collections::HashMap;
 
 const SESSION: &str = "ollama_cloud_usage_session";
 const AUTO: &str = "ollama_cloud_usage_auto_refresh";
@@ -29,11 +28,6 @@ const NO_FIXED_KEY: Error = Error::ProxyFailure(
     StatusCode::BAD_REQUEST,
     "OLLAMA_CLOUD_USAGE_ENCRYPTION_KEY_NOT_CONFIGURED",
     "cannot store an Ollama web session without a fixed TOTP_ENCRYPTION_KEY",
-);
-const CHANGED: Error = Error::ProxyFailure(
-    StatusCode::CONFLICT,
-    "OLLAMA_CLOUD_USAGE_IDENTITY_CHANGED",
-    "account identity or Ollama web session changed during refresh; retry",
 );
 
 pub(super) fn eligible(platform: &str, kind: &str, creds: &Object) -> bool {
@@ -128,24 +122,4 @@ impl Managed {
             );
         }
     }
-}
-pub(super) async fn resolve(
-    db: &mut SqliteConnection,
-    keys: &Keys,
-    tags: &[String],
-) -> Result<HashMap<String, Managed>> {
-    let mut groups = HashMap::<String, Managed>::new();
-    if tags.is_empty() {
-        return Ok(groups);
-    }
-    let mut rows=sqlx::query_as::<_,(String,String,String,String,Vec<u8>)>("SELECT d.ollama_usage_group,a.id,a.platform,a.account_type,d.envelope FROM upstream_account_data d JOIN managed_upstream_accounts a ON a.id=d.account_id LEFT JOIN account_import_origins b ON b.account_id=a.id WHERE d.ollama_usage_group IN (SELECT value FROM json_each(?)) AND d.ollama_usage_group<>'' AND a.deleted_at IS NULL ORDER BY d.updated_at COLLATE directory_time DESC,coalesce(b.source_account_id,a.id),a.id")
-        .bind(json!(tags).to_string()).fetch(db);
-    while let Some((tag, id, platform, kind, sealed)) = rows.try_next().await? {
-        let fields = crypto::open(keys, &id, &sealed)?;
-        if group(keys, &platform, &kind, &fields.credentials) != tag {
-            return Err(CHANGED);
-        }
-        groups.entry(tag).or_default().merge(Managed::load(&fields));
-    }
-    Ok(groups)
 }

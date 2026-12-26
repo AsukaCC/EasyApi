@@ -1,3 +1,9 @@
+import { createRef } from 'react'
+import { InputGroup, InputGroupAddon, InputGroupInput } from '@asukacc/liquid-sc/input-group'
+import { ListToolbar } from '@/components/layout/ListPage'
+import Icon from '@/components/icons/Icon'
+import Pagination from '@/components/common/Pagination'
+import { useLocalPagination } from '@/composables/useLocalPagination'
 import { LiquidButton, LiquidInput, LiquidTextarea, LiquidNativeSelect, LiquidNativeSelectOption, LiquidCheckboxField } from '@/components/liquid'
 import { useAdminAccessKeyPermissions } from '@/composables/useAdminAccessKeyPermissions'
 import { computed, onMounted, ref, watch } from '@/ui/state'
@@ -18,6 +24,20 @@ export default ui.view('AdminAccessKeysSettings', [], [], [], (_ctx) => {
   const CONCRETE_PLATFORM_OPTIONS = computed(() => accountPlatformOptions(t))
   const stepUp = useStepUp()
   const items = ref<AdminKey[]>([])
+  const search = ref('')
+  const listStart = createRef<HTMLDivElement>()
+  const editor = createRef<HTMLDivElement>()
+  const resultPanel = createRef<HTMLDivElement>()
+  const paging = useLocalPagination(() => {
+    const term = search.value.trim().toLowerCase()
+    return term
+      ? items.value.filter(item => [item.name, item.description, item.key_prefix]
+          .some(value => value?.toLowerCase().includes(term)))
+      : items.value
+  })
+  function showList() {
+    listStart.current?.scrollIntoView?.({ block: 'start', behavior: 'instant' })
+  }
   const permissions = ref<Permission[]>([])
   const groups = ref<{ id: string; name: string }[]>([])
   const loading = ref(false)
@@ -152,6 +172,7 @@ export default ui.view('AdminAccessKeysSettings', [], [], [], (_ctx) => {
       : ''
     initialExpiration.value = expiration.value
     ips.value = item?.allowed_ips.join('\n') || ''
+    requestAnimationFrame(() => editor.current?.scrollIntoView?.({ block: 'start', behavior: 'instant' }))
   }
   function changeFullAccess(event: Event) {
     if (!draft.value || busy.value) return
@@ -180,6 +201,9 @@ export default ui.view('AdminAccessKeysSettings', [], [], [], (_ctx) => {
     secret.value = ''
     try {
       await stepUp.run(action)
+      if (secret.value) {
+        requestAnimationFrame(() => resultPanel.current?.scrollIntoView?.({ block: 'center', behavior: 'instant' }))
+      }
     } catch (e) {
       report(e)
     } finally {
@@ -214,6 +238,8 @@ export default ui.view('AdminAccessKeysSettings', [], [], [], (_ctx) => {
       else {
         const result = await api.create(input)
         replace(result.item)
+        search.value = ''
+        paging.reset()
         secret.value = result.key
       }
       draft.value = null
@@ -293,7 +319,6 @@ export default ui.view('AdminAccessKeysSettings', [], [], [], (_ctx) => {
     loaded,
     edit,
     load,
-    items,
     status,
     ruleSummary,
     toggle,
@@ -321,7 +346,7 @@ export default ui.view('AdminAccessKeysSettings', [], [], [], (_ctx) => {
     stepUp,
   })
   return () => (
-    <section {...ui.dom({ className: 'card space-y-4 p-6', 'aria-label': $.t('adminAccessKeys.title') })}>
+    <section {...ui.dom({ className: 'card min-w-0 space-y-4 p-4 sm:p-6', 'aria-label': $.t('adminAccessKeys.title') })}>
       {<h2 className="text-lg font-semibold">{ui.text($.t('adminAccessKeys.title'))}</h2>}
       {<p className="text-sm text-gray-500">{ui.text($.t('adminAccessKeys.authorizationHint'))}</p>}
       {
@@ -340,7 +365,7 @@ export default ui.view('AdminAccessKeysSettings', [], [], [], (_ctx) => {
         </p>
       ) : null}
       {$.secret ? (
-        <div className="space-y-2 rounded-lg border border-amber-300 p-4">
+        <div ref={resultPanel} className="space-y-2 rounded-lg border border-amber-300 p-4">
           {<p>{ui.text($.t('adminAccessKeys.secretWarning'))}</p>}
           {<code className="block select-all break-all">{ui.text($.secret)}</code>}
           {
@@ -374,41 +399,35 @@ export default ui.view('AdminAccessKeysSettings', [], [], [], (_ctx) => {
           }
         </div>
       ) : null}
-      {
-        <div className="flex gap-2">
-          {
-            <LiquidButton
-              {...ui.props({
-                type: 'button',
-                'data-test': 'create',
-                className: '',
-                disabled: $.busy || $.loading || !$.loaded,
-                onClick: () => {
-                  $.edit()
-                },
-              })}
-            >
-              {ui.text($.t('adminAccessKeys.create'))}
+      <div ref={listStart} className="scroll-mt-4">
+        <ListToolbar
+          filters={Boolean(items.value.length || search.value) && (
+            <InputGroup className="w-full sm:max-w-sm">
+              <InputGroupAddon align="inline-start"><Icon name="search" size="sm" /></InputGroupAddon>
+              <InputGroupInput type="search" value={search.value}
+                aria-label={$.t('adminAccessKeys.search')} placeholder={$.t('adminAccessKeys.search')}
+                onKeyDown={event => { if (event.key === 'Enter') event.preventDefault() }}
+                onChange={event => { search.value = event.currentTarget.value; paging.reset() }} />
+            </InputGroup>
+          )}
+          actions={<>
+            <LiquidButton type="button" variant="outline" size="icon-sm" disabled={$.busy || $.loading}
+              title={$.t('adminAccessKeys.refresh')} aria-label={$.t('adminAccessKeys.refresh')} onClick={$.load}>
+              <Icon name="refresh" size="sm" />
             </LiquidButton>
-          }
-          {
-            <LiquidButton
-              {...ui.props({
-                variant: 'outline',
-                type: 'button',
-                className: '',
-                disabled: $.busy || $.loading,
-                onClick: $.load,
-              })}
-            >
-              {ui.text($.t('adminAccessKeys.refresh'))}
+            <LiquidButton type="button" data-test="create" size="sm" disabled={$.busy || $.loading || !$.loaded}
+              onClick={() => $.edit()}>
+              {$.t('adminAccessKeys.create')}
             </LiquidButton>
-          }
-        </div>
-      }
-      {$.loading ? <p>{ui.text($.t('adminAccessKeys.loading'))}</p> : null}
-      {ui.list($.items, (item) => (
-        <div key={item.id} className="space-y-2 rounded-lg border border-gray-200 p-4 dark:border-dark-700">
+          </>}
+        />
+      </div>
+      {$.loading ? <p role="status">{$.t('adminAccessKeys.loading')}</p> : null}
+      {!$.loading && search.value && !paging.total.value && (
+        <p className="py-4 text-center text-sm text-muted-foreground" role="status">{$.t('common.noData')}</p>
+      )}
+      {ui.list(paging.rows.value, (item) => (
+        <div key={item.id} className="space-y-2 rounded-lg border border-border p-4 [overflow-wrap:anywhere]">
           {
             <p className="font-medium">
               {ui.text(item.name)}{' '}
@@ -566,8 +585,13 @@ export default ui.view('AdminAccessKeysSettings', [], [], [], (_ctx) => {
           )}
         </div>
       ))}
+      {paging.total.value > 0 && (
+        <Pagination page={paging.page.value} pageSize={paging.pageSize.value} total={paging.total.value}
+          onUpdatePage={(next: number) => { paging.updatePage(next); showList() }}
+          onUpdatePageSize={(size: number) => { paging.updateSize(size); showList() }} />
+      )}
       {$.draft ? (
-        <div className="space-y-4 rounded-lg border border-gray-200 p-4 dark:border-dark-700">
+        <div ref={editor} className="scroll-mt-4 space-y-4 rounded-lg border border-border p-4 [overflow-wrap:anywhere]">
           {
             <h3 className="font-semibold">
               {ui.text($.editingID ? $.t('adminAccessKeys.editTitle') : $.t('adminAccessKeys.createTitle'))}
@@ -1006,7 +1030,7 @@ export default ui.view('AdminAccessKeysSettings', [], [], [], (_ctx) => {
             </fieldset>
           }
           {
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               {
                 <LiquidButton
                   {...ui.props({

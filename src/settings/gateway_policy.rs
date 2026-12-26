@@ -51,16 +51,16 @@ impl Runtime {
 
 impl Store {
     pub(crate) fn gateway_policy(&self) -> Arc<Policy> {
-        self.19
+        self.5
             .pinned
             .clone()
-            .or_else(|| self.19.current().policy)
+            .or_else(|| self.5.current().policy)
             .unwrap_or_else(|| self.8.openai_gateway.clone())
     }
 
     pub(crate) fn pin_gateway_policy(&mut self) {
-        self.19.pinned = Some(
-            self.19
+        self.5.pinned = Some(
+            self.5
                 .current()
                 .policy
                 .unwrap_or_else(|| self.8.openai_gateway.clone()),
@@ -90,7 +90,7 @@ pub(super) async fn targets(State(store): State<Store>, _: Admin) -> Result<Json
 }
 
 pub(super) async fn read(State(store): State<Store>, _: Admin) -> Json<Value> {
-    document(&store, &store.19.current())
+    document(&store, &store.5.current())
 }
 
 #[derive(Deserialize)]
@@ -148,7 +148,7 @@ pub(super) async fn update(
     };
     let mut tx = store.0.begin_with("BEGIN IMMEDIATE").await?;
     Store::admin_on(&mut tx, &claims).await?;
-    let previous = store.19.current();
+    let previous = store.5.current();
     if change.revision != previous.revision {
         return Ok(conflict());
     }
@@ -173,7 +173,7 @@ pub(super) async fn update(
     // running engine on an older revision. No database lock spans a request.
     tokio::spawn(async move {
         tx.commit().await?;
-        store.19.publish(version);
+        store.5.publish(version);
         Ok::<_, sqlx::Error>(())
     })
     .await
@@ -207,7 +207,7 @@ mod tests {
         store.0.close().await;
         let reopened = Store::open(&path).await.unwrap();
         assert_eq!(reopened.gateway_policy().key_rpm, 16);
-        assert_eq!(reopened.19.current().revision, 1);
+        assert_eq!(reopened.5.current().revision, 1);
     }
 
     #[test]
@@ -247,11 +247,11 @@ mod tests {
             session_hours: 7,
             ..Default::default()
         };
-        store.19.publish(Version {
+        store.5.publish(Version {
             revision: 2,
             policy: Some(Arc::new(policy)),
         });
-        store.19.publish(Version {
+        store.5.publish(Version {
             revision: 1,
             policy: None,
         });
@@ -260,7 +260,7 @@ mod tests {
         assert_eq!(attempt.gateway_session_ttl().as_secs(), 86400);
         attempt.pin_gateway_policy();
         assert_eq!(attempt.gateway_session_ttl().as_secs(), 7 * 3600);
-        store.19.publish(Version {
+        store.5.publish(Version {
             revision: 3,
             policy: None,
         });

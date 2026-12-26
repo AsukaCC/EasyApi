@@ -1,3 +1,7 @@
+import { useInitialLoading, usePageLoading } from '@/composables/usePageLoading'
+import Pagination from '@/components/common/Pagination'
+import { useListColumns } from '@/composables/useListColumns'
+import { useLocalPagination } from '@/composables/useLocalPagination'
 import { LiquidButton } from '@/components/liquid'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@asukacc/liquid-sc/input-group'
 import { computed, onMounted, ref } from '@/ui/state'
@@ -19,7 +23,9 @@ export default ui.view('AvailableChannelsView', [], [], [], (_ctx) => {
 
   const channels = ref<UserAvailableChannel[]>([])
   const userGroupRates = ref<Record<string, number>>({})
-  const loading = ref(false)
+  const loading = ref(true)
+  const initialLoading = useInitialLoading(() => loading.value)
+  usePageLoading(loading)
   const searchQuery = ref('')
 
   const columnLabels = computed(() => ({
@@ -65,6 +71,11 @@ export default ui.view('AvailableChannelsView', [], [], [], (_ctx) => {
       .filter((ch): ch is UserAvailableChannel => ch !== null)
   })
 
+  const columnSettings = useListColumns('channels', () =>
+    Object.entries(columnLabels.value).map(([key, label]) => ({ key, label })),
+  )
+  const paging = useLocalPagination(() => filteredChannels.value)
+
   async function loadChannels() {
     loading.value = true
     try {
@@ -95,20 +106,28 @@ export default ui.view('AvailableChannelsView', [], [], [], (_ctx) => {
           <InputGroup className="w-full sm:max-w-80">
             <InputGroupAddon align="inline-start"><Icon name="search" size="sm" /></InputGroupAddon>
             <InputGroupInput type="search" value={searchQuery.value} aria-label={t('availableChannels.searchPlaceholder')}
-              placeholder={t('availableChannels.searchPlaceholder')} onChange={event => { searchQuery.value = event.currentTarget.value }} />
+              placeholder={t('availableChannels.searchPlaceholder')} onChange={event => { searchQuery.value = event.currentTarget.value; paging.reset() }} />
           </InputGroup>
         ),
         actions: () => (
-          <LiquidButton type="button" variant="outline" size="icon-sm" disabled={loading.value}
-            aria-label={t('common.refresh')} title={t('common.refresh')} onClick={loadChannels}>
-            <Icon name="refresh" size="sm" className={loading.value ? 'animate-spin' : ''} />
-          </LiquidButton>
+          <>
+            {columnSettings.picker()}
+            <LiquidButton type="button" variant="outline" size="icon-sm" disabled={loading.value}
+              aria-label={t('common.refresh')} title={t('common.refresh')} onClick={loadChannels}>
+              <Icon name="refresh" size="sm" className={loading.value ? 'animate-spin' : ''} />
+            </LiquidButton>
+          </>
         ),
         table: () => (
-          <AvailableChannelsTable columns={columnLabels.value} rows={filteredChannels.value} loading={loading.value}
+          <AvailableChannelsTable key={paging.page.value + '-' + paging.pageSize.value}
+            columns={columnLabels.value} isVisible={columnSettings.isVisible} rows={paging.rows.value} loading={initialLoading.value}
             userGroupRates={userGroupRates.value} pricingKeyPrefix="availableChannels.pricing"
             noPricingLabel={t('availableChannels.noPricing')} noModelsLabel={t('availableChannels.noModels')}
             emptyLabel={t('availableChannels.empty')} />
+        ),
+        pagination: () => (
+          <Pagination page={paging.page.value} total={paging.total.value} pageSize={paging.pageSize.value}
+            onUpdatePage={paging.updatePage} onUpdatePageSize={paging.updateSize} />
         ),
       }} />
     </AppLayout>

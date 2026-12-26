@@ -1,6 +1,5 @@
 //! Operator-only fields. Never flatten stored JSON into a public group, or echo an
 //! untyped source object (including nested JSON) back to the browser.
-use super::{Error, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::Number;
 use std::collections::BTreeMap;

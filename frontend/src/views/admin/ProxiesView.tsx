@@ -1,10 +1,12 @@
+import LoadingState from '@/components/common/LoadingState'
+import { readListPage } from '@/composables/usePageRequest'
+import { useListColumns } from '@/composables/useListColumns'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@asukacc/liquid-sc/tooltip'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@asukacc/liquid-sc/input-group'
 import { LiquidButton, LiquidInput, LiquidTextarea, LiquidCheckboxField, LiquidBadge, LiquidSelect } from '@/components/liquid'
 import { formatDateValue } from '@/utils/datetime'
 import DateTimePicker from '@/components/common/DateTimePicker'
 import LoadingButtonContent from '@/components/common/LoadingButtonContent'
-import LoadingSpinner from '@/components/common/LoadingSpinner'
 import { ref, reactive, computed, onMounted, onUnmounted } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import { useAppStore } from '@/stores/app'
@@ -40,7 +42,7 @@ export default ui.view('ProxiesView', [], [], [], (ctx) => {
   const appStore = useAppStore()
   const { copyToClipboard } = useClipboard()
 
-  const columns = computed<Column[]>(() => [
+  const allColumns = computed<Column[]>(() => [
     { key: 'select', label: '', sortable: false },
     { key: 'name', label: t('admin.proxies.columns.name'), sortable: true },
     { key: 'protocol', label: t('admin.proxies.columns.protocol'), sortable: true },
@@ -54,6 +56,8 @@ export default ui.view('ProxiesView', [], [], [], (ctx) => {
     { key: 'status', label: t('admin.proxies.columns.status'), sortable: true },
     { key: 'actions', label: t('admin.proxies.columns.actions'), sortable: false },
   ])
+  const columnSettings = useListColumns('proxies', () => allColumns.value)
+  const { columns } = columnSettings
 
   // Filter options
   const protocolOptions = computed(() => [
@@ -242,15 +246,16 @@ export default ui.view('ProxiesView', [], [], [], (ctx) => {
     abortController = currentAbortController
     loading.value = true
     try {
-      const response = await adminAPI.proxies.list(
-        pagination.page,
+      const response = await readListPage(pagination.page, next => adminAPI.proxies.list(
+        next,
         pagination.page_size,
         buildProxyQueryFilters(),
         { signal: currentAbortController.signal },
-      )
+      ), () => !currentAbortController.signal.aborted)
       if (currentAbortController.signal.aborted || abortController !== currentAbortController) {
         return
       }
+      pagination.page = response.page
       proxies.value = response.items
       pagination.total = response.total
       pagination.pages = response.pages
@@ -1218,10 +1223,11 @@ export default ui.view('ProxiesView', [], [], [], (ctx) => {
       {
         <AdminPageLayout
           {...ui.props({
-            'data-s-351e75741': '',
+            fitRows: true,
             slots: {
               actions: () => (
                 <>
+                  {columnSettings.picker()}
                   {
                     <LiquidButton
                       variant="outline" size="icon" disabled={$.loading} onClick={$.loadProxies}
@@ -1246,24 +1252,11 @@ export default ui.view('ProxiesView', [], [], [], (ctx) => {
                     </LiquidButton>
                   }
                   {
-                    <LiquidButton
-                      {...ui.props({
-                        variant: 'outline',
-                        onClick: $.handleBatchQualityCheck,
-                        disabled: $.batchQualityChecking || $.loading,
-                        title: $.t('admin.proxies.batchQualityCheck'),
-                      })}
-                    >
-                      {
-                        <Icon
-                          {...ui.props({
-                            name: 'shield',
-                            size: 'md',
-                            className: $.batchQualityChecking ? 'animate-pulse' : '',
-                          })}
-                        />
-                      }{' '}
-                      {ui.text($.t('admin.proxies.batchQualityCheck'))}
+                    <LiquidButton variant="outline" onClick={$.handleBatchQualityCheck} disabled={$.loading}
+                      loading={$.batchQualityChecking} loadingText={$.t('admin.proxies.batchQualityCheck')}
+                      title={$.t('admin.proxies.batchQualityCheck')}>
+                      <Icon name="shield" size="md" />
+                      {$.t('admin.proxies.batchQualityCheck')}
                     </LiquidButton>
                   }
                   {
@@ -1370,7 +1363,7 @@ export default ui.view('ProxiesView', [], [], [], (ctx) => {
                   {...ui.dom({
                     'data-s-351e75741': '',
                     ref: ctx.attach('proxyTableRef', proxyTableRef),
-                    className: 'flex min-h-0 min-w-0 flex-1 flex-col',
+                    className: 'flex min-h-0 min-w-0 flex-auto flex-col',
                   })}
                 >
                   {
@@ -1628,14 +1621,9 @@ export default ui.view('ProxiesView', [], [], [], (ctx) => {
                                   <TooltipTrigger render={
                                     <LiquidButton variant="ghost" size="icon-sm"
                                       className={action.icon === 'trash' ? 'text-destructive' : undefined}
-                                      aria-label={action.label} onClick={action.onClick}
-                                      disabled={action.busy} aria-busy={action.busy} />
+                                      aria-label={action.label} onClick={action.onClick} loading={action.busy} />
                                   }>
-                                    {action.busy ? (
-                                      <LoadingSpinner size="sm" color="inherit" decorative />
-                                    ) : (
-                                      <Icon name={action.icon} size="sm" />
-                                    )}
+                                    <Icon name={action.icon} size="sm" />
                                   </TooltipTrigger>
                                   <TooltipContent>{action.label}</TooltipContent>
                                 </Tooltip>
@@ -3043,19 +3031,7 @@ export default ui.view('ProxiesView', [], [], [], (ctx) => {
           })}
         >
           {$.accountsLoading ? (
-            <div data-s-351e75741="" className="views-admin-proxies-view__panel-33">
-              {
-                <Icon
-                  {...ui.props({
-                    'data-s-351e75741': '',
-                    name: 'refresh',
-                    size: 'md',
-                    className: 'views-admin-proxies-view__icon-10',
-                  })}
-                />
-              }{' '}
-              {ui.text($.t('common.loading'))}
-            </div>
+            <LoadingState variant="section" />
           ) : $.proxyAccounts.length === 0 ? (
             <div data-s-351e75741="" className="views-admin-proxies-view__panel-34">
               {ui.text($.t('admin.proxies.accountsEmpty'))}

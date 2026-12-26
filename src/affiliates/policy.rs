@@ -17,12 +17,28 @@ pub(crate) fn fixed(value: &Number, percent: bool) -> Option<Amount> {
         units
     })
 }
+pub(crate) const FREEZE_HOURS: i64 = 168;
+
+pub(crate) fn max_reward() -> Amount {
+    Amount::from_units(1_000_000_000 * 100_000_000).expect("binding reward limit fits the wallet")
+}
+
 pub(crate) struct Policy {
+    pub invitations_ready: bool,
     pub rate: Amount,
-    pub days: i64,
     pub cap: Amount,
 }
 impl Policy {
+    /// Monetary incentives and optional invitations have separate availability.
+    pub(crate) async fn configured(&self, db: &mut SqliteConnection) -> Result<bool, sqlx::Error> {
+        Ok(self.invitations_ready
+            && (self.rate.units() > 0
+                || super::reward_config(db)
+                    .await?
+                    .iter()
+                    .any(|points| points.units() > 0)))
+    }
+
     pub(crate) fn effective_rate(&self, custom: Option<&str>) -> Amount {
         custom
             .and_then(|s| s.trim().parse().ok())
@@ -32,10 +48,15 @@ impl Policy {
 }
 
 pub(crate) async fn read(db: &mut SqliteConnection) -> Result<Policy, sqlx::Error> {
-    let [rate, days, cap] = Store::AFFILIATE_POLICY_SETTINGS;
-    let (rate,days,cap):(Option<String>,Option<String>,Option<String>)=sqlx::query_as(
-        "SELECT (SELECT value FROM affiliate_reward_settings WHERE name=?),(SELECT value FROM affiliate_reward_settings WHERE name=?),(SELECT value FROM affiliate_reward_settings WHERE name=?)")
-        .bind(rate).bind(days).bind(cap).fetch_one(db).await?;
+    let (rate, cap, invitations_ready): (Option<String>, Option<String>, bool) = sqlx::query_as(
+        "SELECT (SELECT value FROM affiliate_reward_settings WHERE name=?),
+                (SELECT value FROM affiliate_reward_settings WHERE name=?),
+                EXISTS(SELECT 1 FROM wallet_recharge_policy WHERE singleton=1)",
+    )
+    .bind(Store::AFFILIATE_RATE)
+    .bind(Store::AFFILIATE_CAP)
+    .fetch_one(db)
+    .await?;
     let amount = |s: Option<String>, percent| {
         s?.trim()
             .parse::<Number>()
@@ -43,12 +64,9 @@ pub(crate) async fn read(db: &mut SqliteConnection) -> Result<Policy, sqlx::Erro
             .and_then(|v| fixed(&v, percent))
     };
     Ok(Policy {
+        invitations_ready,
         // No implicit commission on a site without a saved rebate policy.
         rate: amount(rate, true).unwrap_or_default(),
-        days: days
-            .and_then(|s| s.trim().parse::<i64>().ok())
-            .unwrap_or(0)
-            .clamp(0, 3650),
         cap: amount(cap, false).unwrap_or_default(),
     })
 }

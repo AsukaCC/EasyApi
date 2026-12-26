@@ -34,6 +34,13 @@
     box-shadow: none;
   }
 
+  .nav-body {
+    display: flex;
+    min-height: 0;
+    flex: 1;
+    flex-direction: column;
+  }
+
   .nav-head {
     display: flex;
     flex: none;
@@ -179,7 +186,7 @@
   .nav-footer {
     flex: none;
     border-top: 1px solid var(--color-border-subtle);
-    padding: 0.5rem 0.625rem;
+    padding: 0.5rem 0.75rem;
   }
 
   .nav-panel[data-compact] .nav-head {
@@ -206,7 +213,7 @@
   }
 
   .nav-panel[data-compact] .nav-footer {
-    padding: 0.375rem;
+    padding: 0.375rem 0.5rem;
   }
 
   @media (max-height: 560px) {
@@ -220,6 +227,33 @@
 
     .nav-panel .nav-scroll {
       padding-block: 0.5rem;
+    }
+  }
+
+  /* Short rails need one scroll area above the fixed account controls. */
+  @media (max-height: 28rem) {
+    .nav-panel[data-compact] .nav-body {
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      scrollbar-width: none;
+      scroll-padding-block: 0.25rem;
+    }
+
+    .nav-panel[data-compact] .nav-head {
+      gap: 0.125rem;
+      padding-block: 0.25rem;
+    }
+
+    .nav-panel[data-compact] .nav-scroll {
+      flex: none;
+      margin-block-start: 0.25rem;
+      padding-block: 0.25rem;
+      overflow: visible;
+      mask-image: none;
+    }
+
+    .nav-panel[data-compact] .nav-footer {
+      padding-block: 0.125rem;
     }
   }
 
@@ -250,7 +284,7 @@
     flex: none;
     width: 2.5rem;
     height: 2.5rem;
-    padding: 0.25rem;
+    padding: 0;
   }
 
   .nav-site {

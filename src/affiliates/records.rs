@@ -1,4 +1,4 @@
-use super::{policy, progress::timestamp};
+use super::{policy, timestamp};
 use crate::{
     Store,
     auth::{Error, scoped::AdminReader},

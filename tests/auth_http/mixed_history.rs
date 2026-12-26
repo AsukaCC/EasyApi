@@ -256,6 +256,14 @@ async fn personal_usage_pages_and_charts_include_both_ledgers_after_import() {
     assert_eq!(stats["total_actual_cost"].to_string(), "0.0000000101");
     let snap = page(&app, "usage/dashboard/snapshot-v2", token).await;
     assert_eq!(snap["models"][0]["requests"], 2);
+    let model = snap["models"][0]["model"].as_str().unwrap();
+    let by_key = format!("usage/dashboard/snapshot-v2?api_key_id={key}&include_group_stats=false");
+    let filtered = page(&app, &format!("{by_key}&model={model}"), token).await;
+    assert_eq!(filtered["trend"], snap["trend"]);
+    assert_eq!(filtered["models"], snap["models"]);
+    let missing = page(&app, &format!("{by_key}&model=missing-model"), token).await;
+    assert_eq!(missing["trend"], json!([]));
+    assert_eq!(missing["models"], json!([]));
     assert_eq!(snap["trend"][0]["actual_cost"], stats["total_actual_cost"]);
     let daily = page(&app, &format!("user/api-keys/{key}/usage/daily"), token).await;
     assert_eq!(daily["items"][0]["actual_cost"], stats["total_actual_cost"]);

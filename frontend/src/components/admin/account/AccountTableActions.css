@@ -7,3 +7,20 @@
     gap: 0.5rem;
   }
 }
+
+@layer utilities {
+  @media (width < 768px) and (height > 30rem) {
+    /* Clip rounded card corners without creating an extra scroll container. */
+    .list-page:has(> .account-batch) {
+      overflow: clip;
+    }
+
+    .account-batch {
+      position: sticky;
+      top: calc(0px - var(--app-page-padding-top, 0px));
+      z-index: 20;
+      padding-block: 0.5rem;
+      box-shadow: 0 1px 0 var(--border);
+    }
+  }
+}

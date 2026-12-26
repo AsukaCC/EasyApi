@@ -1,6 +1,5 @@
 import { LiquidButton } from '@/components/liquid'
 import LoadingState from '@/components/common/LoadingState'
-import LoadingSpinner from '@/components/common/LoadingSpinner'
 import { computed, ref, watch } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import { useAppStore } from '@/stores/app'
@@ -181,19 +180,8 @@ export default ui.view(
                   </LiquidButton>
                 }
                 {
-                  <LiquidButton
-                    {...ui.props({
-                      'aria-busy': $.resetting,
-                      type: 'button',
-                      className: '',
-                      disabled: !$.isActive || $.resetting,
-                      onClick: $.handleReset,
-                    })}
-                  >
-                    {$.resetting ? (
-                      <LoadingSpinner {...ui.props({ size: 'sm', color: 'inherit', decorative: true })} />
-                    ) : null}{' '}
-                    {ui.text($.t('admin.accounts.recoverState'))}
+                  <LiquidButton type="button" disabled={!$.isActive} loading={$.resetting} onClick={$.handleReset}>
+                    {$.t('admin.accounts.recoverState')}
                   </LiquidButton>
                 }
               </div>

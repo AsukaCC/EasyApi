@@ -1,8 +1,6 @@
+#[cfg(test)]
 use super::{Mode, ProbeRequest, mapped_model};
-use crate::accounts::{
-    dto::{Object, PrivateFields},
-    vertex::PATH_SEGMENT,
-};
+use crate::accounts::{dto::Object, vertex::PATH_SEGMENT};
 use aws_credential_types::Credentials;
 use aws_sigv4::{
     http_request::{SignableBody, SignableRequest, SigningSettings, sign},
@@ -11,11 +9,14 @@ use aws_sigv4::{
 use axum::http::{HeaderMap, HeaderName, HeaderValue, header};
 use percent_encoding::utf8_percent_encode;
 use reqwest::Url;
-use serde_json::{Value, json};
+use serde_json::Value;
 use std::time::SystemTime;
+#[cfg(test)]
+use {crate::accounts::dto::PrivateFields, serde_json::json};
 
 const MODEL_SEGMENT: &percent_encoding::AsciiSet = &PATH_SEGMENT.add(b':');
 
+#[cfg(test)]
 mod models;
 #[cfg(test)]
 mod tests;
@@ -40,6 +41,7 @@ fn cross_region(region: &str) -> &str {
         _ => "us",
     }
 }
+#[cfg(test)]
 pub(super) fn build(fields: &PrivateFields, requested: &str) -> Result<ProbeRequest, &'static str> {
     let requested = if requested.is_empty() {
         "claude-sonnet-4-6"
@@ -68,6 +70,7 @@ pub(super) fn build(fields: &PrivateFields, requested: &str) -> Result<ProbeRequ
     })
 }
 
+#[cfg(test)]
 pub(in crate::accounts) fn mapped_destination(
     fields: &Object,
     target: &str,

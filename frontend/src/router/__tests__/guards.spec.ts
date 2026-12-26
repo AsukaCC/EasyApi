@@ -87,8 +87,7 @@ function simulateGuard(
       const allowed = ['/login', '/key-usage', '/setup', '/payment/result']
       const callbackPaths = [
         '/auth/callback',
-        '/auth/oidc/callback',
-        '/auth/wechat/callback',
+        '/auth/oauth/callback',
         '/auth/wechat/payment/callback',
       ]
       const pendingAuthPaths = ['/register', '/email-verify']
@@ -133,8 +132,7 @@ function simulateGuard(
     const allowed = ['/login', '/key-usage', '/setup', '/payment/result']
     const callbackPaths = [
       '/auth/callback',
-      '/auth/oidc/callback',
-      '/auth/wechat/callback',
+      '/auth/oauth/callback',
       '/auth/wechat/payment/callback',
     ]
     const pendingAuthPaths = ['/register', '/email-verify']
@@ -446,7 +444,7 @@ describe('路由守卫逻辑', () => {
         backendModeEnabled: true,
         hasPendingAuthSession: false,
       }
-      const redirect = simulateGuard('/auth/wechat/callback', { requiresAuth: false }, authState)
+      const redirect = simulateGuard('/auth/oauth/callback', { requiresAuth: false }, authState)
       expect(redirect).toBeNull()
     })
 

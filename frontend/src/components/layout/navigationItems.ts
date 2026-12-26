@@ -6,6 +6,7 @@ import { gatewayPaths } from '@/router/gateway'
 import { inGatewayScope } from '@/router/scope'
 
 export type Workspace = 'admin' | 'personal'
+export const workspaceHome = { admin: '/admin/dashboard', personal: '/dashboard' } as const
 export type NavItem = {
   path: string
   label: string
@@ -19,6 +20,18 @@ export type NavItem = {
 
 export type NavSection = { key: string; label: string; items: NavItem[] }
 type Translate = (key: string) => string
+
+function dashboardSection(t: Translate, area: Workspace): NavSection {
+  return {
+    key: 'overview',
+    label: t(area === 'admin' ? 'nav.adminOverview' : 'nav.dashboard'),
+    items: [{ path: workspaceHome[area], label: t('nav.dashboard'), icon: 'home' }],
+  }
+}
+
+function profileItem(t: Translate): NavItem {
+  return { path: '/profile', label: t('nav.profile'), icon: 'userCircle' }
+}
 
 function filterItems(items: NavItem[], simple: boolean): NavItem[] {
   return items.flatMap(item => {
@@ -36,7 +49,6 @@ function visibleSections(sections: NavSection[], simple: boolean) {
 
 interface PersonalOptions {
   simple: boolean
-  payment: boolean | undefined
   affiliate: boolean | undefined
   channels: boolean | undefined
   support: boolean | undefined
@@ -45,22 +57,23 @@ interface PersonalOptions {
 }
 
 export function personalSections(t: Translate, options: PersonalOptions): NavSection[] {
-  const { simple, payment, affiliate, channels, support, tickets, custom } = options
+  const { simple, affiliate, channels, support, tickets, custom } = options
   const showTickets = support === true || tickets?.feature_enabled === true || (tickets?.total ?? 0) > 0
   return visibleSections([
+    dashboardSection(t, 'personal'),
     {
       key: 'workspace', label: t('nav.workspace'),
       items: [
-        { path: '/dashboard', label: t('nav.dashboard'), icon: 'home' },
         { path: '/keys', label: t('nav.apiKeys'), icon: 'key' },
         { path: '/usage', label: t('nav.usage'), icon: 'chart', hideInSimpleMode: true },
+        profileItem(t),
       ],
     },
     {
       key: 'billing', label: t('nav.personalBilling'),
       items: [
-        { path: '/purchase', label: t('nav.recharge'), icon: 'creditCard', visible: payment === true, hideInSimpleMode: true },
-        { path: '/orders', label: t('nav.myOrders'), icon: 'document', visible: payment === true, hideInSimpleMode: true },
+        { path: '/purchase', label: t('nav.recharge'), icon: 'creditCard' },
+        { path: '/orders', label: t('nav.myOrders'), icon: 'document' },
         { path: '/redeem', label: t('nav.redeem'), icon: 'gift', hideInSimpleMode: true },
       ],
     },
@@ -69,7 +82,7 @@ export function personalSections(t: Translate, options: PersonalOptions): NavSec
       items: [
         { path: '/tickets', label: t('nav.supportTickets'), icon: 'chat', visible: showTickets, badge: tickets?.unread, hideInSimpleMode: true },
         { path: '/available-channels', label: t('nav.availableChannels'), icon: 'server', visible: channels === true, hideInSimpleMode: true },
-        { path: '/affiliate', label: t('nav.affiliate'), icon: 'users', visible: affiliate === true, hideInSimpleMode: true },
+        { path: '/affiliate', label: t('nav.affiliate'), icon: 'users', visible: affiliate === true },
       ],
     },
     {
@@ -90,11 +103,7 @@ interface AdminOptions {
 
 export function adminSections(t: Translate, options: AdminOptions): NavSection[] {
   const sections: NavSection[] = [
-    {
-      key: 'overview',
-      label: t('nav.adminOverview'),
-      items: [{ path: '/admin/dashboard', label: t('nav.dashboard'), icon: 'home' }],
-    },
+    dashboardSection(t, 'admin'),
     {
       key: 'gateway',
       label: t('nav.gateway'),
@@ -182,7 +191,6 @@ export function adminSections(t: Translate, options: AdminOptions): NavSection[]
               path: '/admin/affiliates/invites',
               label: t('nav.affiliateInviteRecords'),
               icon: 'users',
-              visible: options.affiliate,
             },
             {
               path: '/admin/affiliates/rebates',
@@ -225,6 +233,7 @@ export function adminSections(t: Translate, options: AdminOptions): NavSection[]
             { path: '/admin/settings/operations', label: t('nav.settingsOperations'), icon: 'cog' },
           ],
         },
+        profileItem(t),
       ],
     },
   ]
@@ -232,7 +241,7 @@ export function adminSections(t: Translate, options: AdminOptions): NavSection[]
     sections.find(section => section.key === 'resources')?.items.push({
       path: '/keys', label: t('nav.apiKeys'), icon: 'key',
     })
-    sections.find(section => section.key === 'system')?.items.push({
+    sections.find(section => section.key === 'system')?.items.unshift({
       path: '/admin/settings', label: t('nav.settings'), icon: 'cog',
     })
   }

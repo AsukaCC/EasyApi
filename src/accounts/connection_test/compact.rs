@@ -85,12 +85,6 @@ impl Observation {
             plan: None,
         }
     }
-    pub fn rejected(status: u16) -> Self {
-        Self {
-            status: Some(status),
-            ..Self::unavailable(&format!("API returned {status}"))
-        }
-    }
     pub fn completed() -> Self {
         Self {
             status: Some(200),

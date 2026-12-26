@@ -1,3 +1,4 @@
+import LoadingState from '@/components/common/LoadingState'
 import { LiquidButton, LiquidInput } from '@/components/liquid'
 import { computed, onUnmounted, ref, watch } from '@/ui/state'
 import { useI18n } from '@/i18n'
@@ -110,11 +111,7 @@ export default ui.view(
     return () => (
       <section data-s-7578b9763="" className="account-login-fields">
         {!props.compact && <h3 data-s-7578b9763="">{$.t('admin.accounts.loginInfo.title')}</h3>}
-        {$.loading ? (
-          <p data-s-7578b9763="" role="status">
-            {ui.text($.t('common.loading'))}
-          </p>
-        ) : null}
+        {$.loading && <LoadingState variant="inline" />}
         {$.loadFailed ? (
           <div data-s-7578b9763="" className="account-login-error" role="alert">
             {ui.text($.t('admin.accounts.loginInfo.loadFailed'))}{' '}

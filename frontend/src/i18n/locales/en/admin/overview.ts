@@ -117,7 +117,7 @@ export default {
       },
       imageStorage: {
         title: 'Async image object storage',
-        description: 'Enables the asynchronous image endpoints and offloads generated images to object storage, keeping only short links in Redis. Shares the S3 client with backups and takes effect on save — no restart needed.',
+        description: 'Store generated images in object storage. You can reuse the S3 backup settings.',
         enabled: 'Enable async image tasks',
         reuseBackupS3: 'Reuse the backup S3 configuration above (different bucket/prefix only)',
         bucket: 'Bucket',
@@ -290,7 +290,7 @@ export default {
         },
         backup: {
           title: 'Backup Operations',
-          description: 'Trigger PostgreSQL, Redis, and full backup jobs.'
+          description: 'Back up the selected data sources.'
         },
         history: {
           title: 'Backup History',
@@ -301,13 +301,11 @@ export default {
         sourceMode: 'Source Mode',
         backupRoot: 'Backup Root',
         activePostgresProfile: 'Active PostgreSQL Profile',
-        activeRedisProfile: 'Active Redis Profile',
         activeS3Profile: 'Active S3 Profile',
         retentionDays: 'Retention Days',
         keepLast: 'Keep Last Jobs',
         uploadToS3: 'Upload to S3',
         useActivePostgresProfile: 'Use Active PostgreSQL Profile',
-        useActiveRedisProfile: 'Use Active Redis Profile',
         useActiveS3Profile: 'Use Active Profile',
         idempotencyKey: 'Idempotency Key (Optional)',
         secretConfigured: 'Configured already, leave empty to keep unchanged',
@@ -324,14 +322,6 @@ export default {
           password: 'Password',
           database: 'Database',
           sslMode: 'SSL Mode',
-          containerName: 'Container Name (docker_exec mode)'
-        },
-        redis: {
-          title: 'Redis',
-          addr: 'Address (host:port)',
-          username: 'Username',
-          password: 'Password',
-          db: 'Database Index',
           containerName: 'Container Name (docker_exec mode)'
         },
         s3: {
@@ -386,7 +376,6 @@ export default {
           status: 'Status',
           triggeredBy: 'Triggered By',
           pgProfile: 'PostgreSQL Profile',
-          redisProfile: 'Redis Profile',
           s3Profile: 'S3 Profile',
           finishedAt: 'Finished At',
           artifact: 'Artifact',
@@ -434,9 +423,31 @@ export default {
     },
 
     affiliates: {
+      inviterEditor: {
+        title: 'Edit Inviter',
+        archived: 'Archived',
+        current: 'Current inviter',
+        next: 'New inviter',
+        search: 'Email, name, ID or code',
+        change: 'Change',
+        noMatch: 'No other eligible users found',
+        remove: 'Unlink',
+        confirmRemove: 'Confirm unlink',
+        removeHint: 'This user will be able to link another invite code.',
+        impact: 'Only future recharge rebates change. Existing points are kept. No binding rewards are issued.',
+        conflict: 'Another admin updated the inviter. The list has refreshed. Please try again.',
+        unavailable: 'This inviter is unavailable. Choose another user.',
+        invalid: 'A user cannot invite themselves.',
+        cycle: 'This selection would create an invitation cycle.',
+        missing: 'User no longer exists. Refresh the list.',
+        lookupFailed: 'Search failed. Please try again.',
+        failed: 'Could not save the inviter. Please try again.',
+        saved: 'Inviter updated',
+        removed: 'Inviter unlinked'
+      },
       invitesDescription: 'View site-wide inviter and invitee relationships',
-      rebatesDescription: 'View recharge orders that generated affiliate rebates',
-      transfersDescription: 'View rebate point transfers into platform points',
+      rebatesDescription: 'View rebates from user and admin recharges',
+      transfersDescription: 'View rebates credited as bonus points',
       errors: {
         loadFailed: 'Failed to load affiliate records'
       },
@@ -450,7 +461,9 @@ export default {
         recipient: 'Rebate Recipient',
         user: 'User',
         affCode: 'Invite Code',
-        order: 'Order',
+        order: 'Recharge source',
+        rebateSearchPlaceholder: 'User, source or reference',
+        adminRecharge: 'Admin recharge',
         totalRebate: 'Total Rebate',
         orderAmount: 'Top-up Amount',
         payAmount: 'Paid Amount',
@@ -459,15 +472,15 @@ export default {
         netRebatePoints: 'Net Rebate Points',
         reservedReversalPoints: '{amount} pending reversal',
         paymentType: 'Payment Method',
-        orderStatus: 'Order Status',
-        transferAmount: 'Transfer Amount',
-        balanceAfter: 'Points After Transfer',
-        availableQuotaAfter: 'Available After',
-        frozenQuotaAfter: 'Frozen After',
-        historyQuotaAfter: 'Historical Rebate After',
+        orderStatus: 'Recharge status',
+        transferAmount: 'Points credited',
+        balanceAfter: 'Balance after credit',
+        availableQuotaAfter: 'Remaining rebates',
+        frozenQuotaAfter: 'Frozen after credit',
+        historyQuotaAfter: 'Total rebates',
         invitedAt: 'Invited At',
         rebatedAt: 'Rebated At',
-        transferredAt: 'Transferred At'
+        transferredAt: 'Credited at'
       },
       overview: {
         title: 'Affiliate User Overview',
@@ -475,7 +488,7 @@ export default {
         rebateRate: 'Rebate Rate',
         invitedCount: 'Invited Users',
         rebatedInviteeCount: 'Rebated Invitees',
-        availableQuota: 'Available Quota',
+        availableQuota: 'Pending rebates',
         historyQuota: 'Historical Rebate'
       }
     },
@@ -719,7 +732,7 @@ export default {
         },
         title: 'Point Changes', keyword: 'User email / username', direction: 'Direction',
         increase: 'Increase', decrease: 'Deduction', date: 'Change date', user: 'User', amount: 'Point change',
-        balance: 'Balance (before → after)', source: 'Reference / notes', frozen: 'Frozen',
+        balance: 'Balance (before → after)', frozen: 'Frozen',
         selectedUser: 'Selected user', allUsers: 'All users', snapshotUnavailable: 'Historical balance snapshot unavailable',
         refundRecovery: 'Refund recovery', refundRestore: 'Failed refund restored', recharge: 'Recharge credited',
         affiliateRecovery: 'Order referral rebate recovery',
@@ -877,6 +890,7 @@ export default {
 
     // Groups
     groups: {
+      modelsAndAccess: 'Models and access',
       translations: 'Name and description translations',
       title: 'Group Management',
       description: 'Manage API key groups and rate multipliers',

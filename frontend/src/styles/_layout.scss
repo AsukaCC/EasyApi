@@ -2,6 +2,52 @@
   top: var(--app-shell-sticky-offset);
 }
 
+// Only the outer panels sample the background. A separate blur layer keeps
+// fixed-position controls anchored to the viewport. Menus and data rows stay solid.
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+  @media not (prefers-contrast: more) {
+    .app-layout {
+      --panel-fill: color-mix(in srgb, var(--card) 76%, transparent);
+    }
+
+    .has-custom-bg .app-layout {
+      --panel-fill: var(--glass-fill);
+    }
+
+    @media (prefers-reduced-transparency: reduce) {
+      .app-layout {
+        --panel-fill: color-mix(in srgb, var(--card) 86%, transparent);
+      }
+
+      .has-custom-bg .app-layout {
+        --panel-fill: color-mix(in srgb, var(--glass-fill-strong) 60%, var(--glass-fill));
+      }
+    }
+
+    .app-layout :is(
+      .nav-panel:not([data-drawer]), .mobile-bar, .list-page, .page-panel,
+      .page-stack > [data-slot='card'], .traffic-toolbar,
+      :is(.admin-home, .personal-home) [data-slot='card']
+    ) {
+      position: relative;
+      isolation: isolate;
+      background: transparent;
+
+      &::before {
+        content: '';
+        position: absolute;
+        inset: 0;
+        z-index: -1;
+        pointer-events: none;
+        border-radius: inherit;
+        background: var(--panel-fill);
+        -webkit-backdrop-filter: blur(var(--glass-blur-thin)) saturate(var(--glass-saturate));
+        backdrop-filter: blur(var(--glass-blur-thin)) saturate(var(--glass-saturate));
+      }
+    }
+  }
+}
+
 .page-shell {
   display: flex;
   flex: 1 1 auto;

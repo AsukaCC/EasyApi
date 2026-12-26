@@ -1,3 +1,6 @@
+import type { ComponentProps } from 'react'
+import { useLoadingFeedback } from '@/composables/useLoadingFeedback'
+import LoadingState from './LoadingState'
 import {
   Select as LiquidSelect,
   SelectContent,
@@ -25,6 +28,11 @@ import { useI18n } from '@/i18n'
 import { onUnmounted, ref, watch } from '@/ui/state'
 import * as ui from '@/ui/view'
 import './Select.css'
+
+function SearchInput({ loading, ...props }: ComponentProps<typeof ComboboxInput>) {
+  const visible = useLoadingFeedback(Boolean(loading))
+  return <ComboboxInput {...props} aria-busy={loading || undefined} loading={visible} />
+}
 
 export interface SelectOption {
   value: string | number | boolean | null
@@ -188,7 +196,7 @@ export default ui.view(
         className: 'select-trigger w-full min-w-0 justify-between',
       }
       const valueContent = <span className={clearable ? 'min-w-0 flex-1 truncate pe-6 text-start' : 'min-w-0 flex-1 truncate text-start'}>
-        {selectedContent}
+        {props.loading && props.disabled && !selected ? <LoadingState variant="inline" /> : selectedContent}
       </span>
       const renderOption = (item: Item) => ctx.slot('option', {
         option: item.option,
@@ -210,7 +218,7 @@ export default ui.view(
           ))}
         </Group>
       ))
-      const empty = props.loading ? t('common.loading') : props.emptyText ?? t('common.noOptionsFound')
+      const empty = props.loading ? <LoadingState variant="inline" /> : props.emptyText ?? t('common.noOptionsFound')
       const searchPlaceholder = props.searchPlaceholder ?? t('common.searchPlaceholder')
       return (
         <div className="app-select relative min-w-0">
@@ -230,9 +238,9 @@ export default ui.view(
                 <ComboboxValue>{valueContent}</ComboboxValue>
               </ComboboxTrigger>
               <ComboboxContent className="min-w-52">
-                <ComboboxInput
+                <SearchInput
                   showTrigger={false}
-                  loading={props.loading}
+                  loading={props.loading && visible.length > 0}
                   placeholder={searchPlaceholder}
                   aria-label={searchPlaceholder}
                   onKeyDownCapture={event => {
@@ -255,7 +263,7 @@ export default ui.view(
                 <SelectValue className="min-w-0">{valueContent}</SelectValue>
               </SelectTrigger>
               <SelectContent align="start" alignItemWithTrigger={false} className="min-w-52">
-                {visible.length ? options : <div role="status" className="p-2 text-center text-sm text-muted-foreground">{empty}</div>}
+                {visible.length ? options : <div role={props.loading ? undefined : 'status'} className="p-2 text-center text-sm text-muted-foreground">{empty}</div>}
               </SelectContent>
             </LiquidSelect>
           )}

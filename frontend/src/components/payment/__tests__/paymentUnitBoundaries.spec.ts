@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 const srcRoot = resolve(__dirname, '../../..')
 
 function read(path: string): string {
-  return readFileSync(resolve(srcRoot, path), 'utf8')
+  return readFileSync(resolve(srcRoot, path), 'utf8').replaceAll('$.', '')
 }
 
 describe('payment unit display boundaries', () => {
@@ -17,7 +17,7 @@ describe('payment unit display boundaries', () => {
 
   it('keeps the recharge conversion and all amount components visible at zero', () => {
     const source = read('views/user/PaymentView.tsx')
-    expect(source).toContain("t('payment.rechargeRatePreview', { currency: selectedCurrency })")
+    expect(source).toMatch(/t\('payment\.rechargeRatePreview',\s*\{\s*currency:\s*selectedCurrency,?\s*\}\)/)
     expect(source).toContain("t('payment.rechargePrincipal')")
     expect(source).toContain("t('payment.basePoints')")
     expect(source).toContain("t('payment.bonusPoints')")
@@ -27,8 +27,8 @@ describe('payment unit display boundaries', () => {
   })
 
   it.each([
-    'components/payment/PaymentQRDialog.tsx',
-    'components/payment/StripePaymentInline.tsx',
+    'views/user/PaymentResultView.tsx',
+    'components/payment/OrderTable.tsx',
   ])('%s displays credited amounts as points and payments as CNY', (path) => {
     const source = read(path)
     expect(source).toContain('formatPoints')

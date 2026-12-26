@@ -164,44 +164,12 @@ pub(super) async fn busy(db: &mut SqliteConnection, id: &str) -> Result<bool> {
     ).bind(id).fetch_one(db).await?)
 }
 
-pub(super) async fn wait_for_lease(pool: &sqlx::SqlitePool, id: &str) -> Result<()> {
-    loop {
-        if !busy(&mut *pool.acquire().await?, id).await? {
-            return Ok(());
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(150)).await;
-    }
-}
-
 struct Attempt {
     account: Account,
     original: dto::PrivateFields,
     lease: Lease,
     client: reqwest::Client,
     proxy_url: Option<reqwest::Url>,
-}
-
-pub(super) async fn rotate_google_account_token(
-    store: &Store,
-    platform: &str,
-    id: &str,
-    envelope: &[u8],
-    proxy: Option<&str>,
-    lookup_project: bool,
-) -> Result<()> {
-    let mut tx = store.0.begin_with("BEGIN IMMEDIATE").await?;
-    let account = Account::load(&mut tx, id).await?;
-    if !matches!(platform, "gemini" | "antigravity")
-        || account.platform != platform
-        || account.kind != "oauth"
-        || account.parent_account_id.is_some()
-        || account.envelope != envelope
-        || account.proxy_id.as_deref() != proxy
-    {
-        return Err(CHANGED);
-    }
-    let fields = crypto::open(&store.1, id, envelope)?;
-    rotate_selected_oauth(store, tx, id, account, fields, lookup_project).await
 }
 
 pub(super) async fn after_crs(
@@ -523,7 +491,8 @@ impl Attempt {
         }
         self.apply_patch(&mut tx, store, id, &patch).await?;
         let result = if matches!(who, ProbeActor::PoolInspection) {
-            super::recovery::change_on(&mut tx, store, id, super::recovery::Action::ClearError).await?;
+            super::recovery::change_on(&mut tx, store, id, super::recovery::Action::ClearError)
+                .await?;
             Value::Null
         } else if matches!(who, ProbeActor::ScopedRefresh(_)) {
             let status: String =

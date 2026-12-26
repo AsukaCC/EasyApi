@@ -1,5 +1,9 @@
-import { LiquidButton, LiquidInput, LiquidBadge } from '@/components/liquid'
-import { computed, onUnmounted, reactive, ref, watch } from '@/ui/state'
+import { readListPage } from '@/composables/usePageRequest'
+import { useListColumns } from '@/composables/useListColumns'
+import SearchInput from '@/components/common/SearchInput'
+import ListPage from '@/components/layout/ListPage'
+import { LiquidButton, LiquidBadge } from '@/components/liquid'
+import { onUnmounted, reactive, ref, watch } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import { useAppStore } from '@/stores/app'
 import { adminAPI } from '@/api/admin'
@@ -49,7 +53,7 @@ export default ui.view(
 
     const items = ref<AnnouncementUserReadStatus[]>([])
 
-    const columns = computed<Column[]>(() => [
+    const display = useListColumns<Column>('announcement-readers', () => [
       { key: 'email', label: t('common.email'), sortable: true },
       { key: 'username', label: t('admin.users.columns.username'), sortable: true },
       { key: 'balance', label: t('common.balance'), sortable: true },
@@ -93,9 +97,10 @@ export default ui.view(
 
       try {
         loading.value = true
-        const res = await adminAPI.announcements.getReadStatus(
-          props.announcementId,
-          pagination.page,
+        const id = props.announcementId
+        const res = await readListPage(pagination.page, page => adminAPI.announcements.getReadStatus(
+          id,
+          page,
           pagination.page_size,
           {
             search: search.value,
@@ -103,7 +108,7 @@ export default ui.view(
             sort_order: sortState.sort_order,
           },
           { signal },
-        )
+        ), () => !signal.aborted)
 
         if (signal.aborted || currentController !== requestController) return
 
@@ -187,152 +192,38 @@ export default ui.view(
       cancelPendingLoad()
     })
 
-    const $ = ui.bindings({
-      t,
-      handleClose,
-      handleSearch,
-      search,
-      load,
-      loading,
-      columns,
-      items,
-      handleSort,
-      formatPoints,
-      formatDateTime,
-      pagination,
-      handlePageChange,
-      handlePageSizeChange,
-    })
     return () => (
-      <BaseDialog
-        {...ui.props({
-          show: ctx.props.show,
-          title: $.t('admin.announcements.readStatus'),
-          width: 'extra-wide',
-          onClose: $.handleClose,
-          slots: {
-            footer: () => (
-              <div className="components-admin-announcements-announcement-read-status-dialog__panel-4">
-                {
-                  <LiquidButton
-                    {...ui.props({
-                      variant: 'outline',
-                      type: 'button',
-                      className: '',
-                      onClick: $.handleClose,
-                    })}
-                  >
-                    {ui.text($.t('common.close'))}
-                  </LiquidButton>
-                }
-              </div>
-            ),
-          },
-        })}
-      >
-        {
-          <div className="components-admin-announcements-announcement-read-status-dialog__panel">
-            {
-              <div className="components-admin-announcements-announcement-read-status-dialog__panel-2">
-                {
-                  <div className="components-admin-announcements-announcement-read-status-dialog__panel-3">
-                    {
-                      <LiquidInput
-                        {...ui.dom(
-                          {
-                            type: 'text',
-                            className: 'input',
-                            placeholder: $.t('admin.announcements.searchUsers'),
-                            onInput: $.handleSearch,
-                          },
-                          ui.control(
-                            'input',
-                            'text',
-                            $.search,
-                            ($next: any) => {
-                              $.search = $next
-                            },
-                            [],
-                            undefined,
-                          ),
-                        )}
-                      />
-                    }
-                  </div>
-                }
-                {
-                  <LiquidButton
-                    {...ui.props({
-                      variant: 'outline',
-                      onClick: $.load,
-                      disabled: $.loading,
-                      className: '',
-                      title: $.t('common.refresh'),
-                    })}
-                  >
-                    {
-                      <Icon
-                        {...ui.props({
-                          name: 'refresh',
-                          size: 'md',
-                          className: $.loading
-                            ? 'components-admin-announcements-announcement-read-status-dialog__icon'
-                            : '',
-                        })}
-                      />
-                    }
-                  </LiquidButton>
-                }
-              </div>
-            }
-            {
-              <DataTable
-                {...ui.props({
-                  columns: $.columns,
-                  data: $.items,
-                  loading: $.loading,
-                  serverSideSort: true,
-                  defaultSortKey: 'email',
-                  defaultSortOrder: 'asc',
-                  onSort: $.handleSort,
-                  slots: {
-                    'cell-email': ({ value }: any) => (
-                      <span className="components-admin-announcements-announcement-read-status-dialog__text">
-                        {ui.text(value)}
-                      </span>
-                    ),
-                    'cell-balance': ({ row }: any) => (
-                      <span className="components-admin-announcements-announcement-read-status-dialog__text">
-                        {ui.text($.formatPoints(Number(row.available_balance ?? row.balance ?? 0)))}
-                      </span>
-                    ),
-                    'cell-eligible': ({ value }: any) => (
-                      <LiquidBadge {...ui.props({ size: 'sm', variant: value ? 'success' : 'secondary' })}>
-                        {ui.text(value ? $.t('admin.announcements.eligible') : $.t('common.no'))}
-                      </LiquidBadge>
-                    ),
-                    'cell-read_at': ({ value }: any) => (
-                      <span className="components-admin-announcements-announcement-read-status-dialog__text-2">
-                        {ui.text(value ? $.formatDateTime(value) : $.t('admin.announcements.unread'))}
-                      </span>
-                    ),
-                  },
-                })}
-              />
-            }
-            {$.pagination.total > 0 ? (
-              <Pagination
-                {...ui.props({
-                  page: $.pagination.page,
-                  total: $.pagination.total,
-                  pageSize: $.pagination.page_size,
-                  onUpdatePage: $.handlePageChange,
-                  onUpdatePageSize: $.handlePageSizeChange,
-                })}
-              />
-            ) : null}
-          </div>
-        }
+      <BaseDialog show={ctx.props.show} title={t('admin.announcements.readStatus')} width="extra-wide" onClose={handleClose}
+        slots={{ footer: () => <LiquidButton type="button" variant="outline" onClick={handleClose}>{t('common.close')}</LiquidButton> }}>
+        <ListPage
+          filters={<SearchInput placeholder={t('admin.announcements.searchUsers')} modelValue={search.value}
+            onUpdateModelValue={value => { search.value = value; handleSearch() }} />}
+          actions={<>
+            <LiquidButton type="button" variant="outline" size="icon-sm" onClick={load} disabled={loading.value}
+              title={t('common.refresh')} aria-label={t('common.refresh')}>
+              <Icon name="refresh" size="sm" className={loading.value ? 'animate-spin' : ''} />
+            </LiquidButton>
+            {display.picker()}
+          </>}
+          pagination={<Pagination page={pagination.page} total={pagination.total} pageSize={pagination.page_size}
+            onUpdatePage={handlePageChange} onUpdatePageSize={handlePageSizeChange} />}>
+          <DataTable rowKey="user_id" data={items.value} columns={display.columns.value} loading={loading.value}
+            serverSideSort defaultSortKey="email" defaultSortOrder="asc" onSort={handleSort}
+            slots={{
+              'cell-email': ({ value }: { value: string }) => <span className="block max-w-56 truncate font-semibold" title={value}>{value}</span>,
+              'cell-balance': ({ row }: { row: AnnouncementUserReadStatus }) => (
+                <span className="tabular-nums">{formatPoints(Number(row.available_balance ?? row.balance ?? 0))}</span>
+              ),
+              'cell-eligible': ({ value }: { value: boolean }) => (
+                <LiquidBadge size="sm" variant={value ? 'success' : 'secondary'}>
+                  {value ? t('admin.announcements.eligible') : t('common.no')}
+                </LiquidBadge>
+              ),
+              'cell-read_at': ({ value }: { value: string | null }) => (
+                <span className="whitespace-nowrap tabular-nums">{value ? formatDateTime(value) : t('admin.announcements.unread')}</span>
+              ),
+            }} />
+        </ListPage>
       </BaseDialog>
     )
   },

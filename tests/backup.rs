@@ -4,11 +4,10 @@ use std::fs;
 
 async fn add_pending_authorizations(db: &SqlitePool) {
     sqlx::raw_sql(
-        "INSERT INTO passkey_registrations(digest,user_id,envelope) VALUES(randomblob(32),'a',randomblob(64));
-         INSERT INTO wechat_oauth_pending(session_digest,browser_digest,envelope,expires_at) VALUES(randomblob(32),randomblob(32),randomblob(64),unixepoch()+900);
+        "INSERT INTO google_link_requests(state_hash,browser_hash,user_id,sid,token_version,expires_at)
+            SELECT randomblob(32),randomblob(32),user_id,sid,token_version,unixepoch()+600 FROM auth_sessions WHERE user_id='a' LIMIT 1;
          INSERT INTO signup_verification_codes(address_key,code_mac,issued_us) VALUES(randomblob(32),randomblob(32),unixepoch()*1000000);
          INSERT INTO notify_email_codes(address_key,code_mac,issued_us) VALUES(randomblob(32),randomblob(32),unixepoch()*1000000);
-         INSERT INTO passkey_login_challenges(digest,envelope) VALUES(randomblob(32),randomblob(64));
          INSERT INTO gemini_oauth_sessions(session_id,envelope,expires_at) VALUES('fixture',randomblob(64),unixepoch()+1800);
          INSERT INTO grok_oauth_sessions(session_id,owner_id,envelope,expires_at) VALUES('fixture','a',randomblob(64),unixepoch()+1800);
          INSERT INTO antigravity_oauth_sessions(session_id,envelope,expires_at) VALUES('fixture',randomblob(64),unixepoch()+1800);"
@@ -16,9 +15,9 @@ async fn add_pending_authorizations(db: &SqlitePool) {
 }
 
 async fn pending_authorizations(db: &SqlitePool) -> i64 {
-    sqlx::query_scalar("SELECT (SELECT count(*) FROM passkey_registrations) + (SELECT count(*) FROM passkey_login_challenges)
+    sqlx::query_scalar("SELECT (SELECT count(*) FROM google_link_requests)
         + (SELECT count(*) FROM gemini_oauth_sessions) + (SELECT count(*) FROM antigravity_oauth_sessions) + (SELECT count(*) FROM grok_oauth_sessions)
-        + (SELECT count(*) FROM wechat_oauth_pending) + (SELECT count(*) FROM signup_verification_codes) + (SELECT count(*) FROM notify_email_codes)")
+        + (SELECT count(*) FROM signup_verification_codes) + (SELECT count(*) FROM notify_email_codes)")
         .fetch_one(db).await.unwrap()
 }
 
@@ -98,7 +97,7 @@ async fn wal_snapshot_restores_to_new_dir_and_drops_old_sessions() {
     sqlx::query("INSERT INTO pending_email_registrations(session_digest,browser_digest,provider,subject,email,metadata,redirect,frontend_callback,expires_at) VALUES(randomblob(32),randomblob(32),'google','fixture','new@example.test','{}','/dashboard','/auth/oauth/callback',unixepoch()+900)")
         .execute(&db).await.unwrap();
     add_pending_authorizations(&db).await;
-    sqlx::query("INSERT INTO passkey_credentials(id,user_id,lookup,name,envelope,backup) VALUES('fixture','a',randomblob(32),'device',randomblob(64),0)")
+    sqlx::query("INSERT INTO email_oauth_identities(identity_id,user_id,provider_type,provider_key,provider_subject) VALUES('fixture','a','google','google','archived-subject')")
         .execute(&db).await.unwrap();
     backup::snapshot(&live, &snapshot, &key).await.unwrap();
     let archived = SqlitePool::connect_with(
@@ -113,7 +112,7 @@ async fn wal_snapshot_restores_to_new_dir_and_drops_old_sessions() {
     assert_eq!(count_pending().fetch_one(&archived).await.unwrap(), 0);
     assert_eq!(pending_authorizations(&archived).await, 0);
     archived.close().await;
-    assert_eq!(pending_authorizations(&db).await, 8);
+    assert_eq!(pending_authorizations(&db).await, 6);
     assert_eq!(count_pending().fetch_one(&db).await.unwrap(), 1);
     assert!(backup::snapshot(&live, &snapshot, &key).await.is_err());
     sqlx::query("UPDATE panel_settings SET site_name='After'")
@@ -186,7 +185,7 @@ async fn wal_snapshot_restores_to_new_dir_and_drops_old_sessions() {
     assert_eq!(count_pending().fetch_one(&out).await.unwrap(), 0);
     assert_eq!(pending_authorizations(&out).await, 0);
     assert_eq!(
-        sqlx::query_scalar::<_, String>("SELECT id FROM passkey_credentials WHERE user_id='a'")
+        sqlx::query_scalar::<_, String>("SELECT identity_id FROM email_oauth_identities WHERE user_id='a' AND provider_type='google'")
             .fetch_one(&out)
             .await
             .unwrap(),

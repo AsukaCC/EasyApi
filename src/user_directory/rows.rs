@@ -81,9 +81,7 @@ fn emails(raw: &str) -> Result<Vec<Value>> {
     Ok(entries)
 }
 pub(super) enum Projection<'a> {
-    CurrentList {
-        loads: &'a HashMap<String, u32>,
-    },
+    CurrentList { loads: &'a HashMap<String, u32> },
     ArchivedList,
     Detail,
     BaseDetail,
@@ -122,6 +120,28 @@ impl Row {
     }
 }
 
+/// Only active-directory rows expose the inviter. Restricted keys are projected
+/// through the existing field allowlist before any row is sent.
+async fn inviters(db: &mut SqliteConnection, ids: &str) -> Result<HashMap<String, Value>> {
+    let rows = sqlx::query_as::<_, (String, String, String, String, bool)>(
+        "SELECT a.user_id,i.id,i.email,i.username,i.deleted_at IS NOT NULL
+         FROM user_affiliates a JOIN users i ON i.id=a.inviter_id
+         WHERE a.user_id IN (SELECT value FROM json_each(?))",
+    )
+    .bind(ids)
+    .fetch_all(db)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(owner, id, email, username, archived)| {
+            (
+                owner,
+                json!({"id":id,"email":email,"username":username,"archived":archived}),
+            )
+        })
+        .collect())
+}
+
 pub(super) async fn assemble(
     db: &mut SqliteConnection,
     rows: Vec<Row>,
@@ -131,6 +151,11 @@ pub(super) async fn assemble(
         return Ok(Vec::new());
     }
     let ids = json!(rows.iter().map(|u| u.id.as_str()).collect::<Vec<_>>()).to_string();
+    let mut parents = if matches!(projection, Projection::CurrentList { .. }) {
+        inviters(db, &ids).await?
+    } else {
+        HashMap::new()
+    };
     let mut groups: HashMap<String, Vec<String>> = HashMap::new();
     for (id,g) in sqlx::query_as::<_,(String,String)>("SELECT user_id,group_id FROM user_allowed_groups WHERE user_id IN (SELECT value FROM json_each(?)) ORDER BY user_id,group_id").bind(&ids).fetch_all(&mut *db).await? {groups.entry(id).or_default().push(g);}
     let mut rates: HashMap<String, Map<String, Value>> = HashMap::new();
@@ -161,6 +186,7 @@ pub(super) async fn assemble(
             v["deleted_at"] = json!(t);
         }
         if let Projection::CurrentList { loads, .. } = projection {
+            v["inviter"] = parents.remove(&u.id).unwrap_or(Value::Null);
             v["current_concurrency"] = json!(loads.get(&u.id).copied().unwrap_or_default());
         }
         if let Some(r) = rates.remove(&u.id) {

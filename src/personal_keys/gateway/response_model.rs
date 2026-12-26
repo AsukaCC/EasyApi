@@ -119,24 +119,6 @@ impl Observation {
         self.declare(raw, terminal, secret);
     }
 
-    pub fn gemini(&mut self, event: &Value, secret: impl Fn(&str) -> bool) {
-        if let Some(model) = [
-            "/modelVersion",
-            "/response/modelVersion",
-            "/response/response/modelVersion",
-        ]
-        .into_iter()
-        .find_map(|path| {
-            event
-                .pointer(path)?
-                .as_str()
-                .map(str::trim)
-                .filter(|v| !v.is_empty())
-        }) {
-            self.declare(model, true, secret);
-        }
-    }
-
     fn declare(&mut self, raw: &str, terminal: bool, secret: impl Fn(&str) -> bool) {
         // Check the whole field before truncation, including credentials spanning the boundary.
         if self.redacted || secret(raw) {

@@ -92,16 +92,9 @@ pub(in crate::accounts) async fn archived_result(
             break;
         }
     }
-    Ok(latest.and_then(|raw| Snapshot::parse(raw).ok()).and_then(super::public_snapshot))
-}
-
-pub(in crate::accounts) async fn prune(store: &Store, now: DateTime<Utc>) -> Result<()> {
-    sqlx::query("DELETE FROM model_fingerprint_runs WHERE id IN (
-        SELECT r.id FROM model_fingerprint_runs r WHERE r.started_us<=?
-        AND NOT EXISTS (SELECT 1 FROM upstream_accounts a WHERE a.id=r.account_id AND a.deleted_at IS NOT NULL)
-        ORDER BY r.started_us LIMIT 1000)")
-        .bind((now-RETENTION).timestamp_micros()).execute(&store.0).await?;
-    super::retention::prune(store, now).await
+    Ok(latest
+        .and_then(|raw| Snapshot::parse(raw).ok())
+        .and_then(super::public_snapshot))
 }
 
 #[cfg(feature = "legacy-postgres")]

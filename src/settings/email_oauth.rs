@@ -108,6 +108,29 @@ pub(crate) struct Effective {
     pub(crate) frontend_redirect_url: String,
 }
 
+impl Effective {
+    pub(crate) fn available(&self) -> bool {
+        self.enabled
+            && !self.client_id.is_empty()
+            && self.secret_configured
+            && crate::mcp_config::valid_panel_frontend_url(&self.redirect_url)
+            && ((self.frontend_redirect_url.starts_with('/')
+                && !self.frontend_redirect_url.starts_with("//")
+                && !self.frontend_redirect_url.contains(['\r', '\n', '\\']))
+                || crate::mcp_config::valid_panel_frontend_url(&self.frontend_redirect_url))
+    }
+}
+
+pub(crate) async fn google_available(db: &mut SqliteConnection) -> Result<bool, sqlx::Error> {
+    Ok(
+        sqlx::query_as::<_, Row>(&format!("{PROJECTION} WHERE provider='google'"))
+            .fetch_one(db)
+            .await?
+            .effective()
+            .available(),
+    )
+}
+
 impl Row {
     fn effective(self) -> Effective {
         let env = |field: &str| {
@@ -176,7 +199,7 @@ pub(super) async fn read(
         let cfg = row.effective();
         fields.insert(
             key("enabled"),
-            (cfg.enabled && (admin || (!cfg.client_id.is_empty() && cfg.secret_configured))).into(),
+            (if admin { cfg.enabled } else { cfg.available() }).into(),
         );
         if admin {
             fields.insert(key("client_id"), cfg.client_id.into());

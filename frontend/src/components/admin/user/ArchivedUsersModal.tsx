@@ -1,4 +1,4 @@
-import { LiquidButton, LiquidInput } from '@/components/liquid'
+import { LiquidButton } from '@/components/liquid'
 import { reactive, ref, watch } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import { adminAPI } from '@/api/admin'
@@ -7,7 +7,13 @@ import { useAppStore } from '@/stores/app'
 import { formatDateTime, formatPoints } from '@/utils/format'
 import BaseDialog from '@/components/common/BaseDialog'
 import Pagination from '@/components/common/Pagination'
-import './ArchivedUsersModal.css'
+import DataTable from '@/components/common/DataTable'
+import SearchInput from '@/components/common/SearchInput'
+import ListPage from '@/components/layout/ListPage'
+import Icon from '@/components/icons/Icon'
+import { usePageRequest } from '@/composables/usePageRequest'
+import { getPersistedPageSize } from '@/composables/usePersistedPageSize'
+import { useListColumns } from '@/composables/useListColumns'
 
 import * as ui from '@/ui/view'
 
@@ -22,27 +28,34 @@ export default ui.view('ArchivedUsersModal', ['show'], ['onClose', 'onRestored']
   const appliedSearch = ref('')
   const loading = ref(false)
   const restoringId = ref<string | null>(null)
-  const pagination = reactive({ page: 1, pageSize: 20, total: 0 })
+  const pagination = reactive({ page: 1, pageSize: getPersistedPageSize(), total: 0 })
+  const request = usePageRequest(loading)
+  const settings = useListColumns('archived-users', () => [
+    { key: 'email', label: t('admin.users.email') },
+    { key: 'balance', label: t('admin.users.columns.balance') },
+    { key: 'last_used_at', label: t('admin.users.columns.lastUsed') },
+    { key: 'deleted_at', label: t('admin.users.archive.archivedAt') },
+    { key: 'actions', label: t('admin.users.columns.actions') },
+  ])
 
-  const loadUsers = async () => {
-    loading.value = true
-    try {
-      const response = await adminAPI.users.listArchived(
-        pagination.page,
-        pagination.pageSize,
-        appliedSearch.value,
-      )
-      users.value = response.items
-      pagination.total = response.total
-      if (users.value.length === 0 && pagination.page > 1) {
-        pagination.page--
-        await loadUsers()
-      }
-    } catch (error: any) {
-      appStore.showError(error.response?.data?.detail || t('admin.users.archive.loadFailed'))
-    } finally {
-      loading.value = false
-    }
+  function loadUsers() {
+    const size = pagination.pageSize
+    const term = appliedSearch.value
+    return request.load(pagination.page,
+      page => adminAPI.users.listArchived(page, size, term),
+      data => {
+        users.value = data.items
+        pagination.page = data.page
+        pagination.pageSize = data.page_size
+        pagination.total = data.total
+      },
+      () => {
+        pagination.page = 1
+        pagination.total = 0
+        users.value = []
+        appStore.showError(t('admin.users.archive.loadFailed'))
+      },
+    )
   }
 
   const applySearch = () => {
@@ -69,219 +82,55 @@ export default ui.view('ArchivedUsersModal', ['show'], ['onClose', 'onRestored']
     }
   }
 
-  watch(
-    () => props.show,
-    (show) => {
-      if (!show) return
-      pagination.page = 1
-      void loadUsers()
-    },
-  )
+  watch(() => props.show, (show) => {
+    if (!show) {
+      request.cancel()
+      return
+    }
+    applySearch()
+  }, { immediate: true })
 
-  const $ = ui.bindings({
-    t,
-    emit,
-    applySearch,
-    search,
-    loading,
-    loadUsers,
-    users,
-    formatPoints,
-    formatDateTime,
-    restoringId,
-    restoreUser,
-    pagination,
-    changePage,
-  })
+  type Cell = { row: AdminUser }
+  const close = () => emit('close')
   return () => (
-    <BaseDialog
-      {...ui.props({
-        'data-s-b2e93b409': '',
-        show: ctx.props.show,
-        title: $.t('admin.users.archive.title'),
-        width: 'wide',
-        onClose: () => {
-          $.emit('close')
-        },
-        slots: {
-          footer: () => (
-            <LiquidButton
-              {...ui.props({
-                'data-s-b2e93b409': '',
-                variant: 'outline',
-                className: '',
-                type: 'button',
-                onClick: () => {
-                  $.emit('close')
-                },
-              })}
-            >
-              {ui.text($.t('common.close'))}
-            </LiquidButton>
-          ),
-        },
-      })}
-    >
-      {
-        <div data-s-b2e93b409="" className="archived-users">
-          {
-            <p data-s-b2e93b409="" className="archived-users__hint">
-              {ui.text($.t('admin.users.archive.hint'))}
-            </p>
-          }
-          {
-            <div data-s-b2e93b409="" className="archived-users__toolbar">
-              {
-                <LiquidInput
-                  {...ui.dom(
-                    {
-                      'data-s-b2e93b409': '',
-                      className: 'input archived-users__search',
-                      type: 'text',
-                      placeholder: $.t('admin.users.archive.search'),
-                      onKeyUp: ui.event(['enter'], $.applySearch),
-                    },
-                    ui.control(
-                      'input',
-                      'text',
-                      $.search,
-                      ($next: any) => {
-                        $.search = $next
-                      },
-                      [],
-                      undefined,
-                    ),
-                  )}
-                />
-              }
-              {
-                <LiquidButton
-                  {...ui.props({
-                    'data-s-b2e93b409': '',
-                    variant: 'outline',
-                    className: '',
-                    type: 'button',
-                    disabled: $.loading,
-                    onClick: $.applySearch,
-                  })}
-                >
-                  {ui.text($.t('common.search'))}
-                </LiquidButton>
-              }
-              {
-                <LiquidButton
-                  {...ui.props({
-                    'data-s-b2e93b409': '',
-                    variant: 'outline',
-                    className: '',
-                    type: 'button',
-                    disabled: $.loading,
-                    onClick: $.loadUsers,
-                  })}
-                >
-                  {ui.text($.t('common.refresh'))}
-                </LiquidButton>
-              }
-            </div>
-          }
-          {$.loading ? (
-            <div data-s-b2e93b409="" className="archived-users__state">
-              {ui.text($.t('common.loading'))}
-            </div>
-          ) : $.users.length === 0 ? (
-            <div data-s-b2e93b409="" className="archived-users__state">
-              {ui.text($.t('admin.users.archive.empty'))}
-            </div>
-          ) : (
-            <div data-s-b2e93b409="" className="archived-users__table-wrap">
-              {
-                <table data-s-b2e93b409="" className="archived-users__table">
-                  {
-                    <thead data-s-b2e93b409="">
-                      {
-                        <tr data-s-b2e93b409="">
-                          {<th data-s-b2e93b409="">{ui.text($.t('admin.users.email'))}</th>}
-                          {<th data-s-b2e93b409="">{ui.text($.t('admin.users.columns.balance'))}</th>}
-                          {<th data-s-b2e93b409="">{ui.text($.t('admin.users.columns.lastUsed'))}</th>}
-                          {<th data-s-b2e93b409="">{ui.text($.t('admin.users.archive.archivedAt'))}</th>}
-                          {<th data-s-b2e93b409="">{ui.text($.t('admin.users.columns.actions'))}</th>}
-                        </tr>
-                      }
-                    </thead>
-                  }
-                  {
-                    <tbody data-s-b2e93b409="">
-                      {ui.list($.users, (user) => (
-                        <tr key={user.id} data-s-b2e93b409="">
-                          {
-                            <td data-s-b2e93b409="">
-                              {<strong data-s-b2e93b409="">{ui.text(user.email)}</strong>}
-                              {user.username ? (
-                                <small data-s-b2e93b409="">{ui.text(user.username)}</small>
-                              ) : null}
-                            </td>
-                          }
-                          {
-                            <td data-s-b2e93b409="">
-                              {ui.text($.formatPoints(user.available_balance ?? 0))}
-                            </td>
-                          }
-                          {
-                            <td data-s-b2e93b409="">
-                              {ui.text(user.last_used_at ? $.formatDateTime(user.last_used_at) : '-')}
-                            </td>
-                          }
-                          {
-                            <td data-s-b2e93b409="">
-                              {ui.text(user.deleted_at ? $.formatDateTime(user.deleted_at) : '-')}
-                            </td>
-                          }
-                          {
-                            <td data-s-b2e93b409="">
-                              {
-                                <LiquidButton
-                                  {...ui.props({
-                                    'data-s-b2e93b409': '',
-                                    size: 'sm',
-                                    className: '',
-                                    type: 'button',
-                                    disabled: $.restoringId === user.id,
-                                    onClick: () => {
-                                      $.restoreUser(user)
-                                    },
-                                  })}
-                                >
-                                  {ui.text(
-                                    $.restoringId === user.id
-                                      ? $.t('admin.users.archive.restoring')
-                                      : $.t('admin.users.archive.restore'),
-                                  )}
-                                </LiquidButton>
-                              }
-                            </td>
-                          }
-                        </tr>
-                      ))}
-                    </tbody>
-                  }
-                </table>
-              }
-            </div>
-          )}
-          {$.pagination.total > 0 ? (
-            <Pagination
-              {...ui.props({
-                'data-s-b2e93b409': '',
-                page: $.pagination.page,
-                total: $.pagination.total,
-                pageSize: $.pagination.pageSize,
-                showPageSizeSelector: false,
-                onUpdatePage: $.changePage,
-              })}
-            />
-          ) : null}
-        </div>
-      }
+    <BaseDialog show={props.show} title={t('admin.users.archive.title')} width="wide" onClose={close}
+      slots={{ footer: () => <LiquidButton variant="outline" onClick={close}>{t('common.close')}</LiquidButton> }}>
+      <p className="mb-3 text-sm text-muted-foreground">{t('admin.users.archive.hint')}</p>
+      <ListPage filters={
+        <form className="flex min-w-0 flex-1 items-center gap-2" onSubmit={event => { event.preventDefault(); applySearch() }}>
+          <SearchInput modelValue={search.value} onUpdateModelValue={value => { search.value = value }}
+            placeholder={t('admin.users.archive.search')} />
+          <LiquidButton type="submit" variant="outline" size="sm" disabled={loading.value}>{t('common.search')}</LiquidButton>
+        </form>}
+        actions={<>
+          <LiquidButton type="button" variant="outline" size="icon-sm" disabled={loading.value} onClick={loadUsers}
+            aria-label={t('common.refresh')} title={t('common.refresh')}>
+            <Icon name="refresh" size="sm" className={loading.value ? 'animate-spin' : ''} />
+          </LiquidButton>
+          {settings.picker()}
+        </>}
+        pagination={<Pagination page={pagination.page} pageSize={pagination.pageSize} total={pagination.total}
+          onUpdatePage={changePage} onUpdatePageSize={(size: number) => { pagination.pageSize = size; changePage(1) }} />}>
+        <DataTable rowKey="id" data={users.value} columns={settings.columns.value} loading={loading.value}
+          slots={{
+            empty: () => t('admin.users.archive.empty'),
+            'cell-email': ({ row }: Cell) => (
+              <div className="max-w-56">
+                <div className="truncate font-semibold" title={row.email}>{row.email}</div>
+                {row.username && <div className="truncate text-xs text-muted-foreground">{row.username}</div>}
+              </div>
+            ),
+            'cell-balance': ({ row }: Cell) => <span className="tabular-nums">{formatPoints(row.available_balance ?? 0)}</span>,
+            'cell-last_used_at': ({ row }: Cell) => <span className="whitespace-nowrap tabular-nums">{row.last_used_at ? formatDateTime(row.last_used_at) : '-'}</span>,
+            'cell-deleted_at': ({ row }: Cell) => <span className="whitespace-nowrap tabular-nums">{row.deleted_at ? formatDateTime(row.deleted_at) : '-'}</span>,
+            'cell-actions': ({ row }: Cell) => (
+              <LiquidButton variant="outline" size="sm" type="button" disabled={restoringId.value !== null}
+                onClick={() => void restoreUser(row)}>
+                {t(restoringId.value === row.id ? 'admin.users.archive.restoring' : 'admin.users.archive.restore')}
+              </LiquidButton>
+            ),
+          }} />
+      </ListPage>
     </BaseDialog>
   )
 })

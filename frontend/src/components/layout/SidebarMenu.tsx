@@ -157,6 +157,7 @@ export default function SidebarMenu({ sections, path, area, compact, drawer, nav
   useLayoutEffect(() => {
     const node = scroll.current
     if (!node) return
+    const rail = compact ? node.parentElement : null
     const fade = () => {
       node.toggleAttribute('data-above', node.scrollTop > 1)
       node.toggleAttribute('data-below', node.scrollTop + node.clientHeight < node.scrollHeight - 1)
@@ -169,7 +170,9 @@ export default function SidebarMenu({ sections, path, area, compact, drawer, nav
         return
       }
       const selected = node.querySelector<HTMLElement>('[aria-current="page"], [data-selected="true"]')
-      if (selected) {
+      if (selected && rail && rail.scrollHeight > rail.clientHeight) {
+        selected.scrollIntoView({ block: 'nearest' })
+      } else if (selected) {
         const bounds = node.getBoundingClientRect()
         const rect = selected.getBoundingClientRect()
         if (rect.top < bounds.top || rect.bottom > bounds.bottom) {
@@ -186,6 +189,7 @@ export default function SidebarMenu({ sections, path, area, compact, drawer, nav
     node.addEventListener('scroll', fade, { passive: true })
     const resize = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(reveal)
     resize?.observe(node)
+    if (rail) resize?.observe(rail)
     const changes = new MutationObserver(fade)
     changes.observe(node, { childList: true, subtree: true })
     return () => {

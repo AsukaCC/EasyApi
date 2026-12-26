@@ -1,7 +1,7 @@
 use super::*;
 
 #[tokio::test]
-async fn wechat_mp_credentials_survive_blank_edits_and_conflicts() {
+async fn wechat_mp_credentials_survive_blank_edits_and_are_payment_only() {
     let (_dir, app, _) = fixture().await;
     let admin = login(&app, "a").await;
     let save = |input| {
@@ -14,9 +14,7 @@ async fn wechat_mp_credentials_survive_blank_edits_and_conflicts() {
         )
     };
     let first = save(
-        json!({"wechat_connect_enabled":true,"wechat_connect_mp_enabled":true,
-        "wechat_connect_mp_app_id":" mp ","wechat_connect_mp_app_secret":"synthetic-only",
-        "wechat_connect_redirect_url":"https://panel.example.test/callback"}),
+        json!({"wechat_connect_mp_enabled":true, "wechat_connect_mp_app_id":" mp ","wechat_connect_mp_app_secret":"synthetic-only"}),
     )
     .await;
     assert_eq!(first.0, 200);
@@ -30,12 +28,9 @@ async fn wechat_mp_credentials_survive_blank_edits_and_conflicts() {
         save(json!({"wechat_connect_mp_app_secret":""})).await.1["data"]["wechat_connect_mp_app_secret_configured"],
         true
     );
-    assert_eq!(
-        save(json!({"wechat_connect_mobile_enabled":true})).await.0,
-        400
-    );
     let public = api(&app, "GET", "settings/public", None, None).await.1;
-    assert_eq!(public["data"]["wechat_oauth_mp_enabled"], true);
+    assert!(public["data"].get("wechat_oauth_mp_enabled").is_none());
+    assert!(first.1["data"].get("wechat_connect_redirect_url").is_none());
     assert!(public["data"].get("wechat_connect_mp_app_id").is_none());
 }
 
@@ -192,7 +187,7 @@ async fn reset_password_consumes_latest_token_and_revokes_sessions() {
             &app,
             "reset-password",
             Some(
-                json!({"email":"b@example.test","token":token,"new_password":"changed fixture password"}),
+                json!({"email":"b@example.test","token":token,"new_password":"changed-fixture-password"}),
             ),
             None,
         )
@@ -211,6 +206,17 @@ async fn reset_password_consumes_latest_token_and_revokes_sessions() {
         .await
         .unwrap();
     assert_eq!(reset(&first).await.1["reason"], "INVALID_RESET_TOKEN");
+    let weak = request(
+        &app,
+        "reset-password",
+        Some(
+            json!({"email":"b@example.test","token":latest.as_str(),"new_password":"a".repeat(12)}),
+        ),
+        None,
+    )
+    .await;
+    assert_eq!(weak.0, 400);
+    assert_eq!(weak.1["reason"], "PASSWORD_TOO_WEAK");
     let (one, two) = tokio::join!(reset(&latest), reset(&latest));
     let mut statuses = [one.0, two.0];
     statuses.sort_unstable();
@@ -225,7 +231,7 @@ async fn reset_password_consumes_latest_token_and_revokes_sessions() {
         request(
             &app,
             "login",
-            Some(json!({"email":"b@example.test","password":"changed fixture password"})),
+            Some(json!({"email":"b@example.test","password":"changed-fixture-password"})),
             None
         )
         .await
@@ -266,7 +272,7 @@ async fn signup_platform_limits_merge_by_window_and_snapshot_failure_keeps_accou
         request(
             &app,
             "register",
-            Some(json!({"email":email,"password":"fixture signup password"})),
+            Some(json!({"email":email,"password":"fixture-signup-password"})),
             None,
         )
     };
@@ -317,7 +323,7 @@ async fn signup_subscriptions_keep_order_source_and_receipts() {
     let (status, reply) = request(
         &app,
         "register",
-        Some(json!({"email":"signup@example.test","password":"fixture password"})),
+        Some(json!({"email":"signup@example.test","password":"fixture-password"})),
         None,
     )
     .await;
@@ -363,7 +369,7 @@ async fn signup_promo_normalizes_legacy_amount_in_new_records() {
     let (status, _) = request(
         &app,
         "register",
-        Some(json!({"email":"legacy@example.test","password":"fixture signup password","promo_code":"WELCOME"})),
+        Some(json!({"email":"legacy@example.test","password":"fixture-signup-password","promo_code":"WELCOME"})),
         None,
     ).await;
     assert_eq!(status, 200);
@@ -388,7 +394,7 @@ async fn last_signup_promo_use_is_atomic_and_optional() {
             &app,
             "register",
             Some(
-                json!({"email":email,"password":"fixture signup password","promo_code":" WELcome "}),
+                json!({"email":email,"password":"fixture-signup-password","promo_code":" WELcome "}),
             ),
             None,
         )
@@ -425,6 +431,27 @@ async fn last_signup_promo_use_is_atomic_and_optional() {
 }
 
 #[tokio::test]
+async fn weak_password_does_not_consume_signup_code() {
+    let (dir, app, db) = fixture().await;
+    let store = easyapi::Store::open(&dir.path().join("app.sqlite"))
+        .await
+        .unwrap();
+    sqlx::raw_sql("INSERT INTO installation(singleton,native_dispatch) VALUES(1,1); INSERT INTO registration_settings VALUES('email_verify_enabled','true')").execute(&db).await.unwrap();
+    let email = "policy@example.test";
+    let code = store.issue_signup_code(email).await.unwrap();
+    let register = |password: &str| {
+        request(
+            &app,
+            "register",
+            Some(json!({"email":email,"password":password,"verify_code":code.for_delivery()})),
+            None,
+        )
+    };
+    assert_eq!(register("abcdefgh").await.1["reason"], "PASSWORD_TOO_WEAK");
+    assert_eq!(register("一二三四五六七!").await.0, 200);
+}
+
+#[tokio::test]
 async fn signup_with_email_code_starts_a_session_and_limits_attempts() {
     let (dir, app, db) = fixture().await;
     let store = easyapi::Store::open(&dir.path().join("app.sqlite"))
@@ -435,7 +462,7 @@ async fn signup_with_email_code_starts_a_session_and_limits_attempts() {
         request(
             &app,
             "register",
-            Some(json!({"email":email,"password":"fixture signup password","verify_code":code})),
+            Some(json!({"email":email,"password":"fixture-signup-password","verify_code":code})),
             None,
         )
     };
@@ -770,7 +797,7 @@ async fn smtp_connection_and_delivery_use_saved_configuration() {
     })
     .await
     .unwrap();
-    assert_eq!(request(&app, "reset-password", Some(json!({"email":"b+tag@example.test","token":reset_token,"new_password":"fixture password changed"})), None).await.0,200);
+    assert_eq!(request(&app, "reset-password", Some(json!({"email":"b+tag@example.test","token":reset_token,"new_password":"fixture-password-changed"})), None).await.0,200);
 }
 
 #[tokio::test]
@@ -806,249 +833,109 @@ async fn smtp_form_preserves_password_and_existing_host_on_empty_submission() {
 }
 
 #[tokio::test]
-async fn restored_backfill_credits_only_the_missing_side() {
-    use sha2::{Digest, Sha256};
+async fn retired_backfill_routes_cannot_resume_old_runs_or_issue_credits() {
     let (_dir, app, db) = fixture().await;
     let admin = login(&app, "a").await;
+    let token = admin["access_token"].as_str();
     sqlx::query("INSERT INTO user_affiliates(user_id,aff_code,inviter_id,created_us,updated_us) VALUES('b','sample','a',1,1)").execute(&db).await.unwrap();
-    sqlx::query(
-        "INSERT INTO legacy_wallet_history VALUES('prior','a','credit','2.00000000','b','',1)",
-    )
-    .execute(&db)
-    .await
-    .unwrap();
-    let prior = Sha256::digest(b"wallet-credit:affiliate_binding_inviter_reward:b");
-    sqlx::query("INSERT INTO legacy_wallet_idempotency VALUES(?,'prior')")
-        .bind(&prior[..])
-        .execute(&db)
-        .await
-        .unwrap();
-    sqlx::query("INSERT INTO affiliate_reward_backfill_runs(id,status,preview_token,inviter_points,invitee_points,eligible_relations,created_us,updated_us) VALUES('resume','running','sample','2.00000000','1.23456789',1,1,1)").execute(&db).await.unwrap();
-    let path = "admin/affiliates/reward-backfill/resume";
-    let poll = || api(&app, "GET", path, None, admin["access_token"].as_str());
-    let (one, two) = tokio::join!(poll(), poll());
-    assert_eq!((one.0, two.0), (200, 200));
-    tokio::time::timeout(std::time::Duration::from_secs(5), async {
-        loop {
-            let (_, reply) = poll().await;
-            let run = &reply["data"];
-            assert_ne!(run["status"], "failed");
-            if run["status"] == "completed" {
-                assert_eq!(run["processed_relations"], 1);
-                assert_eq!(run["inviter_grants"], 0);
-                assert_eq!(run["invitee_grants"], 1);
-                assert_eq!(run["invitee_points_granted"].as_f64(), Some(1.23456789));
-                break;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-        }
-    })
-    .await
-    .unwrap();
-    let receipts: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM affiliate_wallet_credits WHERE user_id='b'")
-            .fetch_one(&db)
-            .await
-            .unwrap();
-    assert_eq!(receipts, 1);
-}
-
-#[tokio::test]
-async fn reward_backfill_detail_preserves_history_and_optional_fields() {
-    let (_dir, app, db) = fixture().await;
-    let admin = login(&app, "a").await;
-    let member = login(&app, "b").await;
-    let id = uuid::Uuid::now_v7().to_string();
-    let path = format!("admin/affiliates/reward-backfill/{id}");
-    let (status, error) = api(&app, "GET", &path, None, admin["access_token"].as_str()).await;
-    assert_eq!(status, 404);
-    assert_eq!(error["reason"], "AFFILIATE_BACKFILL_NOT_FOUND");
-    sqlx::query("INSERT INTO affiliate_reward_backfill_runs(id,status,preview_token,inviter_points,eligible_relations,processed_relations,inviter_grants,inviter_points_granted,error_message,created_us,completed_us,updated_us) VALUES(?,'failed','fixture-private','1.23456789',9,2,1,'1.23456789','synthetic error',1,3,3)").bind(&id).execute(&db).await.unwrap();
-    assert_eq!(
-        api(&app, "GET", &path, None, member["access_token"].as_str())
-            .await
-            .0,
-        403
-    );
-    let (status, response) = api(&app, "GET", &path, None, admin["access_token"].as_str()).await;
-    assert_eq!(status, 200);
-    let data = &response["data"];
-    assert_eq!(data["id"], id);
-    assert_eq!(data["config"]["inviter_points"].as_f64(), Some(1.23456789));
-    assert_eq!(data["inviter_points_granted"].as_f64(), Some(1.23456789));
-    assert_eq!(data["processed_relations"], 2);
-    assert_eq!(data["status"], "failed");
-    assert_eq!(data["error_message"], "synthetic error");
-    assert_eq!(data["completed_at"], "1970-01-01T00:00:00.000003Z");
-    assert!(data.get("started_at").is_none());
-    assert!(data.get("preview_token").is_none());
-}
-
-#[tokio::test]
-async fn starting_reward_backfill_requires_current_preview_and_single_active_run() {
-    let (_dir, app, db) = fixture().await;
-    let admin = login(&app, "a").await;
-    let token = admin["access_token"].as_str();
+    sqlx::query("INSERT INTO affiliate_reward_backfill_runs(id,status,preview_token,inviter_points,invitee_points,eligible_relations,created_us,updated_us) VALUES('old','pending','sample','2.00000000','1.00000000',1,1,1)").execute(&db).await.unwrap();
     let root = "admin/affiliates/reward-backfill";
-    let (_, page) = api(&app, "GET", &format!("{root}/preview"), None, token).await;
-    let preview = &page["data"]["preview_token"];
-    let payload = json!({"confirm":true,"preview_token":preview});
-    assert_eq!(
-        api(
-            &app,
-            "POST",
-            root,
-            Some(json!({"confirm":false,"preview_token":preview})),
-            token
-        )
-        .await
-        .0,
-        400
-    );
-    let (status, err) = api(&app, "POST", root, Some(payload.clone()), token).await;
-    assert_eq!(status, 409);
-    assert_eq!(err["reason"], "FEATURE_DISABLED");
-    sqlx::query("INSERT OR IGNORE INTO wallet_recharge_policy(singleton) VALUES(1)")
-        .execute(&db)
-        .await
-        .unwrap();
-    sqlx::query("INSERT INTO affiliate_reward_settings VALUES('affiliate_rebate_rate','8')")
-        .execute(&db)
-        .await
-        .unwrap();
-    let (status, err) = api(
-        &app,
-        "POST",
-        root,
-        Some(json!({"confirm":true,"preview_token":"stale"})),
-        token,
+    for (method, suffix, body) in [
+        ("GET", "/preview", None),
+        ("POST", "", Some(json!({"preview_token":"sample"}))),
+        ("GET", "/old", None),
+    ] {
+        let (status, _) = api(&app, method, &format!("{root}{suffix}"), body, token).await;
+        assert_eq!(status, 404);
+    }
+    let result: (String, i64, i64) = sqlx::query_as(
+        "SELECT status, (SELECT count(*) FROM affiliate_wallet_credits),
+          (SELECT binding_reward_version FROM user_affiliates WHERE user_id='b')
+         FROM affiliate_reward_backfill_runs WHERE id='old'",
     )
-    .await;
-    assert_eq!(status, 409);
-    assert_eq!(err["reason"], "AFFILIATE_BACKFILL_PREVIEW_STALE");
-    sqlx::query("INSERT INTO affiliate_reward_backfill_runs(id,status,preview_token,created_us,updated_us) VALUES('active','running','sample',1,1)").execute(&db).await.unwrap();
-    let (status, err) = api(&app, "POST", root, Some(payload.clone()), token).await;
-    assert_eq!(status, 409);
-    assert_eq!(err["reason"], "AFFILIATE_BACKFILL_RUNNING");
-    sqlx::query("DELETE FROM affiliate_reward_backfill_runs WHERE id='active'")
-        .execute(&db)
-        .await
-        .unwrap();
-    let (status, run) = api(&app, "POST", root, Some(payload.clone()), token).await;
-    assert_eq!(status, 200);
-    assert_eq!(run["data"]["status"], "pending");
-    assert_eq!(run["data"]["config"], page["data"]["config"]);
-    let id = run["data"]["id"].as_str().unwrap();
-    let creator: String =
-        sqlx::query_scalar("SELECT created_by FROM affiliate_reward_backfill_runs WHERE id=?")
-            .bind(id)
-            .fetch_one(&db)
-            .await
-            .unwrap();
-    assert_eq!(creator, "a");
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert_eq!(result, ("pending".into(), 0, 0));
 }
 
 #[tokio::test]
-async fn changing_binding_rewards_updates_preview_and_invalid_changes_roll_back() {
-    let (_dir, app, _db) = fixture().await;
+async fn affiliate_saves_only_current_rules_and_rejects_invalid_rewards_atomically() {
+    let (_dir, app, db) = native_fixture().await;
     let admin = login(&app, "a").await;
     let token = admin["access_token"].as_str();
-    let path = "admin/affiliates/reward-backfill/preview";
-    let (_, first) = api(&app, "GET", path, None, token).await;
-    let (status, saved) = api(
-        &app,
-        "PUT",
-        "admin/settings",
-        Some(json!({
-            "affiliate_inviter_binding_reward_points":1.234567899,
-            "affiliate_inviter_binding_reward_validity_days":30,
-            "affiliate_invitee_binding_reward_validity_days":4000
-        })),
-        token,
-    )
-    .await;
-    assert_eq!(status, 200);
-    assert_eq!(
-        saved["data"]["affiliate_inviter_binding_reward_points"].as_f64(),
-        Some(1.23456790)
-    );
-    assert_eq!(
-        saved["data"]["affiliate_invitee_binding_reward_validity_days"],
-        3650
-    );
-    let (_, now) = api(&app, "GET", path, None, token).await;
-    assert_ne!(first["data"]["preview_token"], now["data"]["preview_token"]);
-    assert_eq!(now["data"]["config"]["inviter_validity_days"], 30);
-    let (status, err) = api(
-        &app,
-        "PUT",
-        "admin/settings",
-        Some(json!({
-            "affiliate_inviter_binding_reward_points":5,"affiliate_invitee_binding_reward_points":1,
-            "affiliate_invitee_binding_reward_validity_days":0
-        })),
-        token,
-    )
-    .await;
-    assert_eq!(status, 400);
-    assert_eq!(
-        err["message"],
-        "Invitee binding reward validity must be between 1 and 3650 days"
-    );
-    let (_, after) = api(&app, "GET", path, None, token).await;
-    assert_eq!(after["data"], now["data"]);
-}
-
-#[tokio::test]
-async fn backfill_preview_matches_eligible_pairs_and_creates_no_run() {
-    use sha2::{Digest, Sha256};
-    let (_dir, app, db) = fixture().await;
-    let admin = login(&app, "a").await;
-    let user = login(&app, "b").await;
-    let path = "admin/affiliates/reward-backfill/preview";
-    assert_eq!(
-        api(&app, "GET", path, None, user["access_token"].as_str())
-            .await
-            .0,
-        403
-    );
-    sqlx::query("INSERT INTO affiliate_reward_settings VALUES('affiliate_inviter_binding_reward_points','1.23456789')").execute(&db).await.unwrap();
-    sqlx::query("INSERT INTO user_affiliates(user_id,aff_code,inviter_id,created_us,updated_us) VALUES('b','fixture','a',1,1)").execute(&db).await.unwrap();
-    for eligible in [true, false] {
-        if !eligible {
-            sqlx::query("UPDATE user_affiliates SET binding_reward_version=1")
-                .execute(&db)
-                .await
-                .unwrap();
-        }
-        let (status, res) = api(&app, "GET", path, None, admin["access_token"].as_str()).await;
-        assert_eq!(status, 200);
-        let data = &res["data"];
-        let count = i64::from(eligible);
-        let scope = if eligible {
-            hex::encode(md5::Md5::digest(b"b:a"))
+    let retired = [
+        "affiliate_inviter_binding_reward_validity_days",
+        "affiliate_invitee_binding_reward_validity_days",
+        "affiliate_transfer_validity_days",
+        "affiliate_rebate_duration_days",
+        "affiliate_admin_recharge_enabled",
+    ];
+    let mut patch = json!({
+        "affiliate_inviter_binding_reward_points":1.234567899,
+        "affiliate_invitee_binding_reward_points":2,
+        "affiliate_rebate_rate":10,
+        "affiliate_rebate_per_invitee_cap":12.5,
+        "affiliate_rebate_recipient":"invitee",
+        "affiliate_rebate_freeze_hours":0,
+    });
+    for key in retired {
+        patch[key] = if key.ends_with("enabled") {
+            json!(false)
         } else {
-            String::new()
+            json!(4000)
         };
-        let expected = Sha256::digest(format!("1.23456789:90:0.00000000:90:{count}:{scope}"));
-        assert_eq!(data["preview_token"], hex::encode(expected));
-        assert_eq!(data["eligible_relations"], count);
-        assert_eq!(data["estimated_inviter_grants"], count);
-        assert_eq!(data["estimated_invitee_grants"], 0);
-        assert_eq!(
-            data["estimated_inviter_points"].as_f64().unwrap(),
-            if eligible { 1.23456789 } else { 0.0 }
-        );
     }
-    let runs: i64 = sqlx::query_scalar("SELECT count(*) FROM affiliate_reward_backfill_runs")
-        .fetch_one(&db)
-        .await
-        .unwrap();
-    assert_eq!(runs, 0);
+    let (status, saved) = api(&app, "PUT", "admin/settings", Some(patch), token).await;
+    assert_eq!(status, 200);
+    let data = &saved["data"];
+    assert_eq!(
+        data["affiliate_inviter_binding_reward_points"].to_string(),
+        "1.23456790"
+    );
+    assert_eq!(
+        data["affiliate_invitee_binding_reward_points"].as_f64(),
+        Some(2.0)
+    );
+    assert_eq!(data["affiliate_rebate_recipient"], "inviter");
+    assert_eq!(data["affiliate_rebate_freeze_hours"], 168);
+    assert!(retired.iter().all(|key| data.get(*key).is_none()));
+    let count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM affiliate_reward_settings WHERE name LIKE '%_days'",
+    )
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert_eq!(count, 0);
+    for invalid in [json!(-1), json!(1_000_000_001)] {
+        let (status, _) = api(
+            &app,
+            "PUT",
+            "admin/settings",
+            Some(json!({
+                "affiliate_inviter_binding_reward_points":5,
+                "affiliate_invitee_binding_reward_points":invalid,
+                "affiliate_rebate_rate":75
+            })),
+            token,
+        )
+        .await;
+        assert_eq!(status, 400);
+    }
+    let (_, after) = api(&app, "GET", "admin/settings", None, token).await;
+    assert!(retired.iter().all(|key| after["data"].get(*key).is_none()));
+    assert_eq!(
+        after["data"]["affiliate_inviter_binding_reward_points"],
+        data["affiliate_inviter_binding_reward_points"]
+    );
+    assert_eq!(
+        after["data"]["affiliate_rebate_rate"],
+        data["affiliate_rebate_rate"]
+    );
 }
 
 #[tokio::test]
-async fn configured_rewards_control_invitation_visibility_without_losing_registration_policy() {
+async fn optional_invitations_stay_available_without_changing_mandatory_registration_policy() {
     let (_dir, app, _db) = native_fixture().await;
     let admin = login(&app, "a").await;
     let token = admin["access_token"].as_str();
@@ -1073,10 +960,10 @@ async fn configured_rewards_control_invitation_visibility_without_losing_registr
         let (status, saved) = api(&app, "PUT", "admin/settings", Some(patch), token).await;
         assert_eq!(status, 200);
         assert_eq!(saved["data"]["affiliate_enabled"], configured);
-        assert_eq!(saved["data"]["affiliate_user_visible"], configured);
+        assert_eq!(saved["data"]["affiliate_user_visible"], true);
         let (status, page) = api(&app, "GET", "settings/public", None, None).await;
         assert_eq!(status, 200);
-        assert_eq!(page["data"]["affiliate_enabled"], configured);
+        assert_eq!(page["data"]["affiliate_enabled"], true);
         assert_eq!(page["data"]["invitation_code_enabled"], configured);
     }
 }

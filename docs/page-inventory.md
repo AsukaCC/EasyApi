@@ -1,5 +1,203 @@
 # 页面功能基线
 
+## 2026-12-26 设置新密码
+
+- 维护者选定至少 8 个字符，字母、数字、符号任选两类。统一注册、首次设置邮箱密码、找回密码、个人改密、管理员创建与修改用户、首次安装（含自动安装）。与上游部分入口仅要求 6 位的规则有差异。保留 72 字节上限，空白不算单独一类，密码原文不做裁剪。
+- 仅显示提示仍允许直接提交弱密码，因此前端提供实时提示，后端在写入及消耗注册验证码或重置链接之前校验。已有密码的登录、二次验证、换绑邮箱和密码哈希导入方式保持原样。管理员编辑时留空不改密。
+- 无数据库迁移，无需重置存量密码。回退到前一镜像即可恢复旧校验，已设置的密码仍能使用。
+
+## 2026-12-26 禁用双因素认证与重复验证
+
+- 按维护者要求，个人资料的禁用操作对普通用户和管理员统一要求当前密码和新的验证器验证码。原先根据站点设置选择邮箱验证码或密码的流程只用于首次绑定。仅修改前端会让旧客户端仍能单独用密码禁用，因此服务端也强制校验两项。
+- `POST /api/v1/user/totp/disable` 保留路径、成功响应和会话撤销行为，改为同时提交 `password` 与 `totp_code`（六位数字字符串）。旧请求缺少任一项都会失败，邮箱验证码不能替代其中任何一项。前后端应一同更新。
+- 登录、禁用及敏感操作继续拒绝已消费的验证码。在校验时间窗内重复输入返回 HTTP 400 和 `TOTP_CODE_ALREADY_USED`，不累计为输错，原有错误尝试和限流规则保留。前端提示等验证器刷新，可在同一对话框重试。
+- 沿用现有验证器记录、失败计数和会话，不迁移数据。回退整套镜像会恢复旧的单项禁用条件，修复界面问题时应优先保留双重校验。[验证与截图](test-report.md#2026-12-26-禁用双因素认证与重复验证)
+
+## 2026-12-26 个人资料并入主导航
+
+- 依照维护者要求，个人中心在「工作区」的使用记录后显示「个人资料」，管理后台在「系统配置」的系统设置后保留同一入口。简洁模式隐藏使用记录时，个人资料接在 API 密钥后。两端都从[主导航配置](../frontend/src/components/layout/navigationItems.ts)渲染。
+- 原方案将资料链接固定在账户按钮上方。现在它随菜单滚动，底部只保留账户按钮，手机弹窗不再为资料行预留空位。地址仍是 `/profile`，权限和接口不变，无数据迁移。回退应用镜像即可恢复原位置。[验证与截图](test-report.md#2026-12-26-个人资料并入主导航)
+
+## 2026-12-26 侧栏个人资料与账户菜单
+
+- 本次调整后的入口位置已由上方「个人资料并入主导航」更新。此版本中普通用户与管理员都可从[侧栏](../frontend/src/components/layout/AppSidebar.tsx)底部直接进入自己的 `/profile`。沿用原路由、访问权限和个人资料接口。折叠时显示图标提示，手机端选择后关闭抽屉。
+- [账户弹窗](../frontend/src/components/layout/AppNavUserModule.tsx)移除重复的个人资料入口，保留积分、外观、语言、按条件显示的支持与引导、退出登录。固定触发按钮，避免悬停时弹窗跟着指针移动。桌面与平板侧栏向右弹出，抽屉内在资料入口上方打开。短屏折叠侧栏的顶部控件与菜单一起滚动。
+- 将资料入口留在弹窗内需先展开菜单。按维护者要求改为侧栏常驻入口，不迁移数据或修改用户偏好。回退原应用镜像即可恢复弹窗内的入口。[验证与截图](test-report.md#2026-12-26-侧栏个人资料与账户菜单)
+
+## 2026-12-26 页面背景与加载反馈
+
+- 侧栏、列表外框和概览面板采用 Liquid 的背景与模糊参数，表格数据行和弹层保留实底。高对比度模式保留实底，减少透明度时加深面板底色。
+- [共享加载反馈](../frontend/src/composables/useLoadingFeedback.ts)延迟 160 毫秒显示。请求、取消、分页和防重复操作立即生效。快速完成或离开页面时取消延时。刷新保留上次的列表、空结果或统计图。
+- [使用记录](../frontend/src/views/user/UsageView.tsx)分别处理明细、统计、图表和错误请求的查询失败。当前查询失败可在对应区域重试，过时响应不覆盖当前筛选。
+- 充值未开放、读取失败、功能暂不可用及短列表沿用完整内容区。菜单入口、权限、API 和支付规则保持不变。见[测试记录与截图](test-report.md#2026-12-26-页面背景与加载反馈)。
+
+## 2026-12-26 验证器输入
+
+登录、敏感操作再次验证和个人资料绑定验证器共用六格输入。手动输入逐格前进，整段粘贴、浏览器直接插入和自动填充先去除空白、不可见分隔符并转换全角数字，再整体替换。保留开头的零，少于六位不提交，超过六位不截断提交。登录和再次验证填满后自动提交，绑定验证器仍需点击验证。接口、权限及服务端验证规则不变。
+
+## 2026-12-26 个人资料与登录方式
+
+按维护者要求移除资料头像、钉钉、通用 OIDC、微信登录和 Passkey。仅隐藏前端会留下可调用入口和头像数据，因此同步调整登录路由、绑定、设置、用户接口和存储。保留邮箱登录、独立的微信支付授权与历史第三方身份对账。Google 沿用授权码流程，个人绑定必须由已登录用户发起。所有用户可自行设置验证器，现有二次验证和敏感操作校验不变。
+
+升级前备份数据库。新增迁移移除头像表及来源哈希，清除已废弃的登录挑战和开关。回退须同时恢复升级前的数据库和镜像，保留原签名密钥。旧版只绑定已下线渠道的用户应在升级前确认邮箱登录可用。
+
+登录入口按有效配置显示。配置 Google 后，已有用户在 `/profile` 发起绑定，登录时按 Google 的稳定用户标识确认归属。姓名和邮箱可以更新，邮箱相同不会自动建立 Google 绑定。新用户经注册策略校验后设置并确认密码。仅有一种登录方式时不能解绑。管理端「访问与用户」仅保留 Google 和 GitHub 登录配置，第三方登录必须使用已验证邮箱，微信支付公众号凭据单独归入支付设置。敏感操作再次验证仍由原安全策略控制。
+
+检查依据见[页面功能树](page-tree.md)、[旧路径差异](retired-ui.md)和[本轮测试](test-report.md#2026-12-26-个人资料与登录方式)。
+
+## 2026-12-26 注册、密钥弹窗与个人仪表盘
+
+密钥表单保留分组、额度和可选限制，分组超过五项可搜索。管理员新增和编辑分组、账号时可展开低频选项，收起后保留输入。登录、个人资料和敏感操作共用自适应验证码输入区。见[界面对照与验证记录](test-report.md#2026-12-26-注册密钥弹窗与个人仪表盘)。
+
+邮箱注册在发送请求或转入邮箱验证前核对两次密码。确认值只用于当前表单，第三方登录不受影响。个人仪表盘去掉跨页快捷操作和密钥卡片的跳转，保留侧栏、原地址与刷新。密钥创建和编辑共用紧凑表单。公共弹窗为开关等控件的触控区域预留空间，保留长内容的纵向滚动和固定操作区，避免直接隐藏滚动导致控件不可访问。原权限、接口字段和已存数据不变。回退时可用镜像 `easyapi-easyapi:before-dialogs-db303ebf97e2` 重建应用。
+
+## 2026-12-26 平台设置
+
+管理员在 `/admin/settings` 的「站点与链接」编辑品牌、联系方式与链接，单独一行控制仅管理员访问。默认名称和标志与侧栏一致，上传后可预览或恢复默认。旧默认名称仅在界面显示为 EasyApi，保留已存值和自定义名称。「布局」保留首页、表格分页、CCS 导入按钮和自定义端点。宽屏并排，窄屏单列，切换标签保留草稿并统一保存。沿用原设置接口、验证及权限，无数据迁移。可用 `easyapi-easyapi:before-settings-aa770707c478` 重建应用回退，已保存的设置保留。见[界面对照和验证记录](test-report.md#2026-12-26-平台设置)。
+
+## 2026-12-26 EasyApi 默认标志
+
+旧图形与 SVG 标题沿用了 EasySub2api。保留[默认图标地址](../frontend/public/logo.svg)，以 EasyApi 首字母和流线重新绘制，供登录页、公共页面、管理后台、个人中心和浏览器标签共用。沿用单个矢量文件，避免多套位图需要分别更新。管理员设置的有效 `site_logo` 仍优先，清空后恢复默认标志。无导航、权限、接口和数据迁移变更。回退时可使用本地镜像 `easyapi-easyapi:before-logo-4bfb0e2082b8` 重建应用。
+
+## 2026-12-26 登录页流线背景
+
+[登录页](../frontend/src/views/auth/LoginView.tsx)按维护者要求简化视觉。原方案保留左侧芯片插画并缩小，仍会占用独立栏位。改用[居中的登录表单](../frontend/src/components/auth/LoginLayout.tsx)和轻量的[流线背景](login-visuals.md)，手机上优先显示表单，跟随系统减少动态效果的偏好。访客可在右上角切换深浅主题和中英文，输入内容保留。站点品牌与浏览器偏好沿用原配置。注册、找回密码和重置密码维持原布局。
+
+登录方式、可见条件、权限、验证及跳转不变，无数据迁移。[验证记录](test-report.md#2026-12-26-登录页流线背景)包含前后截图和登录测试。回退可用本地镜像 `easyapi-easyapi:before-login-flow-62ab4d6ca2ee` 重建应用。
+
+## 2026-12-26 登录与密码表单
+
+- [登录](../frontend/src/views/auth/LoginView.tsx)、注册、找回密码及重置密码采用[共享表单控件](../frontend/src/components/auth/AuthForm.tsx)。邮箱、密码等图标与文字分开排列，密码可见性按钮位于输入框右侧。重置页的两个密码框独立切换。注册与找回密码的入口沿用原有条件。
+- [认证页布局](../frontend/src/components/layout/AuthLayout.tsx)在窄屏上保留安全边距，短屏缩减间距，长表单可滚动。第三方登录按钮在空间不足时省略长名称，保留完整可访问名称。页头、页脚、浏览器标题与侧栏使用[同一显示规则](../frontend/src/utils/siteName.ts)，保留自定义名称和图标，不改站点设置。
+- 路由、登录请求、二次验证、验证码及登录后跳转沿用现有流程。原始数据和 API 无迁移。见[显示条件](page-tree.md#显示条件)和[验证记录](test-report.md#2026-12-26-登录与密码表单)。
+
+## 2026-12-26 账号批量操作
+
+- [账号列表](../frontend/src/views/admin/AccountsView.tsx)由表头和行复选框选择本页账号。翻页、改变每页数量、排序或重新筛选时清除选择。选中后[批量栏](../frontend/src/components/admin/account/AccountBulkActionsBar.tsx)仅提供批量归档、批量编辑账号、批量导出原账号、批量导出账号配置、批量导入账号。无勾选时点「批量操作」也可打开导入。CRS 同步单独保留。
+- 两种明文文件仅限管理员交互会话，确认后执行站点的二次验证策略。TXT 使用 `账号----密码----2FA`，未设置 2FA 时保留末列空值。跳过 API Key、影子账号、缺少账号或密码、包含分隔符或换行的条目。没有可用条目时不生成空文件。
+- JSON 使用 `easyapi-account-config` 版本 1，仅含账号名称、平台、类型、备注、有效期、认证及受支持的连接和模型配置。保留认证所需的上游身份字段，排除本地 ID、分组、代理、调度、倍率、额度、探测记录和用量。配置文件和登录文件都含敏感信息，请勿提交到仓库。
+- [导入弹窗](../frontend/src/components/admin/account/ImportDataModal.tsx)支持多选和拖入 JSON。新账号不绑定分组和代理，按创建表单默认并发 10、优先级 1、倍率 1 初始化。失败按条目位置提示，禁止输出原始凭据。旧版备份单独选择并确认，保留其代理导入行为。验证见[测试记录](test-report.md#2026-12-26-账号批量操作)。
+
+## 2026-12-26 账号详情与加载状态
+
+- [账号列表](../frontend/src/views/admin/AccountsView.tsx)的[展开详情](../frontend/src/components/admin/account/AccountRowDetails.tsx)按表格可见宽度排版。API Key 连接信息保留编辑入口和密钥掩码。OAuth 主账号可编辑登录资料，子账号沿用父级资料。横向滚动、拉宽列和手机卡片均保留四个周期的统计。
+- [共享表格](../frontend/src/components/common/DataTable.tsx)初次请求、刷新及手机卡片改用[统一加载提示](../frontend/src/components/common/LoadingState.tsx)。账号用量、今日统计、归档资料和公开查额度页同步调整。移除骨架占位组件及其动画、主题变量、样式别名。
+- 现有接口、分页、权限、数据和计费口径保持不变。见[验证与截图](test-report.md#2026-12-26-账号详情与加载状态)。
+
+## 2026-12-26 旧实现清理与 IP 管理
+
+当前页面以[功能树](page-tree.md)和[路由表](../frontend/src/router/index.ts)为准。历史章节保留当时的功能记录，已移除的文件指向相应历史版本，无法定位的文件只列旧路径。
+
+- 清理未挂载的旧渠道监控、旧订阅管理及多平台专属组件、孤立客户端和样式。原有 OpenAI 账号、账号监控、流量监控、订单、用户端可用渠道和历史导入继续保留。入口差异见[固定上游核对表](retired-ui.md)。
+- 单个及批量账号编辑不再显示已无对应处理逻辑的模拟预热选项。OAuth 定时预热仍由上游配置管理。
+- [IP 管理](../frontend/src/views/admin/ProxiesView.tsx)的表头和正文使用同一个勾选宽度。短列表将分页贴近末行，长列表保留内部滚动。查询参数、页大小和管理员权限不变。
+- 新安装不注入演示业务数据。本机已清空演示业务及关联统计，后台用户列表仅保留原管理员。正式升级无需执行数据清理。见[运行库清理记录](test-report.md#2026-12-26-本机运行库演示数据清理)。
+
+## 2026-12-26 积分变动备注
+
+[积分变动](../frontend/src/views/admin/PointChangesView.tsx)的表格和手机卡片将业务来源、变动原因与备注分开。末列只显示备注，空白或仅重复关联编号时显示「—」。按用户查询时显示已知邮箱或用户名，无记录时不回显用户编号。沿用原列设置、接口和管理员权限。见[验证记录与截图](test-report.md#2026-12-26-积分变动备注)。
+
+## 2026-12-26 日期筛选与侧栏选中样式
+
+- [日期范围](../frontend/src/components/common/DateRangePicker.tsx)统一悬浮和展开反馈。保留 8 个预设、手动输入、日历选择和键盘操作。关闭时丢弃未应用的日期。流量监控、个人使用记录和管理仪表盘在应用后刷新，积分变动仍需点击「搜索」。
+- [侧栏](../frontend/src/components/layout/AppSidebar.css)在管理后台和个人中心沿用选中底色、文字和图标，取消左侧色条。路由、权限与查询接口不变。
+- [对比截图与验证](test-report.md#2026-12-26-日期筛选与侧栏选中样式)
+
+## 2026-12-26 仪表盘入口与管理端布局
+
+- [侧栏](../frontend/src/components/layout/AppSidebar.tsx)将仪表盘放在所有分组之前。管理员切换区域后直接进入对应首页，手机和平板抽屉自动收起。普通用户仍只可访问个人区。
+- [管理仪表盘](../frontend/src/views/admin/DashboardView.tsx)和[个人仪表盘](../frontend/src/views/user/DashboardView.tsx)共用[概览卡和 Token 分类](../frontend/src/components/dashboard/DashboardStats.tsx)。管理端保留全站数据，日期和粒度用于分析图表。仅消费榜中的具体用户可跳转筛选后的请求明细。普通用户的密钥、模型筛选与近 7 天统计保持原样。
+- [操作与测试证据](test-report.md#2026-12-26-仪表盘入口与管理端布局) · [页面功能树](page-tree.md#管理端)
+
+## 2026-12-26 亮色主题与对比度
+
+- 管理后台和个人中心共享灰蓝背景、内容面板、表头、间隔行和控件颜色。账号列表的选中行与手机卡片增加左侧标记，固定列、滚动列共用悬浮和选中底色。侧栏保留当前入口标记。
+- 检查分组、渠道、统计、计费、支付、注册设置、个人资料和 MCP 提示的局部颜色。支付概览沿用原有时间范围，选中按钮支持读取按下状态。保留主题色偏好、用户指定的分组色、页面入口、权限与数据接口。见[对比度验证与截图](test-report.md#2026-12-26-亮色主题与对比度)。
+
+## 2026-12-25 页面结构、列设置与分页查询
+
+- 按[页面结构与分页核对表](page-layout-audit.md)核对当前 64 个页面路由、流量监控 9 个视图及系统与支付设置 13 个子页签。[功能树](page-tree.md)保留原入口、显示条件和兼容跳转。
+- 列设置统一为独立图标，只有对应表格的列选项。账号的导入、导出和同步留在「更多操作」。个人使用记录、管理端流量监控的明细与错误、不同订单及邀请列表分别保留选择，弹窗内也可独立选列。
+- 分页区展示实际总数和可选条数。按服务端约束限制页大小，查询变化或结果缩减时修正页码。渠道、公开用量、排行、备份、模型目录和管理密钥按返回结果本地分页。个人使用记录和工单的关联选项按页取全。固定摘要、拖动排序和会话保留原交互。
+- 桌面、平板及手机的主要布局和分页行为已定向验证，详见[测试记录](test-report.md)。外部认证及支付回调只核对入口与缺少上下文的状态。
+
+## 2026-12-25 个人兑换与历史分页
+
+- [个人中心 → 兑换](../frontend/src/views/user/RedeemView.tsx)沿用登录权限。顶部输入兑换码，保留大小写并去除首尾空格。提交期间禁止重复操作。成功后清空输入、刷新个人资料并加载第一页。失败保留原输入，资料更新失败与兑换失败分别提示。
+- 历史按兑换时间从新到旧排列，时间相同按 ID 降序，无时间的旧记录排在最后。桌面用四列表格，平板合并时间与兑换码两列，手机按两行展示每条记录。三种布局都显示时间、部分兑换码、类型和变动值。记录少时收起分页，多条时支持翻页、调整每页条数和原页刷新。加载失败可直接重试。
+- [客户端](../frontend/src/api/redeem.ts)调用 [GET `/api/v1/redeem/history`](../src/user_directory/redeem/response.rs) 时带 `page` 和 `page_size`。[查询](../src/user_directory/redeem.rs)在同一读事务内按当前登录人筛选积分、并发及历史订阅记录后再计数、分页，每页最多 100 条。越界返回末页。未传分页参数时仍返回最近 25 条的数组，保留原有管理调整等类型。没有变更核销和计账规则。[验证与截图](test-report.md#2026-12-25-个人兑换与历史分页)
+
+## 2026-12-25 个人中心充值与订单入口
+
+- [侧栏](../frontend/src/components/layout/navigationItems.ts)的「积分与订单」在常规和简易模式均提供「积分充值」和「我的订单」。[路由](../frontend/src/router/index.ts)保留登录和仅后台模式校验。管理员的个人中心与普通用户一致，管理端支付入口和扫码支付条件不变。
+- [积分充值](../frontend/src/views/user/PaymentView.tsx)在无渠道、关闭余额充值或无可用人民币支付方式时提示联系管理员，可刷新或查看订单。已确认未配置支付时跳过结账接口和支付恢复，不为旧微信回调下单。若渠道刚被移除，结账接口返回 404 时同样展示未开放提示。其他加载失败可重试，不显示占位余额。
+- [我的订单](../frontend/src/views/user/UserOrdersView.tsx)不依赖支付配置加载列表，仍按[当前登录人](../src/user_directory/payment_orders/member.rs)查询。停止收款时不请求退款渠道，不提供新退款工单入口。原订单状态、取消和删除条件不变。[验证与截图](test-report.md#2026-12-25-个人中心充值与订单入口)
+
+## 2026-12-25 系统配置、网关配置与监控设置去重
+
+- [系统设置](../frontend/src/views/admin/SettingsView.tsx) 由[字段清单](../frontend/src/views/admin/settings/sectionFields.ts)限定四个保存分区。前端地址只在访问与用户中提交。支付渠道变动只保存支付分区。登录来源沿用六类身份和 OpenAI 配额，旧订阅字段不回写。微信旧应用信息仍能填入对应模式。
+- [请求规则](../frontend/src/views/admin/gateway/RulesView.tsx) 只编辑当前使用的规则。5 小时和 7 天的默认暂停阈值归入准入与探测，单账号配置优先。服务等级保留 Fast/Flex。入站客户端最低版本由上游配置管理。历史客户端限制保留管理接口与导入数据。
+- [流量监控](../frontend/src/views/admin/gateway/TrafficView.tsx) 保留六个标签。[设置弹窗](../frontend/src/views/admin/ops/components/OpsSettingsDialog.tsx) 分常规、指标阈值、告警策略、邮件通知。常规支持在非默认实例上恢复默认采集。缩短保留期或启用清理需确认。旧版采集、重复告警评估、未执行的报告和聚合选项不再出现在编辑器中。
+- 管理员且部署允许监控时可访问。新界面只提交编辑过的监控字段，过期修改返回 409。告警接口的兼容阈值从指标设置读取。历史接口、任务与权限不变。见[验证记录](test-report.md#2026-12-25-配置去重与监控设置)。
+
+## 2026-12-24 流量监控的运行状态布局
+
+管理员在 [运行状态](../frontend/src/views/admin/gateway/TrafficView.tsx) 的标签栏下筛选分组和时段，展开平台与查询模式，或查看时段内的请求与错误。刷新和全屏保留在标签栏右侧。窄屏将两项操作压缩为图标，筛选与明细按钮分行。地址仍为 `/admin/gateway/traffic?tab=runtime`，访问条件、监控开关和原有链接不变。
+
+- [健康和实时吞吐](../frontend/src/views/admin/ops/components/OpsDashboardHeader.tsx) 与 [并发排队](../frontend/src/views/admin/ops/components/OpsConcurrencyCard.tsx) 优先展示。健康按所选时段判断，实时吞吐独立选择采样窗口。并发默认看平台，选择平台后看分组，选定分组后看账号，切至用户时按全局查询。
+- [时段指标](../frontend/src/views/admin/ops/components/OpsPerformance.tsx) 显示请求量、SLA、两类错误率、时延与平均输出速度。缺少有效样本时显示破折号，保留实测零值。性能明细展开时长、首 Token 延迟与输出速度的分位数。智能诊断单独展开。
+- 系统资源直接可见。下方 [吞吐趋势](../frontend/src/views/admin/ops/components/OpsThroughputTrendChart.tsx) 跟随所选时段，[平均账号切换趋势](../frontend/src/views/admin/ops/components/OpsSwitchRateTrendChart.tsx) 使用近 5 小时。两张图在窄屏纵向排列。同一筛选条件刷新失败时保留已有读数并提示失败，切换条件时不沿用原数据。
+
+## 2026-12-24 运行状态资源指标
+
+管理员从「流量监控 → 运行状态」直接查看 [CPU、内存、SQLite 连接池、排队数与后台任务](../frontend/src/views/admin/ops/components/OpsSystemResources.tsx)。全局排队数显示采集时间，顶部并发面板按平台和分组查询。全屏保留读数，常规模式可打开任务明细。缺失采样显示破折号，实际排队数为零时显示 0。
+
+SQLite 占用率按活跃连接数除以连接上限计算，空闲连接单独列出。[健康评分](../src/settings/ops/dashboard/overview/health.rs)中的存储项只判断本地数据库状态。旧版 Go 协程和 Redis 不再显示或触发诊断。历史数据、接口、导入和备份格式不变。中英文安装、内容审核和存储提示同步清理，不更改配置行为。
+
+## 2026-12-24 个人中心的统计与列表
+
+- [仪表盘](../frontend/src/views/user/DashboardView.tsx)向登录用户显示全账号概览。下方七个本地自然日的[趋势与模型分布](../frontend/src/components/user/dashboard/UserDashboardApiKeyUsage.tsx)共用个人用量接口。密钥限定模型列表，点选模型筛选走势和合计，再点一次取消。指标切换保留两个条件。无数据和加载失败分别展示，失败可以重试。
+- [使用记录](../frontend/src/views/user/UsageView.tsx)在筛选栏下显示所选范围汇总，原位切换 Token 趋势、模型、分组和端点分布。分页和排序仅更新明细。错误请求页不展示用量统计。
+- [密钥](../frontend/src/views/user/KeysView.tsx)继续遮罩显示，保留复制、使用、编辑与批量选择。更多菜单包含符合条件的 CCS 导入、状态切换和删除。仪表盘的创建快捷操作打开原有创建表单，不会自动提交。
+- [邀请返利](../frontend/src/views/user/AffiliateView.tsx)沿用个人身份和邮箱脱敏，受邀人表格按绑定时间降序、用户 ID 升序分页。更换每页条数回到第一页。绑定自己的邀请人或刷新钱包时保留当前受邀人页。
+
+## 2026-12-24 返利自动计入赠送积分
+
+- [个人邀请](../frontend/src/views/user/AffiliateView.tsx)保留返利比例、冻结中与历史返利。已解冻但尚未入账的余额仅显示待入账金额。无手动转入操作。后台「入账记录」沿用 `/admin/affiliates/transfers`，历史提取和新的自动入账共用快照。
+- [后台任务](../src/affiliates/settlement.rs)启动时和每分钟检查到期流水与历史待入账净额。账户离线、返利比例清零或邀请关系变更不影响已赚取的返利。跳过已删除的用户和未完成返利来源核对的迁入站点。页面加载时也可结算。旧版 `POST /api/v1/user/aff/transfer` 仅兼容存量客户端，仍需本人授权，不能提前解冻。
+- [入账](../src/affiliates/transfer.rs)与[退款](../src/wallet/affiliate_refund.rs)按原账务精度串行处理。冲回部分不发放，退款预留金额待结果明确。退款取消后，已到期部分在后续检查时入账。单人事务失败回滚，下一轮重试，不影响其余用户。核验见[测试记录](test-report.md#2026-12-24-充值返利自动入账)。
+
+## 2026-12-24 内容审核记录的解封操作
+
+[内容审核](../frontend/src/views/admin/RiskControlView.tsx)的「处置」列保留违规次数、邮件状态和历史自动封禁标记。「解封」移至固定在右侧的「操作」列，手机端显示在卡片底部。仅当记录标有自动封禁、关联用户存在且当前仍停用时显示。管理员解封成功后，同一用户的记录同步移除按钮，保留历史处置标记。请求失败可重试。输入摘要仍可打开详情，接口与权限不变。
+
+## 2026-12-24 个人邀请与后台更正邀请人
+
+- [个人中心 → 邀请返利](../frontend/src/views/user/AffiliateView.tsx) 使用原地址 `/affiliate`。账务初始化后，普通和简易模式均显示。先展示本人邀请码和可复制的 `/register?aff=…` 链接。注册表单自动填入邀请码。未绑定用户可确认补填，已绑定用户不能自行更换。可重新生成邀请码并查看最近 100 条脱敏邀请记录。没有返利和历史额度时收起返利区。奖励、比例均为零也能正常邀请，不会强制要求新用户填写邀请码。
+- [用户列表](../frontend/src/views/admin/UsersView.tsx) 在用户名后只读展示当前邀请人或未绑定状态。桌面表格和手机卡片统一从[操作 → 更多](../frontend/src/components/admin/user/UserRowActions.tsx)打开[编辑邀请人](../frontend/src/components/admin/user/UserInviterDialog.tsx)。可按邮箱、用户名、用户 ID 或邀请码查找可用账号。可指定、换绑或二次确认解除。原邀请人已归档时仍可更正。候选排除自己和原邀请人，保存时再次检查账号和邀请链。
+- 完整管理员调用 `PUT /api/v1/admin/users/{id}/inviter`，必须同时提交 `expected_inviter_id` 和 `inviter_id`。前者为打开时的原值，后者显式填 `null` 才表示解除。目标关系已生效时重试不重复计数。原值冲突返回 409 并刷新列表。普通用户与受限密钥不能更改关系，受限用户列表不返回邀请人。
+- [更正关系](../src/affiliates/custom/write.rs) 更新绑定时间、双方邀请人数及一次性奖励标记。管理员操作不发奖。解除后可自助重新绑定，不能重复领取绑定奖励。历史积分、返利收款人和冻结期不变，每位受邀人的累计净返利上限跨邀请人沿用。历史上发给受邀人且现有关系无法确认原邀请人的流水，邀请人显示为 `—`。
+
+## 2026-12-24 邀请奖励与充值返利
+
+[返利设置](../frontend/src/views/admin/affiliates/AdminAffiliateSettingsView.tsx)沿用管理员入口 `/admin/affiliates/settings`。上方分为绑定奖励和充值返利两栏，窄屏分行。仅保存改动的邀请人奖励、受邀人奖励、全局返利比例和每位受邀人的累计上限。奖励为零不发放，上限为零不限额。下方可搜索、添加、编辑和重置专属用户，支持批量设定或清除专属比例。加载失败可独立重试，保存失败保留输入。普通用户无配置权限。
+
+[绑定](../src/affiliates/bind.rs)成功后即时发放永久赠送积分。自助充值按入账积分、管理员追加充值按充值本金向邀请人[计提返利](../src/affiliates/rebate.rs)，同一受邀人按扣除已冲回金额后的净额共用上限。专属比例优先。赠送、设置余额、扣减均不触发返利。返利冻结 168 小时，解冻后自动计入邀请人的永久赠送积分。管理员充值在[返利记录](../frontend/src/views/admin/affiliates/AdminAffiliateRecordsTable.tsx)显示充值流水，不生成支付订单。
+
+管理端和用户端均不展示已取消的有效期。旧设置、历史批次、已入账赠送积分及原有到期时间保留。历史补发的预览、提交、进度与执行功能已移除，旧任务不再续跑。[测试记录](test-report.md#2026-12-24-邀请奖励与充值返利)
+
+## 2026-12-24 账号收益列表对齐
+
+[账号收益](../frontend/src/views/admin/AccountProfitView.tsx)原先单独渲染表格，行分隔、悬停和窄屏展示与账号列表不同。现与账号列表及归档账号共用 [DataTable](../frontend/src/components/common/DataTable.tsx) 和账号列表样式。桌面端固定名称与操作列，名称下保留可查看完整值的账号 ID。订阅档位和到期状态沿用[账号单元格](../frontend/src/components/admin/account/AccountTableCells.tsx)的显示规则。
+
+小于 768 像素时每个账号显示一张卡片，工具栏提供排序菜单。过期时间、7 天额度使用率、积分收益、上游计费和 Token 首选降序，再次选择反向。收益指标随周期请求对应排序字段。四个可选列、搜索、平台与档位筛选、分页、收益详情及管理员权限均保留。每页条数沿用列表偏好，上限 100。接口、路由和存储未变。
+
+## 2026-12-24 用户充值入口与列表操作对齐
+
+管理员在[用户列表](../frontend/src/views/admin/UsersView.tsx)中通过[操作列](../frontend/src/components/admin/user/UserRowActions.tsx)首位的「充值」打开原充值弹窗。点击平台积分仍可按用户查看积分变动。「更多」保留 API 密钥、分组、退款、平台限额、积分变动记录和有权限的删除操作。管理员行不提供启停和删除。
+
+[用户与账号监控的菜单](../frontend/src/components/common/RowActionMenu.tsx)、[账号行内操作](../frontend/src/components/admin/account/AccountActionMenu.tsx)和[账号工具栏](../frontend/src/views/admin/AccountsView.tsx)均使用实色背景，图标与文字分别左对齐。流量监控的告警规则、请求详情操作列同步靠左。[共享表格](../frontend/src/components/common/DataTable.tsx)保留已保存的操作列宽度作为下限，手机卡片空间不足时按钮可换行。原业务接口、角色限制和账务逻辑不变。[验证和前后对比](test-report.md#2026-12-24-用户充值入口与列表操作对齐)
+
 ## 2026-12-24 分组颜色快捷编辑
 
 管理员在[分组管理](../frontend/src/views/admin/GroupsView.tsx)的桌面列表和移动卡片中，均可点按名称后的「颜色」色块。列表不显示 HEX 值。[选色弹窗](../frontend/src/components/admin/group/GroupColor.tsx)提供 12 个点按即保存的预设色，也可用取色器或输入 `#RRGGBB` 后保存。只有管理员可通过原分组更新接口修改颜色。提交失败时保留草稿和原色，可直接重试。原有新建、编辑及账号列表中的只读色块继续可用。[验证与截图](test-report.md#2026-12-24-分组颜色快捷编辑)
@@ -65,7 +263,7 @@
 按维护者要求移除系统设置下的功能管理页、菜单及各模块总开关和用户可见开关。原地址及可用渠道设置旧地址转到平台设置，支付、风控、返利、监控旧书签继续指向各自的管理页。各模块仍可配置，普通用户无设置权限。详见[显示条件](page-tree.md#显示条件)和[兼容跳转](page-tree.md#兼容跳转)。
 
 - 公开设置和管理设置按业务配置返回只读状态。旧客户端发送总开关不发布空模块，也不能隐藏已就绪的模块。原值留在数据库中供回退。
-- 个人中心按可用的人民币结账方式显示充值、订单和退款工单。平台有正数返利比例或任一侧绑定奖励才显示邀请返利，比例缺省为零。已有历史订单、工单及返利余额继续按账号归属保护。当前版本的充值流程尚未调用自动返利入账，启用入口不改变资金发放行为。
+- 个人中心的充值和订单入口按 2026-12-25 更新后的规则固定显示。退款工单仍取决于支付方式和订单资格。账务就绪后可邀请用户，比例缺省为零。已有历史订单、工单及返利余额继续按账号归属保护。充值返利按本页 2026-12-24 更新后的规则自动计提。
 - 可用渠道须已启用且绑定有效的 OpenAI 普通分组。登录与个人资料返回 `has_available_channels`，菜单和直达路由同时检查个人分组权限。未授权的专属分组不显示。
 - 账号工单、内置监控按安装和部署条件运行。风控保留审核配置、规则与引擎。运维采集及部署限制、提供商自身状态、注册安全策略仍独立生效。
 - 已验证范围及界面前后对照见[测试记录](test-report.md#2026-12-24-功能入口自动显示)，回退见[迁移计划](rewrite-plan.md#2026-12-24-功能入口自动显示)。
@@ -92,7 +290,7 @@
 
 ## 2026-12-23 登录后统一侧栏
 
-- 原顶部用户入口并入[个人中心](page-tree.md#用户端)，管理员可切换[管理后台](page-tree.md#管理端)。两者共用底部账户菜单，切换菜单不离开当前页面。未登录页面、路由、权限、功能开关和兼容跳转不变。
+- 原顶部用户入口并入[个人中心](page-tree.md#用户端)，管理员可切换[管理后台](page-tree.md#管理端)。两者共用底部账户菜单，原先切换时仅更换菜单，现已改为进入对应仪表盘（见 2026-12-26 记录）。未登录页面、路由、权限、功能开关和兼容跳转不变。
 - 桌面支持收起，平板常驻图标栏，手机只保留菜单按钮、标题和站点标志。窄屏抽屉共用同一份菜单，个人和管理工单未读数分开显示。验证与截图见[测试记录](test-report.md#2026-12-23-登录后统一侧栏)。
 
 ## 2026-12-23 网关管理与导航
@@ -232,7 +430,7 @@ OpenAI API Key 账号的创建、编辑和批量操作移除手输白名单模�
 
 ## 2026-12-20 更正页面隐藏范围
 
-恢复生图工作台、邀请返利和积分充值的个人导航。缺少生图开关时默认显示工作台。返利与充值按各自权限和开关加载内容，关闭时在原路径显示状态并向管理员提供功能管理链接。
+历史个人导航包括生图工作台、邀请返利和积分充值。现行入口与条件见[页面功能树](page-tree.md#显示条件)。
 
 以维护者最新说明为准，仅移除用户端「渠道状态」`/monitor`。取消其他页面的统一屏蔽，恢复管理端「渠道监控」、渠道定价、订阅、登录与合规及原网关范围过滤的入口，按原权限及已配置的开关显示。路由表由 61 条增至 96 条（含重定向），其中管理路径由 30 条增至 56 条。仪表盘周额度卡片、重复设置导航和部署确认弹窗沿用此前的精简。复用原数据表与接口，无需迁移。可回退至前一版镜像。按要求跳过测试。
 
@@ -358,7 +556,7 @@ OpenAI API Key 账号的创建、编辑和批量操作移除手输白名单模�
 
 **当前范围。** Grok 账号管理专属页面操作、专属账号任务和相应的历史待验收项已移出本轮。共用账号导入、分组关系、历史账务和 Grok 网关继续在范围内。下面的原页面记录保留用于追溯。
 
-**账号管理 / Grok 浏览器授权。** 管理员粘贴回调时，完整回调的查询参数按字段解码，可从重复参数中读到首个可解码值。缺失状态时仍可在同一会话重新粘贴。手工输入的独立查询串有无效转义或未编码分号时，按原版回退到裸授权码处理。[回调实现](../src/accounts/refresh/grok/browser.rs)
+**账号管理 / Grok 浏览器授权。** 管理员粘贴回调时，完整回调的查询参数按字段解码，可从重复参数中读到首个可解码值。缺失状态时仍可在同一会话重新粘贴。手工输入的独立查询串有无效转义或未编码分号时，按原版回退到裸授权码处理。[回调实现](https://github.com/AsukaCC/EasyApi/blob/dfda81d802774b467f03f3d402cc61a3173fa5ae/src/accounts/refresh/grok/browser.rs)
 
 **个人 Key / Live 钱包余额准入。** 迁移旧站配置后，低于最低余额的建会请求在设备证明步骤前被拒绝；余额达到门槛时可继续其余检查。钱包金额按八位小数比较。[共享网关准入](../src/personal_keys/gateway/eligibility.rs)
 
@@ -368,21 +566,21 @@ OpenAI API Key 账号的创建、编辑和批量操作移除手输白名单模�
 
 **管理员 / Live 用量详情与切换对账。** 旧站实时音频可有正的原价和实收，即使输入、输出、缓存及图片的数量和费用都为零。恢复已扣费通话时，如果明细上出现这些项目的费用，迁移报告会单列涉及的通话数，供维护者回查旧站用量。[源库核对](../src/bin/easyapi-users/live_cache.rs)
 
-**管理员 / 账号管理 → 编辑 Grok OAuth 账号 → 媒体资格。** 管理员及完整权限管理 Key 可查询和保存自动、启用、禁用三种模式。仅有账号读取和编辑权限的 Key 即使匹配该账号所属分组，也无权操作这两个接口。恢复自动后重新根据现有计费观察判定资格。[原编辑弹窗](../frontend/src/components/account/EditAccountModal.vue) · [服务端实现](../src/accounts/grok_media.rs)
+**管理员 / 账号管理 → 编辑 Grok OAuth 账号 → 媒体资格。** 管理员及完整权限管理 Key 可查询和保存自动、启用、禁用三种模式。仅有账号读取和编辑权限的 Key 即使匹配该账号所属分组，也无权操作这两个接口。恢复自动后重新根据现有计费观察判定资格。[原编辑弹窗](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/account/EditAccountModal.vue) · [服务端实现](../src/accounts/grok_media.rs)
 
-**管理员 / 账号管理 → 账号分组。** 账号列表的分组列从 `groups` 读取名称，编辑操作使用 `group_ids`。分组软删除后如仍有绑定，账号接口保留该分组 ID、优先级及关联时间，可见分组列表只展示可读取的分组。对于完整权限管理员，列表与详情提供同一份关联数据。[原页面](../frontend/src/views/admin/AccountsView.vue) · [关联响应](../src/accounts/list/memberships.rs)
+**管理员 / 账号管理 → 账号分组。** 账号列表的分组列从 `groups` 读取名称，编辑操作使用 `group_ids`。分组软删除后如仍有绑定，账号接口保留该分组 ID、优先级及关联时间，可见分组列表只展示可读取的分组。对于完整权限管理员，列表与详情提供同一份关联数据。[原页面](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/AccountsView.vue) · [关联响应](../src/accounts/list/memberships.rs)
 
 **管理员 / Live 历史用量与迁移。** 对旧站已扣费、尚未标记关闭的通话，恢复前逐条核对候选库中展示的原请求模型、上游模型、用户倍率及账号侧金额，并对照源记录的微秒时间。核对有差异时，本批补记关闭和名额释放一起回滚。[历史用量投影](../src/bin/easyapi-users/archive/live.rs) · [恢复校验](../src/bin/easyapi-users/live_cache/identities.rs)
 
-**管理员 / 用户等级规则与成员弹窗。** 目录和详情展示规则的默认标记、成员数及引用数。原成员弹窗按邮箱或用户名搜索，用批量替换移入所选用户。重复提交只统计实际变更人数。管理员会话和完整管理 Key 可以操作，单授予用户读取权限的 Key 返回 403。[规则页面](../frontend/src/views/admin/UserLevelsView.vue) · [成员弹窗](../frontend/src/components/admin/user/LevelRuleMembersDialog.vue) · [后端入口](../src/user_directory/levels.rs)
+**管理员 / 用户等级规则与成员弹窗。** 目录和详情展示规则的默认标记、成员数及引用数。原成员弹窗按邮箱或用户名搜索，用批量替换移入所选用户。重复提交只统计实际变更人数。管理员会话和完整管理 Key 可以操作，单授予用户读取权限的 Key 返回 403。[规则页面](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/UserLevelsView.vue) · [成员弹窗](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/admin/user/LevelRuleMembersDialog.vue) · [后端入口](https://github.com/AsukaCC/EasyApi/blob/f23233d4dd4f2b13b78291207f1238072dcc041a/src/user_directory/levels.rs)
 
-**用户等级、折扣参与条件与管理员批量等级。** 七天消费按服务端时区回溯，在夏令时切换周可覆盖 167 或 169 小时。14 天和 30 天等级用各自窗口选档，折扣资格继续看七天消费。管理客户端的批量等级接口、用户等级页、模型广场、公告受众和网关选价均使用部署时区。原前端只在管理 API 客户端定义了批量等级读取方法。批量等级接口接受管理员和完整权限管理 Key，只有 `users.read` 权限的 Key 返回 403。[批量等级](../src/user_directory/levels/profiles.rs) · [用户页](../src/groups/repo.rs)
+**用户等级、折扣参与条件与管理员批量等级。** 七天消费按服务端时区回溯，在夏令时切换周可覆盖 167 或 169 小时。14 天和 30 天等级用各自窗口选档，折扣资格继续看七天消费。管理客户端的批量等级接口、用户等级页、模型广场、公告受众和网关选价均使用部署时区。原前端只在管理 API 客户端定义了批量等级读取方法。批量等级接口接受管理员和完整权限管理 Key，只有 `users.read` 权限的 Key 返回 403。[批量等级](https://github.com/AsukaCC/EasyApi/blob/f23233d4dd4f2b13b78291207f1238072dcc041a/src/user_directory/levels/profiles.rs) · [用户页](../src/groups/repo.rs)
 
 **分组管理与用户折扣 / 规则窗口、个人额度。** 管理客户端提供规则用量摘要接口，管理员及完整权限管理 Key 可读。摘要区分旧等级规则和绝对时间窗口，用户端按窗口、消费门槛及个人额度显示参与状态。旧共享额度按用户分别计算，同组不同用户分别累计。固定前端只在管理 API 客户端定义了 `getDynamicRateUsage`，页面验收另查用户折扣入口和管理员保存规则操作。[管理 API 客户端](../frontend/src/api/admin/groups.ts) · [规则摘要](../src/groups/dynamic_usage.rs) · [用户折扣](../src/groups/repo.rs)
 
-**管理员 / 分组管理 → 今日、昨日与累计用量。** 用量列按服务端时区展示各组实收，单组统计另列请求数、Key 数和原价总额。在午夜调整时钟的时区，今日与昨日沿用固定版的本地日界，读取迁入的已汇总日期时按源库的截止时刻衔接明细。管理员会话及完整权限管理 Key 可查询两项数据；仅授予分组读取和仪表盘读取权限的 Key 访问这两个接口会收到 403。[原页面](../frontend/src/views/admin/GroupsView.vue) · [汇总实现](../src/usage_history/admin/group_summary.rs)
+**管理员 / 分组管理 → 今日、昨日与累计用量。** 用量列按服务端时区展示各组实收，单组统计另列请求数、Key 数和原价总额。在午夜调整时钟的时区，今日与昨日沿用固定版的本地日界，读取迁入的已汇总日期时按源库的截止时刻衔接明细。管理员会话及完整权限管理 Key 可查询两项数据；仅授予分组读取和仪表盘读取权限的 Key 访问这两个接口会收到 403。[原页面](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/GroupsView.vue) · [汇总实现](../src/usage_history/admin/group_summary.rs)
 
-**管理员 / 分组管理 → 用户 RPM 覆盖。** 原弹窗从倍率列表读取用户和 RPM，保存时提交整组 RPM，清空后沿用分组默认限额。提交零表示该用户在本组免受分组 RPM 限制，用户全局限额仍生效。完整权限的管理 Key 可保存和清空；只有 `groups.read` 的 Key 可读取列表。旧的倍率写入接口按原契约返回停用原因。[原弹窗](../frontend/src/components/admin/group/GroupRPMOverridesModal.vue) · [管理接口](../src/groups/overrides.rs) · [网关限额](../src/personal_keys/gateway/eligibility.rs)
+**管理员 / 分组管理 → 用户 RPM 覆盖。** 原弹窗从倍率列表读取用户和 RPM，保存时提交整组 RPM，清空后沿用分组默认限额。提交零表示该用户在本组免受分组 RPM 限制，用户全局限额仍生效。完整权限的管理 Key 可保存和清空；只有 `groups.read` 的 Key 可读取列表。旧的倍率写入接口按原契约返回停用原因。[原弹窗](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/admin/group/GroupRPMOverridesModal.vue) · [管理接口](../src/groups/overrides.rs) · [网关限额](../src/personal_keys/gateway/eligibility.rs)
 
 **管理员 / Gemini Google One 套餐与 Drive 用量。** 单账号刷新返回套餐、Drive 总容量、已用量和更新时间。批量入口省略选择时，先按名称和 ID 取前 1,000 个 Gemini OAuth 账号，再筛选 Google One。显式选择时按 ID 去重，忽略不存在和类型不符的账号。Drive 请求失败时，单账号按原版返回 500，批量明细可区分缺少访问令牌及 Drive 返回的 HTTP 状态。[固定版账号仓储](https://github.com/AsukaCC/EasySub2api/blob/385a7400af04b522122bcf9343009d8519955719/backend/internal/repository/account_repo.go#L1196) · [刷新接口](../frontend/src/api/admin/accounts.ts)
 
@@ -394,7 +592,7 @@ OpenAI API Key 账号的创建、编辑和批量操作移除手输白名单模�
 
 **管理员 / Grok 令牌刷新。** 管理员会话、全局管理 Key 和具有完整权限的自定义管理 Key 可以刷新调用方提交的令牌，也可以刷新指定 Grok 账号。前一个入口返回 OAuth 结果，后一个入口更新账号并返回账号资料。单独授予 OpenAI 令牌刷新权限的管理 Key 无权调用这两个 Grok 入口。[权限匹配](../src/auth/scoped.rs) · [刷新入口](../src/accounts/refresh/grok.rs)
 
-**管理员 / 账号和代理管理 → 导入数据。** 使用原账号弹窗的多文件合并时，文件仍需提供小写的 `accounts` 与 `proxies` 数组。两个导入入口都支持记录内的混合大小写字段，例如 `Platform`、`Credentials`、`Proxy_Key` 和 `HOST`。账号预检会使用正式导入时的代理关联及回执规则。凭据与扩展属性内部的键区分大小写。[账号弹窗](../frontend/src/components/admin/account/ImportDataModal.vue) · [导入解码](../src/proxies/dto.rs)
+**管理员 / 账号和代理管理 → 导入数据。** 使用原账号弹窗的多文件合并时，文件仍需提供小写的 `accounts` 与 `proxies` 数组。两个导入入口都支持记录内的混合大小写字段，例如 `Platform`、`Credentials`、`Proxy_Key` 和 `HOST`。账号预检会使用正式导入时的代理关联及回执规则。凭据与扩展属性内部的键区分大小写。[账号弹窗](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/admin/account/ImportDataModal.vue) · [导入解码](../src/proxies/dto.rs)
 
 **个人 Key / 浏览器重连 Live 通话。** 自有通话的两个 WebSocket 地址均读取服务端 CORS 主机配置。管理员可用字符范围指定允许的控制台主机并限定端口；不匹配的跨来源请求在升级前返回 403。同源浏览器和不带 Origin 的非浏览器客户端沿用原归属与握手检查。[控制入口](../src/personal_keys/gateway/live/control.rs)
 
@@ -412,7 +610,7 @@ OpenAI API Key 账号的创建、编辑和批量操作移除手输白名单模�
 
 **用户 / 用量记录与 Key 限额 · Grok 语音。** 简易模式下，TTS、STT 与实时语音按原音频单价展示用量费用。钱包余额和 Key 总额度保持原值；开启简易模式 Key 窗口限额且该 Key 设置了窗口时，用量计入相应的窗口统计。原界面的用量与钱包对账待 Docker 验收。[语音计量](../src/personal_keys/gateway/grok_voice_billing.rs) · [结算](../src/personal_keys/gateway/settlement.rs)
 
-**管理员 / 账号管理 / 导入数据。** 原页面支持合并多份账号 JSON 再提交。管理员也可将同一请求体发给 `POST /api/v1/admin/accounts/data/preflight`，查看预计创建或复用的代理数、账号创建数和逐行失败原因。普通备份无需填写迁移来源；结果中的 `would_replay` 表示正式提交是否会复用已有回执。[原页面](../frontend/src/components/admin/account/ImportDataModal.vue) · [Rust 接口](../src/accounts/mod.rs)
+**管理员 / 账号管理 / 导入数据。** 原页面支持合并多份账号 JSON 再提交。管理员也可将同一请求体发给 `POST /api/v1/admin/accounts/data/preflight`，查看预计创建或复用的代理数、账号创建数和逐行失败原因。普通备份无需填写迁移来源；结果中的 `would_replay` 表示正式提交是否会复用已有回执。[原页面](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/admin/account/ImportDataModal.vue) · [Rust 接口](../src/accounts/mod.rs)
 
 **管理员 / Live 用量与迁移对账。** 对源站已经入账的通话，迁移报告中 `finalized_after_source_billing.installed_without_control_mapping` 单列补关成功但没有控制映射的数量。管理员可用原用量 ID 对照计费分组、模型和请求路径。原入口组缺失的历史通话也能对账。[源用量提取](../src/bin/easyapi-users/live_cache.rs) · [补关计数](../src/bin/easyapi-users/live_cache/identities.rs)
 
@@ -420,7 +618,7 @@ OpenAI API Key 账号的创建、编辑和批量操作移除手输白名单模�
 
 **当前范围。** Anthropic 原生账号的授权、上游调用、连接探测及专属额度操作已移出本轮。共用页面按所操作的账号平台验收。用户、账号导入、历史用量和账务查询仍覆盖旧记录。以下历史实施项依此筛选。[当前交付范围](rewrite-plan.md#项目交付进度)
 
-**管理员 / 订单管理 / 重试充值。** 原订单列表的重试操作现可恢复已付款的迁入充值单。若旧站只发放了本金，重试后可在钱包流水和订单详情核对补发的赠金。历史回执与订单冲突时，原接口返回 HTTP 409 和 `RECHARGE_HISTORY_CONFLICT`。会员查询已付款订单时复用同一履约事务。[原页面](../frontend/src/views/admin/orders/AdminOrdersView.vue) · [履约入口](../src/user_directory/payment_orders/fulfillment.rs)
+**管理员 / 订单管理 / 重试充值。** 原订单列表的重试操作现可恢复已付款的迁入充值单。若旧站只发放了本金，重试后可在钱包流水和订单详情核对补发的赠金。历史回执与订单冲突时，原接口返回 HTTP 409 和 `RECHARGE_HISTORY_CONFLICT`。会员查询已付款订单时复用同一履约事务。[原页面](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/orders/AdminOrdersView.vue) · [履约入口](../src/user_directory/payment_orders/fulfillment.rs)
 
 **管理员 / 迁移前核对 Live 费用。** 迁移工具输出钱包、订阅、用户 Key 总额度、Key 限额窗口和上游账号额度五项预计增量，可与原页面对应账项核对。窗口金额表示写入各窗口的单笔费用；账号额度使用倍率前通话价和冻结账号倍率，账号统计价另列。页面展示和实际扣费待 Docker 验收。[试算入口](../src/personal_keys/gateway/live/price_preview.rs)
 
@@ -444,11 +642,11 @@ OpenAI API Key 账号的创建、编辑和批量操作移除手输白名单模�
 
 **会员 / 易支付结果页。** 迁入订阅可在会员订单核验和带续接令牌的返回页触发渠道查单。渠道确认付款后，页面可看到完成状态；会员已有同平台有效订阅时，新权益进入待激活列表。迟到回调恢复已取消订单时，管理员可在订单详情查看恢复、付款和订阅发放审计。[会员查单](../src/user_directory/payment_orders/public_verify.rs) · [令牌返回页](../src/user_directory/payment_orders/resume.rs)
 
-**管理员 / 订单详情与失败重试。** 迁入订阅因分组停用或排队冲突而履约失败后，详情保留付款时间并记录失败时间、原因和审计。全钱包付款可在会员流水核对退回的充值、赠金；恢复分组后再重试，已释放的全钱包订单仍无法开通。混合付款可在排队冲突解除后重试，库存按届时可售量重新占用。[订单页](../frontend/src/views/admin/orders/AdminOrdersView.vue) · [履约实现](../src/user_directory/payment_orders/fulfillment/imported_subscription.rs)
+**管理员 / 订单详情与失败重试。** 迁入订阅因分组停用或排队冲突而履约失败后，详情保留付款时间并记录失败时间、原因和审计。全钱包付款可在会员流水核对退回的充值、赠金；恢复分组后再重试，已释放的全钱包订单仍无法开通。混合付款可在排队冲突解除后重试，库存按届时可售量重新占用。[订单页](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/orders/AdminOrdersView.vue) · [履约实现](../src/user_directory/payment_orders/fulfillment/imported_subscription.rs)
 
-**管理订单 / 重试开通与会员激活。** 管理员可在原订单列表对已收款且状态为失败的迁入订单点击重试。同平台存在有效或暂停但尚未到期的订阅时，新权益进入待激活列表，会员可确认放弃当前订阅并立即激活。已有其他待激活权益时，管理员会看到排队冲突。旧待激活记录缺少承诺的卡数时，重试从订单补齐数量和有效天数，卡由激活操作发放。混合支付补扣可在订单审计和钱包流水核对。[原管理入口](../frontend/src/views/admin/orders/AdminOrdersView.vue) · [订阅发放](../src/subscriptions/payment.rs) · [会员激活](../src/subscriptions/activate.rs)
+**管理订单 / 重试开通与会员激活。** 管理员可在原订单列表对已收款且状态为失败的迁入订单点击重试。同平台存在有效或暂停但尚未到期的订阅时，新权益进入待激活列表，会员可确认放弃当前订阅并立即激活。已有其他待激活权益时，管理员会看到排队冲突。旧待激活记录缺少承诺的卡数时，重试从订单补齐数量和有效天数，卡由激活操作发放。混合支付补扣可在订单审计和钱包流水核对。[原管理入口](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/orders/AdminOrdersView.vue) · [订阅发放](../src/subscriptions/payment.rs) · [会员激活](../src/subscriptions/activate.rs)
 
-**管理员 / 支付订单 / 重试履约。** 已付款的迁入订阅若在源站发过权益，管理员可在原订单页重试。后端核对分配审计、待激活记录或原订阅中独占一行的订单编号。补卡沿用原激活或订阅开始时间，套餐已售罄时已释放的库存无法重新占用。成功后可核对订单详情、套餐余量与会员卡记录。[原订单页](../frontend/src/views/admin/orders/AdminOrdersView.vue) · [权益核对](../src/subscriptions/payment.rs)
+**管理员 / 支付订单 / 重试履约。** 已付款的迁入订阅若在源站发过权益，管理员可在原订单页重试。后端核对分配审计、待激活记录或原订阅中独占一行的订单编号。补卡沿用原激活或订阅开始时间，套餐已售罄时已释放的库存无法重新占用。成功后可核对订单详情、套餐余量与会员卡记录。[原订单页](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/orders/AdminOrdersView.vue) · [权益核对](../src/subscriptions/payment.rs)
 
 **会员充值与订阅购买 / 通知邮件语言。** 会员使用原支付页下单时，后台记住页面发送的语言。到账及开通通知优先使用用户偏好，也可通过订单收件邮箱匹配语言。没有语言头时沿用原有偏好。[页面发送的请求头](../frontend/src/api/client.ts) · [邮件模板选择](../src/user_directory/payment_orders/notice.rs)
 
@@ -458,25 +656,25 @@ OpenAI API Key 账号的创建、编辑和批量操作移除手输白名单模�
 
 **管理员 / 旧 Live 通话对账。** 迁移预检列出已取得初始报价的旧通话中，固定价格、动态价格和无法试算的笔数。可同时核对客户价格、动态规则预计消耗的个人额度和账号侧用量。[迁移字段说明](migration-report.md)
 
-**管理员 / OpenAI 高级调度与并发监控。** 新请求在评分后尝试实际取得账号名额。如果快照显示可用的账号刚好满载，调度器继续尝试后续候选。运营页可核对处理请求的账号和等待人数。成本排序扩展候选时，抢槽上限在同一次选号内共享。[调度器](../src/accounts/openai_ws/advanced.rs) · [HTTP 名额交接](../src/personal_keys/gateway/slots.rs)
+**管理员 / OpenAI 高级调度与并发监控。** 新请求在评分后尝试实际取得账号名额。如果快照显示可用的账号刚好满载，调度器继续尝试后续候选。运营页可核对处理请求的账号和等待人数。成本排序扩展候选时，抢槽上限在同一次选号内共享。[调度器](https://github.com/AsukaCC/EasyApi/blob/171bb0b5bf23b28e8f85991cce2bef42f3a60e94/src/accounts/openai_ws/advanced.rs) · [HTTP 名额交接](../src/personal_keys/gateway/slots.rs)
 
 **账号管理 / Grok 免费账号额度。** 凭据或附加信息中明确标记为免费套餐的 Grok OAuth 账号，达到滚动阈值后由调度器跳过。账号管理页的手动额度查询仍可使用。验收时从用量记录核对实际处理新请求的账号。[选号与历史用量](../src/accounts/grok_quota/free.rs)
 
 **管理员 / Live 旧通话与账号用量对账。** 候选库预检可分别核对客户折扣前费用与账号侧用量。账号侧列出命中自定义按次价、采用客户倍率前总价和缺少资料的笔数。账号统计按原通话模型匹配，客户计费沿用账号的模型转发规则。[迁移记录](migration-report.md)
 
-**管理员 / OpenAI 账号并发与用量明细。** 高级调度准备排队或从订阅池改用普通池时，会再次检查当前占用。此时订阅账号释放的名额可供本次请求使用。验收时从用量明细核对实际处理请求的账号。[调度实现与用例](../src/accounts/openai_ws/advanced.rs)
+**管理员 / OpenAI 账号并发与用量明细。** 高级调度准备排队或从订阅池改用普通池时，会再次检查当前占用。此时订阅账号释放的名额可供本次请求使用。验收时从用量明细核对实际处理请求的账号。[调度实现与用例](https://github.com/AsukaCC/EasyApi/blob/171bb0b5bf23b28e8f85991cce2bef42f3a60e94/src/accounts/openai_ws/advanced.rs)
 
 **管理员 / 分组利润控制与用量明细。** OpenAI 会话的原账号超出分组成本上限时，可从原用量明细查看本次实际处理请求的替代账号。原账号费率恢复且仍有资格时，近期会话可再次使用它。绑定到期或管理员停用绑定账号后，下一次成功请求可写入新账号。[会话读写](../src/personal_keys/gateway/openai_session.rs)
 
 **管理员 / Live 迁移对账。** 预检报告新增 `pending_with_unverified_call_id`，列出未关闭通话中无法确认原始编号的笔数。这些记录同时计入 `pending_billing_inputs.unknown`。订阅费用明细中，已确认归属的零价报价也保留笔数，便于与到期订阅的正额报价分开核对。[迁移记录](migration-report.md)
 
-**个人 Key / Alpha Search 与管理员用量明细。** 同优先级账号中，用户发起新会话时，传统调度会考虑自己的在途请求以及其他 Key 的占用。默认批量负载模式下，账号达到配置负载时优先尝试其他可用账号；关闭批量负载后，同一把 Key 可使用原账号剩余的物理槽。验收从原用量明细核对账号归属，并按 Key 核对扣款笔数。[选号实现](../src/accounts/openai_ws/legacy.rs) · [验收场景](../tests/auth_http/alpha_search.rs)
+**个人 Key / Alpha Search 与管理员用量明细。** 同优先级账号中，用户发起新会话时，传统调度会考虑自己的在途请求以及其他 Key 的占用。默认批量负载模式下，账号达到配置负载时优先尝试其他可用账号；关闭批量负载后，同一把 Key 可使用原账号剩余的物理槽。验收从原用量明细核对账号归属，并按 Key 核对扣款笔数。[选号实现](https://github.com/AsukaCC/EasyApi/blob/171bb0b5bf23b28e8f85991cce2bef42f3a60e94/src/accounts/openai_ws/legacy.rs) · [验收场景](../tests/auth_http/alpha_search.rs)
 
 **管理员 / 历史用量与 Live 迁移对账。** 核对附带订阅编号的历史用量时，普通分组的已扣钱包记录也能匹配。实际扣费方式或账号倍率不符时，迁移预检保留待处理通话及其占用信息；可从报告核对补关和名额释放数。[回执比对](../src/bin/easyapi-users/live_cache.rs)
 
 **个人 Key / OpenAI HTTP 与管理员并发监控。** 账号池有空位时可以转到合格账号。需要排队时，网关按当前分组的会话绑定、账号等待人数和部署配置确定等待上限。管理员可在原运维监控页查看队列人数；请求超时返回 429。界面沿用原控件，待 Docker 验证。[选号](../src/accounts/openai_ws.rs) · [并发监控](../src/accounts/ops_stats/concurrency.rs)
 
-**个人 Key / 使用历史响应编号重连。** 客户端重新发起 Responses WebSocket 会话时，可以同时提交新输入及其完整工具调用记录。原分组或账号发生变化时，网关可在当前有权使用的分组内重建首轮，费用归入该组。只有工具输出且缺少对应调用时，需恢复原连接。管理员可在设置页调节历史响应和会话的选号权重，在用量明细核对实际账号与分组。[首帧准入](../src/personal_keys/gateway/responses_ws/wire.rs) · [权重排序](../src/accounts/openai_ws/advanced.rs)
+**个人 Key / 使用历史响应编号重连。** 客户端重新发起 Responses WebSocket 会话时，可以同时提交新输入及其完整工具调用记录。原分组或账号发生变化时，网关可在当前有权使用的分组内重建首轮，费用归入该组。只有工具输出且缺少对应调用时，需恢复原连接。管理员可在设置页调节历史响应和会话的选号权重，在用量明细核对实际账号与分组。[首帧准入](../src/personal_keys/gateway/responses_ws/wire.rs) · [权重排序](https://github.com/AsukaCC/EasyApi/blob/171bb0b5bf23b28e8f85991cce2bef42f3a60e94/src/accounts/openai_ws/advanced.rs)
 
 **管理员 / 网关设置、账号管理与用量明细。** 打开 OpenAI 高级调度后，使用旧版 Responses 压缩入口时，能力已确认或强制开启的账号优先于同池中尚未探测的账号。前一档全部繁忙时可以使用后一档。管理员可从原用量明细核对实际选中的账号。Responses WebSocket 拨号期间有更高优先级的账号加入时，已取得槽位且仍符合资格的连接可继续发送首帧。[账号选择](../src/accounts/openai_ws.rs) · [压缩入口验收场景](../tests/auth_http/responses_http.rs)
 
@@ -512,11 +710,11 @@ OpenAI API Key 账号的创建、编辑和批量操作移除手输白名单模�
 
 **管理员 / 网关设置与个人 Key / 向量调用。** 启用高级调度后，管理员修改“上游成本”权重可影响 `/embeddings` 和 `/v1/embeddings` 的账号选择。可在用量记录核对实际账号、分组和费用。向量和搜索在同优先级内优先使用较少其他 Key 竞争的账号，同一 Key 的每个请求各占一个并发槽。等待 Docker 从原页面及 API 验证。[选号](../src/accounts/openai_ws.rs) · [并发槽](../src/load.rs)
 
-**管理员 / 系统设置 / 网关 / 调度权值覆盖。** 原有十个输入框可回显单项覆盖文本，并显示部署值作为占位提示。清空单项后继承部署值；合并后基础权重全零、和溢出或单项非法时，整次保存返回 400。打开粘性加权后，搜索在同档候选中使用会话权重；短期会话优先仍单独生效。等待 Docker 通过原页面验证。[管理设置](../src/settings/scheduler_weights.rs) · [搜索调度](../src/accounts/openai_ws/advanced.rs)
+**管理员 / 系统设置 / 网关 / 调度权值覆盖。** 原有十个输入框可回显单项覆盖文本，并显示部署值作为占位提示。清空单项后继承部署值；合并后基础权重全零、和溢出或单项非法时，整次保存返回 400。打开粘性加权后，搜索在同档候选中使用会话权重；短期会话优先仍单独生效。等待 Docker 通过原页面验证。[管理设置](https://github.com/AsukaCC/EasyApi/blob/171bb0b5bf23b28e8f85991cce2bef42f3a60e94/src/settings/scheduler_weights.rs) · [搜索调度](https://github.com/AsukaCC/EasyApi/blob/171bb0b5bf23b28e8f85991cce2bef42f3a60e94/src/accounts/openai_ws/advanced.rs)
 
-**管理员 / 系统设置 / 网关 / Top-K。** 原调度权值覆盖区可回读并保存 Top-K。正整数按十进制保存，清空继承部署设置，非法值返回 400。三个 Codex 搜索入口已使用该值。Docker 将验证实际选号、切换开关和配置回读。[设置存取](../src/settings/repo.rs) · [搜索选号](../src/accounts/openai_ws/advanced.rs)
+**管理员 / 系统设置 / 网关 / Top-K。** 原调度权值覆盖区可回读并保存 Top-K。正整数按十进制保存，清空继承部署设置，非法值返回 400。三个 Codex 搜索入口已使用该值。Docker 将验证实际选号、切换开关和配置回读。[设置存取](../src/settings/repo.rs) · [搜索选号](https://github.com/AsukaCC/EasyApi/blob/171bb0b5bf23b28e8f85991cce2bef42f3a60e94/src/accounts/openai_ws/advanced.rs)
 
-**管理员 / 系统设置 / 网关 / OpenAI 实验调度策略。** 原“订阅优先”控件保存后影响 OpenAI 网关选号。关闭总开关时保留子开关取值。网关分区保存时省略服务端读取结果缺失且用户未改动的表单默认值，避免无关字段使整次保存失败。此改动限于表单提交，沿用原控件和布局。待 Docker 验收。[表单](../frontend/src/views/admin/SettingsView.vue) · [设置写入](../src/settings/repo.rs)
+**管理员 / 系统设置 / 网关 / OpenAI 实验调度策略。** 原“订阅优先”控件保存后影响 OpenAI 网关选号。关闭总开关时保留子开关取值。网关分区保存时省略服务端读取结果缺失且用户未改动的表单默认值，避免无关字段使整次保存失败。此改动限于表单提交，沿用原控件和布局。待 Docker 验收。[表单](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/SettingsView.vue) · [设置写入](../src/settings/repo.rs)
 
 **迁移预检 / 已入账 Live 动态费率。** 管理员可在配对快照的分组价对账摘要中查看动态计划下的实收金额与账面倍率是否相符，回执或明细证据不足的记录另计。范围为已匹配计费归属、具备分钟价和时长的用量行。[对账摘要](../src/bin/easyapi-users/live_cache/tariff.rs)
 
@@ -582,7 +780,7 @@ OpenAI API Key 账号的创建、编辑和批量操作移除手输白名单模�
 
 **个人 Key / 透传连接失败与用量。** 客户端可从关闭原因区分上游认证失败、其他握手拒绝、限流与连接超时。已连接后收到明确的首帧限流时，服务端撤销该轮未执行的计费预留。若先收到通知再收到带用量的终态，则按终态生成用量流水。页面行为待 Docker 验证。[帧处理](../src/personal_keys/gateway/responses_ws/paid.rs)
 
-**账号管理 / Responses WebSocket 透传。** 原编辑页面的 `passthrough` 选项已接入 Rust。客户端可在当前连接上连续生成，并在两轮之间单独更新会话模型。未指定模型的后续生成使用会话模型，服务端重新应用模型映射和服务档位策略。已接入活动响应取消、终态用量、首个有效输出和后续读取超时。独立会话项操作与非 JSON 帧仍待实现。[原模式选择](../frontend/src/components/account/EditAccountModal.vue) · [帧处理](../src/personal_keys/gateway/responses_ws/passthrough.rs)
+**账号管理 / Responses WebSocket 透传。** 原编辑页面的 `passthrough` 选项已接入 Rust。客户端可在当前连接上连续生成，并在两轮之间单独更新会话模型。未指定模型的后续生成使用会话模型，服务端重新应用模型映射和服务档位策略。已接入活动响应取消、终态用量、首个有效输出和后续读取超时。独立会话项操作与非 JSON 帧仍待实现。[原模式选择](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/account/EditAccountModal.vue) · [帧处理](../src/personal_keys/gateway/responses_ws/passthrough.rs)
 
 **账号管理 / OAuth WebSocket 模式与 Spark 子账号。** 管理员可沿用原页面保存的 `ctx_pool`、`shared`、`dedicated` 或 HTTP 桥接配置。Spark 子账号使用自己的分组、模型和并发设置，使用父账号的 OAuth 授权。网关在每轮重新选择账号，父授权变化后，旧连接和旧响应的连接绑定失效。待 Docker 验证。[账号选择](../src/accounts/openai_ws.rs) · [连接复核](../src/personal_keys/gateway/responses_ws/wire.rs)
 
@@ -596,7 +794,7 @@ OpenAI API Key 账号的创建、编辑和批量操作移除手输白名单模�
 
 **个人 Key / Grok 工具结果与图片用量。** 客户端可以将含文本、图片或 JSON 的工具执行结果送回同一条 WebSocket。Rust 将图片随调用 ID 放入紧接工具结果的用户消息，使用上游的图像输入及缓存 token 明细生成回包和用量记录。原用量页面待 Docker 验证。[网关入口](../src/personal_keys/gateway/responses_ws/paid.rs) · [媒体转换](../src/personal_keys/gateway/responses_ws/http/grok/tools/media.rs)
 
-**账号管理 / 数据导入结果。** 管理员重试迁移前已执行的导入时，结果面板可以显示原有计数和脱敏的代理告警。历史回执的失败明细或导入数量矛盾时，后端返回回执不可用，保留该次操作的幂等记录。原 Vue 页面待 Docker 验收。[原导入弹窗](../frontend/src/components/admin/account/ImportDataModal.vue) · [回执校验](../src/accounts/import/legacy.rs)
+**账号管理 / 数据导入结果。** 管理员重试迁移前已执行的导入时，结果面板可以显示原有计数和脱敏的代理告警。历史回执的失败明细或导入数量矛盾时，后端返回回执不可用，保留该次操作的幂等记录。原 Vue 页面待 Docker 验收。[原导入弹窗](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/admin/account/ImportDataModal.vue) · [回执校验](../src/accounts/import/legacy.rs)
 
 **个人 Key / Grok 工具调用与用量。** 原 Responses WebSocket 入口已接受 `input.additional_tools` 中的网页和 X 搜索声明。与顶层重复的追加声明只转发一次。HTTP Responses 的流式和缓冲响应遇到限流通知时，后续搜索完成事件继续参与用量结算。两项均待 Docker 验证。[工具准入](../src/personal_keys/gateway/responses_ws/paid.rs) · [搜索计量](../src/personal_keys/gateway/grok_search.rs)
 
@@ -664,31 +862,31 @@ OpenAI API Key 账号的创建、编辑和批量操作移除手输白名单模�
 
 **1190 · 账号管理 / API Key 账号的 Responses WebSocket 地址与代理。** 网关按账号详情中保存的上游基础地址生成握手目标，保留版本路径和查询参数。有代理的账号也可进入已支持的 WS 连接池模式。按部署的模式路由开关读取原布尔字段或模式字段，全局强制 HTTP 时退出 WS 候选。再次使用已连接的上游前核对账号地址、代理身份与配置、令牌和覆盖头。已打开的会话可在后续轮次发送二进制 JSON。[地址选择](../src/accounts/openai_ws/destination.rs) · [握手与会话](../src/personal_keys/gateway/responses_ws/wire.rs)
 
-**1189 · 个人 Key 列表与详情的当前并发。** 原页面按 Key 显示正在占用用户槽位的请求数，加上该用户及 Key 名下未关闭、未过期的 Live 身份记录。列表支持升序和降序，并发相等时以 ID 同向排序，再按页显示。Responses WebSocket 等待首帧或下一轮时释放用户和 Key 请求槽。管理员的按用户及按组 Key 查询沿用固定版各自的数据字段。[原页面列](../frontend/src/views/user/KeysView.vue) · [读取与排序](../src/personal_keys/repo.rs) · [WebSocket 单轮生命周期](../src/personal_keys/gateway/responses_ws/wire.rs)
+**1189 · 个人 Key 列表与详情的当前并发。** 原页面按 Key 显示正在占用用户槽位的请求数，加上该用户及 Key 名下未关闭、未过期的 Live 身份记录。列表支持升序和降序，并发相等时以 ID 同向排序，再按页显示。Responses WebSocket 等待首帧或下一轮时释放用户和 Key 请求槽。管理员的按用户及按组 Key 查询沿用固定版各自的数据字段。[原页面列](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/user/KeysView.vue) · [读取与排序](../src/personal_keys/repo.rs) · [WebSocket 单轮生命周期](../src/personal_keys/gateway/responses_ws/wire.rs)
 
 **1188 · 个人 API Key 迁移与「最近使用 IP」。** 原用户列表及管理员查看指定用户 Key 时，按该用户和 Key 查找最新有地址的用量。相同用量时间按记录 ID 倒序，清理过的记录退出列表查询。详情和按组查看沿用原字段语义。旧库中空的有序组列表可沿用主组，已撤销的 Key 在迁移后保留历史身份。[用户列表](../src/personal_keys/repo.rs) · [用量详情](../src/usage_history/record.rs) · [旧 Key 投影](../src/personal_keys/legacy.rs)
 
-**1187 · 账号管理 / 批量编辑转发设置。** 原面板按选中账号或筛选结果保存上游地址、OpenAI 透传和 OAuth／API Key 各自的 WebSocket 模式。调整地址后，旧上游的计费探测结果失效。OpenAI OAuth 的命名空间开关可通过单账号或批量编辑保存；HTTP Responses 转发时保留或摊平工具声明，客户端可用原名称识别返回的调用。[批量编辑页](../frontend/src/components/account/BulkEditAccountModal.vue) · [详情与配置](../src/accounts/openai_ws.rs) · [HTTP 转发](../src/personal_keys/gateway/responses_ws/http/dispatch.rs)
+**1187 · 账号管理 / 批量编辑转发设置。** 原面板按选中账号或筛选结果保存上游地址、OpenAI 透传和 OAuth／API Key 各自的 WebSocket 模式。调整地址后，旧上游的计费探测结果失效。OpenAI OAuth 的命名空间开关可通过单账号或批量编辑保存；HTTP Responses 转发时保留或摊平工具声明，客户端可用原名称识别返回的调用。[批量编辑页](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/account/BulkEditAccountModal.vue) · [详情与配置](../src/accounts/openai_ws.rs) · [HTTP 转发](../src/personal_keys/gateway/responses_ws/http/dispatch.rs)
 
-**1186 · 账号管理 / 编辑账号与批量编辑。** 原账号详情可回读有序临时停调规则、预热拦截开关及自定义错误码。普通账号可按原编辑器提交规则。OAuth 或 Setup Token 关闭最后一个开关时，页面显式提交关闭值，以兼容空凭据对象表示无改动的原接口。上游账号支持修改地址、保留已有密钥或显式换钥。原批量编辑面板可提交预热拦截与错误码选项。菜单、布局和可见控件沿用原版。[编辑页](../frontend/src/components/account/EditAccountModal.vue) · [详情](../src/accounts/list.rs) · [保存](../src/accounts/edit.rs)
+**1186 · 账号管理 / 编辑账号与批量编辑。** 原账号详情可回读有序临时停调规则、预热拦截开关及自定义错误码。普通账号可按原编辑器提交规则。OAuth 或 Setup Token 关闭最后一个开关时，页面显式提交关闭值，以兼容空凭据对象表示无改动的原接口。上游账号支持修改地址、保留已有密钥或显式换钥。原批量编辑面板可提交预热拦截与错误码选项。菜单、布局和可见控件沿用原版。[编辑页](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/account/EditAccountModal.vue) · [详情](../src/accounts/list.rs) · [保存](../src/accounts/edit.rs)
 
-**1185 · 账号管理 / 套餐筛选。** OpenAI 账号探测、指纹采样或网关请求收到新套餐时，账号详情、套餐下拉框和筛选列表读取同一份套餐结果。已关联的 Spark 账号继承主账号套餐，凭据和限流状态各按原归属保存。旧记录套餐字段为空时归入“未识别”。[原列表](../frontend/src/views/admin/AccountsView.vue) · [套餐统计](../src/accounts/tiers.rs) · [列表过滤](../src/accounts/list.rs)
+**1185 · 账号管理 / 套餐筛选。** OpenAI 账号探测、指纹采样或网关请求收到新套餐时，账号详情、套餐下拉框和筛选列表读取同一份套餐结果。已关联的 Spark 账号继承主账号套餐，凭据和限流状态各按原归属保存。旧记录套餐字段为空时归入“未识别”。[原列表](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/AccountsView.vue) · [套餐统计](../src/accounts/tiers.rs) · [列表过滤](../src/accounts/list.rs)
 
-**1184 · 账号管理 / 测试连接与调度状态。** Antigravity OAuth 账号多轮遇到同一种上游 INTERNAL 500 时，原账号页可读取暂停截止时间与原因，或读取最终禁用状态。图片模型故障只写该模型的截止时间。普通 500、混合错误以及单次失败均不累计整轮。页面回显、定时探测与模型调用待 Docker 验收。[调度写入](../src/accounts/dispatch/gemini/internal500.rs) · [探测入口](../src/accounts/connection_test/antigravity/retry.rs)
+**1184 · 账号管理 / 测试连接与调度状态。** Antigravity OAuth 账号多轮遇到同一种上游 INTERNAL 500 时，原账号页可读取暂停截止时间与原因，或读取最终禁用状态。图片模型故障只写该模型的截止时间。普通 500、混合错误以及单次失败均不累计整轮。页面回显、定时探测与模型调用待 Docker 验收。[调度写入](https://github.com/AsukaCC/EasyApi/blob/dfda81d802774b467f03f3d402cc61a3173fa5ae/src/accounts/dispatch/gemini/internal500.rs) · 探测入口（旧路径 `src/accounts/connection_test/antigravity/retry.rs`）
 
-**1183 · 账号管理 / 手动及定时连接测试。** 原弹窗和定时计划读取同一账号的模型限流与额外积分设置。短暂容量不足时等待上游恢复，模型长时间限流时返回模型与限流提示。明确耗尽额外积分时记录 5 小时的积分冷却。页面操作及定时结果留待 Docker 验收。[探测逻辑](../src/accounts/connection_test/antigravity/retry.rs)
+**1183 · 账号管理 / 手动及定时连接测试。** 原弹窗和定时计划读取同一账号的模型限流与额外积分设置。短暂容量不足时等待上游恢复，模型长时间限流时返回模型与限流提示。明确耗尽额外积分时记录 5 小时的积分冷却。页面操作及定时结果留待 Docker 验收。探测逻辑（旧路径 `src/accounts/connection_test/antigravity/retry.rs`）
 
-**1182 · 账号管理 / 测试连接。** 点击 Antigravity OAuth 账号的测试按钮后，原弹窗可先显示请求模型，随后等待凭据准备与上游回复。仅收到开始事件时关闭弹窗可取消尚未开始的工作。成功时，非空文本一次返回，然后发送成功事件。手动和定时入口共用该流程。页面及历史回显待 Docker 核对。[原弹窗](../frontend/src/components/admin/account/AccountTestModal.vue) · [后端实现](../src/accounts/connection_test/antigravity.rs)
+**1182 · 账号管理 / 测试连接。** 点击 Antigravity OAuth 账号的测试按钮后，原弹窗可先显示请求模型，随后等待凭据准备与上游回复。仅收到开始事件时关闭弹窗可取消尚未开始的工作。成功时，非空文本一次返回，然后发送成功事件。手动和定时入口共用该流程。页面及历史回显待 Docker 核对。[原弹窗](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/admin/account/AccountTestModal.vue) · 后端实现（旧路径 `src/accounts/connection_test/antigravity.rs`）
 
-**1181 · 账号管理 / 连接测试与定时测试。** 旧 Antigravity OAuth 账号缺少主项目时，后端查询上游项目，必要时用上游返回的默认套餐登记项目。再次打开账号编辑器可以读取回填的项目。遇到令牌刷新失败，原临时不可调度详情可读取暂停截止时间与脱敏原因。页面交互和定时历史待 Docker 验收。[项目回填](../src/accounts/connection_test/antigravity_token.rs) · [临时暂停](../src/accounts/connection_test/repo.rs)
+**1181 · 账号管理 / 连接测试与定时测试。** 旧 Antigravity OAuth 账号缺少主项目时，后端查询上游项目，必要时用上游返回的默认套餐登记项目。再次打开账号编辑器可以读取回填的项目。遇到令牌刷新失败，原临时不可调度详情可读取暂停截止时间与脱敏原因。页面交互和定时历史待 Docker 验收。项目回填（旧路径 `src/accounts/connection_test/antigravity_token.rs`） · [临时暂停](../src/accounts/connection_test/repo.rs)
 
-**1180 · 账号管理 / 手动连接测试与定时测试。** Antigravity OAuth 账号可用保存的项目与代理发起文本探测。弹窗显示请求模型，调度使用映射后的模型；返回内容合并为一个文本事件。定时计划走相同的后端入口。普通连接、历史结果及异常状态均待 Docker 验收。[探测实现](../src/accounts/connection_test/antigravity.rs)
+**1180 · 账号管理 / 手动连接测试与定时测试。** Antigravity OAuth 账号可用保存的项目与代理发起文本探测。弹窗显示请求模型，调度使用映射后的模型；返回内容合并为一个文本事件。定时计划走相同的后端入口。普通连接、历史结果及异常状态均待 Docker 验收。探测实现（旧路径 `src/accounts/connection_test/antigravity.rs`）
 
-**1179 · 账号管理 / Antigravity 用量。** 原账号列表批量加载额度，点击单个账号可强制刷新。Rust 返回逐模型用量、能力、旧型号转发、共享分组的 5 小时与周窗口，以及上游提供的套餐和 AI Credits。套餐或分组接口失败时，仍返回已取得的模型额度。账号验证或申诉链接从上游响应提取，错误正文中的凭据不回显。该平台 OAuth 账号的手动与定时连接测试仍待接入。[原用量控件](../frontend/src/components/account/AccountUsageCell.vue) · [统计字段](../src/accounts/antigravity_usage/report.rs)
+**1179 · 账号管理 / Antigravity 用量。** 原账号列表批量加载额度，点击单个账号可强制刷新。Rust 返回逐模型用量、能力、旧型号转发、共享分组的 5 小时与周窗口，以及上游提供的套餐和 AI Credits。套餐或分组接口失败时，仍返回已取得的模型额度。账号验证或申诉链接从上游响应提取，错误正文中的凭据不回显。该平台 OAuth 账号的手动与定时连接测试仍待接入。[原用量控件](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/account/AccountUsageCell.vue) · [统计字段](../src/accounts/antigravity_usage/report.rs)
 
-**1178 · 账号管理 / Anthropic OAuth 主动刷新。** 管理员在账号用量单元格点击刷新，普通 OAuth 账号使用保存的访问令牌和代理获取 5 小时、7 天、Sonnet 与 Fable 窗口。主动响应缺 Fable 时显示已有被动采样。账号列表的批量查询和指定 passive 的单查继续读取本地快照；合成账号也使用快照。已配置专用 TLS 传输的主动查询仍待接入。[原刷新按钮](../frontend/src/components/account/AccountUsageCell.vue) · [查询入口](../src/usage_history/admin/account_usage.rs)
+**1178 · 账号管理 / Anthropic OAuth 主动刷新。** 管理员在账号用量单元格点击刷新，普通 OAuth 账号使用保存的访问令牌和代理获取 5 小时、7 天、Sonnet 与 Fable 窗口。主动响应缺 Fable 时显示已有被动采样。账号列表的批量查询和指定 passive 的单查继续读取本地快照；合成账号也使用快照。已配置专用 TLS 传输的主动查询仍待接入。[原刷新按钮](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/account/AccountUsageCell.vue) · [查询入口](../src/usage_history/admin/account_usage.rs)
 
-**1177 · Key 自助用量与模型目录。** 原 Key 查询页可读取今日和累计消耗、最近五分钟 RPM/TPM、平均耗时、每日用量及请求模型排行。每日用量支持 1 至 90 天；模型日期筛选独立于每日天数。各项仅查询当前凭据所属用户及 Key。简易模式的通用模型目录和 Antigravity 只读入口沿用身份及分组检查。原页面显示待 Docker 验收。[原查询页](../frontend/src/views/KeyUsageView.vue) · [历史统计](../src/usage_history/key_lookup.rs)
+**1177 · Key 自助用量与模型目录。** 原 Key 查询页可读取今日和累计消耗、最近五分钟 RPM/TPM、平均耗时、每日用量及请求模型排行。每日用量支持 1 至 90 天；模型日期筛选独立于每日天数。各项仅查询当前凭据所属用户及 Key。简易模式的通用模型目录和 Antigravity 只读入口沿用身份及分组检查。原页面显示待 Docker 验收。[原查询页](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/KeyUsageView.vue) · [历史统计](../src/usage_history/key_lookup.rs)
 
 **1176 · 个人 API Key / 最近使用时间。** 用户用有效 Key 访问已关闭的 Live 功能后，Key 详情会显示此次使用时间，连续请求仍遵循既有更新间隔。建会及控制请求使用当前分组的 Live 开关。[个人 Key 详情](../src/personal_keys/repo.rs) · [Live 准入](../src/personal_keys/gateway/live.rs)
 
@@ -698,41 +896,41 @@ OpenAI API Key 账号的创建、编辑和批量操作移除手输白名单模�
 
 **1173 · 用量明细 / 历史 Live 通话。** 面板迁移工具逐条核对 Live 用量与当前、归档扣费幂等键的关联。切换时可在迁移摘要查看不同关联状态的记录数，覆盖 Redis 会话已过期的记录。Live 成功建会、双向控制和新通话结算仍待接入。[历史用量](../src/bin/easyapi-users/archive/live.rs) · [扣费关联对账](../src/bin/easyapi-users/billing_dedup/live.rs)
 
-**1172 · 个人 Key / Claude 消息计数。** 管理员在原账号表单为 Anthropic 服务账号设置模型映射、地区与代理后，个人 Key 可从 `/v1/messages/count_tokens` 或 `/messages/count_tokens` 发起计数。映射后的型号保留在请求体，URL 使用该型号的地区。上游正常返回时保留计数响应，换取凭据失败返回 502，限流沿用计数入口的错误处理。Docker 功能验收待执行。[原账号表单](../frontend/src/components/account/EditAccountModal.vue) · [账号调度](../src/accounts/dispatch.rs) · [Vertex 计数端点](../src/accounts/dispatch/vertex_messages.rs)
+**1172 · 个人 Key / Claude 消息计数。** 管理员在原账号表单为 Anthropic 服务账号设置模型映射、地区与代理后，个人 Key 可从 `/v1/messages/count_tokens` 或 `/messages/count_tokens` 发起计数。映射后的型号保留在请求体，URL 使用该型号的地区。上游正常返回时保留计数响应，换取凭据失败返回 502，限流沿用计数入口的错误处理。Docker 功能验收待执行。[原账号表单](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/account/EditAccountModal.vue) · [账号调度](../src/accounts/dispatch.rs) · [Vertex 计数端点](https://github.com/AsukaCC/EasyApi/blob/dfda81d802774b467f03f3d402cc61a3173fa5ae/src/accounts/dispatch/vertex_messages.rs)
 
-**1171 · 账号管理 / Bedrock 模型映射。** 原表单可以继续保存 AWS 应用推理配置 ARN 或 ID。个人 Key 调用该映射时，由 Rust 查询该配置的基础模型并计算用量上限；缓存写入和工具能力按基础模型处理。配置查询失败或模型不一致时，付费推理在预留余额前终止。用量明细中的上游模型保留实际调用的资源标识。页面及用量待 Docker 验证。[账号编辑](../frontend/src/components/account/EditAccountModal.vue) · [账号签名](../src/accounts/dispatch/bedrock.rs) · [调度](../src/personal_keys/gateway/count.rs)
+**1171 · 账号管理 / Bedrock 模型映射。** 原表单可以继续保存 AWS 应用推理配置 ARN 或 ID。个人 Key 调用该映射时，由 Rust 查询该配置的基础模型并计算用量上限；缓存写入和工具能力按基础模型处理。配置查询失败或模型不一致时，付费推理在预留余额前终止。用量明细中的上游模型保留实际调用的资源标识。页面及用量待 Docker 验证。[账号编辑](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/account/EditAccountModal.vue) · [账号签名](https://github.com/AsukaCC/EasyApi/blob/dfda81d802774b467f03f3d402cc61a3173fa5ae/src/accounts/dispatch/bedrock.rs) · [调度](../src/personal_keys/gateway/count.rs)
 
 **1170 · 账号管理 / OpenAI API Key 与系统日志。** 自动模式下，运营人员可按组件 `service.openai_probe` 查找已提交的探测结果。警告表示后续自动路由会使用 Chat Completions。探测期间编辑备注会保留新备注，切换到强制模式或更换代理端点后，旧请求的结果会丢弃。[账号保存](../src/accounts/edit.rs) · [探测写回](../src/accounts/responses_probe.rs) · [系统日志](../src/settings/ops/system_logs/sink.rs)
 
-**1169 · 账号管理、个人 Key 与 Live 用量。** 原账号模型映射填写指向已收录 Claude 型号的 Bedrock 基础模型 ARN 或系统推理配置 ARN 后，付费 Messages 可解析对应的计量上限。区域由保存的账号配置决定。用量明细继续保留完整上游型号。旧 Live 用量迁移逐行核对用户请求型号、上游型号和记录时间。页面操作及扣费待 Docker 验证。[模型映射表单](../frontend/src/components/account/EditAccountModal.vue) · [准入计量](../src/personal_keys/gateway/messages.rs) · [历史用量迁移](../src/bin/easyapi-users/archive/live.rs)
+**1169 · 账号管理、个人 Key 与 Live 用量。** 原账号模型映射填写指向已收录 Claude 型号的 Bedrock 基础模型 ARN 或系统推理配置 ARN 后，付费 Messages 可解析对应的计量上限。区域由保存的账号配置决定。用量明细继续保留完整上游型号。旧 Live 用量迁移逐行核对用户请求型号、上游型号和记录时间。页面操作及扣费待 Docker 验证。[模型映射表单](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/account/EditAccountModal.vue) · [准入计量](../src/personal_keys/gateway/messages.rs) · [历史用量迁移](../src/bin/easyapi-users/archive/live.rs)
 
-**1168 · 账号管理、个人 Key 与用量明细。** 原账号页配置或导入的 Bedrock 账号可以参与付费消息调度。同步返回 JSON，流式把 AWS 事件转换为原 Messages 客户端可读的 SSE。用量查询可读取区域模型 ID，计费使用对应的 Claude 型号。本阶段仅改后端。真实服务响应、原页面显示及扣款仍待 Docker 核对。[原账号表单](../frontend/src/components/account/CreateAccountModal.vue) · [流式解码](../src/personal_keys/gateway/messages/bedrock.rs) · [用量视图](../migrations/0419_bedrock_messages.sql)
+**1168 · 账号管理、个人 Key 与用量明细。** 原账号页配置或导入的 Bedrock 账号可以参与付费消息调度。同步返回 JSON，流式把 AWS 事件转换为原 Messages 客户端可读的 SSE。用量查询可读取区域模型 ID，计费使用对应的 Claude 型号。本阶段仅改后端。真实服务响应、原页面显示及扣款仍待 Docker 核对。[原账号表单](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/account/CreateAccountModal.vue) · [流式解码](https://github.com/AsukaCC/EasyApi/blob/171bb0b5bf23b28e8f85991cce2bef42f3a60e94/src/personal_keys/gateway/messages/bedrock.rs) · [用量视图](../migrations/0419_bedrock_messages.sql)
 
-**1167 · 个人 Key 与 Bedrock 账号计数。** 原账号管理页配置或导入的 Bedrock 账号，在所属分组内可被计数请求选中。选中后原入口和根路径别名返回固定版的能力提示。分组没有可用账号时沿用调度错误。页面与网关结果待 Docker 核对。[账号表单](../frontend/src/components/account/CreateAccountModal.vue) · [网关](../src/personal_keys/gateway/count/native.rs)
+**1167 · 个人 Key 与 Bedrock 账号计数。** 原账号管理页配置或导入的 Bedrock 账号，在所属分组内可被计数请求选中。选中后原入口和根路径别名返回固定版的能力提示。分组没有可用账号时沿用调度错误。页面与网关结果待 Docker 核对。[账号表单](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/account/CreateAccountModal.vue) · [网关](https://github.com/AsukaCC/EasyApi/blob/171bb0b5bf23b28e8f85991cce2bef42f3a60e94/src/personal_keys/gateway/count/native.rs)
 
 **1166 · 账号模型映射和用量查询。** Anthropic 服务账号保存目录支持的 Vertex 日期版本后，个人 Key 可经原 Messages 入口调用。用户侧用量继续展示请求模型，管理员可查看实际发送的 `@日期` 模型及上游声明。前端沿用原表单和用量页面。同步、流式和两种角色的页面结果待 Docker 验收。[用量查询](../src/usage_history/admin/repo.rs) · [计量和回执](../src/personal_keys/gateway/messages.rs)
 
-**1165 · 账号管理与个人 Key 调用 Vertex。** 原账号页面保存的 Anthropic 服务账号可参与用户付费 Messages 调度。项目和模型地区决定 Google 预测地址，同步与 SSE 请求分别使用对应方法。仅允许 OAuth 的分组排除服务账号。页面操作、实际回执和扣费待 Docker 验证。[原账号页面](../frontend/src/components/account/CreateAccountModal.vue) · [账号选择](../src/accounts/dispatch.rs)
+**1165 · 账号管理与个人 Key 调用 Vertex。** 原账号页面保存的 Anthropic 服务账号可参与用户付费 Messages 调度。项目和模型地区决定 Google 预测地址，同步与 SSE 请求分别使用对应方法。仅允许 OAuth 的分组排除服务账号。页面操作、实际回执和扣费待 Docker 验证。[原账号页面](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/account/CreateAccountModal.vue) · [账号选择](../src/accounts/dispatch.rs)
 
 **1164 · 账号管理的旧账号导入与容量显示。** 原账号备份经来源绑定后，账号详情、列表和分组容量使用已迁入的会话活动记录，网关可继续使用原分组选中的账号。计数按原分钟生效，会话按原最后活动时间计算空闲期限。导入预检给出预计恢复的成员数、已过期绑定数和保留的目标绑定数。沿用原页面，交互与调度待 Docker 验收。[容量恢复](../src/accounts/import/capacity.rs) · [账号会话](../src/accounts/dispatch/sessions.rs)
 
-**1163 · 账号管理中的用户消息队列。** 原账号编辑器保存的串行或节流模式已接入 OAuth 与 Setup Token 账号的付费消息。未指定有效账号模式时读取部署配置，默认关闭。串行按账号独立等待，节流按当前分钟成功消息数与基础 RPM 决定发送延迟。队列等待中的流式请求沿用网关的 SSE 心跳。页面操作和响应时序待本地 Docker 验证。[账号字段读取](../src/accounts/capacity.rs) · [两种模式的转发](../src/personal_keys/gateway/count/queue.rs)
+**1163 · 账号管理中的用户消息队列。** 原账号编辑器保存的串行或节流模式已接入 OAuth 与 Setup Token 账号的付费消息。未指定有效账号模式时读取部署配置，默认关闭。串行按账号独立等待，节流按当前分钟成功消息数与基础 RPM 决定发送延迟。队列等待中的流式请求沿用网关的 SSE 心跳。页面操作和响应时序待本地 Docker 验证。[账号字段读取](../src/accounts/capacity.rs) · [两种模式的转发](https://github.com/AsukaCC/EasyApi/blob/171bb0b5bf23b28e8f85991cce2bef42f3a60e94/src/personal_keys/gateway/count/queue.rs)
 
-**1162 · 账号容量、分组容量与窗口费用阈值。** 原账号列表及详情提供当前活跃会话数，同一账号的并发请求按会话去重。分组容量按可调度账号归集占用。付费消息使用最大会话数和空闲超时，单独计数不登记会话。两条入口都应用窗口费用上限，达到上限后仅既有绑定可使用预留额度，到达预留上界时该账号退出候选。实际页面与调度结果待 Docker 核对。[容量页面](../frontend/src/components/account/AccountCapacityCell.vue) · [容量查询](../src/accounts/capacity.rs) · [窗口阈值](../src/accounts/dispatch/capacity.rs)
+**1162 · 账号容量、分组容量与窗口费用阈值。** 原账号列表及详情提供当前活跃会话数，同一账号的并发请求按会话去重。分组容量按可调度账号归集占用。付费消息使用最大会话数和空闲超时，单独计数不登记会话。两条入口都应用窗口费用上限，达到上限后仅既有绑定可使用预留额度，到达预留上界时该账号退出候选。实际页面与调度结果待 Docker 核对。[容量页面](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/account/AccountCapacityCell.vue) · [容量查询](../src/accounts/capacity.rs) · [窗口阈值](../src/accounts/dispatch/capacity.rs)
 
-**1161 · 账号管理 / RPM 与分组容量。** Anthropic OAuth、Setup Token 的基础 RPM 和粘性缓冲由原账号表单配置；同一分组的会话匹配用于后续请求的账号选择。原账号容量控件和分组容量摘要读取当前分钟的请求数。窗口费用上限、最大会话数与队列的调度行为仍需接入。[容量控件](../frontend/src/components/account/AccountCapacityCell.vue) · [账号容量](../src/accounts/capacity.rs) · [会话键](../src/personal_keys/gateway/count/session.rs)
+**1161 · 账号管理 / RPM 与分组容量。** Anthropic OAuth、Setup Token 的基础 RPM 和粘性缓冲由原账号表单配置；同一分组的会话匹配用于后续请求的账号选择。原账号容量控件和分组容量摘要读取当前分钟的请求数。窗口费用上限、最大会话数与队列的调度行为仍需接入。[容量控件](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/account/AccountCapacityCell.vue) · [账号容量](../src/accounts/capacity.rs) · [会话键](https://github.com/AsukaCC/EasyApi/blob/171bb0b5bf23b28e8f85991cce2bef42f3a60e94/src/personal_keys/gateway/count/session.rs)
 
-**1160 · 账号管理 / Anthropic 自定义 Base URL。** 原编辑控件可回显、修改和关闭 OAuth 或 Setup Token 账号的中继地址。个人 Key 的消息和 token 计数使用账号中继设置。API Key 账号使用自身的地址配置。待 Docker 验收页面回显和实际调用。[原编辑控件](../frontend/src/components/account/EditAccountModal.vue) · [回显与编辑](../src/accounts/capacity.rs) · [调度](../src/accounts/dispatch.rs)
+**1160 · 账号管理 / Anthropic 自定义 Base URL。** 原编辑控件可回显、修改和关闭 OAuth 或 Setup Token 账号的中继地址。个人 Key 的消息和 token 计数使用账号中继设置。API Key 账号使用自身的地址配置。待 Docker 验收页面回显和实际调用。[原编辑控件](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/account/EditAccountModal.vue) · [回显与编辑](../src/accounts/capacity.rs) · [调度](../src/accounts/dispatch.rs)
 
-**1159 · 账号管理、缓存设置与用量记录。** 普通 Anthropic OAuth 和 Setup Token 账号可供个人 Key 计数及发送消息。原缓存设置开启后，消息请求中已有的 ephemeral 断点使用 1h。原账号编辑页的缓存时长设置优先决定费用分类；仅启用全局注入时，按 5m 归类。用户和管理员用量记录读取此次回执的分类标记。真实服务响应、页面回显及专用保护账号仍待验证或补齐。[原账号表单](../frontend/src/components/account/CreateAccountModal.vue) · [用量记录](../src/usage_history/record.rs) · [缓存处理](../src/personal_keys/gateway/messages/cache_ttl.rs)
+**1159 · 账号管理、缓存设置与用量记录。** 普通 Anthropic OAuth 和 Setup Token 账号可供个人 Key 计数及发送消息。原缓存设置开启后，消息请求中已有的 ephemeral 断点使用 1h。原账号编辑页的缓存时长设置优先决定费用分类；仅启用全局注入时，按 5m 归类。用户和管理员用量记录读取此次回执的分类标记。真实服务响应、页面回显及专用保护账号仍待验证或补齐。[原账号表单](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/account/CreateAccountModal.vue) · [用量记录](../src/usage_history/record.rs) · [缓存处理](https://github.com/AsukaCC/EasyApi/blob/dfda81d802774b467f03f3d402cc61a3173fa5ae/src/personal_keys/gateway/messages/cache_ttl.rs)
 
-**1158 · 账号管理 / 导入备份与查看模型指纹。** 首次绑定到同源旧账号后，管理员可从原模型指纹弹窗查看旧库保存的当前任务。备份中的任务 ID、使用的 Key 或状态与源快照不一致时，导入返回冲突。已绑定账号取消任务后，重放原备份保留取消结果。普通备份导入和旧候选库沿用既有行为。页面操作待 Docker 验收。[导入与重跑](../src/accounts/import.rs) · [弹窗](../frontend/src/components/admin/account/ModelFingerprintModal.vue)
+**1158 · 账号管理 / 导入备份与查看模型指纹。** 首次绑定到同源旧账号后，管理员可从原模型指纹弹窗查看旧库保存的当前任务。备份中的任务 ID、使用的 Key 或状态与源快照不一致时，导入返回冲突。已绑定账号取消任务后，重放原备份保留取消结果。普通备份导入和旧候选库沿用既有行为。页面操作待 Docker 验收。[导入与重跑](../src/accounts/import.rs) · [弹窗](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/admin/account/ModelFingerprintModal.vue)
 
-**1157 · 账号管理 / 模型指纹与连接测试提示词。** Anthropic OAuth、Setup Token 账号的手动和定时指纹任务已接入后台原生 Messages 采样，使用所选上游模型、分组和用户 Key。历史单会话模式沿用前轮对话，新独立模式逐轮建立输入。普通连接测试的 Claude Messages、Bedrock 与 OpenAI Responses 也会使用弹窗填写的文本，留空时保留各自默认探测内容。真实服务响应和原页面展示待验收。[模型指纹弹窗](../frontend/src/components/admin/account/ModelFingerprintModal.vue) · [采样任务](../src/accounts/fingerprint/jobs/sampler.rs) · [普通连接测试](../src/accounts/connection_test.rs)
+**1157 · 账号管理 / 模型指纹与连接测试提示词。** Anthropic OAuth、Setup Token 账号的手动和定时指纹任务已接入后台原生 Messages 采样，使用所选上游模型、分组和用户 Key。历史单会话模式沿用前轮对话，新独立模式逐轮建立输入。普通连接测试的 Claude Messages、Bedrock 与 OpenAI Responses 也会使用弹窗填写的文本，留空时保留各自默认探测内容。真实服务响应和原页面展示待验收。[模型指纹弹窗](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/admin/account/ModelFingerprintModal.vue) · [采样任务](../src/accounts/fingerprint/jobs/sampler.rs) · [普通连接测试](../src/accounts/connection_test.rs)
 
-**1156 · 账号管理 / 测试连接与定时测试。** Anthropic OAuth、Setup Token 账号可用保存的访问令牌请求固定 Messages 地址。弹窗使用选中的模型，留空时使用 claude-sonnet-4-6；API Key 的模型映射不参与这两种账号的探测。探测沿用文本增量、结束及错误事件，定时计划使用同一入口逻辑。管理员会话、全局管理 Key、全权限管理 Key 可发起手动测试。缺令牌时返回错误事件。真实上游结果及页面操作待 Docker 验收。[原弹窗](../frontend/src/components/admin/account/AccountTestModal.vue) · [探测请求](../src/accounts/connection_test/claude.rs) · [结果处理](../src/accounts/connection_test/repo.rs)
+**1156 · 账号管理 / 测试连接与定时测试。** Anthropic OAuth、Setup Token 账号可用保存的访问令牌请求固定 Messages 地址。弹窗使用选中的模型，留空时使用 claude-sonnet-4-6；API Key 的模型映射不参与这两种账号的探测。探测沿用文本增量、结束及错误事件，定时计划使用同一入口逻辑。管理员会话、全局管理 Key、全权限管理 Key 可发起手动测试。缺令牌时返回错误事件。真实上游结果及页面操作待 Docker 验收。[原弹窗](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/admin/account/AccountTestModal.vue) · [探测请求](../src/accounts/connection_test/claude.rs) · [结果处理](../src/accounts/connection_test/repo.rs)
 
-**1155 · 账号管理 / 保护设置和账号备份导入。** 管理员可通过原面板重提已保存且适用的同一专用策略。空模式使用 legacy。成功重提读取当前详情，保留其后编辑的并发与还原快照。无效配置会提示先还原或修复；关闭仍经原确认操作。首次绑定旧账号时，备份未携带的保护字段、旧标记省略的还原快照可从同源候选库恢复。首次启用、切换专用策略、升级模式一 v2 仍待实现。页面行为待 Docker 验收。[原面板](../frontend/src/components/account/AccountProtectionPanel.vue) · [保护操作](../src/accounts/protection.rs) · [绑定导入](../src/accounts/import.rs)
+**1155 · 账号管理 / 保护设置和账号备份导入。** 管理员可通过原面板重提已保存且适用的同一专用策略。空模式使用 legacy。成功重提读取当前详情，保留其后编辑的并发与还原快照。无效配置会提示先还原或修复；关闭仍经原确认操作。首次绑定旧账号时，备份未携带的保护字段、旧标记省略的还原快照可从同源候选库恢复。首次启用、切换专用策略、升级模式一 v2 仍待实现。页面行为待 Docker 验收。原面板（旧路径 `frontend/src/components/account/AccountProtectionPanel.vue`） · [保护操作](https://github.com/AsukaCC/EasyApi/blob/f23233d4dd4f2b13b78291207f1238072dcc041a/src/accounts/protection.rs) · [绑定导入](../src/accounts/import.rs)
 
 **1154 · 网关 Live / 按会话连接。** 两个控制地址分别为 `GET /v1/live/{call_id}` 和 `GET /backend-api/codex/{call_id}`。关闭分组 Live 开关会拒绝控制请求。未知、过期或本人已关闭的通话返回 404，使用另一把有效 Key 访问尚在期限内的通话返回 403。活动通话可进入握手及 Origin 检查，上游双向控制和实时结算仍待实现。[网关路由](../src/personal_keys/gateway.rs) · [归属判断](../src/personal_keys/gateway/live/identity.rs)
 
@@ -762,21 +960,21 @@ OpenAI API Key 账号的创建、编辑和批量操作移除手输白名单模�
 
 **1141 · 管理员 / 账号管理 / 创建与重新授权。** Gemini AI Studio 能力查询和授权链接可读取原部署配置，Code Assist 与 Google One 继续使用 CLI 客户端。Gemini、Antigravity 的浏览器授权操作及账号凭据写回允许全权限管理 Key；仅有账号凭据编辑权限的 Key 在独立的重新授权入口返回 403。原页面操作待 Docker 验收。[授权配置](../src/accounts/gemini_oauth.rs) · [凭据写回](../src/accounts/reauthorize.rs)
 
-**1140 · 管理员 / 账号管理 / 测试连接。** 四个国产平台的 API Key 账号在原测试弹窗选择模型后可发起 Messages 连接测试，结果沿用开始、流式文本、完成或失败事件。账号管理 API 可读写这些账号已有的 Messages 鉴权方式，省略整个 extra 保留原配置，在完整 extra 中移除该字段可恢复默认。403 和后续成功探测对账号状态的影响待 Docker 验收。[原弹窗](../frontend/src/components/admin/account/AccountTestModal.vue) · [鉴权设置](../src/accounts/anthropic_apikey.rs) · [状态写入](../src/accounts/connection_test/repo.rs)
+**1140 · 管理员 / 账号管理 / 测试连接。** 四个国产平台的 API Key 账号在原测试弹窗选择模型后可发起 Messages 连接测试，结果沿用开始、流式文本、完成或失败事件。账号管理 API 可读写这些账号已有的 Messages 鉴权方式，省略整个 extra 保留原配置，在完整 extra 中移除该字段可恢复默认。403 和后续成功探测对账号状态的影响待 Docker 验收。[原弹窗](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/admin/account/AccountTestModal.vue) · [鉴权设置](../src/accounts/anthropic_apikey.rs) · [状态写入](../src/accounts/connection_test/repo.rs)
 
 **1139 · 个人用量、渠道定价与运维日志。** 国产平台和 OpenCode Go 的 HTTP 文本调用、OpenAI 向量调用在候选模型均缺价时，个人用量保留实际 token 数和零费用。管理员可在系统日志按账号和回执查找缺价事件；显式配置为免费的调用不产生此告警。现有页面行为待 Docker 验收。[原网关计费](../src/personal_keys/gateway/messages.rs) · [用量落库](../src/personal_keys/gateway/responses_ws/paid.rs)
 
-**1138 · 管理员 / 分组管理 / 允许访问 Live。** 管理员打开原开关时，后端返回本实例建会所用的不可用原因。原页面可取消或仍然开启分组权限。通过鉴权、分组和额度检查的合法建会请求使用相同的原因返回 503。[原分组表单](../frontend/src/views/admin/GroupsView.vue) · [建会](../src/personal_keys/gateway/live.rs)
+**1138 · 管理员 / 分组管理 / 允许访问 Live。** 管理员打开原开关时，后端返回本实例建会所用的不可用原因。原页面可取消或仍然开启分组权限。通过鉴权、分组和额度检查的合法建会请求使用相同的原因返回 503。[原分组表单](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/GroupsView.vue) · [建会](../src/personal_keys/gateway/live.rs)
 
-**1137 · 管理员 / 账号管理 / 请求完整性。** 普通独立 OpenAI OAuth 账号在原面板选择观察或严格模式后，HTTP Responses 文本请求可以进入原网关。比对区分账号配置的模型别名、订阅接口允许省略的输出预算，以及工具、文本或推理字段的实际丢失。界面及调用结果待 Docker 验收。[管理预览](../src/accounts/protection/preview.rs) · [HTTP 调度](../src/accounts/openai_ws.rs)
+**1137 · 管理员 / 账号管理 / 请求完整性。** 普通独立 OpenAI OAuth 账号在原面板选择观察或严格模式后，HTTP Responses 文本请求可以进入原网关。比对区分账号配置的模型别名、订阅接口允许省略的输出预算，以及工具、文本或推理字段的实际丢失。界面及调用结果待 Docker 验收。[管理预览](https://github.com/AsukaCC/EasyApi/blob/f23233d4dd4f2b13b78291207f1238072dcc041a/src/accounts/protection/preview.rs) · [HTTP 调度](../src/accounts/openai_ws.rs)
 
-**1136 · 管理员 / 渠道管理 / TypeSafe。** 原渠道页可为活动分组发布 TypeSafe 模型映射。System One 保留 jev-latest 原生请求和供应商回包，用量记录区分请求名、渠道目标和出站型号。选择“上游模型”作为限制条件时，选号检查账号自身映射。客户报价按所选计费来源解析。[渠道表单](../frontend/src/views/admin/ChannelsView.vue) · [选号](../src/accounts/openai_ws.rs) · [报价](../src/personal_keys/gateway/messages.rs)
+**1136 · 管理员 / 渠道管理 / TypeSafe。** 原渠道页可为活动分组发布 TypeSafe 模型映射。System One 保留 jev-latest 原生请求和供应商回包，用量记录区分请求名、渠道目标和出站型号。选择“上游模型”作为限制条件时，选号检查账号自身映射。客户报价按所选计费来源解析。[渠道表单](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/ChannelsView.vue) · [选号](../src/accounts/openai_ws.rs) · [报价](../src/personal_keys/gateway/messages.rs)
 
-**1135 · 管理员 / 渠道管理 / Kimi、智谱、MiniMax 和 OpenCode Go。** 原渠道表单支持为四个平台分别发布模型映射。Chat 以所属平台的渠道目标选号，账号映射再决定出站型号，OpenCode Go 的自适应规则按出站型号选协议。用量保留请求型号、渠道目标和实际出站型号。[渠道表单](../frontend/src/views/admin/ChannelsView.vue) · [账号选择及协议](../src/accounts/openai_ws.rs)
+**1135 · 管理员 / 渠道管理 / Kimi、智谱、MiniMax 和 OpenCode Go。** 原渠道表单支持为四个平台分别发布模型映射。Chat 以所属平台的渠道目标选号，账号映射再决定出站型号，OpenCode Go 的自适应规则按出站型号选协议。用量保留请求型号、渠道目标和实际出站型号。[渠道表单](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/ChannelsView.vue) · [账号选择及协议](../src/accounts/openai_ws.rs)
 
-**1134 · 管理员 / 渠道管理 / DeepSeek 模型映射。** 可在原渠道编辑页给分组发布 DeepSeek 别名。Chat 按渠道目标选择账号，再应用账号自身的出站规则。用量历史沿用请求型号、渠道目标和实际账号字段。运行结果待本地 Docker 验收。[原页面](../frontend/src/views/admin/ChannelsView.vue) · [发布条件](../src/model_channels/config.rs) · [协议回显](../src/personal_keys/gateway/responses_ws/http/dispatch.rs)
+**1134 · 管理员 / 渠道管理 / DeepSeek 模型映射。** 可在原渠道编辑页给分组发布 DeepSeek 别名。Chat 按渠道目标选择账号，再应用账号自身的出站规则。用量历史沿用请求型号、渠道目标和实际账号字段。运行结果待本地 Docker 验收。[原页面](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/ChannelsView.vue) · [发布条件](../src/model_channels/config.rs) · [协议回显](../src/personal_keys/gateway/responses_ws/http/dispatch.rs)
 
-**1133 · 管理员 / 分组管理 / 保存设置。** 管理员可随分组描述、模型转发配置一起提交详情中的 ID、排序值或账号计数。服务只写入该入口允许编辑的字段，排序仍走原排序入口。旧等级倍率格式错误时整个更新返回 400；受限管理 Key 继续要求请求只含模型展示配置。[原页面](../frontend/src/views/admin/GroupsView.vue) · [分组编辑](../src/groups/update.rs) · [固定版受限入口](https://github.com/AsukaCC/EasySub2api/blob/385a7400af04b522122bcf9343009d8519955719/backend/internal/handler/admin/custom_admin_key_group_models.go#L86)
+**1133 · 管理员 / 分组管理 / 保存设置。** 管理员可随分组描述、模型转发配置一起提交详情中的 ID、排序值或账号计数。服务只写入该入口允许编辑的字段，排序仍走原排序入口。旧等级倍率格式错误时整个更新返回 400；受限管理 Key 继续要求请求只含模型展示配置。[原页面](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/GroupsView.vue) · [分组编辑](../src/groups/update.rs) · [固定版受限入口](https://github.com/AsukaCC/EasySub2api/blob/385a7400af04b522122bcf9343009d8519955719/backend/internal/handler/admin/custom_admin_key_group_models.go#L86)
 
 **1132 · Live / 提交会话与切换对账。** 两个建会入口从 SDP 和 session 的普通表单值中取首项，支持空文件名，忽略同名上传文件。迁移工具按有效期和持久化用量列出仍未关闭的旧通话。成功的 WebRTC 建会及控制通道仍待接入。[表单解析](../src/personal_keys/gateway/live/request.rs) · [迁移记录](migration-report.md)
 
@@ -790,9 +988,9 @@ OpenAI API Key 账号的创建、编辑和批量操作移除手输白名单模�
 
 **1127 · 账号保护 / 请求完整性。** 管理员在原面板为普通 OpenAI API Key 开启严格检查后，个人 Key 可通过 Chat Completions 调用使用 Responses 的账号。工具定义及输出预算按转换后的协议比对。原生 Chat 上游和 OAuth 账号的严格检查仍待接入。同步、流式调用与用量读回待 Docker 验收。[网关实现](../src/personal_keys/gateway/responses_ws/http/dispatch.rs)
 
-**1126 · 渠道管理 / Antigravity 模型映射。** 管理员可以在原页面发布 Antigravity 分组的模型别名和价格。个人 Key 通过 Messages 调用时，账号可接收的请求名和实际发送的渠道模型分别参与调度和用量记录。原生生成与计数沿用 Gemini 模型动作入口；Anthropic 协议的 count_tokens 在选到账号后仍返回固定版 404。页面、订阅金额和拒绝行为待 Docker 验收。[渠道表单](../frontend/src/views/admin/ChannelsView.vue) · [Messages 和计数调度](../src/personal_keys/gateway/count/antigravity.rs)
+**1126 · 渠道管理 / Antigravity 模型映射。** 管理员可以在原页面发布 Antigravity 分组的模型别名和价格。个人 Key 通过 Messages 调用时，账号可接收的请求名和实际发送的渠道模型分别参与调度和用量记录。原生生成与计数沿用 Gemini 模型动作入口；Anthropic 协议的 count_tokens 在选到账号后仍返回固定版 404。页面、订阅金额和拒绝行为待 Docker 验收。[渠道表单](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/ChannelsView.vue) · [Messages 和计数调度](https://github.com/AsukaCC/EasyApi/blob/171bb0b5bf23b28e8f85991cce2bef42f3a60e94/src/personal_keys/gateway/count/antigravity.rs)
 
-**1125 · 渠道管理 / Gemini 原生模型映射。** 管理员可以在原表单保存并发布 Gemini 平台的模型别名。个人 Key 使用别名计数或生成内容时，网关先应用渠道映射，再选账号并解析出站模型。管理员可按用量回执核对请求名、映射名和出站名。实际页面操作与金额待 Docker 验收。[原渠道页](../frontend/src/views/admin/ChannelsView.vue) · [调度实现](../src/personal_keys/gateway/gemini_models/schedule.rs)
+**1125 · 渠道管理 / Gemini 原生模型映射。** 管理员可以在原表单保存并发布 Gemini 平台的模型别名。个人 Key 使用别名计数或生成内容时，网关先应用渠道映射，再选账号并解析出站模型。管理员可按用量回执核对请求名、映射名和出站名。实际页面操作与金额待 Docker 验收。[原渠道页](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/ChannelsView.vue) · 调度实现（旧路径 `src/personal_keys/gateway/gemini_models/schedule.rs`）
 
 **1124 · 渠道管理 / Grok 文本模型映射。** 管理员可在原渠道页为 Grok 分组发布映射和价格。网关用客户端请求名检查账号能否接单，再按渠道和账号配置解析出站模型。用量历史保留三者，可按请求核对模型与扣费。同步及流式响应、价格和拒绝行为待 Docker 验收。[计费与选模](../src/personal_keys/gateway/responses_ws.rs)
 
@@ -800,11 +998,11 @@ OpenAI API Key 账号的创建、编辑和批量操作移除手输白名单模�
 
 **1122 · API Key / Grok 模型调用与本人用量。** 使用获准分组的 Key 从 Messages 接口发起同步或流式请求，客户端看到原请求模型。用量记录保留 Messages 入口、实际上游端点和结算分组，原生搜索费用按实际计数计算。此次沿用原有页面。界面读回与扣费对账待 Docker 验收。[网关](../src/personal_keys/gateway/responses_ws/http/provider_messages.rs) · [计费](../src/personal_keys/gateway/messages.rs)
 
-**1121 · API Key / Antigravity Messages 与用量历史。** 多绑定 Key 可按有效倍率使用 Antigravity 账号。管理员给订阅组设置备用组时，通用入口可从备用组选号，用量仍记在订阅组。订阅组仅允许 OAuth 且没有合适账号时，请求可改用另一绑定组，并按该组规则扣费。专用入口与通用入口的这些操作待 Docker 验收。[账号选择](../src/personal_keys/gateway/count/antigravity.rs) · [账单回执](../src/personal_keys/gateway/messages.rs)
+**1121 · API Key / Antigravity Messages 与用量历史。** 多绑定 Key 可按有效倍率使用 Antigravity 账号。管理员给订阅组设置备用组时，通用入口可从备用组选号，用量仍记在订阅组。订阅组仅允许 OAuth 且没有合适账号时，请求可改用另一绑定组，并按该组规则扣费。专用入口与通用入口的这些操作待 Docker 验收。[账号选择](https://github.com/AsukaCC/EasyApi/blob/171bb0b5bf23b28e8f85991cce2bef42f3a60e94/src/personal_keys/gateway/count/antigravity.rs) · [账单回执](../src/personal_keys/gateway/messages.rs)
 
 **1120 · API Key / 跨绑定组 token 计数。** 主分组为 OpenAI 时，转发规则指向 Claude 的计数请求可使用另一绑定组的 Anthropic 账号，返回上游 token 数。待 Docker 验收。[计数入口](../src/personal_keys/gateway/count.rs)
 
-**1119 · API Key / 原生 Messages 与用量历史。** 用户使用绑定多个分组的 Key 调用 Claude 时，网关按倍率选择分组。订阅组无可用账号或上游拒绝后改用余额组时，用量历史按最终命中的组记录费用，入口分组继续控制请求的模型映射和网页搜索渠道设置。以上场景待 Docker 验收。[原生调度](../src/personal_keys/gateway/count/native.rs) · [用量准入](../src/personal_keys/gateway/messages.rs)
+**1119 · API Key / 原生 Messages 与用量历史。** 用户使用绑定多个分组的 Key 调用 Claude 时，网关按倍率选择分组。订阅组无可用账号或上游拒绝后改用余额组时，用量历史按最终命中的组记录费用，入口分组继续控制请求的模型映射和网页搜索渠道设置。以上场景待 Docker 验收。[原生调度](https://github.com/AsukaCC/EasyApi/blob/171bb0b5bf23b28e8f85991cce2bef42f3a60e94/src/personal_keys/gateway/count/native.rs) · [用量准入](../src/personal_keys/gateway/messages.rs)
 
 **1118 · API Key / 多分组兼容 Messages 与用量历史。** 用户可用绑定多个分组的 Key 调用兼容 Messages。入口分组控制权限和模型映射。可用分组按有效倍率排序，用户用量历史中的分组、订阅和价格随成功调用的分组记录。管理员撤销分组访问权或订阅到期后，重新选号会跳过该组。上述场景待 Docker 验收。[分组资格与排序](../src/personal_keys/gateway/ranked_groups.rs) · [用量回执](../src/personal_keys/gateway/messages.rs)
 
@@ -814,7 +1012,7 @@ OpenAI API Key 账号的创建、编辑和批量操作移除手输白名单模�
 
 **1115 · API Key / 分组与 token 计数。** 简易模式下，零余额 Key 可以调用计数接口。开启金额窗口后，Anthropic、Antigravity 和 OpenAI 兼容计数在窗口耗尽时返回 429。Grok 本地估算仍可用。普通 Anthropic 计数可使用多个绑定组中的账号。OpenAI 兼容计数按倍率顺序尝试授权分组。待 Docker 验收。[计数准入](../src/personal_keys/gateway/count.rs) · [分组排序](../src/personal_keys/gateway/ranked_groups.rs)
 
-**1114 · 用户管理 / 原生 Messages 与 token 计数的 RPM。** 标准模式下，通过准入后，即使账号不可用或写入计费回执失败，管理员仍可看到这次请求的分钟计数。一次客户端请求在服务内部换账号或等待账号时只计一次。Antigravity 计数入口仍区分空账号池和已选中账号但不支持计数这两种情况。待 Docker 验证。[原生计数与调度](../src/personal_keys/gateway/count.rs) · [Antigravity 计数](../src/personal_keys/gateway/count/antigravity.rs)
+**1114 · 用户管理 / 原生 Messages 与 token 计数的 RPM。** 标准模式下，通过准入后，即使账号不可用或写入计费回执失败，管理员仍可看到这次请求的分钟计数。一次客户端请求在服务内部换账号或等待账号时只计一次。Antigravity 计数入口仍区分空账号池和已选中账号但不支持计数这两种情况。待 Docker 验证。[原生计数与调度](../src/personal_keys/gateway/count.rs) · [Antigravity 计数](https://github.com/AsukaCC/EasyApi/blob/171bb0b5bf23b28e8f85991cce2bef42f3a60e94/src/personal_keys/gateway/count/antigravity.rs)
 
 **1113 · 用户管理 / Responses 请求的 RPM 状态。** 标准模式下，用户和分组的分钟计数包含已准入但无可用账号的请求。单次 HTTP 请求内部重选账号只计一次。WebSocket 首次有效请求进入调度时计数，后续帧沿用该次准入。新连接独立计数。待 Docker 验证。[HTTP 调度](../src/personal_keys/gateway/responses_ws/http/dispatch.rs) · [WebSocket 帧处理](../src/personal_keys/gateway/responses_ws/wire.rs)
 
@@ -830,11 +1028,11 @@ OpenAI API Key 账号的创建、编辑和批量操作移除手输白名单模�
 
 **1107 · 用量记录 / Live 费用。** 原用户用量页显示本次倍率，管理页还使用账号统计成本和账号倍率。迁移候选库按用量 ID 核对通话计费模式、用户倍率、账号倍率、统计成本和账号侧费用。配对 Redis 快照可查看按建会时分组分钟价推算的费用区间及区间外记录数。Docker 场景待测。[历史用量对账](../src/bin/easyapi-users/archive/live.rs) · [固定版管理页](https://github.com/AsukaCC/EasySub2api/blob/385a7400af04b522122bcf9343009d8519955719/frontend/src/views/admin/UsageView.vue)
 
-**1106 · 账号管理 / 切换后重试已提交的复制请求。** 原页面沿用同一操作键。请求仍在处理时，有已提交且能定位的副本就返回该副本，否则提示处理中。失败冷却结束后可重试。旧成功回执重放其历史名称与原 UUID；随后页面刷新列表，加载当前绑定的账号。待 Docker 验证。[复制回执](../src/accounts/duplicate/legacy.rs)
+**1106 · 账号管理 / 切换后重试已提交的复制请求。** 原页面沿用同一操作键。请求仍在处理时，有已提交且能定位的副本就返回该副本，否则提示处理中。失败冷却结束后可重试。旧成功回执重放其历史名称与原 UUID；随后页面刷新列表，加载当前绑定的账号。待 Docker 验证。[复制回执](https://github.com/AsukaCC/EasyApi/blob/f23233d4dd4f2b13b78291207f1238072dcc041a/src/accounts/duplicate/legacy.rs)
 
-**1105 · 迁移后重试账号复制。** 从旧管理页保留的操作键重试时，已绑定的原账号 UUID 与新页面 UUID 可定位同一个副本。源账号或历史副本尚未绑定、标记对应多个副本时，返回 409。导入预检与首次提交均核对账号文件中的复制标记。待 Docker 验证。[复制入口](../src/accounts/duplicate.rs) · [来源绑定](../src/accounts/import.rs)
+**1105 · 迁移后重试账号复制。** 从旧管理页保留的操作键重试时，已绑定的原账号 UUID 与新页面 UUID 可定位同一个副本。源账号或历史副本尚未绑定、标记对应多个副本时，返回 409。导入预检与首次提交均核对账号文件中的复制标记。待 Docker 验证。[复制入口](https://github.com/AsukaCC/EasyApi/blob/f23233d4dd4f2b13b78291207f1238072dcc041a/src/accounts/duplicate.rs) · [来源绑定](../src/accounts/import.rs)
 
-**1104 · 账号管理 / 复制账号。** 原页面按源账号复用操作键。完整权限管理 Key 可复制支持的账号类型，副本暂停调度。相同身份重试已完成请求返回原回执；回执存储异常时可按身份、源账号与操作键只读找回已提交的副本。受限管理 Key 无权复制。待 Docker 验证。[复制入口](../src/accounts/duplicate.rs)
+**1104 · 账号管理 / 复制账号。** 原页面按源账号复用操作键。完整权限管理 Key 可复制支持的账号类型，副本暂停调度。相同身份重试已完成请求返回原回执；回执存储异常时可按身份、源账号与操作键只读找回已提交的副本。受限管理 Key 无权复制。待 Docker 验证。[复制入口](https://github.com/AsukaCC/EasyApi/blob/f23233d4dd4f2b13b78291207f1238072dcc041a/src/accounts/duplicate.rs)
 
 **1103 · 账号管理 / 单个新建 OpenAI OAuth 账号。** 管理员或完整权限管理 Key 新建含访问令牌的账号时，创建响应可显示服务器取得的隐私结果。供应商不可达时仍可读到已创建账号以及隐私设置失败状态。使用同一键重试已完成的提交，得到首次完成时的账号快照。待 Docker 验证。[账号创建](../src/accounts/create.rs) · [回执处理](../src/accounts/create/privacy.rs)
 
@@ -844,11 +1042,11 @@ OpenAI API Key 账号的创建、编辑和批量操作移除手输白名单模�
 
 **1100 · 账号管理 / 来源绑定与代理管理。** 旧站单账号文件可能只包含主代理。在新候选库首次绑定时，管理员已配置的主代理若指向不同的备用端点，预检和提交均返回冲突。可在代理管理修正后重试。若文件同时包含两个代理，来源绑定支持主代理排在备用代理之前。普通文件导入继续按文件行序处理。[绑定校验](../src/accounts/import/fallback.rs) · [代理导入](../src/proxies/repo.rs)
 
-**1099 · 账号管理 / 列表与利润明细。** 从旧站绑定账号后，列表与详情展示源创建时间，利润弹窗可据此选择历史日期。在新候选库首次绑定时，详情也保留源更新时间。同一秒内混有毫秒和微秒精度的账号按实际时刻排序并分页。页面行为待 Docker 验收。[账号列表](../src/accounts/list.rs) · [利润弹窗](../frontend/src/components/admin/account/AccountProfitModal.vue)
+**1099 · 账号管理 / 列表与利润明细。** 从旧站绑定账号后，列表与详情展示源创建时间，利润弹窗可据此选择历史日期。在新候选库首次绑定时，详情也保留源更新时间。同一秒内混有毫秒和微秒精度的账号按实际时刻排序并分页。页面行为待 Docker 验收。[账号列表](../src/accounts/list.rs) · [利润弹窗](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/admin/account/AccountProfitModal.vue)
 
 **1098 · 账号管理 / 从旧站绑定账号。** 管理员迁移使用指定代理的旧账号时，应随账号导出对应代理。文件把指定代理改成直连、指向不同端点，或给原本直连的账号加上代理时，绑定会返回冲突。普通页面独立导入仍按所提交文件创建。实际行为待 Docker 验收。[来源绑定](../src/accounts/import/fallback.rs) · [导入工具](../scripts/import-account-backup.py)
 
-**1097 · 分组管理 / OpenAI 分组的允许访问 Live 开关。** 原页面开启 Live，或已迁入的分组配置有实时分钟价时，该组下的常规模型请求可继续按原规则选路和计费。关闭 Live 时，网关在建会入口检查开关。待在 Docker 核对保存开关后的实际请求。[原分组表单](../frontend/src/views/admin/GroupsView.vue) · [网关分组判断](../src/groups/mod.rs)
+**1097 · 分组管理 / OpenAI 分组的允许访问 Live 开关。** 原页面开启 Live，或已迁入的分组配置有实时分钟价时，该组下的常规模型请求可继续按原规则选路和计费。关闭 Live 时，网关在建会入口检查开关。待在 Docker 核对保存开关后的实际请求。[原分组表单](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/GroupsView.vue) · [网关分组判断](../src/groups/mod.rs)
 
 **1096 · 账号管理 / 恢复原代理。** 通过来源快照绑定旧账号后，原账号详情可读取备用路由和原代理，并可通过既有操作恢复原代理。若导出文件只有备用代理，管理员可先在代理管理导入对应原代理，再重新预检。缺少匹配或匹配多条时，本次绑定返回冲突。重跑已成功的绑定保留管理员随后的回切。页面操作待 Docker 验收。[导入事务](../src/accounts/import.rs) · [账号回切](../src/accounts/proxy_fallback.rs)
 
@@ -856,7 +1054,7 @@ OpenAI API Key 账号的创建、编辑和批量操作移除手输白名单模�
 
 **1094 · 账号管理 / 编辑账号 / 同步上游支持的模型。** 已保存的普通 OpenAI OAuth 账号可从原同步控件读取模型目录。父账号为 Spark 子账号提供凭据，目录写入发起同步的账号。管理员会话和完整权限管理 Key 均可操作，受限 Key 不能预览或同步模型。Docker 交互待验收。[同步入口](../src/accounts/models/sync.rs) · [管理 Key 权限](../src/auth/scoped.rs)
 
-**1093 · 账号管理 → 新建 / 编辑账号 → 同步上游支持的模型。** Antigravity API Key、Kimi、智谱、DeepSeek、MiniMax 和 OpenCode Go 接入原表单的预览与已保存账号的手动同步。预览返回目录，保存账号的同步额外写入模型快照。Gemini AI Studio OAuth 使用账号已有授权；仅填 API Key 的草稿无法提供 OAuth 访问令牌。后台写回前重新核对管理员及账号配置，防止使用旧结果覆盖并发编辑。页面操作待 Docker 验收。[原控件](../frontend/src/components/account/ModelWhitelistSelector.vue) · [请求构造](../src/accounts/models/discovery.rs)
+**1093 · 账号管理 → 新建 / 编辑账号 → 同步上游支持的模型。** Antigravity API Key、Kimi、智谱、DeepSeek、MiniMax 和 OpenCode Go 接入原表单的预览与已保存账号的手动同步。预览返回目录，保存账号的同步额外写入模型快照。Gemini AI Studio OAuth 使用账号已有授权；仅填 API Key 的草稿无法提供 OAuth 访问令牌。后台写回前重新核对管理员及账号配置，防止使用旧结果覆盖并发编辑。页面操作待 Docker 验收。[原控件](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/account/ModelWhitelistSelector.vue) · [请求构造](../src/accounts/models/discovery.rs)
 
 **1092 · 账号管理 / 文件导入与账号详情。** 普通文件导入 OpenAI 账号时，即使文件缺少 extra，也会保存关闭的长上下文计费开关。文件显式开启时沿用该设置，非法值在原导入结果中标出对应行。账号详情和再次导出可读取保存值。[导入字段](../src/accounts/dto.rs) · [共用创建规则](../src/accounts/bulk_openai.rs)
 
@@ -866,35 +1064,35 @@ OpenAI API Key 账号的创建、编辑和批量操作移除手输白名单模�
 
 **1089 · 账号管理 / 新建与批量新建。** 原客户端每次单建或批建请求附带独立的操作键，适配开启严格幂等的站点。已获完整权限的调用方可用同一键重试自己提交的请求；同一管理员签发的两把完整权限 Key 分别创建和读取各自的结果。受限单建仍按原分组和字段权限返回 ID、状态。交互待 Docker 验证。[账号客户端](../frontend/src/api/admin/accounts.ts) · [创建入口](../src/accounts/create.rs)
 
-**1088 · 账号管理 / 文件导入后的调度与隐私设置。** 成功导入的账号生成调度变更通知。勾选绑定默认分组时，普通导入选择该平台当前启用的默认分组并记录分组变更。首次通过普通文件新建 OpenAI 或 Antigravity OAuth 账号后，后台按该账号的代理和现有隐私状态尝试设置隐私，管理员可在原账号列表查看结果。来源迁移保留旧账号设置。页面和接口行为待 Docker 验证。[原导入弹窗](../frontend/src/components/admin/account/ImportDataModal.vue) · [Rust 导入](../src/accounts/import.rs)
+**1088 · 账号管理 / 文件导入后的调度与隐私设置。** 成功导入的账号生成调度变更通知。勾选绑定默认分组时，普通导入选择该平台当前启用的默认分组并记录分组变更。首次通过普通文件新建 OpenAI 或 Antigravity OAuth 账号后，后台按该账号的代理和现有隐私状态尝试设置隐私，管理员可在原账号列表查看结果。来源迁移保留旧账号设置。页面和接口行为待 Docker 验证。[原导入弹窗](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/admin/account/ImportDataModal.vue) · [Rust 导入](../src/accounts/import.rs)
 
-**1087 · 账号管理 / 文件导入与保护开关。** 在原页面导入独立账号时，通用并发保护沿用新建账号的规则。已有正上限时继续使用该上限；普通 API Key 账号未指定上限时取 16。回退所用的快照由服务器为本次创建生成。固定额度窗口按导入时间初始化，配置非法会在导入结果中标出对应行。按来源恢复旧账号则保留导出时的保护开关、并发、优先级和窗口数据。[导入实现](../src/accounts/import.rs) · [原页面](../frontend/src/views/admin/AccountsView.vue) 在「从 CRS 同步」中新增的通用账号也使用新建保护设置；更新已有账号时保留本地保护开关和回退快照。[CRS 写入](../src/accounts/crs/write.rs)
+**1087 · 账号管理 / 文件导入与保护开关。** 在原页面导入独立账号时，通用并发保护沿用新建账号的规则。已有正上限时继续使用该上限；普通 API Key 账号未指定上限时取 16。回退所用的快照由服务器为本次创建生成。固定额度窗口按导入时间初始化，配置非法会在导入结果中标出对应行。按来源恢复旧账号则保留导出时的保护开关、并发、优先级和窗口数据。[导入实现](../src/accounts/import.rs) · [原页面](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/AccountsView.vue) 在「从 CRS 同步」中新增的通用账号也使用新建保护设置；更新已有账号时保留本地保护开关和回退快照。[CRS 写入](../src/accounts/crs/write.rs)
 
 **1086 · 用户管理 / 迁入用户余额调整。** 管理员在原页面给迁入用户调整余额前，服务核对该用户的赠金与冻结期初记录。重复提交切换前已成功的调账时，返回旧回执中的用户快照，受限管理 Key 只收到用户 ID。相同键更改参数返回 409，旧成功回执被截断时返回 503。页面操作待 Docker 验证。[管理调账入口](../src/user_directory/balance_write.rs) · [迁入回执处理](../src/user_directory/balance_write/legacy.rs)
 
-**1085 · 推广返利 / 管理员充值。** 原推广设置页可保存管理员充值返利开关，管理接口也接收该页随表单提交的转入有效天数。新装站点在用户管理页追加充值余额时，推广总开关和管理员充值开关须同时开启才会按本金计提。邀请人可在原推广页面查看冻结额度。固定版把返利转为赠金时保留永久余额。[原设置页](../frontend/src/views/admin/SettingsView.vue) · [返利计算](../src/affiliates/rebate.rs)
+**1085 · 推广返利 / 管理员充值。** 2026-12-24 取消管理员充值开关及转入有效期。追加充值沿用[返利计算](../src/affiliates/rebate.rs)，只有充值本金参与。
 
-**1084 · 管理设置 / 访问控制 / 新用户默认值。** 原表单读取和保存默认余额、订阅分组与有效天数，以及一个启用的用户等级规则。默认等级与等级管理页共用同一条记录。新建用户和注册使用生效的创建策略，已存在用户的余额、订阅及等级保留原值。[原页面](../frontend/src/views/admin/SettingsView.vue) · [设置实现](../src/settings/creation_policy.rs)
+**1084 · 管理设置 / 访问控制 / 新用户默认值。** 原表单读取和保存默认余额、订阅分组与有效天数，以及一个启用的用户等级规则。默认等级与等级管理页共用同一条记录。新建用户和注册使用生效的创建策略，已存在用户的余额、订阅及等级保留原值。[原页面](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/SettingsView.vue) · [设置实现](../src/settings/creation_policy.rs)
 
-**1083 · 管理设置 / 访问控制 / 双因素认证。** 管理接口返回部署时校验过的固定密钥配置状态，原设置页据此显示启用开关及配置提示。站点首次开启或关闭后重新开启 TOTP 时，服务端也检查同一状态；缺少配置返回 400，同次提交的其他设置一起撤销。[原页面](../frontend/src/views/admin/SettingsView.vue) · [设置事务](../src/settings/repo.rs)
+**1083 · 管理设置 / 访问控制 / 双因素认证。** 管理接口返回部署时校验过的固定密钥配置状态，原设置页据此显示启用开关及配置提示。站点首次开启或关闭后重新开启 TOTP 时，服务端也检查同一状态；缺少配置返回 400，同次提交的其他设置一起撤销。[原页面](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/SettingsView.vue) · [设置事务](../src/settings/repo.rs)
 
-**1082 · 个人资料 / 双因素认证。** 绑定和停用验证器时，普通用户在启用邮箱验证的站点使用邮箱验证码，管理员使用密码。原弹窗通过既有接口查询验证方式与发送验证码。迁入站点的全局绑定开关和账号自身已绑定状态分别展示。管理员设置页的 TOTP 密钥已配置字段仍待接入。[用户弹窗](../frontend/src/components/user/profile/TotpSetupModal.vue) · [后端处理](../src/auth/mfa.rs)
+**1082 · 个人资料 / 双因素认证。** 绑定和停用验证器时，普通用户在启用邮箱验证的站点使用邮箱验证码，管理员使用密码。原弹窗通过既有接口查询验证方式与发送验证码。迁入站点的全局绑定开关和账号自身已绑定状态分别展示。管理员设置页的 TOTP 密钥已配置字段仍待接入。[用户弹窗](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/user/profile/TotpSetupModal.vue) · [后端处理](../src/auth/mfa.rs)
 
-**1081 · 系统设置 / 安全 / 会话 IP/UA 绑定。** 管理员可用原开关读取和保存绑定状态，默认关闭。旧客户端保存其他设置时保留原值。开启后，同一账号的多个浏览器会话独立处理：访问用户或管理员页面的会话若更换 IP 或浏览器标识，会收到 401 并需重新登录。自定义 Markdown 页面正文沿用用户 JWT 活跃记录。公开图片继续依原可见性设置展示。[原设置页面](../frontend/src/views/admin/SettingsView.vue) · [Rust 处理](../src/auth/session_network.rs)
+**1081 · 系统设置 / 安全 / 会话 IP/UA 绑定。** 管理员可用原开关读取和保存绑定状态，默认关闭。旧客户端保存其他设置时保留原值。开启后，同一账号的多个浏览器会话独立处理：访问用户或管理员页面的会话若更换 IP 或浏览器标识，会收到 401 并需重新登录。自定义 Markdown 页面正文沿用用户 JWT 活跃记录。公开图片继续依原可见性设置展示。[原设置页面](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/SettingsView.vue) · [Rust 处理](../src/auth/session_network.rs)
 
-**1080 · 用户管理 / 最近活跃时间。** 迁入用户访问需要登录的用户面板后，管理列表可按更新后的活跃时间显示和排序。模型广场对已登录用户使用同一规则。管理员浏览专用管理接口不会刷新自身活跃时间。个人资料中的最近登录时间仅随登录更新。[活跃记录](../src/auth/activity.rs) · [用户管理页面](../frontend/src/views/admin/UsersView.vue)
+**1080 · 用户管理 / 最近活跃时间。** 迁入用户访问需要登录的用户面板后，管理列表可按更新后的活跃时间显示和排序。模型广场对已登录用户使用同一规则。管理员浏览专用管理接口不会刷新自身活跃时间。个人资料中的最近登录时间仅随登录更新。[活跃记录](../src/auth/activity.rs) · [用户管理页面](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/UsersView.vue)
 
-**1079 · Live 用量 / 账号计费倍率。** 管理员查看用量时，历史记录里的账号倍率取自通话结算。迁移预检将其与建会快照逐笔核对，当前表与归档表中的重复扣款指纹也单独核对，报告仅展示汇总数。Linux Docker 中的建会成功路径和控制通道仍待实现。[迁移预检](../src/bin/easyapi-users/live_cache.rs) · [原用量页](../frontend/src/views/admin/UsageView.vue)
+**1079 · Live 用量 / 账号计费倍率。** 管理员查看用量时，历史记录里的账号倍率取自通话结算。迁移预检将其与建会快照逐笔核对，当前表与归档表中的重复扣款指纹也单独核对，报告仅展示汇总数。Linux Docker 中的建会成功路径和控制通道仍待实现。[迁移预检](../src/bin/easyapi-users/live_cache.rs) · [原用量页](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/UsageView.vue)
 
 **1078 · 账号管理 / 单个与批量新建。** 原页面继续使用原创建接口。完整权限管理 Key 可单个或批量新建；受限管理 Key 仅可单个新建，并须对全部目标分组有创建权限。传入空数组或 null 表示未分组，须具备未分组授权。倍率、调度、模型、网络与凭证各自校验。受限账号保存 OAuth 令牌和创建后隐私设置仍列在开发范围内。[原客户端](../frontend/src/api/admin/accounts.ts) · [账号创建](../src/accounts/create.rs)
 
-**1077 · 账号管理 / 编辑账号与保护面板。** 普通编辑保存的 off、observe、enforce 可由原保护面板读回。只改备注会保留先前选择；显式提交 null 或提交不含该字段的完整 extra 后，面板读取账号的默认模式。提交无效模式会撤销同次修改的名称等字段。[账号编辑](../src/accounts/edit.rs) · [原面板](../frontend/src/components/account/AccountProtectionPanel.vue)
+**1077 · 账号管理 / 编辑账号与保护面板。** 普通编辑保存的 off、observe、enforce 可由原保护面板读回。只改备注会保留先前选择；显式提交 null 或提交不含该字段的完整 extra 后，面板读取账号的默认模式。提交无效模式会撤销同次修改的名称等字段。[账号编辑](../src/accounts/edit.rs) · 原面板（旧路径 `frontend/src/components/account/AccountProtectionPanel.vue`）
 
 **1076 · Live / 历史用量归属。** 迁移前可用同一停写点的 PostgreSQL 和 Redis 副本核对用量记录中的计费分组、订阅与计费方式。用户所属入口分组与最终计费分组可以不同，报告以建会时保存的计费分组为依据。旧用量继续由原页面展示。[迁移对账](../src/bin/easyapi-users/live_cache.rs)
 
-**1075 · 账号管理 / 多选账号操作。** 原页面的批量删除和清除错误支持完整权限管理 Key。限定分组的单账号删除、恢复权限仅用于对应单账号入口。批量删除对重复 ID 去重并按账号 ID 返回成功和失败项，同时选中父子账号时只执行一次级联。批量清除错误按输入项计数，重复 ID 分别计入结果。[原页面](../frontend/src/views/admin/AccountsView.vue) · [批量客户端](../frontend/src/api/admin/accounts.ts)
+**1075 · 账号管理 / 多选账号操作。** 原页面的批量删除和清除错误支持完整权限管理 Key。限定分组的单账号删除、恢复权限仅用于对应单账号入口。批量删除对重复 ID 去重并按账号 ID 返回成功和失败项，同时选中父子账号时只执行一次级联。批量清除错误按输入项计数，重复 ID 分别计入结果。[原页面](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/AccountsView.vue) · [批量客户端](../frontend/src/api/admin/accounts.ts)
 
-**1074 · 账号管理 / 测试弹窗选模型。** 原弹窗按账号读取模型列表。具有账号读取权限的管理 Key 可取得范围内账号的模型映射，直接模式沿用原目录。只有身份资料权限的 Key 请求模型列表时返回 403，目标账号超出读取范围时返回 404。[原弹窗](../frontend/src/components/admin/account/AccountTestModal.vue) · [模型接口](../src/accounts/models.rs)
+**1074 · 账号管理 / 测试弹窗选模型。** 原弹窗按账号读取模型列表。具有账号读取权限的管理 Key 可取得范围内账号的模型映射，直接模式沿用原目录。只有身份资料权限的 Key 请求模型列表时返回 403，目标账号超出读取范围时返回 404。[原弹窗](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/admin/account/AccountTestModal.vue) · [模型接口](../src/accounts/models.rs)
 
 **1073 · 账号管理 / 删除和清除错误。** 受限管理 Key 在授权范围内可清除普通账号的错误与限流，或删除整个账号及其各分组绑定。账号没有相应操作授权时返回 404；获得该操作授权后，若目标是影子账号或仍有 Spark 子账号，则返回 403。完整管理员删除父账号时一并归档关联的 Spark 子账号。[归档](../src/accounts/archive.rs) · [状态恢复](../src/accounts/recovery.rs)
 
@@ -904,15 +1102,15 @@ OpenAI API Key 账号的创建、编辑和批量操作移除手输白名单模�
 
 **1070 · 账号管理 / 调度开关和批量编辑权限。** 管理员会话与完整权限 Key 可批量更新并发和分组。限定账号状态权限的 Key 可切换当前授权账号的调度开关。移出最后一个授权分组后，再次切换时服务重新检查账号范围。[原页面客户端](../frontend/src/api/admin/accounts.ts) · [调度接口](../src/accounts/schedulable.rs)
 
-**1069 · 账号管理 / 添加、批量添加与复制。** 普通账号创建后，保护面板可读取通用并发上限。复制已关闭保护的 API Key 账号时，副本按新账号规则初始化保护。查看旧版模式一预览时可识别无效标记、v2 还原快照缺失和 v3 配置异常。[创建处理](../src/accounts/create.rs) · [只读预览](../src/accounts/protection/preview.rs)
+**1069 · 账号管理 / 添加、批量添加与复制。** 普通账号创建后，保护面板可读取通用并发上限。复制已关闭保护的 API Key 账号时，副本按新账号规则初始化保护。查看旧版模式一预览时可识别无效标记、v2 还原快照缺失和 v3 配置异常。[创建处理](../src/accounts/create.rs) · [只读预览](https://github.com/AsukaCC/EasyApi/blob/f23233d4dd4f2b13b78291207f1238072dcc041a/src/accounts/protection/preview.rs)
 
-**1068 · 分组管理 / 编辑及 Live 开关。** 固定版分组编辑弹窗的平台控件是禁用的；管理员 API 支持切换平台。离开 OpenAI 后，同次更新会关闭 Live、清理专用模型清单，并按最终平台校验回退配置。再次通过 API 切回 OpenAI 时可显式开启 Live，页面重新读取保存后的设置。[原页面](../frontend/src/views/admin/GroupsView.vue) · [分组编辑处理](../src/groups/update.rs)
+**1068 · 分组管理 / 编辑及 Live 开关。** 固定版分组编辑弹窗的平台控件是禁用的；管理员 API 支持切换平台。离开 OpenAI 后，同次更新会关闭 Live、清理专用模型清单，并按最终平台校验回退配置。再次通过 API 切回 OpenAI 时可显式开启 Live，页面重新读取保存后的设置。[原页面](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/GroupsView.vue) · [分组编辑处理](../src/groups/update.rs)
 
-**1067 · 账号管理 / 编辑账号。** 管理员打开编辑窗口后，即使保护设置在另一窗口发生变化，也可以保存新的并发或备注。服务在写入事务内保留最新的保护开关和还原快照。对已启用保护的旧账号，正并发值按管理员输入保存，零或负值采用该策略的默认上限；批量编辑沿用其独立规则。[账号编辑](../src/accounts/edit.rs) · [保护设置](../src/accounts/protection.rs)
+**1067 · 账号管理 / 编辑账号。** 管理员打开编辑窗口后，即使保护设置在另一窗口发生变化，也可以保存新的并发或备注。服务在写入事务内保留最新的保护开关和还原快照。对已启用保护的旧账号，正并发值按管理员输入保存，零或负值采用该策略的默认上限；批量编辑沿用其独立规则。[账号编辑](../src/accounts/edit.rs) · [保护设置](https://github.com/AsukaCC/EasyApi/blob/f23233d4dd4f2b13b78291207f1238072dcc041a/src/accounts/protection.rs)
 
-**1066 · 账号管理 / 打开保护面板。** 原面板加载策略目录后可读取所选账号的当前并发、完整性配置、传输设置和账号修订时间。预览会说明影子账号、随机代理及不适用账号类型的限制。选择原生基线时可查看需确认的策略差异；专用策略的应用尚不可用。原面板没有握手观测数据时继续显示未验证。[原页面](../frontend/src/components/account/AccountProtectionPanel.vue) · [预览](../src/accounts/protection/preview.rs)
+**1066 · 账号管理 / 打开保护面板。** 原面板加载策略目录后可读取所选账号的当前并发、完整性配置、传输设置和账号修订时间。预览会说明影子账号、随机代理及不适用账号类型的限制。选择原生基线时可查看需确认的策略差异；专用策略的应用尚不可用。原面板没有握手观测数据时继续显示未验证。原页面（旧路径 `frontend/src/components/account/AccountProtectionPanel.vue`） · [预览](https://github.com/AsukaCC/EasyApi/blob/f23233d4dd4f2b13b78291207f1238072dcc041a/src/accounts/protection/preview.rs)
 
-**1065 · 账号管理 / 保护面板。** 原列表和详情按已保存的配置显示开关、范围、模式和策略版本。原面板读取策略目录，在通用账号上可开关保护，批量启用按输入顺序返回成功 ID 和逐项失败原因，重复 ID 只处理一次。关闭或回退需显式确认，恢复历史配置时保留管理员之后修改的并发上限。OpenAI 账号完整性设置提供关闭、观察与严格三档。完整面板刷新的预览请求及应用指定策略仍待接入。[页面面板](../frontend/src/components/account/AccountProtectionPanel.vue) · [后端操作](../src/accounts/protection/repo.rs)
+**1065 · 账号管理 / 保护面板。** 原列表和详情按已保存的配置显示开关、范围、模式和策略版本。原面板读取策略目录，在通用账号上可开关保护，批量启用按输入顺序返回成功 ID 和逐项失败原因，重复 ID 只处理一次。关闭或回退需显式确认，恢复历史配置时保留管理员之后修改的并发上限。OpenAI 账号完整性设置提供关闭、观察与严格三档。完整面板刷新的预览请求及应用指定策略仍待接入。页面面板（旧路径 `frontend/src/components/account/AccountProtectionPanel.vue`） · [后端操作](https://github.com/AsukaCC/EasyApi/blob/f23233d4dd4f2b13b78291207f1238072dcc041a/src/accounts/protection/repo.rs)
 
 **1063 · 账号管理 / Spark 影子账号迁移。** 固定版导出会跳过影子账号。迁移工具可按已导出的父账号，从同一旧库快照恢复活跃子账号的名称、备注、模型设置、代理、分组和调度状态。管理员可先单独导入父账号，之后再补导子账号。原页面的 JSON 导入仍按原格式处理。[导入实现](../src/accounts/import/linked_shadow.rs)
 
@@ -920,7 +1118,7 @@ OpenAI API Key 账号的创建、编辑和批量操作移除手输白名单模�
 
 **1061 · 账号管理 / 已绑定账号重跑。** 迁移工具对旧 ZIP 再次预检或提交时，同时检查回执中的来源库、来源账号、目标账号与导入行。若恢复后的回执指向不同记录，工具返回错误并提示先对账。[迁移工具](../scripts/import-account-backup.py)
 
-**1060 · 账号管理 / 从文件导入。** 当前选择的多份文件共用一次合并时间。遇到严格模式要求幂等键时，原窗口重新提交；连接中断后再次点击导入会使用相同的键和请求内容。重新选择文件会开始新操作。默认模式继续使用原请求。原窗口外观与结果字段沿用旧版。[导入窗口](../frontend/src/components/admin/account/ImportDataModal.vue) · [请求处理](../src/accounts/mod.rs)
+**1060 · 账号管理 / 从文件导入。** 当前选择的多份文件共用一次合并时间。遇到严格模式要求幂等键时，原窗口重新提交；连接中断后再次点击导入会使用相同的键和请求内容。重新选择文件会开始新操作。默认模式继续使用原请求。原窗口外观与结果字段沿用旧版。[导入窗口](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/admin/account/ImportDataModal.vue) · [请求处理](../src/accounts/mod.rs)
 
 **1059 · 用户登录、注册与通知邮箱 / 恢复后的验证。** 恢复服务后，备份时正在进行的第三方登录须重新发起；使用注册或通知邮箱验证码的用户须重新取码。已绑定身份和通知邮箱继续来自备份。[状态清理](../src/backup.rs)
 
@@ -930,11 +1128,11 @@ OpenAI API Key 账号的创建、编辑和批量操作移除手输白名单模�
 
 **1055 · 管理用量 / 选择用户。** 在原用户筛选框输入个人 API Key 的片段，按邮箱顺序返回所属用户，多把 Key 命中同一人时显示一次。归档用户可带删除标记返回；管理员用量页只列管理员。已删除 Key 的旧凭据无法用于反查。待 Docker 从两个入口核对结果、权限和 30 人上限。[用户选择器](../src/usage_history/admin/repo.rs) · [原页面 API](../frontend/src/api/admin/usage.ts)
 
-**1053–1054 · 管理用量 / 统计卡片与筛选。** 原用量页自动读取可复用最近 30 秒内同一条件的汇总；手动刷新显示当前数值。用户选择器支持按备注查找归档用户，管理员用量页只列出管理员。搜索支持 Unicode 大小写和字面标点，返回原有展示字段。用户选择器按个人 Key 片段反查的兼容性仍待补齐。[原页面](../frontend/src/views/admin/UsageView.vue) · [选择器](../src/usage_history/admin/repo.rs)
+**1053–1054 · 管理用量 / 统计卡片与筛选。** 原用量页自动读取可复用最近 30 秒内同一条件的汇总；手动刷新显示当前数值。用户选择器支持按备注查找归档用户，管理员用量页只列出管理员。搜索支持 Unicode 大小写和字面标点，返回原有展示字段。用户选择器按个人 Key 片段反查的兼容性仍待补齐。[原页面](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/UsageView.vue) · [选择器](../src/usage_history/admin/repo.rs)
 
 **1051–1052 · 平台用户 / 离线迁移。** 运维人员可在暂存前查询新增、相同和冲突用户数，再决定是否执行整批暂存。沿用原用户页面及管理员确认方式。首次导入和恢复重跑待 Docker 核对。[迁移工具用法](../README.md)
 
-**1049–1050 · 安装 / 首次管理员、确认与登录。** 未安装时，服务先提供原有两步 SQLite 安装页。此时直接访问业务注册接口返回 404。提交安装后，浏览器沿用同一端口进入登录页。再次请求安装，即使请求正文有误也应返回 403。部署时显式设置 `SKIP_SETUP` 为 `true`、`1` 或 `yes` 可关闭向导；此开关不产生管理员或安装记录。待 Docker 核对首次登录和不同启动模式。[安装服务](../src/setup.rs) · [原页面](../frontend/src/views/setup/SetupWizardView.vue)
+**1049–1050 · 安装 / 首次管理员、确认与登录。** 未安装时，服务先提供原有两步 SQLite 安装页。此时直接访问业务注册接口返回 404。提交安装后，浏览器沿用同一端口进入登录页。再次请求安装，即使请求正文有误也应返回 403。部署时显式设置 `SKIP_SETUP` 为 `true`、`1` 或 `yes` 可关闭向导；此开关不产生管理员或安装记录。待 Docker 核对首次登录和不同启动模式。[安装服务](../src/setup.rs) · [原页面](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/setup/SetupWizardView.vue)
 
 **1047–1048 · 账号管理 / 导入后重试。** 新候选库可以识别旧服务已处理且未过期的显式幂等键。相同操作者按原请求重试时可取回数量和错误类别，文件或导入选项变化时报冲突。可重试的失败在等待期结束后沿用原账号导入流程。旧文件中的账号仍通过账号备份导入；原回执仅记录那次操作的结果。界面验收待 Docker。[账号导入入口](../src/accounts/mod.rs) · [请求与回执匹配](../src/accounts/import/legacy.rs)
 
@@ -946,27 +1144,27 @@ OpenAI API Key 账号的创建、编辑和批量操作移除手输白名单模�
 
 **1039–1040 · 分组管理 / Live 权限与个人 Key 建会。** OpenAI 分组的 Live 开关现在控制 `POST /v1/live` 和 `POST /backend-api/codex/realtime/calls`。原管理员开关、旧 Key 的组归属和模型转发规则参与准入；关闭时返回 403，非 OpenAI 分组返回 404。设备证明不可用的部署在通过准入后返回 503。成功返回 SDP、控制通道和新会话时长用量仍待实现。迁入的 OpenAI 分组按 ID 核对开关、状态、删除标志及分钟价。[网关](../src/personal_keys/gateway/live.rs) · [分组对账](../src/bin/easyapi-users/archive/live.rs)
 
-**1037–1038 · 账号管理 / 超量积分，个人 API Key / Messages。** 原账号页的超量开关同时控制 Gemini 原生调用和 Antigravity OAuth Messages。后者在已知模型冷却时重查积分资格，免费请求明确被拒时最多追加一次付费请求。搜索按实际 Flash 目标核对冷却。管理员规则、账号撤销、用户 Key 权限与订阅参与派发前复核，钱包及用量继续使用原回执。原页面操作及扣费待 Docker 验收。[积分处理](../src/personal_keys/gateway/messages/antigravity/credits.rs) · [调度](../src/personal_keys/gateway/count/antigravity.rs)
+**1037–1038 · 账号管理 / 超量积分，个人 API Key / Messages。** 原账号页的超量开关同时控制 Gemini 原生调用和 Antigravity OAuth Messages。后者在已知模型冷却时重查积分资格，免费请求明确被拒时最多追加一次付费请求。搜索按实际 Flash 目标核对冷却。管理员规则、账号撤销、用户 Key 权限与订阅参与派发前复核，钱包及用量继续使用原回执。原页面操作及扣费待 Docker 验收。[积分处理](https://github.com/AsukaCC/EasyApi/blob/171bb0b5bf23b28e8f85991cce2bef42f3a60e94/src/personal_keys/gateway/messages/antigravity/credits.rs) · [调度](https://github.com/AsukaCC/EasyApi/blob/171bb0b5bf23b28e8f85991cce2bef42f3a60e94/src/personal_keys/gateway/count/antigravity.rs)
 
-**1035–1036 · 个人 API Key / 对话图片与使用记录。** Antigravity OAuth Messages 返回内嵌图片时，同步响应在正文中呈现图片，流式客户端收到对应文本增量。用户与管理员可在原用量记录读取图片输出 token 及费用，用户排行汇总纳入新回执的图片 token。展示和实际扣费待本地 Docker 联验。[响应转换](../src/personal_keys/gateway/messages/antigravity/streaming.rs) · [用量详情](../src/usage_history/record.rs)
+**1035–1036 · 个人 API Key / 对话图片与使用记录。** Antigravity OAuth Messages 返回内嵌图片时，同步响应在正文中呈现图片，流式客户端收到对应文本增量。用户与管理员可在原用量记录读取图片输出 token 及费用，用户排行汇总纳入新回执的图片 token。展示和实际扣费待本地 Docker 联验。[响应转换](https://github.com/AsukaCC/EasyApi/blob/171bb0b5bf23b28e8f85991cce2bef42f3a60e94/src/personal_keys/gateway/messages/antigravity/streaming.rs) · [用量详情](../src/usage_history/record.rs)
 
-**1033–1034 · 个人 Key / 内置搜索与会话续接。** 已配置项目的 Antigravity OAuth 账号可通过原 Messages 地址声明搜索工具，也可同时声明客户端函数。搜索词与来源沿用原响应格式。多轮消息可使用客户端指定的会话标识、文本系统消息及缓存提示。已丢失思考签名的旧记录可按文本继续对话。原账号与用量页面用于核对搜索限流、返回模型和扣费。待 Docker 验证。[搜索与会话转换](../src/personal_keys/gateway/messages/antigravity/request.rs)
+**1033–1034 · 个人 Key / 内置搜索与会话续接。** 已配置项目的 Antigravity OAuth 账号可通过原 Messages 地址声明搜索工具，也可同时声明客户端函数。搜索词与来源沿用原响应格式。多轮消息可使用客户端指定的会话标识、文本系统消息及缓存提示。已丢失思考签名的旧记录可按文本继续对话。原账号与用量页面用于核对搜索限流、返回模型和扣费。待 Docker 验证。[搜索与会话转换](https://github.com/AsukaCC/EasyApi/blob/171bb0b5bf23b28e8f85991cce2bef42f3a60e94/src/personal_keys/gateway/messages/antigravity/request.rs)
 
-**1031–1032 · 个人 Key / 流式对话、工具和账号用量。** 已配置项目的 Antigravity OAuth 账号可通过原 Messages 入口逐段返回正文、思考、签名、工具参数及上游附带的来源。余额、用量明细及账号记录沿用原界面。Docker 验收时核对一次调用经历续签、空响应重试和客户端断线后的实际发送次数、用量记录与余额流水。内置搜索调用和图片输出仍待开发。[响应转换](../src/personal_keys/gateway/messages/antigravity.rs) · [流式输出](../src/personal_keys/gateway/messages/antigravity/streaming.rs)
+**1031–1032 · 个人 Key / 流式对话、工具和账号用量。** 已配置项目的 Antigravity OAuth 账号可通过原 Messages 入口逐段返回正文、思考、签名、工具参数及上游附带的来源。余额、用量明细及账号记录沿用原界面。Docker 验收时核对一次调用经历续签、空响应重试和客户端断线后的实际发送次数、用量记录与余额流水。内置搜索调用和图片输出仍待开发。[响应转换](https://github.com/AsukaCC/EasyApi/blob/171bb0b5bf23b28e8f85991cce2bef42f3a60e94/src/personal_keys/gateway/messages/antigravity.rs) · [流式输出](https://github.com/AsukaCC/EasyApi/blob/171bb0b5bf23b28e8f85991cce2bef42f3a60e94/src/personal_keys/gateway/messages/antigravity/streaming.rs)
 
-**1029–1030 · 个人 Key / 工具对话、图片提问和用量。** 已绑定 Antigravity OAuth 账号的个人 Key 可通过原同步 Messages 地址声明函数、收到工具调用，再按 ID 提交工具结果。支持直接发送 base64 图片，以及随工具结果发送图片、PDF。循环中保留上游返回的思考或工具签名。用量页沿用原账号及模型字段。项目已配置且有刷新凭据时，临期令牌可在首次发送前续签。流式客户端、远程附件和内置搜索仍待接入。验收将检查原界面上的账号用量、余额流水以及重复请求处理。[Messages 输入](../src/personal_keys/gateway/messages/antigravity/request.rs) · [账号调度](../src/accounts/dispatch/gemini.rs)
+**1029–1030 · 个人 Key / 工具对话、图片提问和用量。** 已绑定 Antigravity OAuth 账号的个人 Key 可通过原同步 Messages 地址声明函数、收到工具调用，再按 ID 提交工具结果。支持直接发送 base64 图片，以及随工具结果发送图片、PDF。循环中保留上游返回的思考或工具签名。用量页沿用原账号及模型字段。项目已配置且有刷新凭据时，临期令牌可在首次发送前续签。流式客户端、远程附件和内置搜索仍待接入。验收将检查原界面上的账号用量、余额流水以及重复请求处理。[Messages 输入](https://github.com/AsukaCC/EasyApi/blob/171bb0b5bf23b28e8f85991cce2bef42f3a60e94/src/personal_keys/gateway/messages/antigravity/request.rs) · [账号调度](../src/accounts/dispatch/gemini.rs)
 
-**1028 · 个人 API Key / Messages 与用量。** 对已绑定的 Antigravity OAuth 账号，个人 Key 可发起一次同步文本对话。请求可包含多轮历史、系统提示词和采样参数，返回原请求的模型名。平台额度、账号用量和回执复用 Messages 结算。要求设置隐私的分组只选取已保存 `privacy_set` 标记的账号。流式请求、工具往返、附件及临期令牌刷新仍待接入或验证。[转换](../src/personal_keys/gateway/messages/antigravity.rs) · [计费入口](../src/personal_keys/gateway/messages.rs)
+**1028 · 个人 API Key / Messages 与用量。** 对已绑定的 Antigravity OAuth 账号，个人 Key 可发起一次同步文本对话。请求可包含多轮历史、系统提示词和采样参数，返回原请求的模型名。平台额度、账号用量和回执复用 Messages 结算。要求设置隐私的分组只选取已保存 `privacy_set` 标记的账号。流式请求、工具往返、附件及临期令牌刷新仍待接入或验证。[转换](https://github.com/AsukaCC/EasyApi/blob/171bb0b5bf23b28e8f85991cce2bef42f3a60e94/src/personal_keys/gateway/messages/antigravity.rs) · [计费入口](../src/personal_keys/gateway/messages.rs)
 
 **1026–1027 · 分组管理 / Live 开关与复制，使用记录 / Live。** 全权限管理 Key 可以查询原分组弹窗的 Live 环境能力，创建、复制、排序和删除分组。受限 Key 仍按原分组读取或模型编辑权限访问。复制沿用来源开关，副本初始停用。同一 Key 重试取得同一副本，不同 Key 可分别复制。用户及管理员的 Live 历史沿用原筛选项，源记录和候选库按 ID 排序核对。新建实时会话与控制通道待接入。[环境查询](../src/groups/live_capability.rs) · [复制](../src/groups/duplicate.rs) · [用量对账](../src/bin/easyapi-users/archive/live.rs)
 
-**1025 · 账号管理 / 从 CRS 同步 / 确认。** 原弹窗勾选要新增的账号，已存在的来源 ID 即便未勾选也参与更新。显式传空列表时只更新已有账号，旧客户端省略列表时可新增全部。勾选同步代理时按端点复用或创建，取消勾选时保留原绑定。回执按四类账号的原顺序列出新增、更新、跳过及失败原因。已挂载，待 Docker 实测。[原弹窗](../frontend/src/components/account/SyncFromCrsModal.vue) · [Rust 入口](../src/accounts/crs/sync.rs)
+**1025 · 账号管理 / 从 CRS 同步 / 确认。** 原弹窗勾选要新增的账号，已存在的来源 ID 即便未勾选也参与更新。显式传空列表时只更新已有账号，旧客户端省略列表时可新增全部。勾选同步代理时按端点复用或创建，取消勾选时保留原绑定。回执按四类账号的原顺序列出新增、更新、跳过及失败原因。已挂载，待 Docker 实测。[原弹窗](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/account/SyncFromCrsModal.vue) · [Rust 入口](../src/accounts/crs/sync.rs)
 
-**1024 · 账号管理 / 从 CRS 同步 / 预览。** “预览”按原弹窗契约返回两份清单，每行含来源 ID、种类、名称、平台及账号类型。沿用四类来源的排列顺序和空名称回退规则。软删除账号及 Spark 影子不占用来源 ID。预览后确认同步的写入步骤待实施。[原弹窗](../frontend/src/components/account/SyncFromCrsModal.vue) · [服务端分类](../src/accounts/crs.rs)
+**1024 · 账号管理 / 从 CRS 同步 / 预览。** “预览”按原弹窗契约返回两份清单，每行含来源 ID、种类、名称、平台及账号类型。沿用四类来源的排列顺序和空名称回退规则。软删除账号及 Spark 影子不占用来源 ID。预览后确认同步的写入步骤待实施。[原弹窗](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/account/SyncFromCrsModal.vue) · [服务端分类](../src/accounts/crs.rs)
 
-**1023 · 个人 Key 调用与账号管理。** 已导入的 Antigravity 自定义上游账号可通过专用或通用 Messages 入口处理已支持计费的 Claude 请求；非流式和流式回执均关联实际选中的账号。429 按模型记录恢复时间。OAuth 账号的 Messages 转换另行实现。[账号选择](../src/accounts/dispatch/gemini.rs) · [模型冷却](../src/accounts/dispatch/gemini/quota_limits.rs)
+**1023 · 个人 Key 调用与账号管理。** 已导入的 Antigravity 自定义上游账号可通过专用或通用 Messages 入口处理已支持计费的 Claude 请求；非流式和流式回执均关联实际选中的账号。429 按模型记录恢复时间。OAuth 账号的 Messages 转换另行实现。[账号选择](../src/accounts/dispatch/gemini.rs) · [模型冷却](https://github.com/AsukaCC/EasyApi/blob/dfda81d802774b467f03f3d402cc61a3173fa5ae/src/accounts/dispatch/gemini/quota_limits.rs)
 
-**1021–1022 · 账号管理、用户管理与个人 Key。** Grok 授权表单读取 `password_auth_enabled` 决定是否显示邮箱密码选项，默认关闭。已配置完整权限的自定义管理 Key 可修复用户身份，仅有用户读取权限的 Key 不能写入。个人 Key 从通用 Anthropic 计数地址访问 Antigravity 目标时，在账号可用情况下收到固定版的“不支持该平台”响应；专用及通用地址均保留。密码授权提交及 Antigravity Messages 仍待开发。[原表单](../frontend/src/components/account/OAuthAuthorizationFlow.vue) · [账号 API 客户端](../frontend/src/api/admin/grok.ts) · [通用计数](../src/personal_keys/gateway/count.rs)
+**1021–1022 · 账号管理、用户管理与个人 Key。** Grok 授权表单读取 `password_auth_enabled` 决定是否显示邮箱密码选项，默认关闭。已配置完整权限的自定义管理 Key 可修复用户身份，仅有用户读取权限的 Key 不能写入。个人 Key 从通用 Anthropic 计数地址访问 Antigravity 目标时，在账号可用情况下收到固定版的“不支持该平台”响应；专用及通用地址均保留。密码授权提交及 Antigravity Messages 仍待开发。[原表单](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/account/OAuthAuthorizationFlow.vue) · [账号 API 客户端](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/api/admin/grok.ts) · [通用计数](../src/personal_keys/gateway/count.rs)
 
 **1020 · 管理员用户管理 / 手工绑定登录身份。** 原管理 API 客户端可为指定用户修复邮箱、OIDC、微信或钉钉身份，并可附带渠道、签发者和元数据。重复绑定保留原创建时间；请求明确给出元数据时整份替换。同一用户占用的微信旧别名可复用，其他用户占用主体或渠道时分别返回对应的 409。个人资料与登录继续通过各自的身份索引读取。原前端客户端和测试已有此方法，本轮没有增加菜单或控件。[客户端](../frontend/src/api/admin/users.ts) · [处理入口](../src/auth/admin_binding.rs)
 
@@ -978,73 +1176,73 @@ OpenAI API Key 账号的创建、编辑和批量操作移除手输白名单模�
 
 **1014–1015 · 账号管理导入与客户端连接。** 普通账号文件仍按行返回结果。通过旧库迁移工具绑定账号时，若代理引用无法还原、复用配置冲突或历史绑定含警告，客户端显示源账号标识和冲突原因。已安装服务接收 Claude Code 批量遥测请求并忽略正文，该兼容操作没有页面控件。[迁移工具](../scripts/import-account-backup.py) · [通用路由](../src/lib.rs)
 
-**1012–1013 · 账号管理的积分状态与 SDK 调用。** Antigravity OAuth 从账号扩展读取已有的积分开关。原账号状态控件可根据模型恢复时间和 `AICredits` 记录显示普通额度受限、积分可用或积分耗尽。供应商明确拒绝积分余额后标记五小时；超时、服务器错误和结构化容量不足各走相应处理。单账号分组中的生成请求可在一次计费预留内等待并恢复。[账号编辑](../src/accounts/overages.rs) · [额度处理](../src/accounts/dispatch/gemini/credits.rs)
+**1012–1013 · 账号管理的积分状态与 SDK 调用。** Antigravity OAuth 从账号扩展读取已有的积分开关。原账号状态控件可根据模型恢复时间和 `AICredits` 记录显示普通额度受限、积分可用或积分耗尽。供应商明确拒绝积分余额后标记五小时；超时、服务器错误和结构化容量不足各走相应处理。单账号分组中的生成请求可在一次计费预留内等待并恢复。[账号编辑](../src/accounts/overages.rs) · [额度处理](https://github.com/AsukaCC/EasyApi/blob/dfda81d802774b467f03f3d402cc61a3173fa5ae/src/accounts/dispatch/gemini/credits.rs)
 
 **1010–1011 · 账号管理 / 模型限流与 Gemini SDK。** 原账号状态控件可从同一条账号记录读取模型与配额池的恢复时间。文本 Gemini、图片模型及 Pro Argon 的写入范围按照固定版区分；原生调度读取精确模型与固定版通用 Gemini 冷却键。上游报告共享容量不足时，网关等待重试，账号页保持相应的原有额度状态。模型 404 保留原 SDK 错误语义。Docker 中需核对状态控件、实际调用次数和钱包回执。[状态更新](../src/accounts/temp_rules.rs) · [网关选路](../src/accounts/dispatch/gemini.rs)
 
-**1008–1009 · 个人 API Key、账号管理与 Gemini SDK。** 使用 Antigravity OAuth 账号时，SDK 的同步和流式生成读取账号的项目、令牌、模型映射与思考档位。同步模式收集多帧文本和图片，流式模式按帧返回；两者按映射后的模型处理图像计费。工具参数和结构化输出在服务端转换，项目身份及供应商诊断详情在公开拒绝响应中脱敏。原页面与真实供应商行为待验收。[账号派发](../src/accounts/dispatch/gemini/antigravity.rs) · [Schema 转换](../src/accounts/dispatch/gemini/schema.rs) · [错误返回](../src/accounts/dispatch/gemini/public_error.rs)
+**1008–1009 · 个人 API Key、账号管理与 Gemini SDK。** 使用 Antigravity OAuth 账号时，SDK 的同步和流式生成读取账号的项目、令牌、模型映射与思考档位。同步模式收集多帧文本和图片，流式模式按帧返回；两者按映射后的模型处理图像计费。工具参数和结构化输出在服务端转换，项目身份及供应商诊断详情在公开拒绝响应中脱敏。原页面与真实供应商行为待验收。[账号派发](https://github.com/AsukaCC/EasyApi/blob/dfda81d802774b467f03f3d402cc61a3173fa5ae/src/accounts/dispatch/gemini/antigravity.rs) · [Schema 转换](https://github.com/AsukaCC/EasyApi/blob/dfda81d802774b467f03f3d402cc61a3173fa5ae/src/accounts/dispatch/gemini/schema.rs) · [错误返回](https://github.com/AsukaCC/EasyApi/blob/dfda81d802774b467f03f3d402cc61a3173fa5ae/src/accounts/dispatch/gemini/public_error.rs)
 
-**1007 · 个人 API Key / Gemini SDK 流式生成与用量页。** SDK 可逐帧读取 AI Studio、Vertex 和项目型 OAuth 生成的内容。个人与管理员用量明细将本次调用显示为流式，并读取首帧耗时、输入、缓存、输出和图片计数。使用现有页面与筛选；待 Docker 验证正常结束、慢客户端、断流与恢复。Antigravity OAuth 生成仍在范围内。[派发](../src/personal_keys/gateway/gemini_models/call.rs) · [用量](../src/personal_keys/gateway/gemini_models/billing.rs)
+**1007 · 个人 API Key / Gemini SDK 流式生成与用量页。** SDK 可逐帧读取 AI Studio、Vertex 和项目型 OAuth 生成的内容。个人与管理员用量明细将本次调用显示为流式，并读取首帧耗时、输入、缓存、输出和图片计数。使用现有页面与筛选；待 Docker 验证正常结束、慢客户端、断流与恢复。Antigravity OAuth 生成仍在范围内。派发（旧路径 `src/personal_keys/gateway/gemini_models/call.rs`） · 用量（旧路径 `src/personal_keys/gateway/gemini_models/billing.rs`）
 
-**1005–1006 · 个人 API Key、Gemini SDK 和用量明细。** 同步生成复用现有个人 Key 和账号选路。原用量页可从回执读取输入、思考与输出的合计、缓存、图片张数、图片输出 token、尺寸档位及计费模式。图片张数独立于模型别名，只有没有实际图片证据时才回退到已知模型名。项目型 OAuth 将供应商 SSE 聚合为一次同步响应。原页面操作待 Docker 验证，原生流式生成和 Antigravity OAuth 生成继续开发。[历史字段](../src/usage_history/record.rs) · [SDK 入口](../src/personal_keys/gateway/gemini_models/call.rs)
+**1005–1006 · 个人 API Key、Gemini SDK 和用量明细。** 同步生成复用现有个人 Key 和账号选路。原用量页可从回执读取输入、思考与输出的合计、缓存、图片张数、图片输出 token、尺寸档位及计费模式。图片张数独立于模型别名，只有没有实际图片证据时才回退到已知模型名。项目型 OAuth 将供应商 SSE 聚合为一次同步响应。原页面操作待 Docker 验证，原生流式生成和 Antigravity OAuth 生成继续开发。[历史字段](../src/usage_history/record.rs) · SDK 入口（旧路径 `src/personal_keys/gateway/gemini_models/call.rs`）
 
-**1004 · 个人 Key / 多轮 Gemini SDK 计数。** 会话追加消息时，计数可以沿用之前成功处理相同历史的可用账号。匹配限定于同一用户、Key、分组、客户端上下文及映射模型；到期或历史分叉后仍按调度规则选号。同步及流式内容生成仍待接入。[会话索引](../src/personal_keys/gateway/gemini_models/digest.rs)
+**1004 · 个人 Key / 多轮 Gemini SDK 计数。** 会话追加消息时，计数可以沿用之前成功处理相同历史的可用账号。匹配限定于同一用户、Key、分组、客户端上下文及映射模型；到期或历史分叉后仍按调度规则选号。同步及流式内容生成仍待接入。会话索引（旧路径 `src/personal_keys/gateway/gemini_models/digest.rs`）
 
-**1003 · 个人 Key / Gemini CLI 会话计数。** CLI 连续使用同一会话标识时优先选择已绑定且可用的上游账号。账号故障切换后，原有会话的输入按缓存读取归类，供用量页读回。普通 SDK 已可通过相同的元数据会话标识、缓存文本或请求上下文命中既有账号绑定。多轮对话内容追加后的绑定匹配和同步、流式生成仍在实施。[调度](../src/personal_keys/gateway/gemini_models/schedule.rs) · [会话绑定](../src/personal_keys/gateway/gemini_models/session.rs)
+**1003 · 个人 Key / Gemini CLI 会话计数。** CLI 连续使用同一会话标识时优先选择已绑定且可用的上游账号。账号故障切换后，原有会话的输入按缓存读取归类，供用量页读回。普通 SDK 已可通过相同的元数据会话标识、缓存文本或请求上下文命中既有账号绑定。多轮对话内容追加后的绑定匹配和同步、流式生成仍在实施。调度（旧路径 `src/personal_keys/gateway/gemini_models/schedule.rs`） · 会话绑定（旧路径 `src/personal_keys/gateway/gemini_models/session.rs`）
 
-**1002 · 个人 Key / Gemini SDK 计数及用量记录。** 普通与 Antigravity 专用入口均可接收计数请求；后端将账号、模型、缓存、思考及图像用量写入同一套历史数据。供应商仅返回总计数或服务使用文本估算时，计量不会把这个总数当作输入消耗。页面布局沿用旧版。同步与流式生成仍待接入，原页面读回及扣费待 Docker 验证。[计数入口](../src/personal_keys/gateway/gemini_models/call.rs) · [历史投影](../src/usage_history/record.rs)
+**1002 · 个人 Key / Gemini SDK 计数及用量记录。** 普通与 Antigravity 专用入口均可接收计数请求；后端将账号、模型、缓存、思考及图像用量写入同一套历史数据。供应商仅返回总计数或服务使用文本估算时，计量不会把这个总数当作输入消耗。页面布局沿用旧版。同步与流式生成仍待接入，原页面读回及扣费待 Docker 验证。计数入口（旧路径 `src/personal_keys/gateway/gemini_models/call.rs`） · [历史投影](../src/usage_history/record.rs)
 
 **1001 · 个人 Key / Gemini SDK 计数与账号管理。** 后端按 Key 可用分组及账号模型映射选取账号，区分普通 Gemini 与强制 Antigravity 入口。账号管理中配置的凭据类型和代理决定计数请求的目的地。原 Vertex 手动及定时连接检查与计数共用项目、区域及认证构造。公开调用还需接入账务和使用记录，当前不能从 SDK 验证计数。[账号选择](../src/accounts/dispatch/gemini.rs) · [Vertex 请求](../src/accounts/gemini_request.rs)
 
-**1000 · 风控与提示词审计 / Gemini 输入。** 分类器和关键词规则读取末条用户消息，分类器可识别内嵌图片与文件 URL。提示词审计读取两种拼写的系统指令、对话、批量子请求与媒体提示，并沿用后台设置的全文或最近一轮策略。搜索与向量入口在常用文本字段缺失时也能提取嵌套的媒体提示。原生 Gemini POST 仍待接入调度和结算，页面操作留待 Docker 验收。[分类输入](../src/settings/risk_control/input.rs) · [审计输入](../src/settings/prompt_audit/transcript.rs)
+**1000 · 风控与提示词审计 / Gemini 输入。** 分类器和关键词规则读取末条用户消息，分类器可识别内嵌图片与文件 URL。提示词审计读取两种拼写的系统指令、对话、批量子请求与媒体提示，并沿用后台设置的全文或最近一轮策略。搜索与向量入口在常用文本字段缺失时也能提取嵌套的媒体提示。原生 Gemini POST 仍待接入调度和结算，页面操作留待 Docker 验收。[分类输入](../src/settings/risk_control/input.rs) · [审计输入](https://github.com/AsukaCC/EasyApi/blob/f23233d4dd4f2b13b78291207f1238072dcc041a/src/settings/prompt_audit/transcript.rs)
 
 **0999 · 账号管理 / Gemini 连接检查与定时检查。** 原页面的模型、文本及图片提示输入继续使用。项目型 OAuth 发往 Code Assist 时携带固定版本的 CLI 请求头，AI Studio 仍按账号凭据发送。Vertex 账号复用同一上游动作选择逻辑。网关的原生 POST 调用待接入，这一阶段只覆盖上游请求构造。[连接检查](../src/accounts/connection_test/gemini.rs) · [上游请求](../src/accounts/gemini_request.rs)
 
-**0998 · 个人 API Key → 普通 Gemini SDK 模型发现。** Gemini 与复合分组可用现有 Key 列出可见模型和读取详情。普通目录优先显示管理员配置的展示清单，沿用账号声明与分组转发。需要查询供应商时保留返回的分页令牌和可见模型元数据。详情在声明模式下拒绝未覆盖的名称，分组转发和复合分组规则可改变查询目标。[客户端配置](../frontend/src/utils/ccswitchImport.ts) · [目录实现](../src/personal_keys/gateway/gemini_models/studio.rs)
+**0998 · 个人 API Key → 普通 Gemini SDK 模型发现。** Gemini 与复合分组可用现有 Key 列出可见模型和读取详情。普通目录优先显示管理员配置的展示清单，沿用账号声明与分组转发。需要查询供应商时保留返回的分页令牌和可见模型元数据。详情在声明模式下拒绝未覆盖的名称，分组转发和复合分组规则可改变查询目标。[客户端配置](../frontend/src/utils/ccswitchImport.ts) · 目录实现（旧路径 `src/personal_keys/gateway/gemini_models/studio.rs`）
 
-**0997 · 个人 API Key → 配置 Gemini 客户端。** 使用 Antigravity 专用地址时，客户端可通过 Gemini v1beta 列出可见模型，并按名称读取支持的方法。列表含展示名，单条详情保留协议名称与方法。已转发的源模型在列表隐藏，按源名查详情时返回目标模型。专用入口的目录查询不会产生模型调用或扣费。[客户端配置](../frontend/src/utils/ccswitchImport.ts) · [目录处理](../src/personal_keys/gateway/gemini_models.rs)
+**0997 · 个人 API Key → 配置 Gemini 客户端。** 使用 Antigravity 专用地址时，客户端可通过 Gemini v1beta 列出可见模型，并按名称读取支持的方法。列表含展示名，单条详情保留协议名称与方法。已转发的源模型在列表隐藏，按源名查详情时返回目标模型。专用入口的目录查询不会产生模型调用或扣费。[客户端配置](../frontend/src/utils/ccswitchImport.ts) · 目录处理（旧路径 `src/personal_keys/gateway/gemini_models.rs`）
 
-**0995–0996 · 账号管理 → 创建或重新授权 Anthropic 账号。** 选择 OAuth 或 Setup Token 后，原弹窗可生成对应范围的授权链接；管理员在供应商页面授权，再把返回的授权码粘贴回弹窗。兑换结果可交给既有创建或更新凭据入口。浏览器授权会话由发起管理员使用，带 state 的授权码在兑换前核对 state。服务重启后须重新生成链接。页面实际操作留待 Docker 验收。[发起授权](../frontend/src/composables/useAccountOAuth.ts) · [新建账号](../frontend/src/components/account/CreateAccountModal.vue) · [重新授权](../frontend/src/components/admin/account/ReAuthAccountModal.vue)
+**0995–0996 · 账号管理 → 创建或重新授权 Anthropic 账号。** 选择 OAuth 或 Setup Token 后，原弹窗可生成对应范围的授权链接；管理员在供应商页面授权，再把返回的授权码粘贴回弹窗。兑换结果可交给既有创建或更新凭据入口。浏览器授权会话由发起管理员使用，带 state 的授权码在兑换前核对 state。服务重启后须重新生成链接。页面实际操作留待 Docker 验收。[发起授权](../frontend/src/composables/useAccountOAuth.ts) · [新建账号](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/account/CreateAccountModal.vue) · [重新授权](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/admin/account/ReAuthAccountModal.vue)
 
-**0994 · 系统设置 → Claude Code 客户端版本。** 原页面可查看、启用和关闭稳定版自动同步，手动固定版本优先。同步成功后重新读取设置可看到新版本；关闭后继续保留上次结果。缺少开关时默认关闭。启用后重启，若已有有效同步值且其更新时间距今不足一小时，服务等待下一个小时周期。[原设置页](../frontend/src/views/admin/SettingsView.vue) · [设置读写](../src/settings/claude_versions.rs) · [后台同步](../src/settings/claude_versions/sync.rs)
+**0994 · 系统设置 → Claude Code 客户端版本。** 原页面可查看、启用和关闭稳定版自动同步，手动固定版本优先。同步成功后重新读取设置可看到新版本；关闭后继续保留上次结果。缺少开关时默认关闭。启用后重启，若已有有效同步值且其更新时间距今不足一小时，服务等待下一个小时周期。[原设置页](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/SettingsView.vue) · [设置读写](https://github.com/AsukaCC/EasyApi/blob/171bb0b5bf23b28e8f85991cce2bef42f3a60e94/src/settings/claude_versions.rs) · [后台同步](https://github.com/AsukaCC/EasyApi/blob/171bb0b5bf23b28e8f85991cce2bef42f3a60e94/src/settings/claude_versions/sync.rs)
 
-**0992–0993 · 账号管理 → OpenAI 邀请。** 原组件打开邀请窗口时主动刷新资格，显示可用次数、标题和规则。管理员确认收件人同意后可向一个邮箱发送邀请。影子账号允许查询，发送须从母账号操作。受限管理 Key 分别校验查询和发送权限。页面交互与断连后的结果待 Docker 验收。[页面](../frontend/src/components/account/OpenAIReferralCell.vue) · [后端](../src/accounts/openai_quota/referrals/mod.rs)
+**0992–0993 · 账号管理 → OpenAI 邀请。** 原组件打开邀请窗口时主动刷新资格，显示可用次数、标题和规则。管理员确认收件人同意后可向一个邮箱发送邀请。影子账号允许查询，发送须从母账号操作。受限管理 Key 分别校验查询和发送权限。页面交互与断连后的结果待 Docker 验收。[页面](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/account/OpenAIReferralCell.vue) · [后端](../src/accounts/openai_quota/referrals/mod.rs)
 
-**0989–0991 · 账号管理 → Claude 重置额度。** 原账号列表仅在 Anthropic OAuth 行显示查询按钮。查询返回可用次数、各项资格、冷却与周重置时间。可用时原页面弹出确认框，网络失败后沿用本次确认键。服务端重新查询资格并选择上游指定的下一项，返回兑换结果。客户端看不到组织 ID、额度凭据 ID 或账号令牌。原系统设置页的 Claude Code 手动版本与已同步版本可读，手动覆盖值可写。后台自动同步版本仍待接入。[原额度单元格](../frontend/src/components/account/ClaudeResetCreditsCell.vue) · [查询](../src/accounts/claude_reset/mod.rs) · [兑换](../src/accounts/claude_reset/redeem.rs)
+**0989–0991 · 账号管理 → Claude 重置额度。** 原账号列表仅在 Anthropic OAuth 行显示查询按钮。查询返回可用次数、各项资格、冷却与周重置时间。可用时原页面弹出确认框，网络失败后沿用本次确认键。服务端重新查询资格并选择上游指定的下一项，返回兑换结果。客户端看不到组织 ID、额度凭据 ID 或账号令牌。原系统设置页的 Claude Code 手动版本与已同步版本可读，手动覆盖值可写。后台自动同步版本仍待接入。[原额度单元格](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/account/ClaudeResetCreditsCell.vue) · 查询（旧路径 `src/accounts/claude_reset/mod.rs`） · 兑换（旧路径 `src/accounts/claude_reset/redeem.rs`）
 
 **0987–0988 · 个人资料 → MCP 授权 → 客户端使用。** 客户端持访问令牌发现授权可用的工具。个人工具覆盖资料、额度、分组、渠道、Key、用量和订阅，管理员工具还覆盖用户、余额、分组、账号、订阅及运维总览。只读授权隐藏写工具，直接按名调用也会被拒绝。创建个人 Key 的成功回执允许返回本次生成的密钥；查询和列表移除凭据字段。授权页面沿用原 Vue 实现。37 个工具的实际操作仍待 Docker 核验。[工具清单与输入契约](../src/auth/mcp/transport/catalog.json) · [分发与脱敏](../src/auth/mcp/transport/dispatch.rs)
 
-**0984–0986 · MCP 客户端与授权页。** 客户端注册时声明回调地址和授权类型。原授权页显示客户端名称、回调和资源地址，用户可拒绝或授予自己的权限，管理员可选择管理员权限和读写范围。管理员写授权要求当前会话已完成 TOTP 再验证。批准后的授权出现在个人 MCP 授权列表，可从原页面撤销。客户端换码、刷新及注销凭证已接入；实际管理工具调用留待 MCP 传输层接入。[原授权页](../frontend/src/views/auth/MCPOAuthAuthorizeView.vue) · [同意与拒绝](../src/auth/mcp/consent.rs) · [令牌交换](../src/auth/mcp/token.rs)
+**0984–0986 · MCP 客户端与授权页。** 客户端注册时声明回调地址和授权类型。原授权页显示客户端名称、回调和资源地址，用户可拒绝或授予自己的权限，管理员可选择管理员权限和读写范围。管理员写授权要求当前会话已完成 TOTP 再验证。批准后的授权出现在个人 MCP 授权列表，可从原页面撤销。客户端换码、刷新及注销凭证已接入；实际管理工具调用留待 MCP 传输层接入。[原授权页](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/auth/MCPOAuthAuthorizeView.vue) · [同意与拒绝](../src/auth/mcp/consent.rs) · [令牌交换](../src/auth/mcp/token.rs)
 
-**0979–0983 · 第三方登录与个人资料。** 钉钉回调接入授权码交换、UnionID 与企业成员查询、补邮箱、密码绑定和注册选择。企业模式下可配置首次用户名及部门、姓名、企业邮箱属性同步。个人资料的微信卡显示主要身份、头像、脱敏提示和解绑条件，绑定入口按网页与公众号渠道设置显示。主邮箱表单可发码、首次设置密码或凭原密码更换邮箱；成功后须重新登录。页面实际操作待 Docker 验收。[钉钉回调页](../frontend/src/views/auth/DingTalkCallbackView.vue) · [绑定卡](../src/auth/connect_profile.rs) · [邮箱绑定](../src/auth/email_binding.rs)
+**0979–0983 · 第三方登录与个人资料。** 钉钉回调接入授权码交换、UnionID 与企业成员查询、补邮箱、密码绑定和注册选择。企业模式下可配置首次用户名及部门、姓名、企业邮箱属性同步。个人资料的微信卡显示主要身份、头像、脱敏提示和解绑条件，绑定入口按网页与公众号渠道设置显示。主邮箱表单可发码、首次设置密码或凭原密码更换邮箱；成功后须重新登录。页面实际操作待 Docker 验收。[钉钉回调页](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/auth/DingTalkCallbackView.vue) · [绑定卡](../src/auth/connect_profile.rs) · [邮箱绑定](../src/auth/email_binding.rs)
 
-**0978 · 个人资料 → 钉钉绑定卡。** 原绑定卡从用户资料读取绑定数、主要账号的显示名称、脱敏身份提示、验证时间和解绑权限。已绑定的账号在登录开关关闭后仍可查看。用户仅有这一种登录方式时，服务端拒绝解绑。旧候选库尚未迁入身份详情时可继续显示已有的绑定数。网页实际操作留到 Docker 验收。[原绑定卡](../frontend/src/components/user/profile/ProfileIdentityBindingsSection.vue) · [资料接口](../src/auth/connect_profile.rs)
+**0978 · 个人资料 → 钉钉绑定卡。** 原绑定卡从用户资料读取绑定数、主要账号的显示名称、脱敏身份提示、验证时间和解绑权限。已绑定的账号在登录开关关闭后仍可查看。用户仅有这一种登录方式时，服务端拒绝解绑。旧候选库尚未迁入身份详情时可继续显示已有的绑定数。网页实际操作留到 Docker 验收。[原绑定卡](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/user/profile/ProfileIdentityBindingsSection.vue) · [资料接口](../src/auth/connect_profile.rs)
 
-**0976–0977 · 管理设置、登录和个人资料 → 钉钉。** 原系统设置页可保存钉钉应用、回调地址、企业限制和三个同步字段的键与显示名；密钥留空沿用原值。公开设置提供登录按钮开关。原登录按钮和个人资料绑定入口可发起授权。企业身份验证、回调后的账号选择、绑定摘要及实际资料同步待接入。[原登录按钮](../frontend/src/components/auth/DingTalkOAuthSection.vue) · [Rust 设置](../src/settings/dingtalk.rs) · [授权发起](../src/auth/connect_start.rs)
+**0976–0977 · 管理设置、登录和个人资料 → 钉钉。** 原系统设置页可保存钉钉应用、回调地址、企业限制和三个同步字段的键与显示名；密钥留空沿用原值。公开设置提供登录按钮开关。原登录按钮和个人资料绑定入口可发起授权。企业身份验证、回调后的账号选择、绑定摘要及实际资料同步待接入。[原登录按钮](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/auth/DingTalkOAuthSection.vue) · [Rust 设置](../src/settings/dingtalk.rs) · [授权发起](../src/auth/connect_start.rs)
 
-**0973–0975 · 登录和个人资料 → OIDC 回调。** 原回调页可继续已绑定账号登录、TOTP、当前账号绑定与资料采纳、新邮箱注册或同邮箱账号的密码绑定。首次授权时，若上游已验证邮箱、本地无同邮箱用户且注册策略允许，可直接注册。强制补邮箱或要求邀请码时进入原选择流程。[回调页](../frontend/src/views/auth/OidcCallbackView.vue) · [Rust 回调](../src/auth/oidc/callback.rs)
+**0973–0975 · 登录和个人资料 → OIDC 回调。** 原回调页可继续已绑定账号登录、TOTP、当前账号绑定与资料采纳、新邮箱注册或同邮箱账号的密码绑定。首次授权时，若上游已验证邮箱、本地无同邮箱用户且注册策略允许，可直接注册。强制补邮箱或要求邀请码时进入原选择流程。[回调页](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/auth/OidcCallbackView.vue) · [Rust 回调](../src/auth/oidc/callback.rs)
 
 **0971–0972 · 个人资料 → 登录方式。** OIDC 绑定卡读取当前用户的绑定数、主要身份、脱敏主体提示及验证时间。提供方显式关闭时收起未绑定用户的发起入口。解绑沿用原 OIDC、微信、钉钉共用入口，删除该提供方的绑定后撤销当前用户的全部登录会话。OIDC 回调登录、微信与钉钉绑定卡的完整资料仍待接入。[绑定卡数据](../src/auth/connect_profile.rs) · [解绑](../src/auth/unbind.rs)
 
-**0969–0970 · 系统设置 → 第三方登录 → 通用 OIDC。** 原设置页可保存提供方名称、客户端凭据、端点、回调、权限范围、签名与用户资料映射等 22 项设置。客户端密钥只回显配置状态。登录页和个人资料绑定入口可发起授权，支持 PKCE 和 nonce。回调后的令牌校验、账号归属和注册仍待接入。[设置页面](../frontend/src/views/admin/SettingsView.vue) · [OIDC 设置](../src/settings/oidc.rs) · [发起授权](../src/auth/connect_start.rs)
+**0969–0970 · 系统设置 → 第三方登录 → 通用 OIDC。** 原设置页可保存提供方名称、客户端凭据、端点、回调、权限范围、签名与用户资料映射等 22 项设置。客户端密钥只回显配置状态。登录页和个人资料绑定入口可发起授权，支持 PKCE 和 nonce。回调后的令牌校验、账号归属和注册仍待接入。[设置页面](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/SettingsView.vue) · [OIDC 设置](../src/settings/oidc.rs) · [发起授权](../src/auth/connect_start.rs)
 
-**0968 · 微信回调页提交邀请码。** 原页面可将邀请码、推荐码和资料采纳选项提交给微信专用入口。固定版本的新身份回调进入账号选择，提交邀请码后仍可继续注册或绑定。若已有服务端待办处于旧版直接注册阶段，服务端按当前邮箱要求决定进入选择页或完成注册。[页面](../frontend/src/views/auth/WechatCallbackView.vue) · [邀请码处理](../src/auth/wechat_oauth/pending/complete.rs)
+**0968 · 微信回调页提交邀请码。** 原页面可将邀请码、推荐码和资料采纳选项提交给微信专用入口。固定版本的新身份回调进入账号选择，提交邀请码后仍可继续注册或绑定。若已有服务端待办处于旧版直接注册阶段，服务端按当前邮箱要求决定进入选择页或完成注册。[页面](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/auth/WechatCallbackView.vue) · [邀请码处理](../src/auth/wechat_oauth/pending/complete.rs)
 
-**0965–0967 · 第三方登录 → 用邮箱注册或绑定已有账号。** 微信回调页选择新账号后可发验证码、提交注册表单，并选择是否采纳昵称和头像。填入已有邮箱时返回账号选择；绑定必须验证该账号的密码，启用 TOTP 时还须完成二次认证。通用入口也能处理 GitHub、Google 的待处理注册会话。微信旧邀请码入口仍待接入。[原页面](../frontend/src/views/auth/WechatCallbackView.vue) · [注册](../src/auth/pending_signup.rs) · [绑定](../src/auth/pending_bind.rs)
+**0965–0967 · 第三方登录 → 用邮箱注册或绑定已有账号。** 微信回调页选择新账号后可发验证码、提交注册表单，并选择是否采纳昵称和头像。填入已有邮箱时返回账号选择；绑定必须验证该账号的密码，启用 TOTP 时还须完成二次认证。通用入口也能处理 GitHub、Google 的待处理注册会话。微信旧邀请码入口仍待接入。[原页面](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/auth/WechatCallbackView.vue) · [注册](../src/auth/pending_signup.rs) · [绑定](../src/auth/pending_bind.rs)
 
-**0964 · 微信登录与绑定 → 回跳原页面。** 对于已绑定的微信身份，前端可从回调页继续登录或验证二次认证；个人资料发起的绑定支持确认昵称和头像。新身份进入原账号选择页面，后续表单提交仍待接入。实际页面操作留待 Docker 验收。[原回调页](../frontend/src/views/auth/WechatCallbackView.vue) · [服务端处理](../src/auth/wechat_oauth/pending.rs)
+**0964 · 微信登录与绑定 → 回跳原页面。** 对于已绑定的微信身份，前端可从回调页继续登录或验证二次认证；个人资料发起的绑定支持确认昵称和头像。新身份进入原账号选择页面，后续表单提交仍待接入。实际页面操作留待 Docker 验收。[原回调页](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/auth/WechatCallbackView.vue) · [服务端处理](../src/auth/wechat_oauth/pending.rs)
 
 **0963 · 微信登录 → 已迁入用户的身份。** 候选库现在保留原微信身份 ID 到平台用户的关系，以及渠道、应用和 OpenID 到该身份的关系。微信平台回跳后按这些记录找到原用户仍待接入。[迁移实现](../src/auth/wechat_oauth/legacy.rs)
 
 **0962 · 登录与个人资料 → 发起微信授权。** 桌面进入扫码页，微信内进入公众号授权页，显式渠道参数优先。个人资料沿用原绑定入口，从已登录用户的短期 Cookie 建立本次绑定证明。微信回跳、成功登录或完成绑定仍待实现和 Docker 验收。[授权入口](../src/auth/wechat_oauth.rs)
 
-**0960–0961 · 系统更新 → 升级、回退与重启。** 发布构建出现新版时可点击升级；也可从原下拉列表选择最近三个较旧稳定版本之一回退。成功安装后页面显示重启按钮。空版本回退 API 使用上次安装留下的本地程序备份。系统操作占用时返回 409 和等待时间，重复提交已完成的同键请求可重取确认。页面操作、权限、服务重启后的版本仍待 Docker 验收。[页面](../frontend/src/views/admin/SystemUpdatesView.vue) · [发布与回退](../src/settings/system_updates/install.rs)
+**0960–0961 · 系统更新 → 升级、回退与重启。** 发布构建出现新版时可点击升级；也可从原下拉列表选择最近三个较旧稳定版本之一回退。成功安装后页面显示重启按钮。空版本回退 API 使用上次安装留下的本地程序备份。系统操作占用时返回 409 和等待时间，重复提交已完成的同键请求可重取确认。页面操作、权限、服务重启后的版本仍待 Docker 验收。[页面](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/SystemUpdatesView.vue) · [发布与回退](../src/settings/system_updates/install.rs)
 
 **0959 · 系统更新 → 升级、回退操作历史。** 数据迁移已能区分旧页面的三种成功结果：已是最新版、升级后需要重启、回退后需要重启。指定版本回退保留原版本字符串。原页面发起新的升级或回退仍待接入。[旧回执格式处理](../src/settings/system_updates/install_receipt.rs)
 
-**0958 · 系统更新 → 重启服务。** 原页面在升级或回退安装成功后显示重启按钮。Rust 已接入该按钮调用的重启接口，同一管理员使用相同幂等键可重取操作编号。操作锁占用时返回等待时间。更新及回退安装仍待接入，按钮到服务重新就绪的流程待 Docker 验收。[原页面](../frontend/src/views/admin/SystemUpdatesView.vue) · [重启接口](../src/settings/system_updates/restart.rs)
+**0958 · 系统更新 → 重启服务。** 原页面在升级或回退安装成功后显示重启按钮。Rust 已接入该按钮调用的重启接口，同一管理员使用相同幂等键可重取操作编号。操作锁占用时返回等待时间。更新及回退安装仍待接入，按钮到服务重新就绪的流程待 Docker 验收。[原页面](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/SystemUpdatesView.vue) · [重启接口](../src/settings/system_updates/restart.rs)
 
-**0957 · 系统更新 → 检查更新与回退版本。** 原页面可查询当前运行的 EasyApi 版本、最新发布说明及回退下拉选项。普通检查复用 20 分钟内的结果，强制检查重新读取发布记录。最新版本查询失败带警告返回；回退列表读取失败走页面的错误分支。更新、安装指定回退版本和重启按钮对应的写操作仍待开发。[原页面](../frontend/src/views/admin/SystemUpdatesView.vue) · [管理客户端](../frontend/src/api/admin/system.ts)
+**0957 · 系统更新 → 检查更新与回退版本。** 原页面可查询当前运行的 EasyApi 版本、最新发布说明及回退下拉选项。普通检查复用 20 分钟内的结果，强制检查重新读取发布记录。最新版本查询失败带警告返回；回退列表读取失败走页面的错误分支。更新、安装指定回退版本和重启按钮对应的写操作仍待开发。[原页面](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/SystemUpdatesView.vue) · [管理客户端](../frontend/src/api/admin/system.ts)
 
 **0954–0956 · 账号管理 → 模型指纹 → 原生协议。** 管理员从现有弹窗选择 OpenAI Codex 账号或 Anthropic 平台的 Vertex 服务账号、模型及个人 Key。采样按账号模型映射调用，记录首段文本耗时、供应商用量和返回模型。更换任务或取消后，已收到的用量仍进入结算。Codex 主账号可接收套餐与限流状态更新，影子账号的测试归属保留在所选账号。OpenAI setup-token 可使用已有模型映射；Anthropic OAuth、setup-token 指纹传输仍待接入。弹窗状态、权限和扣款金额待 Docker 验收。[任务执行](../src/accounts/fingerprint/jobs/sampler.rs) · [流读取](../src/accounts/fingerprint/jobs/wire/stream.rs)
 
@@ -1052,77 +1250,77 @@ OpenAI API Key 账号的创建、编辑和批量操作移除手输白名单模�
 
 **0948–0950 · 账号管理 → 模型指纹 → 开始、取消和历史。** 管理员选择个人 Key 和模型后，原弹窗可通过已有接口读取队列状态、尝试数、有效样本数和评分。已接入 OpenAI、Anthropic 的 API Key 与 upstream 账号独立采样。取消或替换的任务通过任务 ID 和状态阻止旧结果回写。同一任务的用量明细按采样轮次关联，缓冲 JSON 回执保留空的首 Token 耗时。原生账号采样、历史会话模式及页面操作仍待分别实现或验收。[任务](../src/accounts/fingerprint/jobs/sampler.rs) · [用量明细](../src/usage_history/record.rs)
 
-**0945–0947 · 渠道、账号与 Messages 网关。** 管理员可以在已绑定分组的渠道上启用 Anthropic 网页搜索模拟，单个 Anthropic API Key 账号可强制启用、停用或沿用渠道设置。客户端在 Messages 中只声明搜索工具时使用最后一条用户消息的查询文本，可接收结果链接、摘要与流式事件。管理设置页继续显示各供应商用量。上述流程待本地 Docker 验证。[渠道配置](../src/model_channels/config.rs) · [工具识别与响应](../src/personal_keys/gateway/messages/web_search.rs)
+**0945–0947 · 渠道、账号与 Messages 网关。** 管理员可以在已绑定分组的渠道上启用 Anthropic 网页搜索模拟，单个 Anthropic API Key 账号可强制启用、停用或沿用渠道设置。客户端在 Messages 中只声明搜索工具时使用最后一条用户消息的查询文本，可接收结果链接、摘要与流式事件。管理设置页继续显示各供应商用量。上述流程待本地 Docker 验证。[渠道配置](../src/model_channels/config.rs) · [工具识别与响应](https://github.com/AsukaCC/EasyApi/blob/171bb0b5bf23b28e8f85991cce2bef42f3a60e94/src/personal_keys/gateway/messages/web_search.rs)
 
-**0942–0944 · 系统设置 / 网页搜索模拟。** 原 Vue 表单可按顺序维护 Brave 和 Tavily 的密钥、额度、代理、订阅及到期时间。空密钥按供应商保留已保存的值，重复供应商和启用时缺密钥分别返回对应的错误。测试按钮发出搜索请求并返回标题、链接和摘要；重置按钮清除所选供应商的额度计数。用户 Messages 请求中按账号和渠道执行搜索仍待接入。设置页四项操作待 Docker 验收。[原页面](../frontend/src/views/admin/SettingsView.vue) · [设置实现](../src/settings/web_search.rs)
+**0942–0944 · 系统设置 / 网页搜索模拟。** 原 Vue 表单可按顺序维护 Brave 和 Tavily 的密钥、额度、代理、订阅及到期时间。空密钥按供应商保留已保存的值，重复供应商和启用时缺密钥分别返回对应的错误。测试按钮发出搜索请求并返回标题、链接和摘要；重置按钮清除所选供应商的额度计数。用户 Messages 请求中按账号和渠道执行搜索仍待接入。设置页四项操作待 Docker 验收。[原页面](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/SettingsView.vue) · [设置实现](../src/settings/web_search.rs)
 
-**0939–0941 · 管理员用量、运营看板、分组用量和清理。** 管理员可在原页面用同一筛选条件查询切换前后的用量；用户排行和模型下钻先合计同一用户的新旧记录。按账号查看利润或周额度时，已绑定的原账号与本地账号使用各自的明细。按日期、模型、账号清理时，两份明细共用批次和游标。清理后的页面结果、限权管理 Key 的字段范围和汇总刷新均待 Docker 核验。[原用量页面](../frontend/src/views/admin/UsageView.vue) · [用户排行](../src/usage_history/admin/users.rs) · [额度窗口](../src/usage_history/admin/quotas.rs)
+**0939–0941 · 管理员用量、运营看板、分组用量和清理。** 管理员可在原页面用同一筛选条件查询切换前后的用量；用户排行和模型下钻先合计同一用户的新旧记录。按账号查看利润或周额度时，已绑定的原账号与本地账号使用各自的明细。按日期、模型、账号清理时，两份明细共用批次和游标。清理后的页面结果、限权管理 Key 的字段范围和汇总刷新均待 Docker 核验。[原用量页面](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/UsageView.vue) · [用户排行](../src/usage_history/admin/users.rs) · [额度窗口](../src/usage_history/admin/quotas.rs)
 
-**0936–0938 · 个人用量、Key 日用量和管理员钱包历史。** 迁入用户查询原用量页时，列表导出、详情、统计卡、模型、分组及趋势可读取同一用户的历史记录和切换后产生的回执。管理员的用户余额历史和点数变动可以按时间查看新增消费，清理可见用量后仍保留扣款记录。账号今日、历史窗口和管理员 Key 趋势也按两种来源累计。已实现的网关入口可对满足来源及权限条件的旧 Key 执行计数或结算，页面和协议行为待 Docker 验证。[原用量页](../frontend/src/views/user/UsageView.vue) · [统计与趋势](../src/usage_history/charts.rs) · [余额历史](../src/user_directory/balance_history.rs)
+**0936–0938 · 个人用量、Key 日用量和管理员钱包历史。** 迁入用户查询原用量页时，列表导出、详情、统计卡、模型、分组及趋势可读取同一用户的历史记录和切换后产生的回执。管理员的用户余额历史和点数变动可以按时间查看新增消费，清理可见用量后仍保留扣款记录。账号今日、历史窗口和管理员 Key 趋势也按两种来源累计。已实现的网关入口可对满足来源及权限条件的旧 Key 执行计数或结算，页面和协议行为待 Docker 验证。[原用量页](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/user/UsageView.vue) · [统计与趋势](../src/usage_history/charts.rs) · [余额历史](../src/user_directory/balance_history.rs)
 
-**0933–0935 · 钱包、订阅及个人 Key 用量。** 已接入的网关结算入口在扣款时登记防重记录。语音和视频按供应商请求或任务识别扣款，普通计费请求沿用服务端生成的请求号。超过账务保留天数后仍能识别同一笔扣款。迁入实例使用旧个人 Key 发起新请求、同时查看历史和新增用量的完整流程仍待接通。余额、订阅额度以及报表中的实际显示待 Docker 核验。[结算入口](../src/personal_keys/gateway/settlement.rs) · [页面基线](../frontend/src/views/user/UsageView.vue)
+**0933–0935 · 钱包、订阅及个人 Key 用量。** 已接入的网关结算入口在扣款时登记防重记录。语音和视频按供应商请求或任务识别扣款，普通计费请求沿用服务端生成的请求号。超过账务保留天数后仍能识别同一笔扣款。迁入实例使用旧个人 Key 发起新请求、同时查看历史和新增用量的完整流程仍待接通。余额、订阅额度以及报表中的实际显示待 Docker 核验。[结算入口](../src/personal_keys/gateway/settlement.rs) · [页面基线](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/user/UsageView.vue)
 
 **0931–0932 · 管理员用量清理弹窗、用量列表与看板。** 完整迁入后，管理员用同一幂等键重试旧站已成功的创建请求，服务返回最初的任务快照；当前执行状态仍从清理任务列表读取。处理中的同一请求可返回重试等待时间。用量列表按配置清理超过保留期的明细，看板上仍在汇总保留期内的小时、日统计可继续读取。这些行为待 Docker 验收。[任务创建](../src/usage_history/admin/cleanup/create.rs) · [到期清理](../src/usage_history/admin/aggregation/retention.rs)
 
 **0928–0930 · 管理员用量记录 → 清理弹窗。** 已接入“创建清理任务”。支持起止日期、用户、Key、账号、分组、模型、请求类型或流式标志、计费类型。显式请求类型优先于流式标志。执行过程中可刷新列表查看已清理行数或取消；任务成功后启用聚合的实例按时段重算看板。分组消费页读取已汇总的历史与水位之后的明细。原前端入口和显示待 Docker 验收。[原客户端](../frontend/src/api/admin/usage.ts) · [创建](../src/usage_history/admin/cleanup/create.rs)
 
-**0926–0927 · 管理员用量记录 → 清理弹窗。** 历史列表支持分页，展示原时间范围、请求类型、筛选、创建人、任务状态和已清理行数。取消待处理或运行中的任务时记录操作者，重复操作保留首次取消时间。关闭清理开关后仍可浏览历史。新建和执行仍在开发；列表和取消待 Docker 验收。[原弹窗](../frontend/src/components/admin/usage/UsageCleanupDialog.vue) · [任务存取](../src/usage_history/admin/cleanup/repo.rs)
+**0926–0927 · 管理员用量记录 → 清理弹窗。** 历史列表支持分页，展示原时间范围、请求类型、筛选、创建人、任务状态和已清理行数。取消待处理或运行中的任务时记录操作者，重复操作保留首次取消时间。关闭清理开关后仍可浏览历史。新建和执行仍在开发；列表和取消待 Docker 验收。[原弹窗](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/admin/usage/UsageCleanupDialog.vue) · [任务存取](../src/usage_history/admin/cleanup/repo.rs)
 
 **0923–0925 · 管理看板的累计、今日与更新状态。** 原页面快照和统计 API 从同一组小时／日汇总读取费用、请求数、Token 数与活跃人数。普通用户范围可显示上次聚合时间与过期状态；RPM 和 TPM 从最近流水计算。历史回填沿用固定版的管理 API，操作需要完整管理权限。定时聚合与开关、时间边界及原看板显示待 Docker 验收。[原看板客户端](../frontend/src/api/admin/dashboard.ts) · [回填](../src/usage_history/admin/aggregation.rs)
 
 **0920–0922 · 管理看板与账号计费探测。** 原管理端客户端可按日期、角色、粒度与排名数量查询 Key 趋势，也可按一组 ID 查询用量。已删除 Key 的历史消耗保留在经营报表。账号管理的倍率探测客户端可从重构后的网关读取分组、用户等级、活动折扣和最终倍率；旧版路径附带后继地址。页面交互与端到端探测待 Docker 核对。[看板客户端](../frontend/src/api/admin/dashboard.ts) · [账号探测客户端](../src/accounts/billing_probe.rs) · [网关响应](../src/personal_keys/gateway/key_billing.rs)
 
-**0917–0919 · 返利的三个原页面流程。** 管理员在订单返利页按订单、用户、支付方式、状态与时间筛选，查看实际收款人及净返利。设置页可选择用户、编辑专属邀请码和返利比例、批量修改比例及重置。用户在邀请返利页点击划转后查看钱包余额，管理员可从划转记录回看该笔余额和额度快照。页面操作和权限待 Docker 验证。[订单明细](../frontend/src/views/admin/affiliates/AdminAffiliateRebatesView.vue) · [设置页](../frontend/src/views/admin/SettingsView.vue) · [用户返利页](../frontend/src/views/user/AffiliateView.vue)
+**0917–0919 · 返利的三个原页面流程。** 管理员在订单返利页按订单、用户、支付方式、状态与时间筛选，查看实际收款人及净返利。设置页可选择用户、编辑专属邀请码和返利比例、批量修改比例及重置。用户在邀请返利页点击划转后查看钱包余额，管理员可从划转记录回看该笔余额和额度快照。页面操作和权限待 Docker 验证。[订单明细](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/affiliates/AdminAffiliateRebatesView.vue) · [设置页](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/SettingsView.vue) · [用户返利页](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/user/AffiliateView.vue)
 
-**0916 · 邀请记录。** 管理员可以在原表格筛选、排序和翻页，查看这一邀请关系的累计返利，再点击用户查看概览。邀请记录使用应计毛额，用户概览中的可用额度另计冲正、预留与冻结到期时间。[原页面](../frontend/src/views/admin/affiliates/AdminAffiliateInvitesView.vue) · [查询](../src/affiliates/records/invites.rs)
+**0916 · 邀请记录。** 管理员可以在原表格筛选、排序和翻页，查看这一邀请关系的累计返利，再点击用户查看概览。邀请记录使用应计毛额，用户概览中的可用额度另计冲正、预留与冻结到期时间。[原页面](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/affiliates/AdminAffiliateInvitesView.vue) · [查询](../src/affiliates/records/invites.rs)
 
-**0915 · 管理员返利划转明细。** 从原页面按用户、日期区间和金额查看划转记录，再点击用户查看返利比例、邀请人数、已返利人数及额度。旧流水缺少快照时仅返回已记录的字段。原页面的邀请和订单返利两个列表仍待接入。[原表格与弹窗](../frontend/src/views/admin/affiliates/AdminAffiliateRecordsTable.vue) · [Rust 查询](../src/affiliates/records.rs)
+**0915 · 管理员返利划转明细。** 从原页面按用户、日期区间和金额查看划转记录，再点击用户查看返利比例、邀请人数、已返利人数及额度。旧流水缺少快照时仅返回已记录的字段。原页面的邀请和订单返利两个列表仍待接入。[原表格与弹窗](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/affiliates/AdminAffiliateRecordsTable.vue) · [Rust 查询](../src/affiliates/records.rs)
 
-**0914 · 管理端数据管理代理。** 原前端 API 客户端的健康查询显示已弃用；访问来源配置、S3 配置或备份任务时显示原服务的停用原因。原版未给这些方法单设 Vue 路由。管理员备份页继续通过独立的 `/admin/backups` 工作。[旧客户端](../frontend/src/api/admin/dataManagement.ts) · [Rust 接口](../src/settings/data_management.rs)
+**0914 · 管理端数据管理代理。** 原前端 API 客户端的健康查询显示已弃用；访问来源配置、S3 配置或备份任务时显示原服务的停用原因。原版未给这些方法单设 Vue 路由。管理员备份页继续通过独立的 `/admin/backups` 工作。[旧客户端](https://github.com/AsukaCC/EasyApi/blob/dfda81d802774b467f03f3d402cc61a3173fa5ae/frontend/src/api/admin/dataManagement.ts) · [Rust 接口](../src/settings/data_management.rs)
 
-**0911–0913 · 备份管理 / 恢复按钮。** 原备份页提交当前管理员密码后可看到恢复中状态。下载和校验期间，可继续查看记录；重复恢复或删除正在恢复的记录返回冲突。分卷损坏时记录显示失败原因。SQLite 切换成功后旧面板会话失效，重新登录后可在备份页查看完成记录。旧 PostgreSQL 类型返回引导至旧库恢复和数据迁入的错误。以上交互待 Docker 验收。[原页面](../frontend/src/views/admin/BackupView.vue) · [恢复入口](../src/settings/object_storage/records/restore.rs)
+**0911–0913 · 备份管理 / 恢复按钮。** 原备份页提交当前管理员密码后可看到恢复中状态。下载和校验期间，可继续查看记录；重复恢复或删除正在恢复的记录返回冲突。分卷损坏时记录显示失败原因。SQLite 切换成功后旧面板会话失效，重新登录后可在备份页查看完成记录。旧 PostgreSQL 类型返回引导至旧库恢复和数据迁入的错误。以上交互待 Docker 验收。[原页面](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/BackupView.vue) · [恢复入口](../src/settings/object_storage/records/restore.rs)
 
 **0909–0910 · 备份管理 / 服务重启后的进度。** 原列表和详情可显示迁入及本地任务中断后的失败原因。缺少恢复开始时间的旧记录保留完整宽限期，已归档的备份对象继续受到保护。清理上传残留不会删除失败记录，管理员可从原页面重试删除。管理页下载的 SQLite gzip 可交给离线恢复命令，页面上的恢复按钮仍待接入。[状态处理](../src/settings/object_storage/records/recovery.rs) · [离线恢复](../README.md#本机备份与恢复)
 
-**0906–0908 · 备份管理 / 立即备份与计划。** 原页可提交立即备份、轮询进度与失败结果，保存启用状态、Cron、保留天数、保留份数、指定归档日期及月末规则。手动备份默认保留 14 天，传 0 时记录无过期时间。定时备份完成后执行保留策略，永久月度归档受保护。实际页面操作、分卷下载和后台执行留待 Docker 核对。[原页面](../frontend/src/views/admin/BackupView.vue) · [接口](../src/settings/object_storage/records.rs)
+**0906–0908 · 备份管理 / 立即备份与计划。** 原页可提交立即备份、轮询进度与失败结果，保存启用状态、Cron、保留天数、保留份数、指定归档日期及月末规则。手动备份默认保留 14 天，传 0 时记录无过期时间。定时备份完成后执行保留策略，永久月度归档受保护。实际页面操作、分卷下载和后台执行留待 Docker 核对。[原页面](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/BackupView.vue) · [接口](../src/settings/object_storage/records.rs)
 
-**0905 · 备份管理 / 删除确认。** 原页面删除月度归档时传入 `delete_archived=true`；直接请求或取消确认保留归档。服务拒绝删除正在备份或恢复的记录。对象清理失败后，管理员可在同一条记录上重试。沿用原页面和操作提示，待 Docker 验证。[原页面](../frontend/src/views/admin/BackupView.vue) · [删除入口](../src/settings/object_storage/records/delete.rs)
+**0905 · 备份管理 / 删除确认。** 原页面删除月度归档时传入 `delete_archived=true`；直接请求或取消确认保留归档。服务拒绝删除正在备份或恢复的记录。对象清理失败后，管理员可在同一条记录上重试。沿用原页面和操作提示，待 Docker 验证。[原页面](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/BackupView.vue) · [删除入口](../src/settings/object_storage/records/delete.rs)
 
-**0903–0904 · 备份管理 / 原页面初始化与下载。** 原备份页可读取当前定时计划、最近备份、分卷与月度归档信息，下载按钮使用独立的二次验证入口。普通用户和缺少完整权限的管理 Key 无权获取记录。S3 凭据继续使用已有备份存储配置。设置读回、分卷实际下载和迁移恢复均待 Docker 核验。定时计划编辑与执行、创建、删除和整库恢复仍在范围内。[原页面](../frontend/src/views/admin/BackupView.vue) · [Rust 入口](../src/settings/object_storage/records.rs)
+**0903–0904 · 备份管理 / 原页面初始化与下载。** 原备份页可读取当前定时计划、最近备份、分卷与月度归档信息，下载按钮使用独立的二次验证入口。普通用户和缺少完整权限的管理 Key 无权获取记录。S3 凭据继续使用已有备份存储配置。设置读回、分卷实际下载和迁移恢复均待 Docker 核验。定时计划编辑与执行、创建、删除和整库恢复仍在范围内。[原页面](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/BackupView.vue) · [Rust 入口](../src/settings/object_storage/records.rs)
 
 **0902 · 用户和管理员用量记录 / 历史指纹请求。** 迁入时单列核对请求类型为 test 且请求号以 `fingerprint:` 开头的旧记录。付费用量保留列表可见性；零实付记录沿用七天列表过滤规则。原用量页的分类、金额和时间边界待 Docker 核对。[用量过滤](../src/usage_history/repo.rs) · [迁入校验](../src/bin/easyapi-users/archive.rs)
 
 **0901 · 账号管理 / 排队后的指纹任务。** 原面板轮询最近结果与历史时可读取排队过期、账号暂停调度、额度耗尽、Key 失效等终态。已取消任务不会由扫描器重新入队。不同账号或旧任务的终态不能覆盖当前任务。实际采样和费用仍待开发。[原页面 API](../frontend/src/api/admin/modelFingerprint.ts) · [队列](../src/accounts/fingerprint/jobs/queue.rs)
 
-**0899–0900 · 账号管理 / 模型指纹和账号导出。** 后端可根据三份有效回复计算模型及模型族概率。面板读回迁入结果时沿用原模型排序、概率与版本。后台清理到期快照后，账号导出保留同一账号的其他字段。新任务从原面板开始到生成结果及计费的完整流程仍在接入。[原面板](../frontend/src/components/admin/account/ModelFingerprintModal.vue) · [评分与结果格式](../src/modeltrace/mod.rs) · [导出数据的保留期](../src/accounts/fingerprint/retention.rs)
+**0899–0900 · 账号管理 / 模型指纹和账号导出。** 后端可根据三份有效回复计算模型及模型族概率。面板读回迁入结果时沿用原模型排序、概率与版本。后台清理到期快照后，账号导出保留同一账号的其他字段。新任务从原面板开始到生成结果及计费的完整流程仍在接入。[原面板](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/admin/account/ModelFingerprintModal.vue) · [评分与结果格式](../src/modeltrace/mod.rs) · [导出数据的保留期](../src/accounts/fingerprint/retention.rs)
 
-**0897–0898 · 账号管理 / 模型指纹任务。** 原弹窗的开始操作返回任务 ID、模型与初始状态；忙碌账号返回排队原因，额度耗尽或停调可显示跳过。最近一次结果和历史读取同一笔提交。取消当前任务后可重开弹窗查看终态，旧弹窗取消已被替换的任务返回冲突。已启用的到期计划可写入排队或准备失败记录。后台实际采样、费用与最终识别结果仍待接入，页面行为待 Docker 验证。[原面板](../frontend/src/components/admin/account/ModelFingerprintModal.vue) · [状态写入](../src/accounts/fingerprint/jobs/state.rs)
+**0897–0898 · 账号管理 / 模型指纹任务。** 原弹窗的开始操作返回任务 ID、模型与初始状态；忙碌账号返回排队原因，额度耗尽或停调可显示跳过。最近一次结果和历史读取同一笔提交。取消当前任务后可重开弹窗查看终态，旧弹窗取消已被替换的任务返回冲突。已启用的到期计划可写入排队或准备失败记录。后台实际采样、费用与最终识别结果仍待接入，页面行为待 Docker 验证。[原面板](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/admin/account/ModelFingerprintModal.vue) · [状态写入](../src/accounts/fingerprint/jobs/state.rs)
 
-**0894–0896 · 账号管理 / 模型指纹选模与定时计划。** 管理员在原弹窗选定个人 Key 后可查询文本模型及推理档位。打开计划可读取启用状态、时间窗口、时区、每日次数和下次时间；保存时校验所选模型和 Key，原 Key 失效后仍可停用。已绑定来源的旧账号可读回旧计划。按时启动采样、执行历史及费用的联动仍待接入，原页面操作待 Docker 验收。[原弹窗](../frontend/src/components/admin/account/ModelFingerprintModal.vue) · [选模](../src/accounts/models/fingerprint.rs) · [保存计划](../src/accounts/fingerprint/schedule/edit.rs)
+**0894–0896 · 账号管理 / 模型指纹选模与定时计划。** 管理员在原弹窗选定个人 Key 后可查询文本模型及推理档位。打开计划可读取启用状态、时间窗口、时区、每日次数和下次时间；保存时校验所选模型和 Key，原 Key 失效后仍可停用。已绑定来源的旧账号可读回旧计划。按时启动采样、执行历史及费用的联动仍待接入，原页面操作待 Docker 验收。[原弹窗](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/admin/account/ModelFingerprintModal.vue) · [选模](../src/accounts/models/fingerprint.rs) · [保存计划](../src/accounts/fingerprint/schedule/edit.rs)
 
-**0892–0893 · 账号管理 / 模型指纹的 Key 选择与迁入历史。** 在原弹窗按名称或 Key 的片段搜索，候选项只显示当前管理员可用于该账号的 Key 名称和 ID。旧库中的模型指纹历史可按原账号来源绑定，仍在七天展示期内的记录可通过原历史页查询。[原面板](../frontend/src/components/admin/account/ModelFingerprintModal.vue) · [Key 筛选](../src/personal_keys/fingerprint.rs)
+**0892–0893 · 账号管理 / 模型指纹的 Key 选择与迁入历史。** 在原弹窗按名称或 Key 的片段搜索，候选项只显示当前管理员可用于该账号的 Key 名称和 ID。旧库中的模型指纹历史可按原账号来源绑定，仍在七天展示期内的记录可通过原历史页查询。[原面板](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/admin/account/ModelFingerprintModal.vue) · [Key 筛选](https://github.com/AsukaCC/EasyApi/blob/171bb0b5bf23b28e8f85991cce2bef42f3a60e94/src/personal_keys/fingerprint.rs)
 
-**0891 · 账号管理 / 模型指纹查询。** 管理员在原账号面板查看最近一次模型指纹与分页历史。保留期内已过期的排队或运行记录显示中断。发起新采样、取消、计费和定时执行仍待接入。[原面板](../frontend/src/components/admin/account/ModelFingerprintModal.vue) · [查询接口](../src/accounts/fingerprint.rs)
+**0891 · 账号管理 / 模型指纹查询。** 管理员在原账号面板查看最近一次模型指纹与分页历史。保留期内已过期的排队或运行记录显示中断。发起新采样、取消、计费和定时执行仍待接入。[原面板](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/admin/account/ModelFingerprintModal.vue) · [查询接口](../src/accounts/fingerprint.rs)
 
-**0890 · 账号管理 / 迁入账号的定时测试。** 管理员完成旧账号的来源绑定后，可在原面板通过原计划 ID 查看历史。启停、自动恢复、保留条数、模型、Cron 和上次／下次运行时间随源数据迁入；已停用的计划和未绑定账号的计划不会入队。已有同名账号或普通账号包不会触发绑定。待 Docker 核对原面板或同一组 API 返回的回复、错误与微秒时间。[账号导入入口](../src/accounts/import.rs) · [历史查询](../src/accounts/scheduled_tests/repo.rs)
+**0890 · 账号管理 / 迁入账号的定时测试。** 管理员完成旧账号的来源绑定后，可在原面板通过原计划 ID 查看历史。启停、自动恢复、保留条数、模型、Cron 和上次／下次运行时间随源数据迁入；已停用的计划和未绑定账号的计划不会入队。已有同名账号或普通账号包不会触发绑定。待 Docker 核对原面板或同一组 API 返回的回复、错误与微秒时间。[账号导入入口](../src/accounts/import.rs) · [历史查询](https://github.com/AsukaCC/EasyApi/blob/f23233d4dd4f2b13b78291207f1238072dcc041a/src/accounts/scheduled_tests/repo.rs)
 
-**0887–0889 · 账号管理 / 定时测试。** 原面板可新增或编辑模型、五字段 Cron、启用状态、结果保留条数和成功后恢复开关，查看上次及下次运行时间。后台到期时使用同一账号连接测试流程，历史列表返回成功或失败、回复、错误、耗时及起止时间；移除计划同时清除该计划的历史。保留原面板及交互，定时执行和页面操作待 Docker 验收。[原面板](../frontend/src/components/admin/account/ScheduledTestsPanel.vue) · [面板接口](../src/accounts/scheduled_tests.rs)
+**0887–0889 · 账号管理 / 定时测试。** 原面板可新增或编辑模型、五字段 Cron、启用状态、结果保留条数和成功后恢复开关，查看上次及下次运行时间。后台到期时使用同一账号连接测试流程，历史列表返回成功或失败、回复、错误、耗时及起止时间；移除计划同时清除该计划的历史。保留原面板及交互，定时执行和页面操作待 Docker 验收。[原面板](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/admin/account/ScheduledTestsPanel.vue) · [面板接口](https://github.com/AsukaCC/EasyApi/blob/f23233d4dd4f2b13b78291207f1238072dcc041a/src/accounts/scheduled_tests.rs)
 
-**0885–0886 · 用户兑换页 / 管理员固定码代兑 API。** 原用户页提交余额、并发或订阅码后，可通过个人资料、兑换历史、订阅页及管理端点数流水核对权益。订阅排队已满、余额不足、券过期及失败次数超限分别返回对应错误。管理端固定码代兑供原 API 客户端使用，已归属同一用户的券可重复查询结果，其他用户提交同一已用码会收到冲突。未新增页面。Docker 尚待逐项操作。[原用户页](../frontend/src/views/user/RedeemView.vue) · [权益更新](../src/user_directory/redeem/rights.rs)
+**0885–0886 · 用户兑换页 / 管理员固定码代兑 API。** 原用户页提交余额、并发或订阅码后，可通过个人资料、兑换历史、订阅页及管理端点数流水核对权益。订阅排队已满、余额不足、券过期及失败次数超限分别返回对应错误。管理端固定码代兑供原 API 客户端使用，已归属同一用户的券可重复查询结果，其他用户提交同一已用码会收到冲突。未新增页面。Docker 尚待逐项操作。[原用户页](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/user/RedeemView.vue) · [权益更新](../src/user_directory/redeem/rights.rs)
 
-**0882–0884 · 兑换码管理 / 用户兑换历史。** 原管理员页可按类型、状态、码值或使用者邮箱查找，查看详情及已发放余额总额，导出 CSV，生成余额码、并发码和订阅码，单个过期或删除，批量修改备注、状态、分组和到期时间或删除。列表按当前时间呈现已过期状态，CSV 保留存储状态。历史接口返回本人最近 25 条。原用户页从中展示余额、并发与订阅三种记录。管理员调账及并发调整说明可随本人历史返回，普通券的运营备注仅对管理员可见。用户提交兑换和管理员指定用户代兑仍待开发，页面行为待 Docker 验收。[管理员页](../frontend/src/views/admin/RedeemView.vue) · [用户页](../frontend/src/views/user/RedeemView.vue) · [用户和管理员响应](../src/user_directory/redeem/response.rs)
+**0882–0884 · 兑换码管理 / 用户兑换历史。** 原管理员页可按类型、状态、码值或使用者邮箱查找，查看详情及已发放余额总额，导出 CSV，生成余额码、并发码和订阅码，单个过期或删除，批量修改备注、状态、分组和到期时间或删除。列表按当前时间呈现已过期状态，CSV 保留存储状态。历史接口返回本人最近 25 条。原用户页从中展示余额、并发与订阅三种记录。管理员调账及并发调整说明可随本人历史返回，普通券的运营备注仅对管理员可见。用户提交兑换和管理员指定用户代兑仍待开发，页面行为待 Docker 验收。[管理员页](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/RedeemView.vue) · [用户页](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/user/RedeemView.vue) · [用户和管理员响应](../src/user_directory/redeem/response.rs)
 
-**0880–0881 · 系统设置 / 支付。** 可修改付款金额范围、每日额度、订单超时、待付款上限、支付方式及渠道来源、充值和退款手续费、赠送档位、产品名称、帮助文案、取消限流及支付宝二维码设置。重新读回时采用当前配置，同一配置供已落地的支付接口和管理员写入端使用。修改普通渠道和设置支付总开关时，区分未提交、清空和禁用。原视图保存、重开及用户结账均待 Docker 核验。[原界面](../frontend/src/views/admin/SettingsView.vue) · [表单及数据映射](../src/user_directory/balance_write/payment_edit/fields.rs)
+**0880–0881 · 系统设置 / 支付。** 可修改付款金额范围、每日额度、订单超时、待付款上限、支付方式及渠道来源、充值和退款手续费、赠送档位、产品名称、帮助文案、取消限流及支付宝二维码设置。重新读回时采用当前配置，同一配置供已落地的支付接口和管理员写入端使用。修改普通渠道和设置支付总开关时，区分未提交、清空和禁用。原视图保存、重开及用户结账均待 Docker 核验。[原界面](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/SettingsView.vue) · [表单及数据映射](../src/user_directory/balance_write/payment_edit/fields.rs)
 
-**0878–0879 · 支付管理 / 支付看板与订单管理。** 原看板可切换 7、30、90 天，读取今日与区间的充值金额、笔数、均价、趋势、支付渠道分布及各币种用户排行。待支付笔数跨时间范围。按订单实际网关退款额扣减收入，已归档充值仍参与统计。管理 Key 可以单独授权看板及订单读取、取消、履约重试或退款结果查询。原页面操作待 Docker 验收。[原看板](../frontend/src/views/admin/orders/AdminPaymentDashboardView.vue) · [Rust 看板](../src/user_directory/payment_orders/dashboard.rs)
+**0878–0879 · 支付管理 / 支付看板与订单管理。** 原看板可切换 7、30、90 天，读取今日与区间的充值金额、笔数、均价、趋势、支付渠道分布及各币种用户排行。待支付笔数跨时间范围。按订单实际网关退款额扣减收入，已归档充值仍参与统计。管理 Key 可以单独授权看板及订单读取、取消、履约重试或退款结果查询。原页面操作待 Docker 验收。[原看板](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/orders/AdminPaymentDashboardView.vue) · [Rust 看板](../src/user_directory/payment_orders/dashboard.rs)
 
-**0876–0877 · Grok 实时语音、用量明细与钱包。** 个人 Key 通过根路径或 `/v1` 路径连接，可指定模型；缺省向供应商请求 `grok-voice-latest`。客户端可用文本或二进制帧发送 JSON，返回的事件以文本帧交付。计费识别含音频数据的事件，忽略仅含转写文字的事件。用户与管理员沿用原用量页面核对会话模型、入站路径和消费，钱包通过 `grok_realtime:` 请求号关联。无需新增 Vue 页面。[网关实现](../src/personal_keys/gateway/responses_ws/http/voices/realtime.rs)
+**0876–0877 · Grok 实时语音、用量明细与钱包。** 个人 Key 通过根路径或 `/v1` 路径连接，可指定模型；缺省向供应商请求 `grok-voice-latest`。客户端可用文本或二进制帧发送 JSON，返回的事件以文本帧交付。计费识别含音频数据的事件，忽略仅含转写文字的事件。用户与管理员沿用原用量页面核对会话模型、入站路径和消费，钱包通过 `grok_realtime:` 请求号关联。无需新增 Vue 页面。网关实现（旧路径 `src/personal_keys/gateway/responses_ws/http/voices/realtime.rs`）
 
 **0874–0875 · Grok 语音、用量明细与余额流水。** TTS 接收文字，执行原有内容审核并返回供应商音频。STT 透传录音和媒体类型，优先采用转写响应中的时长。普通用户和管理员的用量查询保留首次计费的入站路径；钱包消费可按同一请求号关联。已为两个前缀、重复扣费和供应商拒绝编写契约用例，待 Docker 验收。[计量实现](../src/personal_keys/gateway/grok_voice_billing/measure.rs) · [用量视图](../migrations/0328_grok_voice_receipts.sql)
 
 **0873 · Grok 分组语音价格与历史用量。** 管理员通过原分组编辑页设置实时语音、TTS 和 STT 单价后，同一组的文本和独立搜索仍按各自价格选路。旧用量迁入时，以原入站端点区分这三种语音业务，分别核对笔数、基础金额和实付金额。旧账号数据包继续沿用账号管理入口。[分组选路](../src/personal_keys/gateway/responses_ws.rs) · [历史用量对账](../src/bin/easyapi-users/archive.rs)
 
-**0872 · Grok 网关自定义音色。** 原版通过 API 提供音色管理。使用 Grok 组的个人 Key，可读取和创建音色、按 ID 查看或修改资料、删除音色及下载录音。根路径与 `/v1` 前缀均已接入。该功能没有独立 Vue 菜单。权限和上游返回待 Docker 验收。[网关入口](../src/personal_keys/gateway/responses_ws/http/voices.rs)
+**0872 · Grok 网关自定义音色。** 原版通过 API 提供音色管理。使用 Grok 组的个人 Key，可读取和创建音色、按 ID 查看或修改资料、删除音色及下载录音。根路径与 `/v1` 前缀均已接入。该功能没有独立 Vue 菜单。权限和上游返回待 Docker 验收。网关入口（旧路径 `src/personal_keys/gateway/responses_ws/http/voices.rs`）
 
 **0870–0871 · Grok 分组、搜索与用量明细。** 个人 Key 可使用网页搜索或 X 搜索。查询文本支持原有两种字段，返回数默认 5、最多 20。X 搜索可指定账号范围、日期和媒体理解开关。管理员在分组中设置每千次搜索价格；历史明细和钱包流水使用同一搜索标识。页面行为待 Docker 核对。[搜索调用](../src/personal_keys/gateway/responses_ws/http/grok/standalone.rs) · [回执与流水](../migrations/0326_grok_standalone_search.sql)
 
@@ -1130,7 +1328,7 @@ OpenAI API Key 账号的创建、编辑和批量操作移除手输白名单模�
 
 **0866–0867 · 分组管理、运维系统日志与面板入口。** 管理员在分组表单配置独立搜索单价后，同组仍可进行普通文本和向量调用。系统日志沿用现有等级、采样、索引与筛选，记录实际调度组及平台的利润控制安装次数、成本超线、无效倍率和刷新失败次数。首次观察时采样，同组同平台的下一条累计值最早在五分钟后的下一次观察时产生。访问裸网关路径时，面板服务保留 API 响应；相邻页面路径仍可加载 Vue。菜单和表单沿用原版。独立搜索转发仍待实现。[分组配置](../src/groups/mod.rs) · [日志输出](../src/settings/ops/system_logs/sink.rs) · [面板服务](../src/web.rs)
 
-**0864–0865 · 分组管理、原生 Messages 与 Responses WS。** Claude Code 专属组配置回退组后，非 CLI 调用沿用源组计费，调度账号受回退组利润设置约束。独立计数继续按原渠道规则选号。WS 在新连接发送首个模型请求前能改选成本合格的账号，已建立的响应链继续绑定原连接。管理员可在原用量页面核对实际账号与计费组。页面行为待 Docker 验证。[回退组](../src/personal_keys/gateway/count/fallback.rs) · [用量回执](../src/personal_keys/gateway/messages.rs)
+**0864–0865 · 分组管理、原生 Messages 与 Responses WS。** Claude Code 专属组配置回退组后，非 CLI 调用沿用源组计费，调度账号受回退组利润设置约束。独立计数继续按原渠道规则选号。WS 在新连接发送首个模型请求前能改选成本合格的账号，已建立的响应链继续绑定原连接。管理员可在原用量页面核对实际账号与计费组。页面行为待 Docker 验证。[回退组](https://github.com/AsukaCC/EasyApi/blob/171bb0b5bf23b28e8f85991cce2bef42f3a60e94/src/personal_keys/gateway/count/fallback.rs) · [用量回执](../src/personal_keys/gateway/messages.rs)
 
 **0863 · 分组管理中的利润控制。** 对 OpenAI 和 Grok 直连分组，管理员设置的最低利润率与安全缓冲参与文本调度。账号成本超线时由调度器选择其余合格账号。独立图片生成、编辑和免费 Token 计数仍按各自的能力、权限及限额处理。WS 每轮分别计算准入上限；面板、账单与实际调用结果待 Docker 核对。[调度与定价](../src/personal_keys/gateway/profit.rs)
 
@@ -1148,9 +1346,9 @@ OpenAI API Key 账号的创建、编辑和批量操作移除手输白名单模�
 
 **0849–0850 · Grok 视频生成、编辑与延长。** 客户端可以通过两种路径前缀发起创建。Rust 后端读取原请求的模型、分辨率、时长和参考图；创建成功时透传供应商回执。视频任务绑定原用户、Key、分组和上游账号。原视频的轮询、下载和完成用量尚待接入，管理员已有的按模型、分辨率定价参与创建预估。[请求解析](../src/image_request/video.rs) · [创建记录](../src/personal_keys/gateway/images/video.rs)
 
-**0847–0848 · 图片工作台异步生成与编辑。** 原工作台可提交任务，按返回地址查询，取消执行、删除历史或重试失败与已取消的任务。生成和编辑共用状态接口，切换至同一用户的另一把 Key 时查询返回 404。关闭对象存储后已接单的记录仍可读取。工作台刷新、签名链接访问和每次显式重试的账单将在 Docker 中验证。[前端客户端](../frontend/src/api/imageWorkbench.ts) · [任务接口](../src/personal_keys/gateway/images/tasks.rs)
+**0847–0848 · 图片工作台异步生成与编辑。** 原工作台可提交任务，按返回地址查询，取消执行、删除历史或重试失败与已取消的任务。生成和编辑共用状态接口，切换至同一用户的另一把 Key 时查询返回 404。关闭对象存储后已接单的记录仍可读取。工作台刷新、签名链接访问和每次显式重试的账单将在 Docker 中验证。[前端客户端](https://github.com/AsukaCC/EasyApi/blob/f23233d4dd4f2b13b78291207f1238072dcc041a/frontend/src/api/imageWorkbench.ts) · [任务接口](../src/personal_keys/gateway/images/tasks.rs)
 
-**0845–0846 · 图片工作台 / Grok 同步生成、编辑和账号管理。** 原工作台的同步入口接受 JSON 生成和上传参考图编辑；编辑也支持 URL、混合文件和遮罩，最多三张源图。分组开关、管理员媒体资格设置、OAuth 周月账单观测参与选择。返回成功图片后按实际数量、尺寸归集用量，未返回图片的上游响应进入换号流程。异步提交、取消、重试和整页体验待后续接入与 Docker 验收。[原工作台](../frontend/src/api/imageWorkbench.ts) · [资格判定](../src/accounts/grok_media.rs) · [同步入口](../src/personal_keys/gateway/images.rs)
+**0845–0846 · 图片工作台 / Grok 同步生成、编辑和账号管理。** 原工作台的同步入口接受 JSON 生成和上传参考图编辑；编辑也支持 URL、混合文件和遮罩，最多三张源图。分组开关、管理员媒体资格设置、OAuth 周月账单观测参与选择。返回成功图片后按实际数量、尺寸归集用量，未返回图片的上游响应进入换号流程。异步提交、取消、重试和整页体验待后续接入与 Docker 验收。[原工作台](https://github.com/AsukaCC/EasyApi/blob/f23233d4dd4f2b13b78291207f1238072dcc041a/frontend/src/api/imageWorkbench.ts) · [资格判定](../src/accounts/grok_media.rs) · [同步入口](../src/personal_keys/gateway/images.rs)
 
 **0843–0844 · 图片生成、编辑与账号管理。** OAuth 驱动模型因套餐被拒绝时保留原图片账号状态。专用图片请求在首个下游事件前可按传输错误重新调度；预览发出后的失败沿用原流。原生 Responses 选择账号时按请求及映射模型识别图片冷却。界面、账号切换与用量流水待 Docker 核验。[失败调度](../src/personal_keys/gateway/images/dispatch.rs) · [账号冷却用例](../src/accounts/openai_ws/shadow_tests.rs)
 
@@ -1164,31 +1362,31 @@ OpenAI API Key 账号的创建、编辑和批量操作移除手输白名单模�
 
 **0833–0834 · 图片生成、编辑与运维错误详情。** 同步 API Key 图片请求遇到确定拒绝时，可按账号健康与池配置重试。参数拒绝可回显供应商的状态、类型、代码、参数及脱敏消息。运维错误详情关联所选账号、代理、生成或编辑路径和已捕获的上游请求 ID；切换成功时保留恢复记录。原页面的展示、过滤及账号状态变化待 Docker 核验。[图片入口](../src/personal_keys/gateway/images.rs) · [运维错误记录](../src/personal_keys/gateway/error_events.rs)
 
-**0831–0832 · 提示词审计历史与风控命中集合。** 历史事件沿用原页面列表、筛选与详情。列表保留脱敏预览，详情按事件 ID 解密正文；同任务的多条事件可以分别删除。队列保留旧任务状态及重试次数，运行时按旧租约与正文到期时间恢复。源站风控哈希参与原预检和删除流程。原界面待 Docker 核验。[事件读写](../src/settings/prompt_audit/events.rs) · [队列](../src/settings/prompt_audit/queue.rs)
+**0831–0832 · 提示词审计历史与风控命中集合。** 历史事件沿用原页面列表、筛选与详情。列表保留脱敏预览，详情按事件 ID 解密正文；同任务的多条事件可以分别删除。队列保留旧任务状态及重试次数，运行时按旧租约与正文到期时间恢复。源站风控哈希参与原预检和删除流程。原界面待 Docker 核验。[事件读写](https://github.com/AsukaCC/EasyApi/blob/f23233d4dd4f2b13b78291207f1238072dcc041a/src/settings/prompt_audit/events.rs) · [队列](https://github.com/AsukaCC/EasyApi/blob/f23233d4dd4f2b13b78291207f1238072dcc041a/src/settings/prompt_audit/queue.rs)
 
 **0829–0830 · 风控管理与提示词审计。** 迁移后的原管理页应回显旧站的总开关、引擎、适用分组、审计节点顺序与令牌配置状态。风控日志列表可按原时间和结果筛选历史记录，读取时关联用户当前状态。待 Docker 核对迁移前后页面与后台行为。[配置导入](../src/settings/security_import.rs) · [历史数据导入](../src/bin/easyapi-users/ops_alert_history/moderation.rs)
 
-**0827–0828 · 管理员提示词审计 / 异步审核和运行概览。** 保存异步策略后，已接入的网关提交完整会话。管理员可在事件列表检查后台发现，也可在运行概览查看工作线程、队列、丢弃数、节点探测、判定数、故障切换及延迟分位值。固定 Vue 使用的 `redis_status` 字段在 Rust 服务中反映 SQLite 临时正文表的可读性。正式验收要核对开关切换、节点失败、重启恢复和面板读数。[运行概览](../frontend/src/features/prompt-audit/components/RuntimeOverview.vue) · [运行状态](../src/settings/prompt_audit/status.rs)
+**0827–0828 · 管理员提示词审计 / 异步审核和运行概览。** 保存异步策略后，已接入的网关提交完整会话。管理员可在事件列表检查后台发现，也可在运行概览查看工作线程、队列、丢弃数、节点探测、判定数、故障切换及延迟分位值。固定 Vue 使用的 `redis_status` 字段在 Rust 服务中反映 SQLite 临时正文表的可读性。正式验收要核对开关切换、节点失败、重启恢复和面板读数。[运行概览](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/features/prompt-audit/components/RuntimeOverview.vue) · [运行状态](https://github.com/AsukaCC/EasyApi/blob/f23233d4dd4f2b13b78291207f1238072dcc041a/src/settings/prompt_audit/status.rs)
 
-**0825–0826 · 管理员提示词审计 / 审计事件。** 原页面的列表、分页、关键词、风险与身份筛选、详情和三种删除方式已有 Rust 实现。列表仅取脱敏摘要，详情独立授权并解密正文。按筛选删除需指定开始及结束时间并使用预览结果确认。每批最多处理 200 个匹配项，预览后的新记录排除在范围外。同步审核可产生事件，异步处理与页面运行指标仍待接入。[页面](../frontend/src/features/prompt-audit/PromptAuditView.vue) · [事件入口](../src/settings/prompt_audit/event_http.rs) · [筛选删除](../src/settings/prompt_audit/delete_filter.rs)
+**0825–0826 · 管理员提示词审计 / 审计事件。** 原页面的列表、分页、关键词、风险与身份筛选、详情和三种删除方式已有 Rust 实现。列表仅取脱敏摘要，详情独立授权并解密正文。按筛选删除需指定开始及结束时间并使用预览结果确认。每批最多处理 200 个匹配项，预览后的新记录排除在范围外。同步审核可产生事件，异步处理与页面运行指标仍待接入。[页面](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/features/prompt-audit/PromptAuditView.vue) · [事件入口](https://github.com/AsukaCC/EasyApi/blob/f23233d4dd4f2b13b78291207f1238072dcc041a/src/settings/prompt_audit/event_http.rs) · [筛选删除](https://github.com/AsukaCC/EasyApi/blob/f23233d4dd4f2b13b78291207f1238072dcc041a/src/settings/prompt_audit/delete_filter.rs)
 
-**0822–0824 · 管理员提示词审计 / 策略与节点池。** 原页面独立载入配置、分组、状态及事件。策略与节点表单已接入，支持最近一轮、通过事件留存开关、节点优先级、按组启用、风险分类、工作线程及队列容量。并发保存校验配置版本。节点探测显示模型列表或实际模型调用的结果；令牌只显示配置状态，原令牌密文损坏时仍可修改其他节点或重新录入令牌。同步模式的模型调用已接入现有网关。异步队列、事件留存、状态面板和事件管理的效果仍在实施，整页待 Docker 验证。[原页面](../frontend/src/features/prompt-audit/PromptAuditView.vue) · [管理入口](../src/settings/prompt_audit.rs) · [节点探测](../src/settings/prompt_audit/probe.rs)
+**0822–0824 · 管理员提示词审计 / 策略与节点池。** 原页面独立载入配置、分组、状态及事件。策略与节点表单已接入，支持最近一轮、通过事件留存开关、节点优先级、按组启用、风险分类、工作线程及队列容量。并发保存校验配置版本。节点探测显示模型列表或实际模型调用的结果；令牌只显示配置状态，原令牌密文损坏时仍可修改其他节点或重新录入令牌。同步模式的模型调用已接入现有网关。异步队列、事件留存、状态面板和事件管理的效果仍在实施，整页待 Docker 验证。[原页面](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/features/prompt-audit/PromptAuditView.vue) · [管理入口](https://github.com/AsukaCC/EasyApi/blob/f23233d4dd4f2b13b78291207f1238072dcc041a/src/settings/prompt_audit.rs) · [节点探测](https://github.com/AsukaCC/EasyApi/blob/f23233d4dd4f2b13b78291207f1238072dcc041a/src/settings/prompt_audit/probe.rs)
 
 **0819–0821 · 风控管理 / 调用日志与个人 Key 文本网关。** 原风控页的模型、分组、关键词及分类引擎设置现覆盖 Chat、Responses、Messages，以及 Responses WebSocket 首轮与续接轮次。Chat 检查最后一条消息；Messages 跳过末尾系统事件；Responses 检查最后一项输入。计数接口沿用独立流程。风险日志使用请求关联 ID 和公开模型名，复合组可记录解析到的供应商。页面、阻断、扣款及重启后的联动待 Docker 验证。[输入提取](../src/settings/risk_control/input.rs) · [网关日志关联](../src/personal_keys/gateway/ingress.rs)
 
-**0816–0818 · 管理员风控页、同步生图与参考图编辑。** 原页加载配置、状态与日志所需的风控接口已齐。管理员可查看审核 Key 的成功、失败和冻结期限，使用保存的 Key 或表单中的 Key 测试文本或图片，按哈希删除或清空风险集合。运行面板可读到手动探测之后的 Key 健康，以及网关预拦截调用和后台观察队列各自的计数。命中日志显示排队时间、分类器信息、违规计数、停用与邮件状态。独立提示词审计和其他网关入口仍待接入，整页效果待 Docker 验收。[原页面](../frontend/src/views/admin/RiskControlView.vue) · [Rust 接口](../src/settings/risk_control.rs) · [邮件发送](../src/settings/risk_control/notice.rs)
+**0816–0818 · 管理员风控页、同步生图与参考图编辑。** 原页加载配置、状态与日志所需的风控接口已齐。管理员可查看审核 Key 的成功、失败和冻结期限，使用保存的 Key 或表单中的 Key 测试文本或图片，按哈希删除或清空风险集合。运行面板可读到手动探测之后的 Key 健康，以及网关预拦截调用和后台观察队列各自的计数。命中日志显示排队时间、分类器信息、违规计数、停用与邮件状态。独立提示词审计和其他网关入口仍待接入，整页效果待 Docker 验收。[原页面](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/RiskControlView.vue) · [Rust 接口](../src/settings/risk_control.rs) · [邮件发送](../src/settings/risk_control/notice.rs)
 
-**0814–0815 · 系统设置、风控管理与同步生图。** 原系统设置中风控总开关已接入保存与公开设置读取。审核配置支持独立引擎档案、凭据遮罩、分组、模型和关键词。同步图片请求命中关键词时返回配置的状态码和消息；日志接口支持筛选，解封后保留此前记录。原风控页还依赖运行状态接口才能应用配置；外部引擎、邮件、观察与哈希处理继续跟踪。[原页面](../frontend/src/views/admin/RiskControlView.vue) · [Rust 接口](../src/settings/risk_control.rs)
+**0814–0815 · 系统设置、风控管理与同步生图。** 原系统设置中风控总开关已接入保存与公开设置读取。审核配置支持独立引擎档案、凭据遮罩、分组、模型和关键词。同步图片请求命中关键词时返回配置的状态码和消息；日志接口支持筛选，解封后保留此前记录。原风控页还依赖运行状态接口才能应用配置；外部引擎、邮件、观察与哈希处理继续跟踪。[原页面](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/RiskControlView.vue) · [Rust 接口](../src/settings/risk_control.rs)
 
 **0812–0813 · 账号管理 / 图片 URL 转 Base64，图片工作台 / 并发限制。** 在原 OpenAI API Key 编辑页打开开关后，同步生图或编辑的响应可同时包含原 URL 和 b64_json。调用方明确请求 URL 时保留 URL 格式，下载失败的条目仍可按 URL 使用。部署启用独立并发后，生成、编辑及 Responses HTTP 的显式生图请求共用执行名额，普通文本请求和被动工具声明继续使用原并发策略。重构后的页面与实际请求效果待 Docker 验证。[账号字段](../src/accounts/openai_ws.rs) · [图片入口](../src/personal_keys/gateway/images.rs) · [配置](../src/gemini_config/image_concurrency.rs)
 
-**0810–0811 · 图片工作台与用量记录。** 已接入个人 Key 同步生成和上传参考图编辑的 API Key 转发路径。工作台请求 4K、上游实际交付一张 2K 时，服务按接单时的 2K 价格结算，用量记录显示一张、2K、尺寸来源为输出。工作台异步提交、流式预览、账号 URL 转 Base64 开关与其他图片协议仍待接入；上述页面行为均待 Docker 验证。[工作台客户端](../frontend/src/api/imageWorkbench.ts) · [网关与回执](../src/personal_keys/gateway/images/repo.rs) · [用量记录](../src/usage_history/record.rs)
+**0810–0811 · 图片工作台与用量记录。** 已接入个人 Key 同步生成和上传参考图编辑的 API Key 转发路径。工作台请求 4K、上游实际交付一张 2K 时，服务按接单时的 2K 价格结算，用量记录显示一张、2K、尺寸来源为输出。工作台异步提交、流式预览、账号 URL 转 Base64 开关与其他图片协议仍待接入；上述页面行为均待 Docker 验证。[工作台客户端](https://github.com/AsukaCC/EasyApi/blob/f23233d4dd4f2b13b78291207f1238072dcc041a/frontend/src/api/imageWorkbench.ts) · [网关与回执](../src/personal_keys/gateway/images/repo.rs) · [用量记录](../src/usage_history/record.rs)
 
-**0808–0809 · 图片工作台 / 同步生成、参考图编辑。** 后端已能读取原工作台的 JSON 参数和文件表单，构造目标模型的请求，保留图片、遮罩和标注。已接入的管理员账号生图连接测试共用 JSON 构造。个人工作台的同步成功流程、收费和历史明细仍待接线；本批没有新增对外路由。[原客户端](../frontend/src/api/imageWorkbench.ts) · [请求处理](../src/image_request.rs) · [管理员调用](../src/accounts/connection_test.rs)
+**0808–0809 · 图片工作台 / 同步生成、参考图编辑。** 后端已能读取原工作台的 JSON 参数和文件表单，构造目标模型的请求，保留图片、遮罩和标注。已接入的管理员账号生图连接测试共用 JSON 构造。个人工作台的同步成功流程、收费和历史明细仍待接线；本批没有新增对外路由。[原客户端](https://github.com/AsukaCC/EasyApi/blob/f23233d4dd4f2b13b78291207f1238072dcc041a/frontend/src/api/imageWorkbench.ts) · [请求处理](../src/image_request.rs) · [管理员调用](../src/accounts/connection_test.rs)
 
 **0807 · 分组管理 / 允许生成图片。** 原分组开关现控制个人 Key 的 Responses HTTP 请求及 WebSocket 首帧。禁用时显式选择生图会获得原版错误；文本请求中的被动图片工具声明和参考图仍按原有输入处理。独立图片生成和编辑端点、成功产图计费及工作台异步提交仍待接入。[分组开关存储](../src/groups/update.rs) · [请求分类](../src/personal_keys/gateway/responses_ws/image_intent.rs)
 
-**0805–0806 · 系统管理 / 数据库备份 / S3 配置与异步生图对象存储。** 原表单可读取配置和密钥占位状态、保存目的地及检查连接。图片存储支持单独配置或复用备份桶凭据。未保存图片设置时读取部署配置，管理接口不回显 Secret Access Key。图片工作台的异步提交、同步回退、轮询和结果下载仍待实现。[原页面](../frontend/src/views/admin/BackupView.vue) · [原 API 客户端](../frontend/src/api/admin/backup.ts) · [Rust 接口](../src/settings/object_storage.rs)
+**0805–0806 · 系统管理 / 数据库备份 / S3 配置与异步生图对象存储。** 原表单可读取配置和密钥占位状态、保存目的地及检查连接。图片存储支持单独配置或复用备份桶凭据。未保存图片设置时读取部署配置，管理接口不回显 Secret Access Key。图片工作台的异步提交、同步回退、轮询和结果下载仍待实现。[原页面](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/BackupView.vue) · [原 API 客户端](../frontend/src/api/admin/backup.ts) · [Rust 接口](../src/settings/object_storage.rs)
 
 **0803–0804 · 个人 Key / Grok Composer 图文 Chat，用户及管理员 / 用量明细。** 普通与流式调用支持在不同消息中附多张图片，实际的 Composer 消息按原顺序包含编号和描述。用量页在同一次调用中展示合并后的文本及缓存用量。固定上游的图片描述调用按文本计价，独立图片输入价只适用于主调用实际报告的图片计数。待 Docker 验收。[图文转换](../src/personal_keys/gateway/responses_ws/http/grok/composer.rs) · [Chat 结算](../src/personal_keys/gateway/responses_ws/http/chat.rs)
 
@@ -1202,7 +1400,7 @@ OpenAI API Key 账号的创建、编辑和批量操作移除手输白名单模�
 
 **0793–0794 · 个人 Key / Grok 文本工具调用与用量。** 客户端可在原 Responses 入口声明自定义工具、命名空间函数和工具搜索，收到对应类型的调用后回传文本或结构化结果。追加的工具按声明去重，重名冲突定位到 tools。该协议的转换在 Rust 服务内完成，沿用原账号和用量页面。工具返回图片的流程仍待接入。[请求处理](../src/personal_keys/gateway/responses_ws/http/grok/tools.rs) · [流式工具事件](../src/personal_keys/gateway/responses_ws/http/stream/client_tools.rs)
 
-**0791–0792 · 分组管理 / Grok 搜索定价，个人 Key / 网页和 X 搜索。** 原分组表单的千次搜索单价用于 Grok 的文本 Responses。客户端可声明 web_search、x_search，原用户和管理员用量页的总费用包含实际搜索附加费，Token 明细仍按原报价分项显示。后台按返回结果计数；同一调用在流中出现两次只计一次。原菜单、页面和公开 HTTP 地址沿用。本轮待 Docker 验收。[分组设置](../frontend/src/views/admin/GroupsView.vue) · [回执计量](../src/personal_keys/gateway/responses_ws/paid.rs)
+**0791–0792 · 分组管理 / Grok 搜索定价，个人 Key / 网页和 X 搜索。** 原分组表单的千次搜索单价用于 Grok 的文本 Responses。客户端可声明 web_search、x_search，原用户和管理员用量页的总费用包含实际搜索附加费，Token 明细仍按原报价分项显示。后台按返回结果计数；同一调用在流中出现两次只计一次。原菜单、页面和公开 HTTP 地址沿用。本轮待 Docker 验收。[分组设置](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/GroupsView.vue) · [回执计量](../src/personal_keys/gateway/responses_ws/paid.rs)
 
 **0789–0790 · 账号管理 / 临时停调规则，个人 Key / Grok 错误返回。** 管理员可在原 API Key 编辑弹窗查看和保存规则。普通 Grok 账号按错误范围暂停账号或指定模型；池模式可对命中管理员规则的 403 临时停调。发起文本请求的客户端能收到明确的内容审核拒绝，已开始输出的流通过错误事件结束。对话携带旧加密推理项、上游明确返回解码错误时，后端可在同一请求内修复输入；客户端沿用原入口。以上流程待 Docker 验收。[编辑器字段](../src/accounts/dto.rs) · [持久化](../src/accounts/grok_quota/passive.rs) · [流式处理](../src/personal_keys/gateway/responses_ws/http/stream.rs)
 
@@ -1214,31 +1412,31 @@ OpenAI API Key 账号的创建、编辑和批量操作移除手输白名单模�
 
 **0781–0782 · 账号管理 / 管理员 Grok OAuth 账号对账。** 通过原管理 API 可预览待修复的账号，按游标继续下一页，并显式应用修复。回执包含账号 ID、原因、动作、结果和计数。缺少刷新令牌的账号可停调，访问令牌缺失或接近到期时可续签。账号页面可查看修复后的状态。固定版本没有专用对账控件。[对账入口](../src/accounts/refresh/grok/reconcile.rs) · [账号详情](../src/accounts/list.rs)
 
-**0779–0780 · 账号管理 / Grok 模型同步与预览。** 编辑已有账号可手动刷新上游模型列表、能力和映射诊断。上游不支持列表时，页面展示配置回退警告；最近一次成功查询的模型和时间保留。新建表单可使用 API Key 预览模型，预览不会创建账号。[模型选择器](../frontend/src/components/account/ModelWhitelistSelector.vue) · [同步与预览](../src/accounts/models/grok.rs)
+**0779–0780 · 账号管理 / Grok 模型同步与预览。** 编辑已有账号可手动刷新上游模型列表、能力和映射诊断。上游不支持列表时，页面展示配置回退警告；最近一次成功查询的模型和时间保留。新建表单可使用 API Key 预览模型，预览不会创建账号。[模型选择器](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/account/ModelWhitelistSelector.vue) · [同步与预览](../src/accounts/models/grok.rs)
 
-**0777–0778 · 账号管理 / Grok 模型诊断。** 打开或刷新原编辑弹窗时，账号详情返回目录状态、最近尝试、观测时间及逐条映射结果。端点或账号来源已变更时仍可展示历史模型，但映射状态回到待核对。语音、媒体和通配映射独立处理。管理员另可通过原运行配置接口检查环境变量。弹窗的同步按钮和建号预览仍待后续接入。[编辑弹窗](../frontend/src/components/account/EditAccountModal.vue) · [详情投影](../src/accounts/grok_quota/diagnostics.rs)
+**0777–0778 · 账号管理 / Grok 模型诊断。** 打开或刷新原编辑弹窗时，账号详情返回目录状态、最近尝试、观测时间及逐条映射结果。端点或账号来源已变更时仍可展示历史模型，但映射状态回到待核对。语音、媒体和通配映射独立处理。管理员另可通过原运行配置接口检查环境变量。弹窗的同步按钮和建号预览仍待后续接入。[编辑弹窗](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/account/EditAccountModal.vue) · [详情投影](../src/accounts/grok_quota/diagnostics.rs)
 
-**0775–0776 · 账号管理 / Grok 授权建号与首次额度。** 固定版一步建号 API 可直接保存浏览器授权结果，支持命名、指定组、代理、并发和优先级。原账号管理页的普通新建、批建和文件导入也会为成功新建的 Grok OAuth 账号安排首次额度查询。页面可沿用现有用量入口读取后续观测。名称为空时依次采用授权邮箱和默认名。[建号入口](../src/accounts/create/grok.rs) · [文件导入](../src/accounts/import.rs)
+**0775–0776 · 账号管理 / Grok 授权建号与首次额度。** 固定版一步建号 API 可直接保存浏览器授权结果，支持命名、指定组、代理、并发和优先级。原账号管理页的普通新建、批建和文件导入也会为成功新建的 Grok OAuth 账号安排首次额度查询。页面可沿用现有用量入口读取后续观测。名称为空时依次采用授权邮箱和默认名。[建号入口](https://github.com/AsukaCC/EasyApi/blob/dfda81d802774b467f03f3d402cc61a3173fa5ae/src/accounts/create/grok.rs) · [文件导入](../src/accounts/import.rs)
 
-**0773–0774 · 账号管理 / Grok 手动额度查询。** 原客户端可读取账单、模型响应头或两者合并的结果。账单有额度时，页面可显示对应的本地窗口统计；账单缺少额度时，手动查询可显示模型状态码、额度头、最近探测时间及保存状态。200 无额度头会留下本次观测；429 无额度头或授权失败会保留旧读数。普通列表沿用只读账单的刷新流程。[原客户端](../frontend/src/api/admin/grok.ts) · [查询分支](../src/accounts/grok_quota/billing.rs)
+**0773–0774 · 账号管理 / Grok 手动额度查询。** 原客户端可读取账单、模型响应头或两者合并的结果。账单有额度时，页面可显示对应的本地窗口统计；账单缺少额度时，手动查询可显示模型状态码、额度头、最近探测时间及保存状态。200 无额度头会留下本次观测；429 无额度头或授权失败会保留旧读数。普通列表沿用只读账单的刷新流程。[原客户端](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/api/admin/grok.ts) · [查询分支](../src/accounts/grok_quota/billing.rs)
 
-**0771–0772 · 账号管理 / Grok 账单刷新。** 原列表、单条详情及批量用量刷新现在可读回周使用率、产品明细、预付余额、月限额和月消费。部分失败时仍展示有数据的窗口，可区分每个窗口的更新时间和本次请求状态。普通列表刷新仅请求账单。原管理员专用额度诊断和建号后的自动探测待接入。[原控件](../frontend/src/components/account/AccountUsageCell.vue) · [账单请求](../src/accounts/grok_quota/billing/http.rs)
+**0771–0772 · 账号管理 / Grok 账单刷新。** 原列表、单条详情及批量用量刷新现在可读回周使用率、产品明细、预付余额、月限额和月消费。部分失败时仍展示有数据的窗口，可区分每个窗口的更新时间和本次请求状态。普通列表刷新仅请求账单。原管理员专用额度诊断和建号后的自动探测待接入。[原控件](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/account/AccountUsageCell.vue) · [账单请求](../src/accounts/grok_quota/billing/http.rs)
 
-**0769–0770 · 账号管理 / Grok 已保存用量。** 单条和批量查询可展示请求及 Token 余量、重试时间、套餐、最近观测和账单状态。缺少权威账单时展示滚动 24 小时统计；有权威账单时，使用仍在进行中的官方周、月账期并显示各自的本地用量。兼容额度重置调用对有效 OAuth 账号返回原版“不支持”原因。周、月账单联网更新及手动探测待接入。[原用量控件](../frontend/src/components/account/AccountUsageCell.vue) · [用量实现](../src/accounts/grok_quota/usage.rs)
+**0769–0770 · 账号管理 / Grok 已保存用量。** 单条和批量查询可展示请求及 Token 余量、重试时间、套餐、最近观测和账单状态。缺少权威账单时展示滚动 24 小时统计；有权威账单时，使用仍在进行中的官方周、月账期并显示各自的本地用量。兼容额度重置调用对有效 OAuth 账号返回原版“不支持”原因。周、月账单联网更新及手动探测待接入。[原用量控件](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/account/AccountUsageCell.vue) · [用量实现](../src/accounts/grok_quota/usage.rs)
 
-**0767–0768 · 账号管理 / Grok 浏览器授权。** 原新建和重新授权弹窗请求授权链接，在 xAI 完成授权后粘贴回调。服务端支持完整回调地址、查询串和单独的授权码，校验状态和回调地址，向授权方提交 S256 PKCE 校验值。原表单可读取换回的令牌、到期时间和可选身份字段，再继续原有账号保存操作。原页面的授权回调和账号保存流程待 Docker 验收。[原表单调用](../frontend/src/composables/useGrokOAuth.ts) · [浏览器授权](../src/accounts/refresh/grok/browser.rs)
+**0767–0768 · 账号管理 / Grok 浏览器授权。** 原新建和重新授权弹窗请求授权链接，在 xAI 完成授权后粘贴回调。服务端支持完整回调地址、查询串和单独的授权码，校验状态和回调地址，向授权方提交 S256 PKCE 校验值。原表单可读取换回的令牌、到期时间和可选身份字段，再继续原有账号保存操作。原页面的授权回调和账号保存流程待 Docker 验收。[原表单调用](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/composables/useGrokOAuth.ts) · [浏览器授权](https://github.com/AsukaCC/EasyApi/blob/dfda81d802774b467f03f3d402cc61a3173fa5ae/src/accounts/refresh/grok/browser.rs)
 
-**0763–0766 · 账号管理 / Grok 媒体连接测试。** 原弹窗可选择图像生成、上传源图编辑、视频生成、语音合成、语音转写和实时连接。视频支持上传首帧，回显轮询进度，完成后展示地址或下载内容。转写接受上传音频，无上传时使用短静音 WAV。实时模式核对 WebSocket 握手并尝试展示首个服务端事件。页面交互、媒体播放和失败行为待本地 Docker 验收。[原弹窗](../frontend/src/components/admin/account/AccountTestModal.vue) · [媒体](../src/accounts/connection_test/grok/media.rs) · [视频](../src/accounts/connection_test/grok/video.rs) · [实时连接](../src/accounts/connection_test/grok/realtime.rs)
+**0763–0766 · 账号管理 / Grok 媒体连接测试。** 原弹窗可选择图像生成、上传源图编辑、视频生成、语音合成、语音转写和实时连接。视频支持上传首帧，回显轮询进度，完成后展示地址或下载内容。转写接受上传音频，无上传时使用短静音 WAV。实时模式核对 WebSocket 握手并尝试展示首个服务端事件。页面交互、媒体播放和失败行为待本地 Docker 验收。[原弹窗](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/admin/account/AccountTestModal.vue) · [媒体](../src/accounts/connection_test/grok/media.rs) · [视频](../src/accounts/connection_test/grok/video.rs) · [实时连接](https://github.com/AsukaCC/EasyApi/blob/dfda81d802774b467f03f3d402cc61a3173fa5ae/src/accounts/connection_test/grok/realtime.rs)
 
-**0760–0762 · 账号管理 / Grok 续签与独立搜索。** 添加及重新授权表单可交换刷新令牌。已保存的 OAuth 账号可单条或批量续签。原连接测试弹窗在文本和搜索请求前检查令牌到期时间，搜索模式使用输入的查询，展示工具调用次数、来源数量和首段结果。图像、视频、语音、实时模式及原页面的 Docker 验收待完成。[原管理客户端](../frontend/src/api/admin/grok.ts) · [凭据轮换](../src/accounts/refresh/grok.rs) · [搜索结果](../src/accounts/connection_test/grok/search.rs)
+**0760–0762 · 账号管理 / Grok 续签与独立搜索。** 添加及重新授权表单可交换刷新令牌。已保存的 OAuth 账号可单条或批量续签。原连接测试弹窗在文本和搜索请求前检查令牌到期时间，搜索模式使用输入的查询，展示工具调用次数、来源数量和首段结果。图像、视频、语音、实时模式及原页面的 Docker 验收待完成。[原管理客户端](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/api/admin/grok.ts) · [凭据轮换](../src/accounts/refresh/grok.rs) · [搜索结果](../src/accounts/connection_test/grok/search.rs)
 
-**0758–0759 · 账号管理 / Grok 文本连接测试。** 原弹窗的文本模式按所选模型映射发起请求，即使所选名字属于媒体模型也保持文本模式；旧调用缺省模式时按映射后的模型族判定。可读取文本增量、结束或错误事件。请求使用账号固定端点或系统设置的默认端点、绑定代理及账号授权。列表可读回本次观测的请求数、Token 数和套餐信号。OAuth 续签、独立搜索、图像、视频、语音、实时模式以及页面操作验收待完成。[原弹窗](../frontend/src/components/admin/account/AccountTestModal.vue) · [请求构造](../src/accounts/connection_test/grok.rs)
+**0758–0759 · 账号管理 / Grok 文本连接测试。** 原弹窗的文本模式按所选模型映射发起请求，即使所选名字属于媒体模型也保持文本模式；旧调用缺省模式时按映射后的模型族判定。可读取文本增量、结束或错误事件。请求使用账号固定端点或系统设置的默认端点、绑定代理及账号授权。列表可读回本次观测的请求数、Token 数和套餐信号。OAuth 续签、独立搜索、图像、视频、语音、实时模式以及页面操作验收待完成。[原弹窗](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/admin/account/AccountTestModal.vue) · [请求构造](../src/accounts/connection_test/grok.rs)
 
-**0756–0757 · 账号管理 / 连接测试 / OpenAI OAuth。** 对已支持配置的普通 Bearer OAuth 账号，原弹窗可选择文本或图像模型。文本显示所选模型、增量文字和最终状态；图像显示调用方式、上游修订提示词及携带 MIME 类型的图片。直接生成和 Responses 工具分别使用对应的返回格式。关闭弹窗会取消正在传输的请求。影子使用父凭据及自身模型映射，普通账号的全局额度窗口独立保存。Agent Identity 与启用保护的账号仍待补齐，页面行为待 Docker 验证。[原弹窗](../frontend/src/components/admin/account/AccountTestModal.vue) · [Rust 入口](../src/accounts/connection_test.rs)
+**0756–0757 · 账号管理 / 连接测试 / OpenAI OAuth。** 对已支持配置的普通 Bearer OAuth 账号，原弹窗可选择文本或图像模型。文本显示所选模型、增量文字和最终状态；图像显示调用方式、上游修订提示词及携带 MIME 类型的图片。直接生成和 Responses 工具分别使用对应的返回格式。关闭弹窗会取消正在传输的请求。影子使用父凭据及自身模型映射，普通账号的全局额度窗口独立保存。Agent Identity 与启用保护的账号仍待补齐，页面行为待 Docker 验证。[原弹窗](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/admin/account/AccountTestModal.vue) · [Rust 入口](../src/accounts/connection_test.rs)
 
-**0754–0755 · 账号管理 / 重置额度与刷新用量。** 普通 OpenAI Bearer OAuth 账号可从原弹窗确认消耗一次重置额度。扣券成功后即使次数刷新失败，页面也能按回执显示警告和已读回的账号状态。手动停调开关独立保留。普通账号的单查和批查展示 5 小时、7 天窗口及该账号的本地用量。受限管理 Key 查询额度，普通全权限账号发送固定模型探测；影子仍使用专属窗口。未进行页面功能测试。[额度卡片](../frontend/src/components/account/OpenAIQuotaResetCell.vue) · [用量入口](../src/usage_history/admin/account_usage.rs)
+**0754–0755 · 账号管理 / 重置额度与刷新用量。** 普通 OpenAI Bearer OAuth 账号可从原弹窗确认消耗一次重置额度。扣券成功后即使次数刷新失败，页面也能按回执显示警告和已读回的账号状态。手动停调开关独立保留。普通账号的单查和批查展示 5 小时、7 天窗口及该账号的本地用量。受限管理 Key 查询额度，普通全权限账号发送固定模型探测；影子仍使用专属窗口。未进行页面功能测试。[额度卡片](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/account/OpenAIQuotaResetCell.vue) · [用量入口](../src/usage_history/admin/account_usage.rs)
 
-**0752–0753 · 账号管理 / OpenAI 额度与 Spark 用量。** 原额度卡片可发起刷新，读回可用余额、重置次数和到期明细。刷新结果分别说明余额和次数是否保存；重载账号列表可读取已保存的展示值。Spark 用量的单查、批查及强制刷新按专属窗口展示 5 小时和 7 天用量。查询失败时保留此前读数和观测时间。普通 OAuth 用量主动探测和额度重置按钮待补。功能未测。[额度卡片](../frontend/src/components/account/OpenAIQuotaResetCell.vue) · [额度接口](../src/accounts/openai_quota.rs)
+**0752–0753 · 账号管理 / OpenAI 额度与 Spark 用量。** 原额度卡片可发起刷新，读回可用余额、重置次数和到期明细。刷新结果分别说明余额和次数是否保存；重载账号列表可读取已保存的展示值。Spark 用量的单查、批查及强制刷新按专属窗口展示 5 小时和 7 天用量。查询失败时保留此前读数和观测时间。普通 OAuth 用量主动探测和额度重置按钮待补。功能未测。[额度卡片](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/account/OpenAIQuotaResetCell.vue) · [额度接口](../src/accounts/openai_quota.rs)
 
 **0750–0751 · 网关与账号管理。** 现有 OpenAI HTTP 文本和计数入口可选择普通 Bearer OAuth 的 Spark 影子账号。账号管理的连接测试弹窗继续使用原入口，Compact 模式使用原账号模型映射和凭据所属账号的授权。默认启用保护的影子账号在管理探测中仍受原有保护配置检查限制。实时 Spark 额度、Agent Identity 和其余 OAuth 连接测试模式待补。Docker 功能验收未执行。[网关选路](../src/accounts/openai_ws.rs) · [账号探测](../src/accounts/connection_test.rs)
 
@@ -1250,51 +1448,51 @@ OpenAI API Key 账号的创建、编辑和批量操作移除手输白名单模�
 
 **0744 · 运维 / 错误详情 / 阶段耗时。** 原运维客户端的详情响应沿用既有字段，提供 Responses、Compact 与 Chat HTTP 的预处理、路由、上游、响应及适用的首 Token 毫秒数。其余协议按各自入口接入。从原页面打开详情时的接口返回及失败重试待 Docker 验证。[详情数据](../src/settings/ops/error_detail/filter.rs) · [运行时观测](../src/settings/ops/system_logs/access/timings.rs)
 
-**0742–0743 · 管理员 / 系统设置 / 旧版管理员 API Key。** 原控件可显示配置状态、确认后轮换已有 Key、复制本次轮换返回的新值及删除。启用二次验证时沿用原页面验证流程；空配置和删除后的配置均不可再次生成。持旧全局 Key 的集成通过管理端现有接口访问，轮换或删除后下一次请求应被拒绝。待 Docker 验证原表单、实际权限及审计。[原表单](../frontend/src/views/admin/SettingsView.vue) · [后端接口](../src/settings/global_admin_key.rs)
+**0742–0743 · 管理员 / 系统设置 / 旧版管理员 API Key。** 原控件可显示配置状态、确认后轮换已有 Key、复制本次轮换返回的新值及删除。启用二次验证时沿用原页面验证流程；空配置和删除后的配置均不可再次生成。持旧全局 Key 的集成通过管理端现有接口访问，轮换或删除后下一次请求应被拒绝。待 Docker 验证原表单、实际权限及审计。[原表单](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/SettingsView.vue) · [后端接口](../src/settings/global_admin_key.rs)
 
-**0740–0741 · 管理员 / 运维监控 / 实时流量。** 原前端导出 `subscribeQPS`，支持当前及上一版基础子协议。管理客户端订阅可读取一分钟内的请求数、QPS 和 TPS，收到 4001 后停止重连。固定版运维页顶部卡片使用 HTTP 定时刷新；本批保留其刷新方式。全局监控和实时开关、管理员身份、连接上限及反向代理规则待 Docker 验收。[原卡片](../frontend/src/views/admin/ops/components/OpsDashboardHeader.vue) · [订阅实现](../src/settings/ops/ws.rs)
+**0740–0741 · 管理员 / 运维监控 / 实时流量。** 原前端导出 `subscribeQPS`，支持当前及上一版基础子协议。管理客户端订阅可读取一分钟内的请求数、QPS 和 TPS，收到 4001 后停止重连。固定版运维页顶部卡片使用 HTTP 定时刷新；本批保留其刷新方式。全局监控和实时开关、管理员身份、连接上限及反向代理规则待 Docker 验收。[原卡片](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/ops/components/OpsDashboardHeader.vue) · [订阅实现](../src/settings/ops/ws.rs)
 
-**0737–0739 · 管理员 / 运维监控 / 请求明细与鉴权健康。** 原请求明细弹窗按成功、客户端错误或两者一起查询；支持平台、分组、账号、用户、Key、模型、请求 ID、耗时和关键字筛选。已恢复的上游错误保留在上游错误列表。鉴权健康为管理员 API，可查看网关查库并发和无效鉴权限流。受限管理 Key 的指标读取、敏感错误读取、错误处理、告警读写沿用原权限目录。原页面交互和权限待 Docker 验收。[请求明细弹窗](../frontend/src/views/admin/ops/components/OpsRequestDetailsModal.vue) · [查询](../src/settings/ops/drilldown.rs) · [健康接口](../src/personal_keys/gateway/auth_health.rs)
+**0737–0739 · 管理员 / 运维监控 / 请求明细与鉴权健康。** 原请求明细弹窗按成功、客户端错误或两者一起查询；支持平台、分组、账号、用户、Key、模型、请求 ID、耗时和关键字筛选。已恢复的上游错误保留在上游错误列表。鉴权健康为管理员 API，可查看网关查库并发和无效鉴权限流。受限管理 Key 的指标读取、敏感错误读取、错误处理、告警读写沿用原权限目录。原页面交互和权限待 Docker 验收。[请求明细弹窗](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/ops/components/OpsRequestDetailsModal.vue) · [查询](../src/settings/ops/drilldown.rs) · [健康接口](../src/personal_keys/gateway/auth_health.rs)
 
-**0735–0736 · 管理员 / 运维监控 / 错误记录与详情弹窗。** 原表格可按时间、平台、分组、账号、阶段、归因、状态码和处理状态筛选，支持排序、搜索、分页。旧错误入口还支持用户、API Key 和用户角色范围。详情返回当时记录的诊断、模型映射、可空阶段耗时和上游尝试；从请求详情可展开按请求 ID 关联的上游错误。标记处理后再读取可看到状态变化，已删除 Key 的原名来自保留的 Key 行。完整原页面行为待 Docker 核对。[原详情弹窗](../frontend/src/views/admin/ops/components/OpsErrorDetailModal.vue) · [查询入口](../src/settings/ops/error_detail/list.rs)
+**0735–0736 · 管理员 / 运维监控 / 错误记录与详情弹窗。** 原表格可按时间、平台、分组、账号、阶段、归因、状态码和处理状态筛选，支持排序、搜索、分页。旧错误入口还支持用户、API Key 和用户角色范围。详情返回当时记录的诊断、模型映射、可空阶段耗时和上游尝试；从请求详情可展开按请求 ID 关联的上游错误。标记处理后再读取可看到状态变化，已删除 Key 的原名来自保留的 Key 行。完整原页面行为待 Docker 核对。[原详情弹窗](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/ops/components/OpsErrorDetailModal.vue) · [查询入口](../src/settings/ops/error_detail/list.rs)
 
 **0734 · 管理员 / 运维监控 / 错误处理。** 原错误记录、请求错误和上游错误的标记已处理及重新打开接口已接入，三个入口共享状态并验证管理员权限和监控开关。列表、详情和页面刷新后回显待接入。[接口](../src/settings/ops/resolution.rs)
 
 **0732–0733 · 管理员 / 运维监控 / 数据保留与作业心跳。** 原高级设置的清理开关、计划、错误与指标保留天数已接入后台。系统日志及清理审计使用日志表单的独立保留期。运维面板的作业心跳可展示最近运行时间、结果与八类清理数量。旧渠道探测明细和日报随同一作业维护，原版已停用的主动探测保持关闭。原表单和面板操作待 Docker 验收。[后台实现](../src/settings/ops/cleanup.rs) · [功能验收安排](test-report.md)
 
-**0730–0731 · 管理员 / 运维监控 / 系统日志配置。** 原表单支持读取当前值、保存和恢复部署默认值。可设置日志等级、保存 HTTP 访问日志、按相同消息采样、调用位置、堆栈等级及保留天数。配置变更记录操作人，保存失败保留原策略。普通访问与网关入口拒绝分别统计；高频探针跳过访问日志。原生访问记录展示路由模板、请求标识、来源、状态码与耗时，可关联已选上游账号。定期清理及其余诊断来源待接入。[原表单](../frontend/src/views/admin/ops/components/OpsSystemLogTable.vue) · [运行时配置](../src/settings/ops/system_logs/config.rs)
+**0730–0731 · 管理员 / 运维监控 / 系统日志配置。** 原表单支持读取当前值、保存和恢复部署默认值。可设置日志等级、保存 HTTP 访问日志、按相同消息采样、调用位置、堆栈等级及保留天数。配置变更记录操作人，保存失败保留原策略。普通访问与网关入口拒绝分别统计；高频探针跳过访问日志。原生访问记录展示路由模板、请求标识、来源、状态码与耗时，可关联已选上游账号。定期清理及其余诊断来源待接入。[原表单](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/ops/components/OpsSystemLogTable.vue) · [运行时配置](../src/settings/ops/system_logs/config.rs)
 
-**0728–0729 · 管理员 / 运维监控 / 系统日志。** 原日志表可按时间、主机、等级、组件、请求 ID、客户请求 ID、用户、Key、账号、平台、模型及关键字筛选与分页。管理员可清理匹配行，查看写入队列与失败计数。列表、清理和健康读取均检查管理员权限与监控开关。日志设置表单、可选 HTTP 访问日志、自动过期清理仍待接入。[原日志表](../frontend/src/views/admin/ops/components/OpsSystemLogTable.vue) · [管理员接口](../src/settings/ops/system_logs.rs)
+**0728–0729 · 管理员 / 运维监控 / 系统日志。** 原日志表可按时间、主机、等级、组件、请求 ID、客户请求 ID、用户、Key、账号、平台、模型及关键字筛选与分页。管理员可清理匹配行，查看写入队列与失败计数。列表、清理和健康读取均检查管理员权限与监控开关。日志设置表单、可选 HTTP 访问日志、自动过期清理仍待接入。[原日志表](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/ops/components/OpsSystemLogTable.vue) · [管理员接口](../src/settings/ops/system_logs.rs)
 
 **0726–0727 · 管理员运维 API / 入口拒绝历史与记录器健康。** 固定版没有单独页面。管理员可按时间、原因、路由族、协议、来源 IP、用户及 Key ID 查询分钟计数和首次、末次时间，可查询队列、溢出、丢弃与写入失败数。IPv6 按 /64 归并；未知用户和 Key 省略相应字段。读取受监控开关控制，记录器独立运行。[管理员接口](../src/settings/ops/ingress.rs)
 
-**0724–0725 · 运维监控 / 总览、组合快照、GPT 型号统计（已接入，待 Docker）。** 总览返回 SLA、错误率、QPS/TPS、请求延迟、首 Token 延迟与逐请求输出速率，以及最新系统状态、作业心跳和健康分。窗口包含稳定整小时且使用汇总时，耗时按成功数加权，首 Token 延迟按实际样本数加权，尾部取最大值。快照包含总览、吞吐趋势、错误趋势，支持条件请求及 304。原可选卡片使用 30 分钟、1 小时、1 天、15 天或 30 天记录，按小写 `gpt` 开头的原始型号统计，请求量相同时按型号排序。系统容量展示当前 SQLite 池上限，Redis 池上限为空；导入的历史 Redis 读数仍可展示。[运维面板](../frontend/src/views/admin/ops/OpsDashboard.vue) · [原型号卡片](../frontend/src/views/admin/ops/components/OpsOpenAITokenStatsCard.vue) · [接口](../src/settings/ops/dashboard.rs)
+**0724–0725 · 运维监控 / 总览、组合快照、GPT 型号统计（已接入，待 Docker）。** 总览返回 SLA、错误率、QPS/TPS、请求延迟、首 Token 延迟与逐请求输出速率，以及最新系统状态、作业心跳和健康分。窗口包含稳定整小时且使用汇总时，耗时按成功数加权，首 Token 延迟按实际样本数加权，尾部取最大值。快照包含总览、吞吐趋势、错误趋势，支持条件请求及 304。原可选卡片使用 30 分钟、1 小时、1 天、15 天或 30 天记录，按小写 `gpt` 开头的原始型号统计，请求量相同时按型号排序。系统容量展示当前 SQLite 池上限，Redis 池上限为空；导入的历史 Redis 读数仍可展示。[运维面板](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/ops/OpsDashboard.vue) · [原型号卡片](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/ops/components/OpsOpenAITokenStatsCard.vue) · [接口](../src/settings/ops/dashboard.rs)
 
-**0722–0723 · 运维监控 / 四个历史图表。** 吞吐趋势按窗口选择 1 分钟、5 分钟或 1 小时粒度，补齐空桶，分别展示请求数、Token 和账号切换。按平台筛选后可查看前十分组。错误趋势保留已恢复的上游错误；错误分布按有效状态码显示前 20 项；成功请求延迟使用原六档区间。只导入用量的实例可查延迟，其他图表要求同源错误记录。排名同量时按标识稳定排序；非法时间返回指出字段的 400。小时、日汇总及其迁移已接入，总览与组合快照待接入。原页面操作待 Docker 核对。[原运维页](../frontend/src/views/admin/ops/OpsDashboard.vue) · [图表接口](../src/settings/ops/dashboard.rs) · [检查场景](test-report.md)
+**0722–0723 · 运维监控 / 四个历史图表。** 吞吐趋势按窗口选择 1 分钟、5 分钟或 1 小时粒度，补齐空桶，分别展示请求数、Token 和账号切换。按平台筛选后可查看前十分组。错误趋势保留已恢复的上游错误；错误分布按有效状态码显示前 20 项；成功请求延迟使用原六档区间。只导入用量的实例可查延迟，其他图表要求同源错误记录。排名同量时按标识稳定排序；非法时间返回指出字段的 400。小时、日汇总及其迁移已接入，总览与组合快照待接入。原页面操作待 Docker 核对。[原运维页](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/ops/OpsDashboard.vue) · [图表接口](../src/settings/ops/dashboard.rs) · [检查场景](test-report.md)
 
-**0718–0721 · 运维监控 / 并发、实时流量、告警指标（已接入，待 Docker 验收）。** 管理员可按平台、分组查看账号容量、在用数和排队数；用户视图列出有活动或等待请求的启用用户。流量卡片支持 1、5、30 分钟和 1 小时的 QPS、TPS。CPU、内存、可调度账号队列及请求成功率、错误率、上游错误率已接入评估。Docker 回归需覆盖开关、筛选、HTTP 与 WebSocket 共用用户容量、等待期间断开、满队列和流式超时；用含 429、529、恢复重试及业务限制的合成流量核对各分母和峰值。[并发卡片](../frontend/src/views/admin/ops/components/OpsConcurrencyCard.vue) · [实时流量](../frontend/src/views/admin/ops/components/OpsDashboardHeader.vue) · [请求指标](../src/settings/ops/requests.rs)
+**0718–0721 · 运维监控 / 并发、实时流量、告警指标（已接入，待 Docker 验收）。** 管理员可按平台、分组查看账号容量、在用数和排队数；用户视图列出有活动或等待请求的启用用户。流量卡片支持 1、5、30 分钟和 1 小时的 QPS、TPS。CPU、内存、可调度账号队列及请求成功率、错误率、上游错误率已接入评估。Docker 回归需覆盖开关、筛选、HTTP 与 WebSocket 共用用户容量、等待期间断开、满队列和流式超时；用含 429、529、恢复重试及业务限制的合成流量核对各分母和峰值。[并发卡片](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/ops/components/OpsConcurrencyCard.vue) · [实时流量](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/ops/components/OpsDashboardHeader.vue) · [请求指标](../src/settings/ops/requests.rs)
 
-**0716–0717 · 运维监控 / 账号可用性与告警自动评估（待 Docker 验收）。** 管理员接口返回平台、分组和账号状态以及限流、过载剩余时间。原并发卡片同时请求账号并发和可用性，账号及用户并发接口仍待接入。八种账号及分组告警、两种代理到期告警已接入后台采样，持续命中可生成事件，低于触发条件可自动解决。按规则与范围创建的静默影响事件生成，运行时全局或分级静默影响邮件通知。三个请求比例和三个系统指标待接入，固定版安装的两条旧延迟规则沿用上游未提供指标值的行为。[并发卡片](../frontend/src/views/admin/ops/components/OpsConcurrencyCard.vue) · [后台任务](../src/settings/ops/evaluator.rs)
+**0716–0717 · 运维监控 / 账号可用性与告警自动评估（待 Docker 验收）。** 管理员接口返回平台、分组和账号状态以及限流、过载剩余时间。原并发卡片同时请求账号并发和可用性，账号及用户并发接口仍待接入。八种账号及分组告警、两种代理到期告警已接入后台采样，持续命中可生成事件，低于触发条件可自动解决。按规则与范围创建的静默影响事件生成，运行时全局或分级静默影响邮件通知。三个请求比例和三个系统指标待接入，固定版安装的两条旧延迟规则沿用上游未提供指标值的行为。[并发卡片](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/ops/components/OpsConcurrencyCard.vue) · [后台任务](../src/settings/ops/evaluator.rs)
 
 **0714–0715 · 管理员 / 运维监控 / 告警规则、历史与静默（待 Docker 验收）。** 原面板可列出、新建、完整更新和删除规则，查看历史详情，按严重程度、状态、邮件状态、平台、分组、时间及游标查找事件。手动解决记录解决时间，静默记录规则、平台、可选分组与区域、截止时间、原因及操作人。部署和站点监控开关共同控制入口。自动产生事件、恢复和投递通知仍待实现。[原 API 客户端](../frontend/src/api/admin/ops.ts) · [规则接口](../src/settings/ops/rules.rs) · [事件接口](../src/settings/ops/events.rs)
 
-**0713 · 渠道状态页 / 错误分类与样本（待 Docker 验收）。** 按选定时间、平台、分组和模型展示错误类别占比。参与健康评分的类别排在忽略类别之前。管理员可展开样本查看模型、错误类型、状态码、脱敏摘要和次数，普通用户只读取汇总数据。请在最终回归核对两类角色、无归属错误、已忽略类别、每类样本上限及同一请求在窗口外出现新错误的场景。[原客户端](../frontend/src/api/channelMonitorV2.ts) · [查询](../src/channel_monitor/errors.rs)
+**0713 · 渠道状态页 / 错误分类与样本（待 Docker 验收）。** 按选定时间、平台、分组和模型展示错误类别占比。参与健康评分的类别排在忽略类别之前。管理员可展开样本查看模型、错误类型、状态码、脱敏摘要和次数，普通用户只读取汇总数据。请在最终回归核对两类角色、无归属错误、已忽略类别、每类样本上限及同一请求在窗口外出现新错误的场景。[原客户端](https://github.com/AsukaCC/EasyApi/blob/dfda81d802774b467f03f3d402cc61a3173fa5ae/frontend/src/api/channelMonitorV2.ts) · [查询](https://github.com/AsukaCC/EasyApi/blob/dfda81d802774b467f03f3d402cc61a3173fa5ae/src/channel_monitor/errors.rs)
 
-**0711–0712 · 渠道状态页 / 总览、模型、矩阵及公开分组状态（待 Docker 验收）。** 总览返回覆盖区间、健康评分和时间趋势。模型页展示配置中的模型以及有流量的型号，矩阵可按平台、分组和模型组合展开。普通用户可看到延迟分位数和健康度，吞吐由站点开关控制。公开分组状态可免登录访问经可见性检查的矩阵。管理员可读取运营计数及上游尝试数。错误分类与管理员样本仍待接入。[原客户端](../frontend/src/api/channelMonitorV2.ts) · [后端查询](../src/channel_monitor/overview.rs) · [验收安排](rewrite-plan.md)
+**0711–0712 · 渠道状态页 / 总览、模型、矩阵及公开分组状态（待 Docker 验收）。** 总览返回覆盖区间、健康评分和时间趋势。模型页展示配置中的模型以及有流量的型号，矩阵可按平台、分组和模型组合展开。普通用户可看到延迟分位数和健康度，吞吐由站点开关控制。公开分组状态可免登录访问经可见性检查的矩阵。管理员可读取运营计数及上游尝试数。错误分类与管理员样本仍待接入。[原客户端](https://github.com/AsukaCC/EasyApi/blob/dfda81d802774b467f03f3d402cc61a3173fa5ae/frontend/src/api/channelMonitorV2.ts) · [后端查询](https://github.com/AsukaCC/EasyApi/blob/dfda81d802774b467f03f3d402cc61a3173fa5ae/src/channel_monitor/overview.rs) · [验收安排](rewrite-plan.md)
 
-**0708–0710 · 渠道状态页 / 用户排行和统计来源（待 Docker 验收）。** 用户可按原筛选项查看前十名和本人位置。管理员入口显示身份和计数，用户入口对他人匿名，并执行吞吐与排行开关。查询使用已提交的用量和错误共同覆盖区间，支持长期汇总及用户延迟分位数。后台从网关记录生成分钟指标、更新历史汇总，迁移时额外采集旧运维错误的分类数据。状态页快照、模型、矩阵和错误详情仍待接入。[原页面 API](../frontend/src/api/channelMonitorV2.ts) · [用户排行](../src/channel_monitor/ranking.rs) · [后台聚合](../src/channel_monitor/aggregate/mod.rs)
+**0708–0710 · 渠道状态页 / 用户排行和统计来源（待 Docker 验收）。** 用户可按原筛选项查看前十名和本人位置。管理员入口显示身份和计数，用户入口对他人匿名，并执行吞吐与排行开关。查询使用已提交的用量和错误共同覆盖区间，支持长期汇总及用户延迟分位数。后台从网关记录生成分钟指标、更新历史汇总，迁移时额外采集旧运维错误的分类数据。状态页快照、模型、矩阵和错误详情仍待接入。[原页面 API](https://github.com/AsukaCC/EasyApi/blob/dfda81d802774b467f03f3d402cc61a3173fa5ae/frontend/src/api/channelMonitorV2.ts) · [用户排行](https://github.com/AsukaCC/EasyApi/blob/dfda81d802774b467f03f3d402cc61a3173fa5ae/src/channel_monitor/ranking.rs) · [后台聚合](https://github.com/AsukaCC/EasyApi/blob/dfda81d802774b467f03f3d402cc61a3173fa5ae/src/channel_monitor/aggregate/mod.rs)
 
-**0705–0707 · 渠道监控设置与状态页筛选项（待 Docker 验收）。** 功能管理中可分别保存启用、用户可见、默认间隔、吞吐展示、配额展示及排行设置。监控设置页可配置平台和模型、分组范围、刷新周期、健康评分阈值与忽略的错误分类。版本过期时保存应返回 409。状态页的平台、分组、模型选择器读取真实历史聚合数据；普通用户需通过功能开关，请求量只对管理员显示。待验收开关关闭、跨账号访问、过期编辑、空库与有历史流量的筛选结果。快照、矩阵和排行另项验收。[管理面板](../frontend/src/features/channel-monitor-v2/MonitorSettingsPanel.vue) · [客户端契约](../frontend/src/api/channelMonitorV2.ts)
+**0705–0707 · 渠道监控设置与状态页筛选项（待 Docker 验收）。** 功能管理中可分别保存启用、用户可见、默认间隔、吞吐展示、配额展示及排行设置。监控设置页可配置平台和模型、分组范围、刷新周期、健康评分阈值与忽略的错误分类。版本过期时保存应返回 409。状态页的平台、分组、模型选择器读取真实历史聚合数据；普通用户需通过功能开关，请求量只对管理员显示。待验收开关关闭、跨账号访问、过期编辑、空库与有历史流量的筛选结果。快照、矩阵和排行另项验收。[管理面板](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/features/channel-monitor-v2/MonitorSettingsPanel.vue) · [客户端契约](https://github.com/AsukaCC/EasyApi/blob/dfda81d802774b467f03f3d402cc61a3173fa5ae/frontend/src/api/channelMonitorV2.ts)
 
-**0704 · 用户 / 可用渠道（已接入，待 Docker 验收）。** 原页可按渠道和平台查看本人可绑定的分组、默认与高峰倍率、支持模型和展示价格。管理端可分别启用功能和对用户发布；未登录应先鉴权，普通用户访问未发布入口应得 404，管理员查看已关闭功能应得到空列表。待验收授权撤销、订阅过期、复合分组无模型、多语言及浏览器页面的价格明细。[用户页](../frontend/src/views/user/AvailableChannelsView.vue) · [处理器](../src/model_channels/available.rs)
+**0704 · 用户 / 可用渠道（已接入，待 Docker 验收）。** 原页可按渠道和平台查看本人可绑定的分组、默认与高峰倍率、支持模型和展示价格。管理端可分别启用功能和对用户发布；未登录应先鉴权，普通用户访问未发布入口应得 404，管理员查看已关闭功能应得到空列表。待验收授权撤销、订阅过期、复合分组无模型、多语言及浏览器页面的价格明细。[用户页](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/user/AvailableChannelsView.vue) · [处理器](../src/model_channels/available.rs)
 
 **0703 · 管理 / 渠道迁移。** 原管理员渠道详情可读取候选库导入的渠道、绑定、价卡、分档与账号统计规则。待 Docker 对照旧实例核验字段、显示顺序、编辑及实际计费。
 
-**0702 · 功能管理 / 模型广场，公开模型价目页（已接入，待 Docker 验收）。** 站点管理员可启用广场、单独控制用户可见性、要求登录及调整 Markdown 价格说明。原页面按分组展示实际渠道价和官方参考价；普通分组展示本平台模型，复合分组展开渠道配置的具体平台。Docker 验收需覆盖关闭或仅管理员可见、访客、无效令牌、登录用户的授权与过期订阅、个人等级折扣、图片档位和分组多语言。[原页面](../frontend/src/views/ModelPlazaView.vue) · [接口](../src/model_channels/plaza.rs) · [价格投影](../src/groups/admin_config/display.rs)
+**0702 · 功能管理 / 模型广场，公开模型价目页（已接入，待 Docker 验收）。** 站点管理员可启用广场、单独控制用户可见性、要求登录及调整 Markdown 价格说明。原页面按分组展示实际渠道价和官方参考价；普通分组展示本平台模型，复合分组展开渠道配置的具体平台。Docker 验收需覆盖关闭或仅管理员可见、访客、无效令牌、登录用户的授权与过期订阅、个人等级折扣、图片档位和分组多语言。[原页面](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/ModelPlazaView.vue) · [接口](https://github.com/AsukaCC/EasyApi/blob/f23233d4dd4f2b13b78291207f1238072dcc041a/src/model_channels/plaza.rs) · [价格投影](../src/groups/admin_config/display.rs)
 
-**0701 · 合规设置 / 登录条款，登录、注册及公开法律文档页（已接入，待 Docker 验收）。** 管理员可以增删、排序和编辑条款，配置弹窗或复选框。原前端按浏览器保存确认状态，更新文档内容、顺序或日期会生成新修订号。Docker 验收需覆盖关闭条款、首次确认、拒绝、相同版本复用、内容变更后重新确认以及文档直达链接。[设置实现](../src/settings/login_agreement.rs) · [登录页](../frontend/src/views/auth/LoginView.vue) · [注册页](../frontend/src/views/auth/RegisterView.vue) · [法律文档](../frontend/src/views/public/LegalDocumentView.vue)
+**0701 · 合规设置 / 登录条款，登录、注册及公开法律文档页（已接入，待 Docker 验收）。** 管理员可以增删、排序和编辑条款，配置弹窗或复选框。原前端按浏览器保存确认状态，更新文档内容、顺序或日期会生成新修订号。Docker 验收需覆盖关闭条款、首次确认、拒绝、相同版本复用、内容变更后重新确认以及文档直达链接。[设置实现](https://github.com/AsukaCC/EasyApi/blob/f23233d4dd4f2b13b78291207f1238072dcc041a/src/settings/login_agreement.rs) · [登录页](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/auth/LoginView.vue) · [注册页](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/auth/RegisterView.vue) · [法律文档](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/public/LegalDocumentView.vue)
 
-**0700 · 平台设置 / 自定义菜单，侧栏 / 自定义页面（已接入，待 Docker 验收）。** 管理员可保存外部地址或 Markdown 菜单的标签、图标、顺序和可见性。旧式 `md:<slug>` 和 `page_slug` 都参与页面查找。登录用户按角色读取正文，超过 1 MiB 返回 413，缺失或不可见返回 404。原页面的相对图片从该页的图片目录读取，仅用户可见页面允许匿名图片请求。[平台设置表单](../frontend/src/views/admin/SettingsView.vue) · [原页面](../frontend/src/views/user/CustomPageView.vue) · [服务端](../src/pages.rs)
+**0700 · 平台设置 / 自定义菜单，侧栏 / 自定义页面（已接入，待 Docker 验收）。** 管理员可保存外部地址或 Markdown 菜单的标签、图标、顺序和可见性。旧式 `md:<slug>` 和 `page_slug` 都参与页面查找。登录用户按角色读取正文，超过 1 MiB 返回 413，缺失或不可见返回 404。原页面的相对图片从该页的图片目录读取，仅用户可见页面允许匿名图片请求。[平台设置表单](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/SettingsView.vue) · [原页面](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/user/CustomPageView.vue) · [服务端](../src/pages.rs)
 
 **0699 · 账号管理 / OpenAI OAuth，用户 API Key / Messages。** 普通主账号已接入原有 Messages 分组派发入口，支持同步与流式文本及客户端工具。上游回合状态随会话保存；用量页沿用已有入站与出站字段。账号选择、页面行为、错误与扣费安排在最终 Docker 功能回归中。[转发实现](../src/personal_keys/gateway/responses_ws/http/dispatch.rs)
 
@@ -1328,9 +1526,9 @@ OpenAI API Key 账号的创建、编辑和批量操作移除手输白名单模�
 
 **0684 · 用户 API Key / 国产供应商文本调用，管理员 / 账号协议和用量记录**。Kimi、智谱、MiniMax 可作为 Chat Completions 的直连分组或复合规则目标。按账号持续保存的型号映射、原协议选项与探测标记决定出站，用户和管理员用量明细沿用原入站、出站与实付字段。支持的文本型号包括 Kimi K3、Kimi Code、GLM 5 和 4 系列若干型号以及 MiniMax M 系列。模型、协议和实付均待 Docker 验收。[选号](../src/accounts/openai_ws.rs) · [账号表单预设](../frontend/src/components/account/credentialsBuilder.ts) · [入口契约](../tests/auth_http/chat_completions.rs)
 
-**0683 · 管理员 / 账号管理 / Coding Plan 滚动用量**。原账号列表可向 Rust 请求 Kimi、智谱、MiniMax 和 OpenCode Go 的套餐配额。成功时按上游返回的窗口显示 5 小时、周或月用量及重置时间。后续成功响应清理已消失的窗口，无法识别窗口时保留上次快照。智谱与 MiniMax 的套餐名称随探测结果返回。原页面的首次加载、手动刷新与错误提示待验收。[列表单元格](../frontend/src/components/account/CNProviderQuotaCell.vue) · [窗口解析](../src/accounts/cn_balance/quota/windows.rs)
+**0683 · 管理员 / 账号管理 / Coding Plan 滚动用量**。原账号列表可向 Rust 请求 Kimi、智谱、MiniMax 和 OpenCode Go 的套餐配额。成功时按上游返回的窗口显示 5 小时、周或月用量及重置时间。后续成功响应清理已消失的窗口，无法识别窗口时保留上次快照。智谱与 MiniMax 的套餐名称随探测结果返回。原页面的首次加载、手动刷新与错误提示待验收。[列表单元格](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/account/CNProviderQuotaCell.vue) · 窗口解析（旧路径 `src/accounts/cn_balance/quota/windows.rs`）
 
-**0682 · 管理员 / 账号管理 / 按量余额**。Kimi 刷新显示人民币余额，DeepSeek 按供应商顺序显示各币种和可用状态。手动刷新更新快照，后台巡检根据全部币种与阈值决定停调或恢复。原账号列表、编辑弹窗和刷新按钮列入 Docker 验收。[余额单元格](../frontend/src/components/account/CNProviderBalanceCell.vue) · [实现](../src/accounts/cn_balance.rs)
+**0682 · 管理员 / 账号管理 / 按量余额**。Kimi 刷新显示人民币余额，DeepSeek 按供应商顺序显示各币种和可用状态。手动刷新更新快照，后台巡检根据全部币种与阈值决定停调或恢复。原账号列表、编辑弹窗和刷新按钮列入 Docker 验收。[余额单元格](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/account/CNProviderBalanceCell.vue) · 实现（旧路径 `src/accounts/cn_balance.rs`）
 
 **0681 · 用户 Key 调用、账号协议与用量详情（已接入，待验收）**。OpenCode 账号按映射后的型号和协议规则走 Messages，DeepSeek 账号可在原编辑器选择 Anthropic。两条 Chat 入口支持同步回复和流式文本。原用量详情显示 Chat 入站、实际出站协议、已计量的缓存总量和两种时长明细。可计价的 OpenCode 型号新增 MiniMax M3、M2.7、M2.5。本阶段覆盖文本和函数工具，其他型号、媒体、自适应推理与后台探测继续保留在范围内。[账号选择](../src/accounts/openai_ws.rs) · [用量详情](../src/usage_history/record.rs) · [入口契约](../tests/auth_http/chat_completions.rs)
 
@@ -1342,11 +1540,11 @@ OpenAI API Key 账号的创建、编辑和批量操作移除手输白名单模�
 
 **0677 · 用户 Key / Chat Completions，用户与管理员 / 用量详情（原生文本分支已接入，待验收）**。两条原调用路径共用鉴权和回执。账号管理中强制 Chat、或自动模式下已探测为不支持 Responses 的 OpenAI API Key，可接收同步和流式文本请求。用量详情可区分入站 Chat 和实际出站端点。默认 Responses 桥接、OAuth、其他平台及媒体请求仍在验收范围。[入口](../src/personal_keys/gateway.rs) · [同步与流式处理](../src/personal_keys/gateway/responses_ws/http/chat.rs)
 
-**0676 · 管理员分组 / 动态优惠，用户 Key / 原生文本，用量 / 实际倍率（已接入，待验收）**。管理员可从原分组编辑器新增、修改或清空规则。原生 Messages、Responses HTTP 和 WebSocket 按受理时的有效规则计价。同一规则的个人额度按账号成本累计，用户用量详情和管理员用量取最终实付及倍率。原菜单、表单和权限入口沿用上游。[原分组弹窗](../frontend/src/components/admin/group/GroupLevelRatesModal.vue) · [保存规则](../src/groups/update/discounts.rs) · [结算](../src/personal_keys/gateway/settlement/dynamic.rs)
+**0676 · 管理员分组 / 动态优惠，用户 Key / 原生文本，用量 / 实际倍率（已接入，待验收）**。管理员可从原分组编辑器新增、修改或清空规则。原生 Messages、Responses HTTP 和 WebSocket 按受理时的有效规则计价。同一规则的个人额度按账号成本累计，用户用量详情和管理员用量取最终实付及倍率。原菜单、表单和权限入口沿用上游。[原分组弹窗](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/admin/group/GroupLevelRatesModal.vue) · [保存规则](../src/groups/update/discounts.rs) · [结算](../src/personal_keys/gateway/settlement/dynamic.rs)
 
 **0675 · 用户 Key / 订阅文本调用；用量记录 / 按订阅筛选；管理员 / 计费对账（已接入，待验收）**。原生 Messages 与 Responses 已支持的文本请求可使用有效订阅。用量列表及详情按回执显示订阅 ID，用户和管理员均可按账务类型筛选。管理员对账可核对实际费用与对应订阅流水。原订阅失效后的未决费用保留原订阅身份。[用户及管理用量](../src/usage_history/record.rs) · [对账](../src/reconciliation/repo.rs)
 
-**0674 · 用户 Key / 原生 Messages；用户及管理员用量 / Fable 5.2 和 Mythos 5.2（已接入，待验收）**。原 Key 使用说明中的两款 5.2 型号可直接作为上游目标，支持文本、图片和 PDF 输入，共享 1,048,576 Token 上下文，输出上限 128,000。普通模式下，省略 thinking 仍保留历史签名块和有数据的 redacted_thinking。账号透传保留原历史推理块。同步与流式的费用明细均从回执读取。[原控件](../frontend/src/components/keys/UseKeyModal.vue) · [转发实现](../src/personal_keys/gateway/messages.rs)
+**0674 · 用户 Key / 原生 Messages；用户及管理员用量 / Fable 5.2 和 Mythos 5.2（已接入，待验收）**。原 Key 使用说明中的两款 5.2 型号可直接作为上游目标，支持文本、图片和 PDF 输入，共享 1,048,576 Token 上下文，输出上限 128,000。普通模式下，省略 thinking 仍保留历史签名块和有数据的 redacted_thinking。账号透传保留原历史推理块。同步与流式的费用明细均从回执读取。[原控件](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/keys/UseKeyModal.vue) · [转发实现](../src/personal_keys/gateway/messages.rs)
 
 **0673 · 用户 Key / 原生 Messages；用户及管理员用量 / Fable 5 和 5.1**。两款型号可作为实际出站目标，支持同步和流式调用。原 Key 使用说明中的上下文与输出上限已接入，用户可提交 PDF 文档块。缓存读超过二十万 Token 的请求可随用量回执保存，费用按受理报价和渠道回包规则结算。页面及扣款待 Docker 验收。
 
@@ -1970,7 +2168,7 @@ OpenAI API Key 账号的创建、编辑和批量操作移除手输白名单模�
 
 **会员支付 / 充值渠道配置失败（阶段 0361，待功能验收）。** 当已选实例的提供商类型无法识别时，充值提交返回 503 和对应实例，会员可在原订单列表查看 FAILED 订单的定价和实例 ID。无匹配实例及币种预检失败发生在建单前。正常配置的外部渠道仍待接入。[下单入口](../src/user_directory/payment_orders/create.rs)
 
-**管理支付 / 钱包订阅订单来源（阶段 0360，待功能验收）。** 管理员订单详情可读取新钱包订单的客户端 IP、请求主机和 Referer，后两项按请求提供的值保存。会员详情和购买回执沿用原字段白名单。[钱包订单](../src/user_directory/payment_orders/purchase.rs)
+**管理支付 / 钱包订阅订单来源（阶段 0360，待功能验收）。** 管理员订单详情可读取新钱包订单的客户端 IP、请求主机和 Referer，后两项按请求提供的值保存。会员详情和购买回执沿用原字段白名单。[钱包订单](https://github.com/AsukaCC/EasyApi/blob/f23233d4dd4f2b13b78291207f1238072dcc041a/src/user_directory/payment_orders/purchase.rs)
 
 **会员支付 / 充值渠道调度（阶段 0359，待功能验收）。** 提交充值时按含手续费的应付金额筛选实例，结合实例当日用量执行轮询或最少金额策略。全部超限时遵循固定上游回到原候选集。实际调用、待支付订单及回执写入仍待接入。[实例选择](../src/user_directory/payment_orders/dispatch.rs)
 
@@ -1982,7 +2180,7 @@ OpenAI API Key 账号的创建、编辑和批量操作移除手输白名单模�
 
 **会员支付 / 余额充值限额（阶段 0355，待功能验收）。** 原充值表单可收到两类 429 响应，分别提供本人待支付充值笔数上限、当日剩余可充值本金。已支付后进入退款流程的充值仍计入当天额度。钱包订阅走独立分支。额度内的外部充值仍待渠道下单实现。[限额实现](../src/user_directory/payment_orders/recharge_limit.rs)
 
-**会员支付 / 钱包购买订阅（阶段 0354，待功能验收）。** 原结账页的订阅提交已接入 Rust 订单写入。首笔可立即生效，同平台有有效订阅时可排队一次，再次排队返回冲突。会员详情和管理员订单审计复用原入口。外部充值和微信恢复仍待接入。[钱包下单](../src/user_directory/payment_orders/purchase.rs)
+**会员支付 / 钱包购买订阅（阶段 0354，待功能验收）。** 原结账页的订阅提交已接入 Rust 订单写入。首笔可立即生效，同平台有有效订阅时可排队一次，再次排队返回冲突。会员详情和管理员订单审计复用原入口。外部充值和微信恢复仍待接入。[钱包下单](https://github.com/AsukaCC/EasyApi/blob/f23233d4dd4f2b13b78291207f1238072dcc041a/src/user_directory/payment_orders/purchase.rs)
 
 **会员支付 / 订单订阅权益（阶段 0353，内部履约已接入，待订单入口调用）。** 已冻结的本地钱包订单可按下单快照立即激活订阅并发放重置卡，或在同平台已有有效订阅时排队。排队记录保留卡片数量及有效期。有效下单请求仍返回 503。[权益登记](../src/subscriptions/payment.rs)
 
@@ -2036,11 +2234,11 @@ OpenAI API Key 账号的创建、编辑和批量操作移除手输白名单模�
 
 **模型管理 / 读取默认模型（阶段 0328，待验收）。** 管理 API 提供固定上游的 43 条 Antigravity 别名映射和创建分组时的平台候选列表。两项可由具有全局 `models.defaults.read` 权限的管理密钥读取。已有分组的账号模型候选仍按分组单独授权。[权限契约](../tests/auth_http/scoped_keys.rs)
 
-**账号管理 / 历史统计弹窗（阶段 0327，待验收）。** 原页面请求近 30 天的使用历史、总计、峰值、模型和端点分布。后端按站点时区返回有记录的日期，日均指标按有用量天数计算。原页面图表、空状态和迁入账号读回待 Docker 验证。[原弹窗](../frontend/src/components/account/AccountStatsModal.vue)
+**账号管理 / 历史统计弹窗（阶段 0327，待验收）。** 原页面请求近 30 天的使用历史、总计、峰值、模型和端点分布。后端按站点时区返回有记录的日期，日均指标按有用量天数计算。原页面图表、空状态和迁入账号读回待 Docker 验证。[原弹窗](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/account/AccountStatsModal.vue)
 
 **账号管理 / 今日统计（阶段 0326，待验收）。** 列表批量读取与单账号读取已接入。以站点时区零点为起点返回请求数、四类 token 总和、账号成本、标准成本和用户实付。批量按账号 ID 返回，保留无用量账号的零值。页面刷新、跨日和归档恢复读回待 Docker 验收。[统计接口](../src/usage_history/admin/today.rs)
 
-**账号管理 / Grok 编辑表单和套餐徽标（阶段 0325，待验收）。** 账号编辑表单每次都会提交客户端工具缓存开关。列表和详情现提供原控件所需的开关值、套餐字段及新旧配额快照摘要。缺失的开关沿用页面默认值，旧数据中显式关闭或类型错误的开关显示关闭。原页面保存后刷新、套餐徽标与运行时缓存效果待分别验收。[原编辑页](../frontend/src/components/account/EditAccountModal.vue)
+**账号管理 / Grok 编辑表单和套餐徽标（阶段 0325，待验收）。** 账号编辑表单每次都会提交客户端工具缓存开关。列表和详情现提供原控件所需的开关值、套餐字段及新旧配额快照摘要。缺失的开关沿用页面默认值，旧数据中显式关闭或类型错误的开关显示关闭。原页面保存后刷新、套餐徽标与运行时缓存效果待分别验收。[原编辑页](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/account/EditAccountModal.vue)
 
 **账号管理 / Grok OAuth 媒体资格（阶段 0324，待验收）。** 原编辑弹窗先保存账号资料，模式发生变化时再单独保存媒体资格。读取接口返回自动、启用或禁用模式及判定原因。账号资料再次保存、部分保存提示和重开弹窗读回待 Docker 验收。[HTTP 契约](../tests/auth_http/grok_media.rs)
 
@@ -2134,9 +2332,9 @@ OpenAI API Key 账号的创建、编辑和批量操作移除手输白名单模�
 
 **退出登录 / 切换账号（阶段 0279，待验收）。** 有刷新令牌时提交撤销，无刷新令牌时提交空对象。退出响应在各自路径清除第三方 Cookie，离线退出继续清除本地登录状态。普通浏览器切换账号、原页面重载与实际 Cookie 存储待 Docker 验收。[客户端退出](../frontend/src/api/auth.ts)
 
-**第三方登录 / 邀请注册（阶段 0278，待验收）。** 管理员启用推广、向用户显示推广且要求邀请码时，GitHub、Google 待注册页面可显示现有邀请码输入框。刷新页面重新读取策略。缺失或无效的邀请码允许在会话有效期内更正后重试。[页面](../frontend/src/views/auth/OAuthCallbackView.vue) · [HTTP 契约](../tests/auth_http/email_oauth.rs)
+**第三方登录 / 邀请注册（阶段 0278，待验收）。** 管理员启用推广、向用户显示推广且要求邀请码时，GitHub、Google 待注册页面可显示现有邀请码输入框。刷新页面重新读取策略。缺失或无效的邀请码允许在会话有效期内更正后重试。[页面](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/auth/OAuthCallbackView.vue) · [HTTP 契约](../tests/auth_http/email_oauth.rs)
 
-**第三方登录 / 已启用二次认证的已有账号（阶段 0277，待验收）。** GitHub、Google 回调页从地址栏清除临时挑战并显示已有登录弹窗，成功后继续站内跳转，取消返回登录。原菜单及其他回调状态继续沿用。桌面、移动端截图及页面行为待 Docker 验收。[回调页](../frontend/src/views/auth/OAuthCallbackView.vue)
+**第三方登录 / 已启用二次认证的已有账号（阶段 0277，待验收）。** GitHub、Google 回调页从地址栏清除临时挑战并显示已有登录弹窗，成功后继续站内跳转，取消返回登录。原菜单及其他回调状态继续沿用。桌面、移动端截图及页面行为待 Docker 验收。[回调页](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/auth/OAuthCallbackView.vue)
 
 **第三方登录 / 提交新用户注册（阶段 0276，待验收）。** GitHub 和 Google 待注册页面可提交密码及邀请码；后端采用服务商验证过的邮箱并直接返回令牌对。页面提交、登录后跳转、权益读回及失败后重试待 Docker 验收。[浏览器契约](../tests/auth_http/email_oauth.rs)
 
@@ -2206,29 +2404,29 @@ OpenAI API Key 账号的创建、编辑和批量操作移除手输白名单模�
 
 **用户推广 → 绑定邀请人（阶段 0243，待验收）。** 页面提交邀请码后读回绑定结果、双方奖励和最新详情。重复提交同一邀请人的当前码返回已绑定；自邀、循环、已绑定后换绑及邀请人不可用分别处理。[绑定契约](../tests/auth_http/affiliate_code.rs)
 
-**用户推广 → 详情（阶段 0242，待验收）。** 首次打开页面生成个人码；读回可用与冻结额度、实际返利比例、换码次数、绑定奖励和最近 100 名受邀人。列表展示脱敏邮箱，历史返利按当时的接收方累计。[详情契约](../tests/auth_http/affiliate_code.rs)
+**邀请返利 → 详情（阶段 0242，2026-12-24 更新）。** 首次访问生成个人码，返回冻结及历史返利、返利比例、换码次数与绑定奖励。登录用户请求 `GET /api/v1/user/aff?page=1&page_size=20` 时，`invitees` 仅包含当前页，`invitees_pagination` 返回 `page`、`page_size`、`total`。单页上限 100，越界返回末页。无参和绑定响应仍取最近 100 人。按人分页后再合计返利，历史归属保持不变。[详情契约](../tests/auth_http/affiliate_code.rs)
 
-**用户推广 → 更换邀请码（阶段 0241，待验收）。** 原推广页可提交换码，响应含新码、月度上限、已用及剩余次数和下次重置时间。详情加载、绑定和返利转入仍待接入。[页面操作契约](../tests/auth_http/affiliate_code.rs)
+**用户推广 → 更换邀请码（阶段 0241，待验收）。** 原推广页可提交换码，响应含新码、月度上限、已用及剩余次数和下次重置时间。详情与绑定已接入，返利自 2026-12-24 起到期自动入账。[页面操作契约](../tests/auth_http/affiliate_code.rs)
 
 **用户管理 → 余额历史、积分明细（阶段 0240，待验收）。** 两个页面可读取本地邀请绑定奖励，按同一交易 ID 对账。积分明细归入赠送积分增加，保留来源和入账前后的余额快照。[HTTP 契约](../tests/auth_http/balance_history.rs)
 
-**邀请返利 → 绑定奖励批量执行（阶段 0239，待验收）。** 提交任务或查询活动任务时触发后台执行，进度查询读回每个已提交批次。处理双方均未归档的旧关系；已记录一方奖励的关系仅补另一方。新增流水在余额历史及积分明细页的展示待接入。[执行器](../src/affiliates/worker.rs)
+**邀请返利 → 绑定奖励批量执行（阶段 0239，已移除）。** 2026-12-24 停止历史补发，仅保留历史对账数据。
 
 **用户管理 → 永久删除迁入用户（阶段 0238，待验收）。** 删除用户支付订单时清空其他用户返利流水中的来源订单，保留对方的金额记录。该用户的钱包历史和对应幂等摘要在同一事务中清除。[页面契约](../tests/auth_http/user_grants.rs)
 
-**邀请返利 → 补发任务进度（阶段 0237，查询待验收）。** 管理员可按任务 ID 读取配置快照、状态、关系数、发放计数及积分、失败信息和起止时间；成功提交与后续查询共用任务行映射。进行中任务的后台推进仍待接入。[查询实现](../src/affiliates/progress.rs)
+**邀请返利 → 补发任务进度（阶段 0237，已移除）。** 2026-12-24 停止历史补发，仅保留历史对账数据。
 
-**邀请返利 → 确认补发（阶段 0236，提交待验收）。** 管理员确认后创建 pending 任务，返回任务 ID、配置快照与预计处理关系数。功能关闭、预览过期和已有活动任务分别返回冲突原因。执行器及任务轮询仍待接入。[提交实现](../src/affiliates/start.rs)
+**邀请返利 → 确认补发（阶段 0236，已移除）。** 2026-12-24 停止历史补发，仅保留历史对账数据。
 
-**系统设置 → 邀请绑定奖励（阶段 0235，待验收）。** 管理员可读取和保存邀请人、受邀人各自的奖励积分与有效期。补发预览读取保存后的配置；错误配置返回 400，事务回滚。[设置契约](../tests/auth_http/registration_settings.rs)
+**系统设置 → 邀请绑定奖励（阶段 0235，已调整）。** 2026-12-24 起只设置双方奖励积分，发放后永久有效。[设置契约](../tests/auth_http/registration_settings.rs)
 
-**邀请返利 → 绑定奖励补发预览（阶段 0234，待验收）。** 管理员可查看未处理且双方未归档的邀请关系数、双方预估发放次数及积分。预览同时返回确认令牌，记录敏感读取审计。提交任务、发奖和中断续跑待接入。[预览实现](../src/affiliates.rs)
+**邀请返利 → 绑定奖励补发预览（阶段 0234，已移除）。** 2026-12-24 停止历史补发，仅保留历史对账数据。
 
 **邀请返利 → 旧钱包发奖记录（阶段 0233，迁移待验收）。** 候选库按旧流水的幂等键摘要定位原流水 UUID，可分别匹配邀请人和受邀人的奖励记录。实际发奖与中断续跑待接入。[钱包导入](../src/bin/easyapi-users/wallet_history.rs)
 
-**邀请返利 → 绑定奖励补发任务（阶段 0232，迁移待验收）。** 候选库导入任务状态、奖励配置快照、处理关系数、双方发放计数与金额、失败信息和起止时间。管理员查询进行中的任务会涉及续跑，查询接口与执行器仍待接入。[任务字段](../src/bin/easyapi-users/affiliates.rs)
+**邀请返利 → 历史任务导入（阶段 0232）。** 保留旧任务状态、金额和结果用于迁移核对，不启动新任务或恢复旧任务。[历史字段](../src/bin/easyapi-users/affiliates.rs)
 
-**邀请返利 → 历史返利与转入流水（阶段 0231，迁移待验收）。** 候选库迁入归属用户、来源用户和订单、冻结截止时间、转入后的余额快照及两类冲回金额。原页面查询和新流水写入待接入。[字段映射](../src/bin/easyapi-users/affiliates.rs)
+**邀请返利 → 历史返利与转入流水（阶段 0231，迁移待验收）。** 候选库迁入归属用户、来源用户和订单、冻结截止时间、转入后的余额快照及两类冲回金额。原页面查询与新流水写入已接入，存量迁移仍按独立范围核对。[字段映射](../src/bin/easyapi-users/affiliates.rs)
 
 **邀请返利 → 旧用户推广档案（阶段 0230，迁移待验收）。** 候选库导入个人推广码、邀请人、邀请人数、返利额度、个人比例、每月换码计数及绑定奖励版本。注册绑定、返利流水及原页面读回仍待接入。[字段映射](../src/bin/easyapi-users/affiliates.rs)
 
@@ -2346,7 +2544,7 @@ OpenAI API Key 账号的创建、编辑和批量操作移除手输白名单模�
 
 **账号管理 → 原格式文件导入（阶段 0172）。** 手机布局导入含 OAuth 档位输入和 API Key 账号的固定上游导出包，重启后复导字段已对账。档位下拉框及筛选行为仍待 Rust 接入。[测试记录](test-report.md)
 
-**账号管理、账号利润 → 订阅档位筛选（阶段 0171）。** 两个既有页面共用管理员档位查询，按平台展示可选档位与账号数。固定上游统计已验证；Rust 查询、账号筛选和两个页面的端到端操作仍待验收。[账号表格筛选](../frontend/src/components/admin/account/AccountTableFilters.vue) · [利润页](../frontend/src/views/admin/AccountProfitView.vue)
+**账号管理、账号利润 → 订阅档位筛选（阶段 0171）。** 两个既有页面共用管理员档位查询，按平台展示可选档位与账号数。固定上游统计已验证；Rust 查询、账号筛选和两个页面的端到端操作仍待验收。[账号表格筛选](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/admin/account/AccountTableFilters.vue) · [利润页](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/AccountProfitView.vue)
 
 **用户管理 → 删除曾处理他人订单的管理员（阶段 0170）。** 已在 HTTP 集成测试中验证取消、归档、降级和删除。重新打开数据库后，订单所有者访问已归档订单得到 404，两条事件保留历史操作人，释放的库存保持原值。[流程测试](../tests/auth_http/payment_orders.rs)
 
@@ -2370,11 +2568,11 @@ OpenAI API Key 账号的创建、编辑和批量操作移除手输白名单模�
 
 **用户管理 → 批量查询等级资料（阶段 0160）。** 固定版本管理员客户端提供 `getLevelProfiles`，Vue 源码中只找到定义和导出。接口按首次出现顺序返回用户资料，包含七天消费、所分配规则的窗口消费、当前档位和倍率。等级规则编辑页面单独验收。[原客户端](../frontend/src/api/admin/users.ts) · [契约测试](../tests/auth_http/user_levels.rs)
 
-**用户管理 → 分组列 → 替换专属分组（阶段 0159）。** 在列设置显示「分组」，展开用户的专属分组，选择待替换的分组，再在原弹窗选择新分组并确认。成功后显示迁移的 Key 数并刷新用户列表。目标必须是活跃的专属标准组。主分组或有序分组列表中命中的未删除 Key 每把计一次。[原弹窗](../frontend/src/components/admin/user/GroupReplaceModal.vue) · [HTTP 契约](../tests/auth_http/user_grants.rs)
+**用户管理 → 分组列 → 替换专属分组（阶段 0159）。** 在列设置显示「分组」，展开用户的专属分组，选择待替换的分组，再在原弹窗选择新分组并确认。成功后显示迁移的 Key 数并刷新用户列表。目标必须是活跃的专属标准组。主分组或有序分组列表中命中的未删除 Key 每把计一次。[原弹窗](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/admin/user/GroupReplaceModal.vue) · [HTTP 契约](../tests/auth_http/user_grants.rs)
 
-**用户管理 → 用户订阅列表（阶段 0158）。** 原管理员客户端提供 `listByUser`，当前源码只找到方法定义和导出。接口按创建时间倒序返回指定用户的所有未撤销订阅，忽略分页，包含分组和卡片摘要，省略用户与分配人的嵌套资料。[原客户端](../frontend/src/api/admin/subscriptions.ts) · [契约测试](../tests/auth_http/admin_subscription_list.rs)
+**用户管理 → 用户订阅列表（阶段 0158）。** 原管理员客户端提供 `listByUser`，当前源码只找到方法定义和导出。接口按创建时间倒序返回指定用户的所有未撤销订阅，忽略分页，包含分组和卡片摘要，省略用户与分配人的嵌套资料。[原客户端](https://github.com/AsukaCC/EasyApi/blob/f23233d4dd4f2b13b78291207f1238072dcc041a/frontend/src/api/admin/subscriptions.ts) · [契约测试](../tests/auth_http/admin_subscription_list.rs)
 
-**分组管理 → 分组订阅列表（阶段 0157）。** 原管理员客户端提供 `listByGroup`，本版只找到方法定义与导出。管理员可以按创建时间倒序分页查询组内未撤销订阅。结果含用户、分组、重置卡摘要及分配人 ID。原订阅管理总表的撤销和恢复操作另在桌面和手机回归。[原客户端](../frontend/src/api/admin/subscriptions.ts) · [契约测试](../tests/auth_http/admin_subscription_list.rs)
+**分组管理 → 分组订阅列表（阶段 0157）。** 原管理员客户端提供 `listByGroup`，本版只找到方法定义与导出。管理员可以按创建时间倒序分页查询组内未撤销订阅。结果含用户、分组、重置卡摘要及分配人 ID。原订阅管理总表的撤销和恢复操作另在桌面和手机回归。[原客户端](https://github.com/AsukaCC/EasyApi/blob/f23233d4dd4f2b13b78291207f1238072dcc041a/frontend/src/api/admin/subscriptions.ts) · [契约测试](../tests/auth_http/admin_subscription_list.rs)
 
 **分组管理 → 分组 API Key 列表（阶段 0156）。** 原管理员客户端提供 `getGroupApiKeys`，本版前端只找到定义和导出。查询按主分组或有序分组列表匹配，以 Key ID 降序分页。每项附所属用户摘要，`group_ids` 沿用上游在这个接口中返回的主分组投影。[原客户端](../frontend/src/api/admin/groups.ts) · [HTTP 契约](../tests/auth_http/admin_groups.rs)
 
@@ -2392,7 +2590,7 @@ OpenAI API Key 账号的创建、编辑和批量操作移除手输白名单模�
 
 **账号管理 → 编辑账号 → 同步上游模型（阶段 0144）。** 管理员可从原 OpenAI API Key 编辑弹窗重新读取供应商目录。桌面、手机分别同步到模型；第二次发现的新模型出现在编辑草稿中。此次验收覆盖模型目录和能力快照写入，表单白名单的手动保存仍待独立验收。[Docker 验收](../scripts/check-account-model-discovery.cjs)
 
-**账号管理 → 新建账号 → 同步上游模型（阶段 0143）。** 桌面和手机的原 OpenAI API Key 表单均可用草稿凭据预览模型，结果出现在白名单选择器，关闭表单后账号总数保持不变。已有账号的手动同步另列验收。[原表单](../frontend/src/components/account/CreateAccountModal.vue) · [Docker 验收](../scripts/check-account-model-discovery.cjs)
+**账号管理 → 新建账号 → 同步上游模型（阶段 0143）。** 桌面和手机的原 OpenAI API Key 表单均可用草稿凭据预览模型，结果出现在白名单选择器，关闭表单后账号总数保持不变。已有账号的手动同步另列验收。[原表单](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/account/CreateAccountModal.vue) · [Docker 验收](../scripts/check-account-model-discovery.cjs)
 
 **账号管理 → 测试连接 → 并发查询和取消（阶段 0142）。** 多个管理员请求同一账号配置的模型目录时，共享正在进行的加载。供应商返回 503 后普通查询显示账号映射，直连查询显示默认目录。关闭请求后，已开始的加载仍可供后续请求使用。[Docker 验收](../scripts/check-account-model-discovery.cjs)
 
@@ -2400,11 +2598,11 @@ OpenAI API Key 账号的创建、编辑和批量操作移除手输白名单模�
 
 **账号管理 → 测试连接 → 已导入的 OpenAI 模型目录（阶段 0140）。** 从原账号数据格式导入带目录快照的 API Key 账号后，管理员在桌面和手机的原弹窗均可看到上游自定义模型。凭据指纹失配时跳过快照。缓存缺失后的联网发现仍待实施。[浏览器验收](../scripts/check-account-homepage.cjs)
 
-**账号管理 → 测试连接 → 选择模型（阶段 0139）。** 管理员从 Spark 影子行菜单打开原测试弹窗，在桌面和手机均能看到该账号映射的 Spark 模型。接口可读取内建目录、账号映射，或通过 `direct=true` 临时跳过映射。实时目录发现和点击测试后的模型调用仍在验收范围内。[弹窗](../frontend/src/components/admin/account/AccountTestModal.vue) · [桌面和手机验收](../scripts/check-account-homepage.cjs)
+**账号管理 → 测试连接 → 选择模型（阶段 0139）。** 管理员从 Spark 影子行菜单打开原测试弹窗，在桌面和手机均能看到该账号映射的 Spark 模型。接口可读取内建目录、账号映射，或通过 `direct=true` 临时跳过映射。实时目录发现和点击测试后的模型调用仍在验收范围内。[弹窗](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/admin/account/AccountTestModal.vue) · [桌面和手机验收](../scripts/check-account-homepage.cjs)
 
 **账号管理 → Spark 影子账号（阶段 0137）。** 原列表和详情可读取父账号的邮箱、方案、隐私模式、订阅到期日与 ChatGPT 账号 ID。桌面和手机列表已验证邮箱、提示文本和平台列的到期日。创建影子账号的菜单操作另列验收。[Docker 脚本](../scripts/check-account-homepage.cjs)
 
-**账号管理 → 账号名称与主页链接（阶段 0136）。** 管理员可从导入的 API Key 账号名称取得站点主页链接。原界面从 `credentials.base_url` 取站点来源，完整上游路径用于配置。平台列显示到期日，类型列显示方案及隐私状态。[原页面](../frontend/src/views/admin/AccountsView.vue) · [展示用例](../frontend/src/views/admin/__tests__/AccountsView.sparkShadow.spec.ts)
+**账号管理 → 账号名称与主页链接（阶段 0136）。** 管理员可从导入的 API Key 账号名称取得站点主页链接。原界面从 `credentials.base_url` 取站点来源，完整上游路径用于配置。平台列显示到期日，类型列显示方案及隐私状态。[原页面](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/AccountsView.vue) · [展示用例](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/__tests__/AccountsView.sparkShadow.spec.ts)
 
 **个人 API Key 的历史逐日用量（阶段 0135）。** 已在旧库候选与恢复副本核对同一用户、同一把 Key 的逐日记录，覆盖缓存读写 token 和十位小数成本。[迁移验收](test-report.md)
 
@@ -2472,7 +2670,7 @@ OpenAI API Key 账号的创建、编辑和批量操作移除手输白名单模�
 
 **个人资料 → 修改密码（阶段 0100）。** 已登录用户在原表单填写当前密码、新密码及确认值。旧密码错误时可继续提交，成功后表单清空，新密码可用于重新登录。Docker 已覆盖手机普通用户和桌面管理员。[浏览器验收](../scripts/check-profile-password.cjs)
 
-**使用说明 → 编辑与阅读（阶段 0099）。** 管理员在原编辑器预览 Markdown、打开发布开关并保存；独立登录的普通用户在原阅读页看到标题及更新时间。已在本地 Docker 的 1280px 和 390px 视口验证。[浏览器验收](../scripts/check-usage-guide.cjs)
+**使用说明 → 编辑与阅读（阶段 0099）。** 管理员在原编辑器预览 Markdown、打开发布开关并保存；独立登录的普通用户在原阅读页看到标题及更新时间。已在本地 Docker 的 1280px 和 390px 视口验证。[浏览器验收](https://github.com/AsukaCC/EasyApi/blob/f23233d4dd4f2b13b78291207f1238072dcc041a/scripts/check-usage-guide.cjs)
 
 **系统设置 → 访问控制 → 前端地址（阶段 0098）。** 管理员可通过设置接口修改地址。在原页面展开邮箱验证和密码重置选项后，输入框显示保存的值。1280px 和 390px 均已覆盖。页面底部按钮保存整组访问控制设置仍待接入。[浏览器检查](../scripts/check-mcp-config.cjs)
 
@@ -2480,49 +2678,49 @@ OpenAI API Key 账号的创建、编辑和批量操作移除手输白名单模�
 
 **用户设置 → MCP → 连接地址的客户端发现（阶段 0096）。** 页面继续显示部署配置的地址。客户端读取受保护资源元数据时，根路径入口和资源专用入口均返回配置的资源、授权服务器、范围、凭据传递方式及服务名称。两个入口的关闭态与公开跨域预检已在 Docker 验证。[协议与页面测试](../scripts/check-mcp-config.cjs)
 
-**用户设置 → MCP → 连接地址（阶段 0095）。** 配置公开地址后，已登录用户可在原页面查看并复制地址。配置为空时显示重试操作。1280px 和 390px 均验证了两种状态。[原页面](../frontend/src/views/user/MCPView.vue) · [浏览器测试](../scripts/check-mcp-config.cjs)
+**用户设置 → MCP → 连接地址（阶段 0095）。** 配置公开地址后，已登录用户可在原页面查看并复制地址。配置为空时显示重试操作。1280px 和 390px 均验证了两种状态。[原页面](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/user/MCPView.vue) · [浏览器测试](../scripts/check-mcp-config.cjs)
 
 **用户设置 → MCP → 授权记录（阶段 0094）。** 在原页面查看自己授权过的客户端、权限范围、有效期与最近使用时间。撤销确认窗可取消或确认，确认后刷新仍显示已撤销。跨用户撤销返回 404。页面顶部的连接地址另列验收。[桌面和手机测试](../scripts/check-mcp-grants.cjs)
 
-**系统设置 → 访问控制 → 注册邮箱黑名单（阶段 0093）。** 原编辑器可保存完整名单，查看命中的启用中普通用户，暂缓后再次检查，确认时显示实际禁用人数。Gmail 与 Googlemail 的别名可命中同一收件箱，其他域名保留本地部分的点号。1280px 与 390px 均验证保存后仍可访问、确认后原用户会话被拒绝。[原页面](../frontend/src/views/admin/SettingsView.vue) · [Docker 浏览器验收](../scripts/check-email-blacklist.cjs)
+**系统设置 → 访问控制 → 注册邮箱黑名单（阶段 0093）。** 原编辑器可保存完整名单，查看命中的启用中普通用户，暂缓后再次检查，确认时显示实际禁用人数。Gmail 与 Googlemail 的别名可命中同一收件箱，其他域名保留本地部分的点号。1280px 与 390px 均验证保存后仍可访问、确认后原用户会话被拒绝。[原页面](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/SettingsView.vue) · [Docker 浏览器验收](../scripts/check-email-blacklist.cjs)
 
 **管理员 → 用户管理 → API Keys → 管理分组（阶段 0092）。** 在原弹窗选择多个分组并保存，顺序按选择先后保留。清空选择解除该 Key 的绑定，用户原有的访问权限保留。桌面与手机已实际操作。[Docker 验收](../scripts/check-admin-key-groups.cjs)
 
-**管理员 → 用户管理 → 行内菜单 → API Keys（阶段 0091）。** 桌面表格与手机卡片均可从原菜单查看选中用户的 Key 名称、状态和凭据缩略显示。切换或关闭弹窗时清除旧结果。普通用户访问管理员接口返回 403。弹窗内的分组保存仍待接入。[原弹窗](../frontend/src/components/admin/user/UserApiKeysModal.vue) · [Docker 页面验收](../scripts/check-admin-user-keys.cjs)
+**管理员 → 用户管理 → 行内菜单 → API Keys（阶段 0091）。** 桌面表格与手机卡片均可从原菜单查看选中用户的 Key 名称、状态和凭据缩略显示。切换或关闭弹窗时清除旧结果。普通用户访问管理员接口返回 403。弹窗内的分组保存仍待接入。[原弹窗](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/admin/user/UserApiKeysModal.vue) · [Docker 页面验收](../scripts/check-admin-user-keys.cjs)
 
 **范围按本页开头的维护者决定执行。** 下表的阶段只决定先做什么。实例关闭的功能保留原开关；尚未实现或测试失败的功能留在验收清单中。完整重构验收后，再由维护者使用[精简评估表](scope-checklist.html)决定取舍。本轮无需勾选。
 
 **如何看进度：** [页面范围检查脚本](../scripts/check-ui-scope.sh)核对原视图、组件是否保留，以及路由、侧栏、开关文件是否有差异。页面能否用原权限完成原操作，以[测试记录](test-report.md)为准，不能用文件数代替。
 
-**管理员 → 账号管理 → 批量编辑 → 计费倍率（阶段 0090）。** 可勾选账号或编辑当前筛选结果，在原弹窗启用计费倍率，输入小数或零。取消后重开，先前的草稿已清除。成功后可从列表、详情和原账号导出文件核对倍率。选择包含启用上游计费倍率同步的账号时，服务端返回冲突及受影响数量。[原弹窗](../frontend/src/components/account/BulkEditAccountModal.vue) · [Docker 页面验收](../scripts/check-account-bulk-rate.cjs)
+**管理员 → 账号管理 → 批量编辑 → 计费倍率（阶段 0090）。** 可勾选账号或编辑当前筛选结果，在原弹窗启用计费倍率，输入小数或零。取消后重开，先前的草稿已清除。成功后可从列表、详情和原账号导出文件核对倍率。选择包含启用上游计费倍率同步的账号时，服务端返回冲突及受影响数量。[原弹窗](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/account/BulkEditAccountModal.vue) · [Docker 页面验收](../scripts/check-account-bulk-rate.cjs)
 
-**管理员 → 账号管理 → 批量编辑 → 并发、优先级、负载因子和状态（阶段 0089）。** 桌面端勾选账号、手机端按搜索结果打开同一个原弹窗，四个字段可独立启用。只改账号状态时保留手动调度开关。负载因子留空时原页面提交 0，已保存的正值会保留。取消后重新打开可重新填写。[原批量编辑弹窗](../frontend/src/components/account/BulkEditAccountModal.vue) · [桌面和手机验收](../scripts/check-account-bulk-fields.cjs)
+**管理员 → 账号管理 → 批量编辑 → 并发、优先级、负载因子和状态（阶段 0089）。** 桌面端勾选账号、手机端按搜索结果打开同一个原弹窗，四个字段可独立启用。只改账号状态时保留手动调度开关。负载因子留空时原页面提交 0，已保存的正值会保留。取消后重新打开可重新填写。[原批量编辑弹窗](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/account/BulkEditAccountModal.vue) · [桌面和手机验收](../scripts/check-account-bulk-fields.cjs)
 
-**管理员 → 账号管理 → 批量编辑 → 分组（阶段 0088）。** 勾选账号后可打开「批量编辑」，或直接按「更新账号」编辑当前筛选结果。在弹窗启用「分组」后选择完整的新分组列表，启用该字段并留空会清空绑定。按选择顺序写入每个组的优先级。取消丢弃本次选择。原弹窗在至少一条成功时关闭并刷新列表，全部失败时保留草稿。[批量编辑弹窗](../frontend/src/components/account/BulkEditAccountModal.vue) · [桌面及手机演练](../scripts/check-account-bulk-groups.cjs)
+**管理员 → 账号管理 → 批量编辑 → 分组（阶段 0088）。** 勾选账号后可打开「批量编辑」，或直接按「更新账号」编辑当前筛选结果。在弹窗启用「分组」后选择完整的新分组列表，启用该字段并留空会清空绑定。按选择顺序写入每个组的优先级。取消丢弃本次选择。原弹窗在至少一条成功时关闭并刷新列表，全部失败时保留草稿。[批量编辑弹窗](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/account/BulkEditAccountModal.vue) · [桌面及手机演练](../scripts/check-account-bulk-groups.cjs)
 
-**管理员 → 账号管理 → 启用调度／停用调度（阶段 0087）。** 行内开关只作用于该行。批量按钮在勾选账号后出现，可作用于勾选的桌面行、手机卡片或跨页选中的搜索结果。全部成功后原页面更新可见开关并清空勾选。管理员重新开启开关时，尚未到期的临时禁调继续约束网关。原「批量编辑」仍有独立弹窗，各编辑字段分别验收。[原页面](../frontend/src/views/admin/AccountsView.vue) · [账号批量测试](../tests/auth_http/account_bulk_update.rs)
+**管理员 → 账号管理 → 启用调度／停用调度（阶段 0087）。** 行内开关只作用于该行。批量按钮在勾选账号后出现，可作用于勾选的桌面行、手机卡片或跨页选中的搜索结果。全部成功后原页面更新可见开关并清空勾选。管理员重新开启开关时，尚未到期的临时禁调继续约束网关。原「批量编辑」仍有独立弹窗，各编辑字段分别验收。[原页面](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/AccountsView.vue) · [账号批量测试](../tests/auth_http/account_bulk_update.rs)
 
-**管理员 → 账号管理 → 删除、批量删除（阶段 0086）。** 桌面账号行和手机卡片的删除按钮打开单账号确认窗。确认后账号从列表移除，取消可继续操作。勾选后的「批量删除」使用浏览器确认框，部分成功时页面刷新，保留失败账号的勾选，可直接重试。删除母账号同时移除其 Spark 影子；仅删除影子时母账号保留。原代理关联数量随删除而减少，已产生的模型用量仍可查询。[原账号页](../frontend/src/views/admin/AccountsView.vue) · [Docker 页面验收](../scripts/check-account-delete.cjs)
+**管理员 → 账号管理 → 删除、批量删除（阶段 0086）。** 桌面账号行和手机卡片的删除按钮打开单账号确认窗。确认后账号从列表移除，取消可继续操作。勾选后的「批量删除」使用浏览器确认框，部分成功时页面刷新，保留失败账号的勾选，可直接重试。删除母账号同时移除其 Spark 影子；仅删除影子时母账号保留。原代理关联数量随删除而减少，已产生的模型用量仍可查询。[原账号页](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/AccountsView.vue) · [Docker 页面验收](../scripts/check-account-delete.cjs)
 
-**管理员 → 账号管理 → 批量操作 → 重置状态（阶段 0085）。** 可勾选账号，也可选中当前筛选的全部结果。确认后按每个 UUID 清除错误、账号或模型限流、过载和临时禁调。取消确认保留所选账号；部分失败时显示成功和失败数，保留原整组选中项，可直接重试；全部成功后清除选中项并刷新列表。重置保留每个账号当时的调度开关。因上游永久错误而关闭调度的账号，清错后仍须重新启用。批量启停、刷新凭据和删除保留各自入口。[原工具栏](../frontend/src/components/admin/account/AccountBulkActionsBar.vue) · [原页面](../frontend/src/views/admin/AccountsView.vue) · [批量契约](../tests/auth_http/account_batch_reset.rs)
+**管理员 → 账号管理 → 批量操作 → 重置状态（阶段 0085）。** 可勾选账号，也可选中当前筛选的全部结果。确认后按每个 UUID 清除错误、账号或模型限流、过载和临时禁调。取消确认保留所选账号；部分失败时显示成功和失败数，保留原整组选中项，可直接重试；全部成功后清除选中项并刷新列表。重置保留每个账号当时的调度开关。因上游永久错误而关闭调度的账号，清错后仍须重新启用。批量启停、刷新凭据和删除保留各自入口。[原工具栏](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/admin/account/AccountBulkActionsBar.vue) · [原页面](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/AccountsView.vue) · [批量契约](../tests/auth_http/account_batch_reset.rs)
 
-**管理员 → 账号管理 → 异常状态恢复（阶段 0084）。** 点击账号行或手机卡片的「临时不可调度」标记可查看触发时间、截止时间、命中的规则和错误摘要。关闭弹窗可保留状态，点击「恢复状态」后更新该行。账号菜单也可恢复限流、过载或凭据错误。管理员手动关闭的调度开关在恢复后继续关闭。模型级规则只影响映射到相同上游模型的请求，其他模型仍可使用。批量重置、其他平台触发规则和 OAuth 缓存另有验收项。[原弹窗](../frontend/src/components/account/TempUnschedStatusModal.vue) · [原菜单](../frontend/src/components/admin/account/AccountActionMenu.vue) · [桌面与手机演练](../scripts/check-account-recovery.cjs)
+**管理员 → 账号管理 → 异常状态恢复（阶段 0084）。** 点击账号行或手机卡片的「临时不可调度」标记可查看触发时间、截止时间、命中的规则和错误摘要。关闭弹窗可保留状态，点击「恢复状态」后更新该行。账号菜单也可恢复限流、过载或凭据错误。管理员手动关闭的调度开关在恢复后继续关闭。模型级规则只影响映射到相同上游模型的请求，其他模型仍可使用。批量重置、其他平台触发规则和 OAuth 缓存另有验收项。[原弹窗](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/account/TempUnschedStatusModal.vue) · [原菜单](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/admin/account/AccountActionMenu.vue) · [桌面与手机演练](../scripts/check-account-recovery.cjs)
 
-**管理员 → 账号管理 → 行内「调度」（阶段 0083）。** 每个账号有独立开关。点击后该行按钮等待响应，成功时显示服务端返回的状态，失败时保留原值并提示。重新打开手动调度后，仍在限流或临时禁调期的账号保留原状态标签。原列表筛选可按「可调度／不可调度／限流／临时不可调度」区分这些账号。勾选多条后的启停操作走独立的批量接口，继续单列验收。[原页面](../frontend/src/views/admin/AccountsView.vue) · [HTTP 契约](../tests/auth_http/account_schedulable.rs)
+**管理员 → 账号管理 → 行内「调度」（阶段 0083）。** 每个账号有独立开关。点击后该行按钮等待响应，成功时显示服务端返回的状态，失败时保留原值并提示。重新打开手动调度后，仍在限流或临时禁调期的账号保留原状态标签。原列表筛选可按「可调度／不可调度／限流／临时不可调度」区分这些账号。勾选多条后的启停操作走独立的批量接口，继续单列验收。[原页面](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/AccountsView.vue) · [HTTP 契约](../tests/auth_http/account_schedulable.rs)
 
-**管理员 → 代理管理、账号管理 → 到期切换与恢复（阶段 0082）。** 到期扫描会将启用的代理标为已过期。配置直连或可用备用代理的账号会改变绑定，可在代理列表点关联数量核对去向。账号页的「更多操作 → 列显示」可打开默认隐藏的代理列。已改投的账号显示「已回退」标记，悬停显示原代理名，点击「切回原代理」后刷新。连续改投保留最初来源。服务端可恢复到已过期或已归档的来源，已归档代理的名称不再显示。原控件及菜单沿用固定上游。[原账号页](../frontend/src/views/admin/AccountsView.vue) · [桌面和手机演练](../scripts/check-proxy-expiry.cjs)
+**管理员 → 代理管理、账号管理 → 到期切换与恢复（阶段 0082）。** 到期扫描会将启用的代理标为已过期。配置直连或可用备用代理的账号会改变绑定，可在代理列表点关联数量核对去向。账号页的「更多操作 → 列显示」可打开默认隐藏的代理列。已改投的账号显示「已回退」标记，悬停显示原代理名，点击「切回原代理」后刷新。连续改投保留最初来源。服务端可恢复到已过期或已归档的来源，已归档代理的名称不再显示。原控件及菜单沿用固定上游。[原账号页](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/AccountsView.vue) · [桌面和手机演练](../scripts/check-proxy-expiry.cjs)
 
-**管理员 → 代理管理 → 质量检测（阶段 0081）。** 行内检测打开原报告弹窗，显示出口、评分、等级和每个目标的结果。基础连接失败时只显示这一项；连接成功后逐项检查 OpenAI、Anthropic、Grok 的固定端点。工具栏优先检测勾选项，未勾选时按当前筛选跨页收集，每次最多同时执行 3 个单条请求。关闭报告后可在原列表读回最近总评，停用代理也可检测。[原页面](../frontend/src/views/admin/ProxiesView.vue) · [客户端](../frontend/src/api/admin/proxies.ts)
+**管理员 → 代理管理 → 质量检测（阶段 0081）。** 行内检测打开原报告弹窗，显示出口、评分、等级和每个目标的结果。基础连接失败时只显示这一项；连接成功后逐项检查 OpenAI、Anthropic、Grok 的固定端点。工具栏优先检测勾选项，未勾选时按当前筛选跨页收集，每次最多同时执行 3 个单条请求。关闭报告后可在原列表读回最近总评，停用代理也可检测。[原页面](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/ProxiesView.vue) · [客户端](../frontend/src/api/admin/proxies.ts)
 
-**管理员 → 代理管理／账号管理 → 文件导入（阶段 0080）。** 两个原导入窗口都在提交后显示新增、复用、失败和逐行错误。新建的代理会在后台测试连接，稍后刷新代理列表可查看延迟或失败原因。代理文件每出现一次复用项就复测一次。账号文件中复用已有代理、或重提同一份有效回执时，沿用已有观测。账号与代理的绑定可在原「关联账号」入口核对。[代理导入窗口](../frontend/src/components/admin/proxy/ImportDataModal.vue) · [账号导入窗口](../frontend/src/components/admin/account/ImportDataModal.vue)
+**管理员 → 代理管理／账号管理 → 文件导入（阶段 0080）。** 两个原导入窗口都在提交后显示新增、复用、失败和逐行错误。新建的代理会在后台测试连接，稍后刷新代理列表可查看延迟或失败原因。代理文件每出现一次复用项就复测一次。账号文件中复用已有代理、或重提同一份有效回执时，沿用已有观测。账号与代理的绑定可在原「关联账号」入口核对。[代理导入窗口](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/admin/proxy/ImportDataModal.vue) · [账号导入窗口](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/admin/account/ImportDataModal.vue)
 
-**管理员 → 代理管理 → 测试连接（阶段 0079）。** 行内按钮测试该代理。工具栏有勾选时只测试所选 UUID；没有勾选时按当前搜索和筛选跨页收集代理，每页 200 条，最多同时发起 5 个单条请求。单条操作显示成功或失败提示，工具栏按实际测试数量提示完成并刷新列表。停用代理也可以测试。 [原页面](../frontend/src/views/admin/ProxiesView.vue) · [原客户端](../frontend/src/api/admin/proxies.ts)
+**管理员 → 代理管理 → 测试连接（阶段 0079）。** 行内按钮测试该代理。工具栏有勾选时只测试所选 UUID；没有勾选时按当前搜索和筛选跨页收集代理，每页 200 条，最多同时发起 5 个单条请求。单条操作显示成功或失败提示，工具栏按实际测试数量提示完成并刷新列表。停用代理也可以测试。 [原页面](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/ProxiesView.vue) · [原客户端](../frontend/src/api/admin/proxies.ts)
 
-**管理员 → 代理管理 → 创建代理 → 快捷添加（阶段 0078）。** 在原弹窗粘贴多行代理地址。预览分别显示有效、无效和重复行数，只提交有效且在文本中首次出现的端点。返回时显示实际创建和跳过数，全部跳过时也会关闭弹窗并刷新列表。原文件导入仍使用独立的备份格式。 [原页面](../frontend/src/views/admin/ProxiesView.vue) · [接口契约](../tests/auth_http/proxy_batch_create.rs)
+**管理员 → 代理管理 → 创建代理 → 快捷添加（阶段 0078）。** 在原弹窗粘贴多行代理地址。预览分别显示有效、无效和重复行数，只提交有效且在文本中首次出现的端点。返回时显示实际创建和跳过数，全部跳过时也会关闭弹窗并刷新列表。原文件导入仍使用独立的备份格式。 [原页面](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/ProxiesView.vue) · [接口契约](../tests/auth_http/proxy_batch_create.rs)
 
 **管理员 → 代理管理 → 创建代理 → 标准添加（阶段 0077）。** 桌面和手机都沿用原创建表单。提交名称、协议、主机和端口，可选凭据、到期日和备用代理。取消会清空草稿，成功后弹窗关闭并重新加载列表。刷新可显示后台测得的延迟或失败标记。两个显式创建的相同端点有各自的 UUID。“批量添加”标签仍在原处，单独跟踪其后端实现。[页面演练](../scripts/check-proxy-create.cjs)
 
-**管理员 → 代理管理 → 删除、批量删除（阶段 0076）。** 桌面行和手机卡片都保留原删除按钮。有关联账号的行会提示正在使用；其他行弹出确认窗。批量操作按所选 UUID 逐项处理，确认后显示删除和跳过的数量，清空勾选并刷新列表。取消后仍可继续选择。已归档账号和其他代理的备用引用保留原 UUID；历史引用不占用行内的账号数。[原页面](../frontend/src/views/admin/ProxiesView.vue)
+**管理员 → 代理管理 → 删除、批量删除（阶段 0076）。** 桌面行和手机卡片都保留原删除按钮。有关联账号的行会提示正在使用；其他行弹出确认窗。批量操作按所选 UUID 逐项处理，确认后显示删除和跳过的数量，清空勾选并刷新列表。取消后仍可继续选择。已归档账号和其他代理的备用引用保留原 UUID；历史引用不占用行内的账号数。[原页面](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/ProxiesView.vue)
 
 **代理管理的单条统计（阶段 0075）。** 原前端 API 客户端可按代理 UUID 读取直接关联的未归档账号总数及其中启用的账号数。原列表通过列表接口取得行内计数，编辑窗从当前行填充字段，均未增加统计入口。原响应的请求数、成功率和平均延迟保留为 `null`。[前端 API 契约](../frontend/src/api/admin/proxies.ts)
 
@@ -2550,7 +2748,7 @@ OpenAI API Key 账号的创建、编辑和批量操作移除手输白名单模�
 
 **管理员 → 订阅管理 → 单条撤销／恢复（阶段 0062）：** 沿用原行操作和确认框，取消不写入。撤销后在「已撤销」筛选可见；恢复不会延长有效期，已过期的期限不重新生效。该用户若有同平台仍有效的订阅（含暂停）、同平台待开通记录、同组未撤销记录，或原分组已归档，服务端拒绝恢复。卡数在原列表刷新后读取。这一项不包含批量操作。
 
-**管理员 → 订阅管理 → 订阅列表（阶段 0061）：** [原页面](../frontend/src/views/admin/SubscriptionsView.vue)默认选择「生效中」，同时加载订阅、待激活记录和分组。管理员可以选择用户、状态、分组、平台，按页查看用户、分组、用量、重置卡和期限。手动选「全部状态」或「已撤销」可看到撤销历史；按 ID 的接口不返回已撤销项，不新增详情弹窗。列表的勾选框和写操作按钮仍在；0061 当时只验收查询。
+**管理员 → 订阅管理 → 订阅列表（阶段 0061）：** [原页面](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/SubscriptionsView.vue)默认选择「生效中」，同时加载订阅、待激活记录和分组。管理员可以选择用户、状态、分组、平台，按页查看用户、分组、用量、重置卡和期限。手动选「全部状态」或「已撤销」可看到撤销历史；按 ID 的接口不返回已撤销项，不新增详情弹窗。列表的勾选框和写操作按钮仍在；0061 当时只验收查询。
 
 **用户 → 我的订阅 → 自然到期（阶段 0060）：** 不新增操作或页面。有效的同平台旧订阅（含暂停）会推迟待项；失去最后一个阻塞项后，由后台开通并补足约定卡数。下次读取原页面时，用户能看到新订阅和卡数，对应待项消失。页面权限与是否发放权益是两件事：隐藏入口不会停用到期任务，查看页面也不会触发任务。
 
@@ -2572,7 +2770,7 @@ OpenAI API Key 账号的创建、编辑和批量操作移除手输白名单模�
 
 **管理员 → 用户等级规则（`0037`）：** `/admin/users/levels` 沿用原规则列表、编辑弹窗及成员弹窗。新建时先创建规则，再以返回的基础层级 UUID 保存层级；编辑支持窗口、阈值、倍率和启停。切换默认规则不会搬动现有成员。成员可以搜索、批量转移、转回默认；有成员的规则不能停用或删除，引用中的层级不能移除。原生 Docker 两种宽度的验证和旧库恢复进度见[测试记录](test-report.md)。这不代表所有等级计费和管理 Key 已接入。
 
-**用户管理 → 更多 → 充值／退款（`0040`）：** 原生管理员可在原弹窗填金额和备注，保存后列表刷新，结果也进入余额历史与积分变更页。手工调账不增加累计充值；退款最多扣除可用净余额，先消耗赠金批次。`set` 是同接口支持的旧客户端操作，不新增按钮。迁入的旧库暂不开放调账；全站支付设置和返佣另行验收。
+**用户管理 → 充值／退款（`0040`）** 充值现位于操作列首位，退款仍在「更多」内。 原生管理员可在原弹窗填金额和备注，保存后列表刷新，结果也进入余额历史与积分变更页。手工调账不增加累计充值；退款最多扣除可用净余额，先消耗赠金批次。`set` 是同接口支持的旧客户端操作，不新增按钮。迁入的旧库暂不开放调账；全站支付设置和返佣另行验收。
 
 `0041` 补的是上述弹窗的**旧数据依赖**：离线迁移核对真实赠金批次、奖励档位和两个返佣开关。对账结果只在候选库和迁移报告中提供；不改原页面，不把单项对账成功视为已开放充值或退款。
 
@@ -2600,7 +2798,7 @@ OpenAI API Key 账号的创建、编辑和批量操作移除手输白名单模�
 
 `0054` 将同一弹窗接到已核对策略、默认订阅为空的迁入站点；`0055` 支持同源策略的非空列表。余额留空按旧站默认值入账，显式填写的值优先。设置不明时仍返回 503。配置有效时，管理员创建新用户后，原目录的订阅列读取已开通项；待激活项不提前显示为可用。没有变更菜单、Vue 表单或账号管理 JSON 格式。
 
-**我的订阅 → 待激活（阶段对照）：** [原页面](../frontend/src/views/user/SubscriptionsView.vue)并行读取本人订阅和待激活列表。`0055` 的后台处理只针对本地新建用户的默认订阅；`0056` 迁入待项历史，`0057` 接入本人读取和管理筛选，`0058` 接入用卡，阶段 0059 接入本人的明确确认，阶段 0060 接入已核对来源的迁入待项自然到期。
+**我的订阅 → 待激活（阶段对照）：** [原页面](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/user/SubscriptionsView.vue)并行读取本人订阅和待激活列表。`0055` 的后台处理只针对本地新建用户的默认订阅；`0056` 迁入待项历史，`0057` 接入本人读取和管理筛选，`0058` 接入用卡，阶段 0059 接入本人的明确确认，阶段 0060 接入已核对来源的迁入待项自然到期。
 
 `0056` 仅接入这两个页面的**旧数据来源**。历史已激活记录不作为新的开通请求；已取消项不重新排队。用户页须分别验本人当前订阅、待激活列表和重置卡汇总；管理员待激活卡片须另验会话权限、条件筛选和刷新。原菜单、控件与开关未改。
 

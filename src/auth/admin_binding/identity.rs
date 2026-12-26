@@ -1,37 +1,15 @@
 use super::*;
-use sha2::{Digest, Sha256};
 
 impl Binding<'_> {
     async fn identities(&self, db: &mut SqliteConnection) -> Result<Vec<Record>> {
-        let rows = match self.provider {
-            "email" => {
-                let tag = self
-                    .store
-                    .wechat_lookup_tag(b"admin/email", &[self.key, self.subject]);
-                sqlx::query_as("SELECT p.identity_id AS id,p.user_id AS owner,d.envelope,p.sort_time AS stamp,NULL AS email_source
+        let tag = self
+            .store
+            .wechat_lookup_tag(b"admin/email", &[self.key, self.subject]);
+        let rows=sqlx::query_as("SELECT p.identity_id AS id,p.user_id AS owner,d.envelope,p.sort_time AS stamp,NULL AS email_source
                     FROM email_identity_documents d JOIN profile_email_identities p USING(identity_id) WHERE d.lookup_tag=?
                     UNION ALL SELECT l.identity_id,l.user_id,NULL,l.verified_at,l.source FROM email_login_identities l
                     WHERE ?='email' AND l.subject=? AND NOT EXISTS(SELECT 1 FROM email_identity_documents d WHERE d.identity_id=l.identity_id)")
-                    .bind(tag).bind(self.key).bind(self.subject).fetch_all(db).await?
-            }
-            "wechat" => {
-                let [main, legacy] = self.wechat_aliases();
-                sqlx::query_as("SELECT p.identity_id AS id,p.user_id AS owner,i.envelope,NULL AS stamp FROM wechat_oauth_identities i
-                    JOIN profile_identity_sources p USING(identity_id) WHERE i.subject_tag=? AND i.provider_key IN (?,?,?)
-                    ORDER BY CASE lower(i.provider_key) WHEN 'wechat-main' THEN 0 WHEN 'wechat' THEN 2 ELSE 1 END")
-                    .bind(self.store.wechat_lookup_tag(b"subject",&[self.subject])).bind(self.key).bind(main).bind(legacy).fetch_all(db).await?
-            }
-            _ => {
-                let provider = self.connect_provider();
-                let table = match provider {
-                    Provider::Oidc => "oidc_oauth_identities",
-                    Provider::Dingtalk => "dingtalk_oauth_identities",
-                };
-                sqlx::query_as(&format!("SELECT p.identity_id AS id,p.user_id AS owner,i.envelope,NULL AS stamp FROM {table} i
-                    JOIN profile_identity_sources p USING(identity_id) WHERE i.lookup_tag=?"))
-                    .bind(self.store.connect_identity_tag(provider,self.key,self.subject)).fetch_all(db).await?
-            }
-        };
+                    .bind(tag).bind(self.key).bind(self.subject).fetch_all(db).await?;
         Ok(rows)
     }
 
@@ -56,55 +34,7 @@ impl Binding<'_> {
         }
         let id = doc["id"].as_str().ok_or(Error::Data)?;
         let blob = self.seal("identity", &doc)?;
-        if self.provider == "email" {
-            return self.write_email(db, id, &doc, blob).await.map(|()| doc);
-        }
-        let hint = |names: &[&str]| {
-            names
-                .iter()
-                .filter_map(|k| doc["metadata"][k].as_str())
-                .map(str::trim)
-                .find(|s| !s.is_empty())
-        };
-        let display = hint(&[
-            "display_name",
-            "suggested_display_name",
-            "username",
-            "name",
-            "nickname",
-            "email",
-        ])
-        .unwrap_or(self.subject);
-        let avatar = hint(&["avatar_url", "suggested_avatar_url", "headimgurl"]).unwrap_or("");
-        let time = chrono::DateTime::parse_from_rfc3339(&self.now).map_err(|_| Error::Data)?;
-        sqlx::query("INSERT INTO profile_identity_sources(identity_id,user_id,provider,provider_key,sort_time_us,display_name_hash,avatar_url_hash)
-            VALUES(?,?,?,?,?,?,?) ON CONFLICT(identity_id) DO UPDATE SET provider_key=excluded.provider_key,sort_time_us=excluded.sort_time_us,
-            display_name_hash=excluded.display_name_hash,avatar_url_hash=excluded.avatar_url_hash")
-            .bind(id).bind(self.user).bind(self.provider).bind(self.canonical_key()).bind(time.timestamp_micros())
-            .bind(Sha256::digest(display).to_vec()).bind(Sha256::digest(avatar).to_vec()).execute(&mut *db).await?;
-        if self.provider == "wechat" {
-            sqlx::query("INSERT INTO wechat_oauth_identities(identity_id,provider_key,subject_tag,envelope) VALUES(?,?,?,?)
-                ON CONFLICT(identity_id) DO UPDATE SET provider_key=excluded.provider_key,envelope=excluded.envelope")
-                .bind(id).bind(self.canonical_key()).bind(self.store.wechat_lookup_tag(b"subject",&[self.subject])).bind(blob).execute(db).await?;
-        } else {
-            let provider = self.connect_provider();
-            let table = match provider {
-                Provider::Oidc => "oidc_oauth_identities",
-                Provider::Dingtalk => "dingtalk_oauth_identities",
-            };
-            sqlx::query(&format!(
-                "INSERT INTO {table}(identity_id,lookup_tag,envelope) VALUES(?,?,?)
-                ON CONFLICT(identity_id) DO UPDATE SET envelope=excluded.envelope"
-            ))
-            .bind(id)
-            .bind(
-                self.store
-                    .connect_identity_tag(provider, self.key, self.subject),
-            )
-            .bind(blob)
-            .execute(db)
-            .await?;
-        }
+        self.write_email(db, id, &doc, blob).await?;
         Ok(doc)
     }
 

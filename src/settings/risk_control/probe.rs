@@ -135,14 +135,14 @@ pub(super) async fn test(
     let has_input = !prompt.is_empty() || image.is_some();
     if configured {
         if has_input {
-            if let Some(i) = store.17.health.next(&engine, &profile.keys) {
+            if let Some(i) = store.13.health.next(&engine, &profile.keys) {
                 keys.push(profile.keys[i].clone());
             } else {
                 let items: Vec<_> = profile
                     .keys
                     .iter()
                     .enumerate()
-                    .map(|(i, k)| store.17.health.status(&engine, k, i, true))
+                    .map(|(i, k)| store.13.health.status(&engine, k, i, true))
                     .collect();
                 return Ok(proxies::success(
                     json!({"items":items,"image_count":usize::from(image.is_some())}),
@@ -169,7 +169,7 @@ pub(super) async fn test(
         ticket
             .finish(&store, Outcome::from_success(result.is_ok()))
             .await?;
-        store.17.health.record(
+        store.13.health.record(
             &engine,
             key,
             http,
@@ -179,7 +179,7 @@ pub(super) async fn test(
         if audit.is_none() {
             audit = result.ok();
         }
-        items.push(store.17.health.status(&engine, key, i, configured));
+        items.push(store.13.health.status(&engine, key, i, configured));
     }
     let mut data = json!({"items":items,"image_count":usize::from(image.is_some())});
     if let Some(result) = audit {

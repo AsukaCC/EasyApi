@@ -40,9 +40,6 @@ impl WireModel {
         MODELS.iter().copied().find(|m| m.names.contains(&name))
     }
 
-    pub(super) fn signed_history_by_default(self) -> bool {
-        self.signed_history
-    }
     pub(in super::super) fn limits(self) -> Limits {
         self.limits
     }

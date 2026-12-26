@@ -118,8 +118,7 @@ export const useAppStore = defineStore('app', () => {
       id,
       type,
       message,
-      duration,
-      startTime: duration !== undefined ? Date.now() : undefined
+      duration
     }
 
     toasts.value.push(toast)
@@ -358,7 +357,6 @@ export const useAppStore = defineStore('app', () => {
       return Promise.resolve({
         registration_enabled: false,
         email_verify_enabled: false,
-        force_email_on_third_party_signup: false,
         registration_email_suffix_whitelist: [],
         promo_code_enabled: true,
         password_reset_enabled: false,
@@ -383,22 +381,13 @@ export const useAppStore = defineStore('app', () => {
         table_page_size_options: [10, 20, 50, 100],
         custom_menu_items: [],
         custom_endpoints: [],
-        wechat_oauth_enabled: false,
-        wechat_oauth_open_enabled: false,
-        wechat_oauth_mp_enabled: false,
-        wechat_oauth_mobile_enabled: false,
-        oidc_oauth_enabled: false,
-        oidc_oauth_provider_name: 'OIDC',
         github_oauth_enabled: false,
         google_oauth_enabled: false,
         backend_mode_enabled: false,
-        passkey_enabled: false,
         version: siteVersion.value,
         balance_low_notify_enabled: false,
         account_quota_notify_enabled: false,
         balance_low_notify_threshold: 0,
-        channel_monitor_enabled: true,
-        channel_monitor_default_interval_seconds: 60,
         available_channels_enabled: false,
         risk_control_enabled: false,
         service_quota_enabled: false,

@@ -89,6 +89,8 @@ async fn invalid_payload_never_closes_setup() {
         ("a@b", "dummy-password"),
         ("User <u@example.test>", "dummy-password"),
         ("u@example.test", "short"),
+        ("u@example.test", &"a".repeat(10)),
+        ("u@example.test", "一二三四五六7"),
         ("u@example.test", &"a".repeat(73)),
     ] {
         let (status, body) = call(

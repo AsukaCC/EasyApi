@@ -10,6 +10,7 @@ use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde_json::Value;
 use std::time::Duration;
 use zeroize::Zeroizing;
+mod link;
 pub(in crate::auth) mod pending;
 
 #[derive(Clone, Copy)]
@@ -93,7 +94,7 @@ impl VerifiedProfile {
         let address = crate::user_directory::normalized(email);
         let name = field("name");
         let mut metadata = serde_json::json!({"email":address,"email_verified":true});
-        let (username, display, avatar) = match provider {
+        let (username, display) = match provider {
             Provider::Github => {
                 let login = field("login");
                 metadata["login"] = login.into();
@@ -102,25 +103,17 @@ impl VerifiedProfile {
                     .find(|s| !s.is_empty())
                     .map(str::to_owned)
                     .unwrap_or_else(|| format!("github_{subject}"));
-                (
-                    username,
-                    if name.is_empty() { login } else { name },
-                    field("avatar_url"),
-                )
+                (username, if name.is_empty() { login } else { name })
             }
             Provider::Google => {
                 let username = [field("given_name"), name, email.trim()]
                     .into_iter()
                     .find(|s| !s.is_empty())
                     .unwrap_or_default();
-                (username.to_owned(), name, field("picture"))
+                (username.to_owned(), name)
             }
         };
-        for (key, value) in [
-            ("username", username.as_str()),
-            ("display_name", display),
-            ("avatar_url", avatar),
-        ] {
+        for (key, value) in [("username", username.as_str()), ("display_name", display)] {
             if !value.is_empty() {
                 metadata[key] = value.into();
             }
@@ -139,6 +132,7 @@ async fn verified_profile(
     provider: Provider,
     config: &Config,
     code: &str,
+    verifier: Option<&str>,
 ) -> Result<VerifiedProfile, Failure> {
     let secret = auth
         .store
@@ -151,15 +145,20 @@ async fn verified_profile(
         .user_agent("EasyApi")
         .build()
         .map_err(|_| EXCHANGE)?;
-    let body = form_urlencoded::Serializer::new(String::new())
-        .extend_pairs([
+    let body = {
+        let mut form = form_urlencoded::Serializer::new(String::new());
+        if let Some(verifier) = verifier {
+            form.append_pair("code_verifier", verifier);
+        }
+        form.extend_pairs([
             ("grant_type", "authorization_code"),
             ("client_id", config.panel.client_id.as_str()),
             ("client_secret", secret.as_str()),
             ("code", code),
             ("redirect_uri", config.panel.redirect_url.as_str()),
         ])
-        .finish();
+        .finish()
+    };
     let token = json_body(
         client
             .post(&config.token)
@@ -253,7 +252,15 @@ async fn bound_session(
     let Some((user, first_bind)) = resolve_owner(&mut tx, provider, subject, email).await? else {
         return Ok(None);
     };
-    if crate::user_directory::normalized(&user.email) != email {
+    // A verified email is not proof that an existing EasyApi account belongs
+    // to this Google subject. Only the authenticated link flow can attach it.
+    if provider == Provider::Google && first_bind {
+        return Err(Failure(
+            "GOOGLE_LINK_REQUIRED",
+            "sign in by email and link Google in your profile",
+        ));
+    }
+    if provider != Provider::Google && crate::user_directory::normalized(&user.email) != email {
         return Err(Failure(
             "AUTH_IDENTITY_EMAIL_MISMATCH",
             "oauth identity belongs to a different email",
@@ -268,7 +275,7 @@ async fn bound_session(
     {
         return Err(Failure("login_blocked", "backend mode is active"));
     }
-    auth::signup_domain::check(&mut tx, email)
+    auth::signup_domain::check(&mut tx, &user.email)
         .await
         .map_err(|e| match e {
             auth::signup_email::SignupEmailError::DomainLimit => Failure(
@@ -328,11 +335,13 @@ pub(in crate::auth) async fn complete_factor(
     };
     if owner.id != user.id
         || (!was_unbound && first_bind)
-        || crate::user_directory::normalized(&owner.email) != profile.email
+        || (provider == Provider::Google && first_bind)
+        || (provider != Provider::Google
+            && crate::user_directory::normalized(&owner.email) != profile.email)
     {
         return Err(auth::Error::AccessRevoked);
     }
-    auth::signup_domain::check(tx, &profile.email)
+    auth::signup_domain::check(tx, &user.email)
         .await
         .map_err(auth::Error::SignupEmail)?;
     apply_profile(tx, user, provider, &profile, zone, first_bind)
@@ -443,6 +452,18 @@ pub(in crate::auth) async fn handle(
             .find(|(k, _)| k == name)
             .map_or("", |(_, v)| v.trim())
     };
+    if provider == Provider::Google && param("state").starts_with(auth::binding::PREFIX) {
+        return link::finish(
+            &auth,
+            &config,
+            zone,
+            &headers,
+            param("state"),
+            param("code"),
+            param("error"),
+        )
+        .await;
+    }
     if !param("error").is_empty() {
         let short = |s: &str| s[..s.floor_char_boundary(512)].to_owned();
         return redirect(
@@ -474,7 +495,16 @@ pub(in crate::auth) async fn handle(
         {
             return Err(Failure("invalid_state", "invalid oauth provider"));
         }
-        let profile = verified_profile(&auth, provider, &config, code).await?;
+        let verifier = if provider == Provider::Google {
+            Some(
+                cookie(&headers, super::GOOGLE_VERIFIER)
+                    .filter(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+                    .ok_or(Failure("invalid_state", "missing browser verification"))?,
+            )
+        } else {
+            None
+        };
+        let profile = verified_profile(&auth, provider, &config, code, verifier.as_deref()).await?;
         let pair = bound_session(&auth, provider, &profile, zone).await?;
         Ok((pair, profile))
     }
@@ -545,6 +575,9 @@ pub(in crate::auth) async fn handle(
         .get("x-forwarded-proto")
         .and_then(|v| v.to_str().ok())
         .is_some_and(|s| s.trim().eq_ignore_ascii_case("https"));
+    if provider == Provider::Google {
+        add_cookie(response.headers_mut(), super::GOOGLE_VERIFIER, "", secure)?;
+    }
     for name in [
         "email_oauth_state",
         "email_oauth_redirect",
@@ -573,7 +606,6 @@ mod tests {
             store,
             mail: Default::default(),
             bcrypt_slots: Arc::new(Semaphore::new(1)),
-            avatar_slots: Arc::new(Semaphore::new(1)),
         };
         let db = &auth.store.0;
         sqlx::query("INSERT INTO users(id,email,password_hash,role,totp_enabled) VALUES('u','u@example.test','','user',1)").execute(db).await.unwrap();
@@ -605,14 +637,13 @@ mod tests {
             store,
             mail: Default::default(),
             bcrypt_slots: Arc::new(Semaphore::new(1)),
-            avatar_slots: Arc::new(Semaphore::new(1)),
         };
         let db = &auth.store.0;
         let data = VerifiedProfile::from_userinfo(
             Provider::Github,
             "new-subject",
             "example@example.test",
-            &serde_json::json!({"login":"alice","name":"Old Name","avatar_url":"https://example.test/a"}),
+            &serde_json::json!({"login":"alice","name":"Old Name"}),
         );
         sqlx::query("INSERT INTO users(id,email,password_hash,role) VALUES('one','Example@example.test','','user'),('two','example@example.test','','user')").execute(db).await.unwrap();
         let login = || bound_session(&auth, Provider::Github, &data, chrono_tz::UTC);
@@ -682,7 +713,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn bound_login_requires_matching_email_and_commits_one_refreshable_session() {
+    async fn bound_google_login_follows_subject_after_email_change() {
         let dir = tempfile::tempdir().unwrap();
         let store = crate::Store::open(&dir.path().join("app.sqlite"))
             .await
@@ -695,7 +726,6 @@ mod tests {
             store,
             mail: Default::default(),
             bcrypt_slots: Arc::new(Semaphore::new(1)),
-            avatar_slots: Arc::new(Semaphore::new(1)),
         };
         let profile = |email| {
             VerifiedProfile::from_userinfo(
@@ -705,20 +735,10 @@ mod tests {
                 &serde_json::json!({"name":"Full Name","given_name":"First Name","picture":"https://example.test/image"}),
             )
         };
-        let denied = bound_session(
-            &auth,
-            Provider::Google,
-            &profile("other@example.test"),
-            chrono_tz::UTC,
-        )
-        .await
-        .err()
-        .unwrap();
-        assert_eq!(denied.0, "AUTH_IDENTITY_EMAIL_MISMATCH");
         let pair = bound_session(
             &auth,
             Provider::Google,
-            &profile("fixture@example.test"),
+            &profile("updated@example.test"),
             chrono_tz::UTC,
         )
         .await

@@ -76,13 +76,11 @@ fn reset(raw: &str, now: i64) -> Option<i64> {
     };
     DateTime::from_timestamp(value, 0).map(|_| value)
 }
-pub(super) mod admin;
 pub(crate) mod billing;
 pub(super) mod diagnostics;
 mod failure;
 pub(crate) mod free;
 pub(crate) use failure::content_rejection;
-pub(crate) mod import_probe;
 pub(crate) mod passive;
 pub(crate) mod rejection;
 pub(super) mod snapshot;

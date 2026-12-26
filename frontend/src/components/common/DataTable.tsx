@@ -1,10 +1,11 @@
 import { computed, ref, onMounted, onUnmounted, watch, nextTick } from '@/ui/state'
 import { LiquidCheckbox } from '@/components/liquid'
-import { usePageLoading } from '@/composables/usePageLoading'
+import { useInitialLoading, usePageLoading } from '@/composables/usePageLoading'
 import { useVirtualizer, observeElementRect as observeElementRectDefault } from '@/ui/virtual'
 import { useI18n } from '@/i18n'
 import type { Column } from './types'
 import Icon from '@/components/icons/Icon'
+import LoadingState from './LoadingState'
 import './DataTable.css'
 
 import * as ui from '@/ui/view'
@@ -275,12 +276,13 @@ export default ui.view(
       selectedKeys: () => [],
     })
 
-    const isInitialLoading = computed(() => props.loading && props.data.length === 0)
     const headerSortPending = ref(false)
     const showRefreshFeedback = computed(
       () => props.loading && (props.data.length === 0 || !(props.sorting || headerSortPending.value)),
     )
-    const isRefreshing = computed(() => showRefreshFeedback.value && props.data.length > 0)
+    const firstLoad = useInitialLoading(() => showRefreshFeedback.value)
+    const isInitialLoading = computed(() => firstLoad.value && props.data.length === 0)
+    const isRefreshing = computed(() => showRefreshFeedback.value && !isInitialLoading.value)
     usePageLoading(showRefreshFeedback)
 
     watch(
@@ -604,9 +606,16 @@ export default ui.view(
     const getColumnAlignmentClass = (column: Column) => `data-table__cell--align-${column.align || 'start'}`
 
     const getColumnStyle = (column: Column) => {
+      // Custom selection slots share the same width as the pinned offset.
+      if (column.key === 'select') {
+        const width = 'var(--data-table-select-width)'
+        return { width, minWidth: width }
+      }
       const resizedWidth = columnWidths.value[column.key]
       if (Number.isFinite(resizedWidth)) {
         const width = `${resizedWidth}px`
+        // Keep a saved width as a minimum when a row gains actions or labels grow.
+        if (column.key === 'actions') return { width, minWidth: width }
         return { width, minWidth: width, maxWidth: width }
       }
 
@@ -895,32 +904,18 @@ export default ui.view(
       return props.columns.some((column) => column.key === 'actions')
     })
 
-    const hasSelectColumn = computed(() => {
-      return props.columns.length > 0 && props.columns[0].key === 'select'
-    })
-
-    // 生成固定列的 CSS 类
-    const getStickyColumnClass = (column: Column, index: number) => {
+    const getStickyColumnClass = (key: string, index = 0) => {
       const classes: string[] = []
-
       if (props.stickyFirstColumn) {
-        // 如果第一列是勾选列，固定前两列（勾选+名称）
-        if (hasSelectColumn.value) {
-          if (index === 0) {
-            classes.push('sticky-col sticky-col-left-first')
-          } else if (index === 1) {
-            classes.push('sticky-col sticky-col-left-second')
-          }
-        } else {
-          // 否则只固定第一列
-          if (index === 0) {
-            classes.push('sticky-col sticky-col-left')
-          }
+        const customSelection = props.columns[0]?.key === 'select'
+        if (key === 'select') {
+          classes.push('sticky-col', 'sticky-col-left-first')
+        } else if (index === (customSelection ? 1 : 0)) {
+          classes.push('sticky-col', props.selectable || customSelection ? 'sticky-col-left-second' : 'sticky-col-left')
         }
       }
 
-      // 操作列固定（最后一列）
-      if (props.stickyActionsColumn && column.key === 'actions') {
+      if (props.stickyActionsColumn && key === 'actions') {
         classes.push('sticky-col sticky-col-right')
       }
 
@@ -1072,6 +1067,7 @@ export default ui.view(
               'data-table',
               {
                 'data-table--mobile': !$.isDesktopViewport,
+                'data-table--initial': $.isInitialLoading,
                 'data-table--refreshing': $.isRefreshing,
                 'data-table--resizing': Boolean($.resizingColumnKey),
               },
@@ -1087,42 +1083,7 @@ export default ui.view(
                 inert: ctx.props.loading || undefined,
               })}
             >
-              {$.isInitialLoading ? (
-                ui.list(5, (i) => (
-                  <div
-                    key={i}
-                    data-s-be0b18855=""
-                    className="data-table__mobile-card data-table__mobile-card--skeleton"
-                  >
-                    {ui.list($.dataColumns, (column) => (
-                      <div key={column.key} data-s-be0b18855="" className="data-table__mobile-field">
-                        {
-                          <span
-                            data-s-be0b18855=""
-                            className="data-table__skeleton data-table__skeleton--label"
-                          />
-                        }
-                        {
-                          <span
-                            data-s-be0b18855=""
-                            className="data-table__skeleton data-table__skeleton--value"
-                          />
-                        }
-                      </div>
-                    ))}
-                    {$.hasActionsColumn ? (
-                      <div data-s-be0b18855="" className="data-table__mobile-actions">
-                        {
-                          <span
-                            data-s-be0b18855=""
-                            className="data-table__skeleton data-table__skeleton--action"
-                          />
-                        }
-                      </div>
-                    ) : null}
-                  </div>
-                ))
-              ) : !ctx.props.data || ctx.props.data.length === 0 ? (
+              {$.isInitialLoading ? null : !ctx.props.data || ctx.props.data.length === 0 ? (
                 <div data-s-be0b18855="" className="data-table__mobile-empty">
                   {ctx.slot('empty', { 'data-s-be0b18855': '' }, () => (
                     <div data-s-be0b18855="" className="data-table__empty-content">
@@ -1196,13 +1157,6 @@ export default ui.view(
                               $.toggleRowSelection(row, index, Boolean(checked))
                             }}
                           />
-                          {$.isRefreshing ? (
-                            <span
-                              data-s-be0b18855=""
-                              className="data-table__skeleton data-table__refresh-placeholder data-table__skeleton--checkbox"
-                              aria-hidden="true"
-                            />
-                          ) : null}
                         </div>
                       ) : null}
                       {ui.list($.dataColumns, (column) => (
@@ -1226,7 +1180,6 @@ export default ui.view(
                                   {...ui.dom({
                                     'data-s-be0b18855': '',
                                     className: 'data-table__cell-content',
-                                    'aria-hidden': $.isRefreshing || undefined,
                                   })}
                                 >
                                   {ctx.slot(
@@ -1246,13 +1199,6 @@ export default ui.view(
                                   )}
                                 </span>
                               }
-                              {$.isRefreshing ? (
-                                <span
-                                  data-s-be0b18855=""
-                                  className="data-table__skeleton data-table__refresh-placeholder"
-                                  aria-hidden="true"
-                                />
-                              ) : null}
                             </div>
                           }
                         </div>
@@ -1264,7 +1210,6 @@ export default ui.view(
                               {...ui.dom({
                                 'data-s-be0b18855': '',
                                 className: 'data-table__cell-content',
-                                'aria-hidden': $.isRefreshing || undefined,
                               })}
                             >
                               {ctx.slot('cell-actions', {
@@ -1275,13 +1220,6 @@ export default ui.view(
                               })}
                             </span>
                           }
-                          {$.isRefreshing ? (
-                            <span
-                              data-s-be0b18855=""
-                              className="data-table__skeleton data-table__refresh-placeholder"
-                              aria-hidden="true"
-                            />
-                          ) : null}
                         </div>
                       ) : null}
                       {isExpanded(row, index) && ctx.slot('row-details', { row })}
@@ -1329,8 +1267,10 @@ export default ui.view(
                               {...ui.dom({
                                 'data-s-be0b18855': '',
                                 scope: 'col',
-                                className:
+                                className: [
                                   'data-table__header-cell data-table__selection-cell sticky-header-cell glass-sticky-cell',
+                                  $.getStickyColumnClass('select'),
+                                ],
                               })}
                             >
                               <LiquidCheckbox
@@ -1357,7 +1297,7 @@ export default ui.view(
                                   'data-table__header-cell sticky-header-cell glass-sticky-cell',
                                   $.getAdaptivePaddingClass(),
                                   $.getColumnAlignmentClass(column),
-                                  $.getStickyColumnClass(column, index),
+                                  $.getStickyColumnClass(column.key, index),
                                   column.headerClass,
                                   {
                                     'is-sortable': column.sortable,
@@ -1463,48 +1403,7 @@ export default ui.view(
                   }
                   {
                     <Body {...(grouped ? {} : bodyProps)}>
-                      {$.isInitialLoading ? (
-                        ui.list(5, (i) => (
-                          <tr key={i} data-s-be0b18855="" className="data-table__skeleton-row">
-                            {ctx.props.selectable ? (
-                              <td
-                                data-s-be0b18855=""
-                                className="data-table__selection-cell data-table__body-cell"
-                              >
-                                {
-                                  <span
-                                    data-s-be0b18855=""
-                                    className="data-table__skeleton data-table__skeleton--checkbox"
-                                  />
-                                }
-                              </td>
-                            ) : null}
-                            {ui.list(ctx.props.columns, (column) => (
-                              <td
-                                key={column.key}
-                                {...ui.dom({
-                                  'data-s-be0b18855': '',
-                                  style: $.getColumnStyle(column),
-                                  className: [
-                                    'data-table__body-cell',
-                                    $.getAdaptivePaddingClass(),
-                                    {
-                                      'is-resized': $.hasCustomColumnWidth(column.key),
-                                    },
-                                  ],
-                                })}
-                              >
-                                {
-                                  <span
-                                    data-s-be0b18855=""
-                                    className="data-table__skeleton data-table__skeleton--cell"
-                                  />
-                                }
-                              </td>
-                            ))}
-                          </tr>
-                        ))
-                      ) : ctx.props.data && ctx.props.data.length > 0 ? (
+                      {ctx.props.data && ctx.props.data.length > 0 ? (
                         <>
                           {$.virtualPaddingTop > 0 && (
                             <RowGroup>
@@ -1539,7 +1438,7 @@ export default ui.view(
                               {ctx.props.selectable ? (
                                 <td
                                   data-s-be0b18855=""
-                                  className="data-table__body-cell data-table__selection-cell"
+                                  className={`data-table__body-cell data-table__selection-cell ${$.getStickyColumnClass('select')}`}
                                   onClick={(event) => event.stopPropagation()}
                                 >
                                   <LiquidCheckbox
@@ -1551,13 +1450,6 @@ export default ui.view(
                                       $.toggleRowSelection(item.row, item.index, Boolean(checked))
                                     }}
                                   />
-                                  {$.isRefreshing ? (
-                                    <span
-                                      data-s-be0b18855=""
-                                      className="data-table__skeleton data-table__refresh-placeholder data-table__skeleton--checkbox"
-                                      aria-hidden="true"
-                                    />
-                                  ) : null}
                                 </td>
                               ) : null}
                               {ui.list(ctx.props.columns, (column, colIndex) => (
@@ -1565,12 +1457,13 @@ export default ui.view(
                                   key={column.key}
                                   {...ui.dom({
                                     'data-s-be0b18855': '',
+                                    'data-field': column.key,
                                     style: $.getColumnStyle(column),
                                     className: [
                                       'data-table__body-cell',
                                       $.getAdaptivePaddingClass(),
                                       $.getColumnAlignmentClass(column),
-                                      $.getStickyColumnClass(column, colIndex),
+                                      $.getStickyColumnClass(column.key, colIndex),
                                       column.cellClass,
                                       {
                                         'is-resized': $.hasCustomColumnWidth(column.key),
@@ -1583,7 +1476,6 @@ export default ui.view(
                                       {...ui.dom({
                                         'data-s-be0b18855': '',
                                         className: 'data-table__cell-content',
-                                        'aria-hidden': $.isRefreshing || undefined,
                                       })}
                                     >
                                       {ctx.slot(
@@ -1603,13 +1495,6 @@ export default ui.view(
                                       )}
                                     </span>
                                   }
-                                  {$.isRefreshing ? (
-                                    <span
-                                      data-s-be0b18855=""
-                                      className="data-table__skeleton data-table__refresh-placeholder"
-                                      aria-hidden="true"
-                                    />
-                                  ) : null}
                                 </td>
                               ))}
                             </tr>
@@ -1660,17 +1545,11 @@ export default ui.view(
               ) : null}
             </div>
           )}
-          {ctx.props.loading ? (
-            <span
-              data-s-be0b18855=""
-              className="data-table__loading-status"
-              role="status"
-              aria-live="polite"
-              aria-atomic="true"
-            >
-              {ui.text($.t('common.loading'))}
-            </span>
-          ) : null}
+          {($.isInitialLoading || $.isRefreshing) && (
+            <div className="data-table__loading">
+              <LoadingState variant="inline" size={$.isInitialLoading ? 'md' : 'sm'} />
+            </div>
+          )}
         </div>
         )
       },

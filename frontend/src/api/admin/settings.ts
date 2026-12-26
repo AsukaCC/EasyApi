@@ -4,6 +4,7 @@
  */
 
 import { apiClient } from "../client";
+import type { GatewayRules } from "./gateway";
 import { createSettingsMemoryCache } from "../settingsMemoryCache";
 import type {
   CustomEndpoint,
@@ -27,28 +28,6 @@ export interface PlatformQuotaLimits {
 export type DefaultPlatformQuotasMap = Partial<Record<PlatformType, PlatformQuotaLimits>>
 
 const PLATFORMS: PlatformType[] = ["openai"]
-export type SchedulingThresholdPlatformType = PlatformType
-export type AccountSchedulingThresholdsMap = Record<SchedulingThresholdPlatformType, number>
-export const SCHEDULING_THRESHOLD_PLATFORMS = PLATFORMS
-
-export function normalizeAccountSchedulingThresholdsMap(
-  input?: Partial<Record<SchedulingThresholdPlatformType, number>> | null,
-): AccountSchedulingThresholdsMap {
-  const result = {} as AccountSchedulingThresholdsMap
-  for (const platform of SCHEDULING_THRESHOLD_PLATFORMS) {
-    const value = input?.[platform]
-    result[platform] = typeof value === "number" && Number.isFinite(value)
-      ? Math.min(100, Math.max(1, Math.trunc(value)))
-      : 100
-  }
-  return result
-}
-
-export function sanitizeAccountSchedulingThresholdsMap(
-  input?: Partial<Record<SchedulingThresholdPlatformType, number>> | null,
-): AccountSchedulingThresholdsMap {
-  return normalizeAccountSchedulingThresholdsMap(input)
-}
 
 /** 归一化为全部可配额度平台 × 3 窗口（缺失填 null）。 */
 export function normalizePlatformQuotasMap(input?: DefaultPlatformQuotasMap | null): DefaultPlatformQuotasMap {
@@ -75,22 +54,20 @@ export function sanitizePlatformQuotasMap(input?: DefaultPlatformQuotasMap | nul
   return result
 }
 
-export type AuthSourceType =
-  | "email"
-  | "oidc"
-  | "wechat"
-  | "github"
-  | "google"
-  | "dingtalk";
+const AUTH_SOURCE_TYPES = ['email', 'github', 'google'] as const
+export type AuthSourceType = typeof AUTH_SOURCE_TYPES[number]
 
 export interface AuthSourceDefaultsValue {
   balance: number;
-	bonus_validity_days: number;
+  bonus_validity_days: number;
   concurrency: number;
   grant_on_signup: boolean;
   grant_on_first_bind: boolean;
-  // ★ 新增：平台限额覆盖（key = PlatformType）
   platform_quotas: DefaultPlatformQuotasMap;
+}
+
+type AuthSourceFields = {
+  [K in keyof AuthSourceDefaultsValue as `auth_source_default_${AuthSourceType}_${K}`]?: AuthSourceDefaultsValue[K]
 }
 
 export type AuthSourceDefaultsState = Record<
@@ -104,7 +81,6 @@ export type PaymentVisibleMethodSource =
   | "easypay_alipay"
   | "official_wxpay"
   | "easypay_wxpay";
-export type WeChatConnectMode = "open" | "mp" | "mobile";
 
 export interface PaymentVisibleMethodSourceOption {
   value: PaymentVisibleMethodSource;
@@ -112,20 +88,6 @@ export interface PaymentVisibleMethodSourceOption {
   labelEn: string;
 }
 
-export interface WeChatConnectModeOption {
-  value: WeChatConnectMode;
-  labelZh: string;
-  labelEn: string;
-}
-
-const AUTH_SOURCE_TYPES: AuthSourceType[] = [
-  "email",
-  "oidc",
-  "wechat",
-  "github",
-  "google",
-  "dingtalk",
-];
 const AUTH_SOURCE_DEFAULT_BALANCE = 0;
 const AUTH_SOURCE_DEFAULT_CONCURRENCY = 5;
 const PAYMENT_VISIBLE_METHOD_SOURCE_OPTIONS: Record<
@@ -181,33 +143,6 @@ const PAYMENT_VISIBLE_METHOD_SOURCE_ALIASES: Record<
     easypay: "easypay_wxpay",
   },
 };
-const WECHAT_CONNECT_MODE_OPTIONS: WeChatConnectModeOption[] = [
-  { value: "open", labelZh: "PC 应用", labelEn: "PC App" },
-  {
-    value: "mp",
-    labelZh: "公众号",
-    labelEn: "Official Account",
-  },
-  {
-    value: "mobile",
-    labelZh: "移动应用",
-    labelEn: "Mobile App",
-  },
-];
-const WECHAT_CONNECT_MODE_ALIASES: Record<string, WeChatConnectMode> = {
-  open: "open",
-  open_platform: "open",
-  official: "open",
-  wx_open: "open",
-  mp: "mp",
-  official_account: "mp",
-  wechat_mp: "mp",
-  mini_program: "mp",
-  mobile: "mobile",
-  mobile_app: "mobile",
-  native_app: "mobile",
-};
-
 export function buildAuthSourceDefaultsState(
   settings: Partial<SystemSettings>,
 ): AuthSourceDefaultsState {
@@ -236,6 +171,14 @@ export function buildAuthSourceDefaultsState(
     return acc;
   }, {} as AuthSourceDefaultsState);
 }
+
+// Only keys exposed by the current form can be submitted. In particular, a
+// historic subscription array from an older response is never a writable key.
+const authDefaultsKeys = Object.keys(buildAuthSourceDefaultsState({}).email)
+export const AUTH_SOURCE_DEFAULT_FIELDS = AUTH_SOURCE_TYPES.flatMap(source =>
+  authDefaultsKeys.map(key =>
+    `auth_source_default_${source}_${key}` as keyof AuthSourceFields),
+)
 
 export function appendAuthSourceDefaultsToUpdateRequest(
   payload: UpdateSettingsRequest,
@@ -282,76 +225,12 @@ export function normalizePaymentVisibleMethodSource(
   return PAYMENT_VISIBLE_METHOD_SOURCE_ALIASES[method][normalized] ?? "";
 }
 
-export function getWeChatConnectModeOptions(): WeChatConnectModeOption[] {
-  return WECHAT_CONNECT_MODE_OPTIONS;
-}
-
-export function normalizeWeChatConnectMode(source: unknown): WeChatConnectMode {
-  if (typeof source !== "string") return "open";
-
-  const normalized = source.trim().toLowerCase();
-  if (!normalized) return "open";
-
-  return WECHAT_CONNECT_MODE_ALIASES[normalized] ?? "open";
-}
-
-export function defaultWeChatConnectScopesForMode(mode: unknown): string {
-  switch (normalizeWeChatConnectMode(mode)) {
-    case "mp":
-      return "snsapi_userinfo";
-    case "mobile":
-      return "";
-    default:
-      return "snsapi_login";
-  }
-}
-
-export function resolveWeChatConnectModeCapabilities(
-  openEnabled: unknown,
-  mpEnabled: unknown,
-  mobileEnabled: unknown,
-  legacyMode: unknown,
-): { openEnabled: boolean; mpEnabled: boolean; mobileEnabled: boolean } {
-  if (
-    typeof openEnabled === "boolean" ||
-    typeof mpEnabled === "boolean" ||
-    typeof mobileEnabled === "boolean"
-  ) {
-    return {
-      openEnabled: openEnabled === true,
-      mpEnabled: mpEnabled === true,
-      mobileEnabled: mobileEnabled === true,
-    };
-  }
-
-  switch (normalizeWeChatConnectMode(legacyMode)) {
-    case "mp":
-      return { openEnabled: false, mpEnabled: true, mobileEnabled: false };
-    case "mobile":
-      return { openEnabled: false, mpEnabled: false, mobileEnabled: true };
-    default:
-      return { openEnabled: true, mpEnabled: false, mobileEnabled: false };
-  }
-}
-
-export function deriveWeChatConnectStoredMode(
-  openEnabled: boolean,
-  mpEnabled: boolean,
-  mobileEnabled: boolean,
-  legacyMode: unknown,
-): WeChatConnectMode {
-  if (mpEnabled) return "mp";
-  if (mobileEnabled) return "mobile";
-  if (openEnabled) return "open";
-  return normalizeWeChatConnectMode(legacyMode);
-}
-
 export type OpenAITTFTMode = "visible" | "semantic";
 
 /**
  * System settings interface
  */
-export interface SystemSettings {
+export interface SystemSettings extends AuthSourceFields, Omit<GatewayRules, 'openai_fast_policy_settings'> {
   openai_gateway_policy?: {
     strategy: string
     affinity: string
@@ -373,12 +252,6 @@ export interface SystemSettings {
   password_reset_enabled: boolean;
   frontend_url: string;
   invitation_code_enabled: boolean;
-  totp_enabled: boolean; // TOTP 双因素认证
-  totp_encryption_key_configured: boolean; // TOTP 加密密钥是否已配置
-  passkey_enabled: boolean;
-  passkey_configured: boolean;
-  passkey_rp_id: string;
-  passkey_rp_origins: string[];
   session_binding_enabled: boolean; // 会话 IP/UA 绑定
   step_up_enabled: boolean; // 敏感操作 step-up 2FA
   audit_log_retention_days: number; // 审计日志保留天数
@@ -388,55 +261,13 @@ export interface SystemSettings {
   affiliate_rebate_rate: number;
   affiliate_rebate_recipient: "inviter" | "invitee";
   affiliate_rebate_freeze_hours: number;
-  affiliate_transfer_validity_days: number;
-  affiliate_rebate_duration_days: number;
   affiliate_rebate_per_invitee_cap: number;
-  affiliate_admin_recharge_enabled: boolean;
   affiliate_inviter_binding_reward_points: number;
-  affiliate_inviter_binding_reward_validity_days: number;
   affiliate_invitee_binding_reward_points: number;
-  affiliate_invitee_binding_reward_validity_days: number;
   default_concurrency: number;
   default_user_rpm_limit: number;
-  auth_source_default_email_balance?: number;
-	auth_source_default_email_bonus_validity_days?: number;
-  auth_source_default_email_concurrency?: number;
-  auth_source_default_email_grant_on_signup?: boolean;
-  auth_source_default_email_grant_on_first_bind?: boolean;
-  auth_source_default_oidc_balance?: number;
-	auth_source_default_oidc_bonus_validity_days?: number;
-  auth_source_default_oidc_concurrency?: number;
-  auth_source_default_oidc_grant_on_signup?: boolean;
-  auth_source_default_oidc_grant_on_first_bind?: boolean;
-  auth_source_default_wechat_balance?: number;
-	auth_source_default_wechat_bonus_validity_days?: number;
-  auth_source_default_wechat_concurrency?: number;
-  auth_source_default_wechat_grant_on_signup?: boolean;
-  auth_source_default_wechat_grant_on_first_bind?: boolean;
-  auth_source_default_dingtalk_balance?: number;
-	auth_source_default_dingtalk_bonus_validity_days?: number;
-  auth_source_default_dingtalk_concurrency?: number;
-  auth_source_default_dingtalk_grant_on_signup?: boolean;
-  auth_source_default_dingtalk_grant_on_first_bind?: boolean;
-  auth_source_default_github_balance?: number;
-	auth_source_default_github_bonus_validity_days?: number;
-  auth_source_default_github_concurrency?: number;
-  auth_source_default_github_grant_on_signup?: boolean;
-  auth_source_default_github_grant_on_first_bind?: boolean;
-  auth_source_default_google_balance?: number;
-	auth_source_default_google_bonus_validity_days?: number;
-  auth_source_default_google_concurrency?: number;
-  auth_source_default_google_grant_on_signup?: boolean;
-  auth_source_default_google_grant_on_first_bind?: boolean;
-  force_email_on_third_party_signup?: boolean;
   // ── 平台限额（嵌套 JSON，系统层 + auth-source 层）────────────────────────────────
   default_platform_quotas?: DefaultPlatformQuotasMap;
-  auth_source_default_email_platform_quotas?: DefaultPlatformQuotasMap;
-  auth_source_default_oidc_platform_quotas?: DefaultPlatformQuotasMap;
-  auth_source_default_wechat_platform_quotas?: DefaultPlatformQuotasMap;
-  auth_source_default_github_platform_quotas?: DefaultPlatformQuotasMap;
-  auth_source_default_google_platform_quotas?: DefaultPlatformQuotasMap;
-  auth_source_default_dingtalk_platform_quotas?: DefaultPlatformQuotasMap;
   // OEM settings
   site_name: string;
   theme_accent?: string;
@@ -480,65 +311,9 @@ export interface SystemSettings {
   api_key_acl_trust_forwarded_ip: boolean;
   forwarded_client_ip_headers: string[];
 
-  // DingTalk Connect OAuth settings
-  dingtalk_connect_enabled: boolean;
-  dingtalk_connect_client_id: string;
-  dingtalk_connect_client_secret_configured: boolean;
-  dingtalk_connect_redirect_url: string;
-  dingtalk_connect_corp_restriction_policy: string;
-  dingtalk_connect_internal_corp_id: string;
-  dingtalk_connect_bypass_registration: boolean;
-  dingtalk_connect_sync_corp_email: boolean;
-  dingtalk_connect_sync_display_name: boolean;
-  dingtalk_connect_sync_dept: boolean;
-  dingtalk_connect_sync_corp_email_attr_key: string;
-  dingtalk_connect_sync_display_name_attr_key: string;
-  dingtalk_connect_sync_dept_attr_key: string;
-  dingtalk_connect_sync_corp_email_attr_name: string;
-  dingtalk_connect_sync_display_name_attr_name: string;
-  dingtalk_connect_sync_dept_attr_name: string;
-
-  // WeChat Connect OAuth settings
-  wechat_connect_enabled: boolean;
-  wechat_connect_app_id: string;
-  wechat_connect_app_secret_configured: boolean;
-  wechat_connect_open_app_id?: string;
-  wechat_connect_open_app_secret_configured?: boolean;
-  wechat_connect_mp_app_id?: string;
-  wechat_connect_mp_app_secret_configured?: boolean;
-  wechat_connect_mobile_app_id?: string;
-  wechat_connect_mobile_app_secret_configured?: boolean;
-  wechat_connect_open_enabled?: boolean;
-  wechat_connect_mp_enabled?: boolean;
-  wechat_connect_mobile_enabled?: boolean;
-  wechat_connect_mode: string;
-  wechat_connect_scopes: string;
-  wechat_connect_redirect_url: string;
-  wechat_connect_frontend_redirect_url: string;
-
-  // Generic OIDC OAuth settings
-  oidc_connect_enabled: boolean;
-  oidc_connect_provider_name: string;
-  oidc_connect_client_id: string;
-  oidc_connect_client_secret_configured: boolean;
-  oidc_connect_issuer_url: string;
-  oidc_connect_discovery_url: string;
-  oidc_connect_authorize_url: string;
-  oidc_connect_token_url: string;
-  oidc_connect_userinfo_url: string;
-  oidc_connect_jwks_url: string;
-  oidc_connect_scopes: string;
-  oidc_connect_redirect_url: string;
-  oidc_connect_frontend_redirect_url: string;
-  oidc_connect_token_auth_method: string;
-  oidc_connect_use_pkce: boolean;
-  oidc_connect_validate_id_token: boolean;
-  oidc_connect_allowed_signing_algs: string;
-  oidc_connect_clock_skew_seconds: number;
-  oidc_connect_require_email_verified: boolean;
-  oidc_connect_userinfo_email_path: string;
-  oidc_connect_userinfo_id_path: string;
-  oidc_connect_userinfo_username_path: string;
+  wechat_connect_mp_enabled: boolean;
+  wechat_connect_mp_app_id: string;
+  wechat_connect_mp_app_secret_configured: boolean;
   github_oauth_enabled: boolean;
   github_oauth_client_id: string;
   github_oauth_client_secret_configured: boolean;
@@ -550,34 +325,11 @@ export interface SystemSettings {
   google_oauth_redirect_url: string;
   google_oauth_frontend_redirect_url: string;
 
-  // Model fallback configuration
-
-  // Per-platform account auto-pause thresholds (100 = disabled)
-  account_scheduling_thresholds: AccountSchedulingThresholdsMap;
-
-  // Ops Monitoring (vNext)
+  // Collection settings, including existing per-installation overrides.
   ops_monitoring_enabled: boolean;
   ops_realtime_monitoring_enabled: boolean;
   ops_query_mode_default: "auto" | "raw" | "preagg" | string;
   ops_metrics_interval_seconds: number;
-
-  // Claude Code version check
-
-  // 分组隔离
-  allow_ungrouped_key_scheduling: boolean;
-
-  // Gateway forwarding behavior
-  openai_ttft_mode: OpenAITTFTMode;
-  openai_codex_client_version: string;
-  openai_codex_client_version_synced: string;
-  openai_codex_version_auto_sync_enabled: boolean;
-  // codex_cli_only 加固
-  min_codex_version: string;
-  max_codex_version: string;
-  codex_cli_only_blacklist: string;
-  codex_cli_only_whitelist: string;
-  codex_cli_only_allow_app_server_clients: boolean;
-  codex_cli_only_engine_fingerprint_signals: string;
 
   // Payment configuration
   payment_enabled: boolean;
@@ -616,27 +368,17 @@ export interface SystemSettings {
   payment_visible_method_alipay_enabled?: boolean;
   payment_visible_method_wxpay_enabled?: boolean;
 
-  // 余额、订阅到期与账号限额通知
+  // 余额与账号限额通知
   balance_low_notify_enabled: boolean;
   balance_low_notify_threshold: number;
   balance_low_notify_recharge_url: string;
   account_quota_notify_enabled: boolean;
   account_quota_notify_emails: NotifyEmailEntry[];
 
-  // Channel Monitor feature switch
-  channel_monitor_enabled: boolean;
-  channel_monitor_user_visible: boolean;
-  channel_monitor_mode?: 'v1' | 'v2';
-  channel_monitor_default_interval_seconds: number;
-  channel_monitor_hide_throughput?: boolean;
-  channel_monitor_show_quota?: boolean;
-  channel_monitor_hide_user_ranking?: boolean;
 
   // Available Channels feature switch
   available_channels_enabled: boolean;
   available_channels_user_visible: boolean;
-
-
 
   // Affiliate (邀请返利) feature switch
   affiliate_enabled: boolean;
@@ -650,12 +392,9 @@ export interface SystemSettings {
 
   // OpenAI fast/flex policy
   openai_fast_policy_settings?: OpenAIFastPolicySettings;
-
-  // Allow user view error requests
-  allow_user_view_error_requests: boolean;
 }
 
-export interface UpdateSettingsRequest {
+export interface UpdateSettingsRequest extends AuthSourceFields {
   registration_enabled?: boolean;
   email_verify_enabled?: boolean;
   registration_email_suffix_whitelist?: string[];
@@ -664,65 +403,18 @@ export interface UpdateSettingsRequest {
   password_reset_enabled?: boolean;
   frontend_url?: string;
   invitation_code_enabled?: boolean;
-  totp_enabled?: boolean; // TOTP 双因素认证
-  passkey_enabled?: boolean;
   session_binding_enabled?: boolean; // 会话 IP/UA 绑定
   step_up_enabled?: boolean; // 敏感操作 step-up 2FA
   audit_log_retention_days?: number; // 审计日志保留天数
   default_balance?: number;
-	bonus_balance_default_validity_days?: number;
   affiliate_rebate_rate?: number;
-  affiliate_rebate_recipient?: "inviter" | "invitee";
-  affiliate_rebate_freeze_hours?: number;
-  affiliate_transfer_validity_days?: number;
-  affiliate_rebate_duration_days?: number;
   affiliate_rebate_per_invitee_cap?: number;
-  affiliate_admin_recharge_enabled?: boolean;
   affiliate_inviter_binding_reward_points?: number;
-  affiliate_inviter_binding_reward_validity_days?: number;
   affiliate_invitee_binding_reward_points?: number;
-  affiliate_invitee_binding_reward_validity_days?: number;
   default_concurrency?: number;
   default_user_rpm_limit?: number;
-  auth_source_default_email_balance?: number;
-	auth_source_default_email_bonus_validity_days?: number;
-  auth_source_default_email_concurrency?: number;
-  auth_source_default_email_grant_on_signup?: boolean;
-  auth_source_default_email_grant_on_first_bind?: boolean;
-  auth_source_default_oidc_balance?: number;
-	auth_source_default_oidc_bonus_validity_days?: number;
-  auth_source_default_oidc_concurrency?: number;
-  auth_source_default_oidc_grant_on_signup?: boolean;
-  auth_source_default_oidc_grant_on_first_bind?: boolean;
-  auth_source_default_wechat_balance?: number;
-	auth_source_default_wechat_bonus_validity_days?: number;
-  auth_source_default_wechat_concurrency?: number;
-  auth_source_default_wechat_grant_on_signup?: boolean;
-  auth_source_default_wechat_grant_on_first_bind?: boolean;
-  auth_source_default_dingtalk_balance?: number;
-	auth_source_default_dingtalk_bonus_validity_days?: number;
-  auth_source_default_dingtalk_concurrency?: number;
-  auth_source_default_dingtalk_grant_on_signup?: boolean;
-  auth_source_default_dingtalk_grant_on_first_bind?: boolean;
-  auth_source_default_github_balance?: number;
-	auth_source_default_github_bonus_validity_days?: number;
-  auth_source_default_github_concurrency?: number;
-  auth_source_default_github_grant_on_signup?: boolean;
-  auth_source_default_github_grant_on_first_bind?: boolean;
-  auth_source_default_google_balance?: number;
-	auth_source_default_google_bonus_validity_days?: number;
-  auth_source_default_google_concurrency?: number;
-  auth_source_default_google_grant_on_signup?: boolean;
-  auth_source_default_google_grant_on_first_bind?: boolean;
-  force_email_on_third_party_signup?: boolean;
   // ── 平台限额（嵌套 JSON，系统层 + auth-source 层）────────────────────────────────
   default_platform_quotas?: DefaultPlatformQuotasMap;
-  auth_source_default_email_platform_quotas?: DefaultPlatformQuotasMap;
-  auth_source_default_oidc_platform_quotas?: DefaultPlatformQuotasMap;
-  auth_source_default_wechat_platform_quotas?: DefaultPlatformQuotasMap;
-  auth_source_default_github_platform_quotas?: DefaultPlatformQuotasMap;
-  auth_source_default_google_platform_quotas?: DefaultPlatformQuotasMap;
-  auth_source_default_dingtalk_platform_quotas?: DefaultPlatformQuotasMap;
   site_name?: string;
   theme_accent?: string;
   site_logo?: string;
@@ -736,7 +428,6 @@ export interface UpdateSettingsRequest {
   table_default_page_size?: number;
   table_page_size_options?: number[];
   backend_mode_enabled?: boolean;
-  custom_menu_items?: CustomMenuItem[];
   custom_endpoints?: CustomEndpoint[];
   smtp_host?: string;
   smtp_port?: number;
@@ -762,60 +453,9 @@ export interface UpdateSettingsRequest {
   aliyun_captcha_region?: string;
   api_key_acl_trust_forwarded_ip?: boolean;
   forwarded_client_ip_headers?: string[];
-  dingtalk_connect_enabled?: boolean;
-  dingtalk_connect_client_id?: string;
-  dingtalk_connect_client_secret?: string;
-  dingtalk_connect_redirect_url?: string;
-  dingtalk_connect_corp_restriction_policy?: string;
-  dingtalk_connect_internal_corp_id?: string;
-  dingtalk_connect_bypass_registration?: boolean;
-  dingtalk_connect_sync_corp_email?: boolean;
-  dingtalk_connect_sync_display_name?: boolean;
-  dingtalk_connect_sync_dept?: boolean;
-  dingtalk_connect_sync_corp_email_attr_key?: string;
-  dingtalk_connect_sync_display_name_attr_key?: string;
-  dingtalk_connect_sync_dept_attr_key?: string;
-  dingtalk_connect_sync_corp_email_attr_name?: string;
-  dingtalk_connect_sync_display_name_attr_name?: string;
-  dingtalk_connect_sync_dept_attr_name?: string;
-  wechat_connect_enabled?: boolean;
-  wechat_connect_app_id?: string;
-  wechat_connect_app_secret?: string;
-  wechat_connect_open_app_id?: string;
-  wechat_connect_open_app_secret?: string;
+  wechat_connect_mp_enabled?: boolean;
   wechat_connect_mp_app_id?: string;
   wechat_connect_mp_app_secret?: string;
-  wechat_connect_mobile_app_id?: string;
-  wechat_connect_mobile_app_secret?: string;
-  wechat_connect_open_enabled?: boolean;
-  wechat_connect_mp_enabled?: boolean;
-  wechat_connect_mobile_enabled?: boolean;
-  wechat_connect_mode?: string;
-  wechat_connect_scopes?: string;
-  wechat_connect_redirect_url?: string;
-  wechat_connect_frontend_redirect_url?: string;
-  oidc_connect_enabled?: boolean;
-  oidc_connect_provider_name?: string;
-  oidc_connect_client_id?: string;
-  oidc_connect_client_secret?: string;
-  oidc_connect_issuer_url?: string;
-  oidc_connect_discovery_url?: string;
-  oidc_connect_authorize_url?: string;
-  oidc_connect_token_url?: string;
-  oidc_connect_userinfo_url?: string;
-  oidc_connect_jwks_url?: string;
-  oidc_connect_scopes?: string;
-  oidc_connect_redirect_url?: string;
-  oidc_connect_frontend_redirect_url?: string;
-  oidc_connect_token_auth_method?: string;
-  oidc_connect_use_pkce?: boolean;
-  oidc_connect_validate_id_token?: boolean;
-  oidc_connect_allowed_signing_algs?: string;
-  oidc_connect_clock_skew_seconds?: number;
-  oidc_connect_require_email_verified?: boolean;
-  oidc_connect_userinfo_email_path?: string;
-  oidc_connect_userinfo_id_path?: string;
-  oidc_connect_userinfo_username_path?: string;
   github_oauth_enabled?: boolean;
   github_oauth_client_id?: string;
   github_oauth_client_secret?: string;
@@ -826,27 +466,15 @@ export interface UpdateSettingsRequest {
   google_oauth_client_secret?: string;
   google_oauth_redirect_url?: string;
   google_oauth_frontend_redirect_url?: string;
-  account_scheduling_thresholds?: AccountSchedulingThresholdsMap;
   ops_realtime_monitoring_enabled?: boolean;
   ops_query_mode_default?: "auto" | "raw" | "preagg" | string;
   ops_metrics_interval_seconds?: number;
-  allow_ungrouped_key_scheduling?: boolean;
-  openai_ttft_mode?: OpenAITTFTMode;
-  openai_codex_client_version?: string;
-  openai_codex_version_auto_sync_enabled?: boolean;
-  // codex_cli_only 加固
-  min_codex_version?: string;
-  max_codex_version?: string;
-  codex_cli_only_blacklist?: string;
-  codex_cli_only_whitelist?: string;
-  codex_cli_only_allow_app_server_clients?: boolean;
-  codex_cli_only_engine_fingerprint_signals?: string;
-  // Payment configuration
 
   // Cyber session block
   cyber_session_block_enabled?: boolean;
   cyber_session_block_ttl_seconds?: number;
 
+  // Payment configuration
   payment_min_amount?: number;
   payment_max_amount?: number;
   payment_daily_limit?: number;
@@ -868,30 +496,12 @@ export interface UpdateSettingsRequest {
   payment_cancel_rate_limit_window_mode?: string;
   payment_alipay_force_qrcode?: boolean;
   payment_alipay_mobile_precreate_deep_link?: boolean;
-  payment_visible_method_alipay_source?: string;
-  payment_visible_method_wxpay_source?: string;
-  payment_visible_method_alipay_enabled?: boolean;
-  payment_visible_method_wxpay_enabled?: boolean;
-  // 余额、订阅到期与账号限额通知
+  // 余额与账号限额通知
   balance_low_notify_enabled?: boolean;
   balance_low_notify_threshold?: number;
   balance_low_notify_recharge_url?: string;
   account_quota_notify_enabled?: boolean;
   account_quota_notify_emails?: NotifyEmailEntry[];
-
-  // Channel Monitor feature switch
-  channel_monitor_enabled?: boolean;
-  channel_monitor_user_visible?: boolean;
-  channel_monitor_mode?: 'v1' | 'v2';
-  channel_monitor_default_interval_seconds?: number;
-  channel_monitor_hide_throughput?: boolean;
-  channel_monitor_show_quota?: boolean;
-  channel_monitor_hide_user_ranking?: boolean;
-
-  // OpenAI fast/flex policy
-  openai_fast_policy_settings?: OpenAIFastPolicySettings;
-
-  allow_user_view_error_requests?: boolean;
 }
 
 const adminSettingsMemoryCache = createSettingsMemoryCache<SystemSettings>();

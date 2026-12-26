@@ -1,3 +1,4 @@
+import LoadingSpinner from '@/components/common/LoadingSpinner'
 import { ref, computed, onMounted, onBeforeUnmount, onUnmounted, watch } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import { adminAPI } from '@/api/admin'
@@ -507,8 +508,9 @@ export default ui.view(
             </span>}
             {!compactWindows.value.length && !failed && (
               <span className="text-muted-foreground">
-                {$.loading || props.todayStatsLoading ? '…' : !$.shouldFetchUsage && props.todayStats
-                  ? $.formatKeyTokens + ' Token' : '—'}
+                {!$.shouldFetchUsage && props.todayStats
+                  ? $.formatKeyTokens + ' Token'
+                  : $.loading || props.todayStatsLoading ? <LoadingSpinner size="sm" /> : '—'}
               </span>
             )}
           {$.shouldFetchUsage && (
@@ -563,22 +565,7 @@ export default ui.view(
               ) : null}
             </div>
           ) : $.loading && !$.usageInfo ? (
-            <div className="components-account-account-usage-cell__panel">
-              {
-                <div className="components-account-account-usage-cell__panel-2">
-                  {<div className="components-account-account-usage-cell__panel-3 loading-shimmer" />}
-                  {<div className="components-account-account-usage-cell__panel-4 loading-shimmer" />}
-                  {<div className="components-account-account-usage-cell__panel-3 loading-shimmer" />}
-                </div>
-              }
-              {
-                <div className="components-account-account-usage-cell__panel-2">
-                  {<div className="components-account-account-usage-cell__panel-3 loading-shimmer" />}
-                  {<div className="components-account-account-usage-cell__panel-4 loading-shimmer" />}
-                  {<div className="components-account-account-usage-cell__panel-3 loading-shimmer" />}
-                </div>
-              }
-            </div>
+            <LoadingSpinner size="sm" />
           ) : (
             <div className="components-account-account-usage-cell__panel-9">—</div>
           )}
@@ -628,11 +615,7 @@ export default ui.view(
                   }
                 </div>
               ) : ctx.props.todayStatsLoading ? (
-                <div className="components-account-account-usage-cell__panel-22">
-                  {<div className="components-account-account-usage-cell__panel-23 loading-shimmer" />}
-                  {<div className="components-account-account-usage-cell__panel-24 loading-shimmer" />}
-                  {<div className="components-account-account-usage-cell__panel-25 loading-shimmer" />}
-                </div>
+                <LoadingSpinner size="sm" />
               ) : null}
               {$.quotaDailyBar ? (
                 <UsageProgressBar

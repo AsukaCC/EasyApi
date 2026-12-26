@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { LOADING_DELAY_MS } from '@/composables/useLoadingFeedback'
 import { translate } from '@/i18n'
 import Select, { type SelectOption } from '../Select'
 
@@ -168,6 +169,19 @@ describe('common Select with Liquid controls', () => {
     await waitFor(() => expect(item.hasAttribute('data-highlighted')).toBe(true))
     fireEvent.keyDown(input, { key: 'Enter' })
     expect(change.mock.calls).toEqual([['new', { id: 'new', name: 'Add "new"', _creatable: true }]])
+  })
+
+  it('indicates a pending option list immediately without flashing a loading label on fast lookups', () => {
+    vi.useFakeTimers()
+    const view = render(<Select options={[]} loading disabled />)
+    expect(screen.getByRole('combobox').getAttribute('aria-busy')).toBe('true')
+    act(() => vi.advanceTimersByTime(LOADING_DELAY_MS - 1))
+    expect(screen.queryByText(translate('common.loading'))).toBeNull()
+    view.rerender(<Select options={options} modelValue="1" />)
+    act(() => vi.advanceTimersByTime(LOADING_DELAY_MS))
+    expect(screen.queryByText(translate('common.loading'))).toBeNull()
+    expect(screen.getByRole('combobox').getAttribute('aria-busy')).toBeNull()
+    expect(screen.getByText('String')).toBeTruthy()
   })
 
   it('debounces remote input only, keeps server results, and cancels pending searches on close and unmount', async () => {

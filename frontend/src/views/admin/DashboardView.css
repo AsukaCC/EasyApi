@@ -1,89 +1,158 @@
+@layer components {
+  .admin-home {
+    container-type: inline-size;
+  }
 
-.views-admin-dashboard-view__panel-4 {
-  border-radius: var(--radius-xl);
+  .admin-home .admin-page-layout {
+    --page-gap: 0.75rem;
+  }
+
+  .admin-performance {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .admin-performance > div:nth-child(even) {
+    border-inline-start: 1px solid var(--border);
+    padding-inline-start: 1rem;
+  }
+
+  .admin-performance > div:nth-child(odd) {
+    padding-inline-end: 1rem;
+  }
+
+  .admin-report {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1rem;
+    min-width: 0;
+  }
+
+  .admin-report__chart {
+    min-width: 0;
+    height: clamp(16rem, 30dvh, 22rem);
+  }
+
+  .admin-report__distribution {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 0.75rem;
+    border-top: 1px solid var(--border);
+    padding-top: 1rem;
+  }
+
+  .admin-report__list {
+    min-width: 0;
+    overflow-y: auto;
+    max-height: clamp(16rem, 30dvh, 22rem);
+  }
+
+  .dashboard-empty {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 9rem;
+    gap: 0.5rem;
+    color: var(--color-text-muted);
+    font-size: var(--font-size-sm);
+  }
+
+  .dashboard-usage-chart__body {
+    width: 100%;
+    min-width: 0;
+    height: clamp(21rem, 38dvh, 28rem);
+  }
+
+  .dashboard-usage-chart__body + .dashboard-usage-chart__body {
+    padding-top: 1rem;
+    border-top: 1px solid var(--border);
+  }
+
+  .dashboard-usage-chart__body .d3-line-chart__legend-item > span:last-child {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  @container (min-width: 43rem) {
+    .admin-performance {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+
+    .admin-performance > div:not(:first-child) {
+      border-inline-start: 1px solid var(--border);
+      padding-inline-start: 1.25rem;
+    }
+
+    .admin-performance > div:not(:last-child) {
+      padding-inline-end: 1.25rem;
+    }
+  }
+
+  @container (min-width: 56rem) {
+    .admin-report {
+      grid-template-columns: minmax(0, 2fr) minmax(18rem, 1fr);
+      gap: 1.5rem;
+    }
+
+    .admin-report__distribution {
+      padding-top: 0;
+      padding-inline-start: 1.5rem;
+      border-top: none;
+      border-inline-start: 1px solid var(--border);
+    }
+  }
 }
-.dashboard-usage-chart {
-  min-width: 0;
-  padding: 1rem;
-  overflow: visible;
+
+/* The shared toolbar and chart have unlayered defaults. Scope their compact layout to this page. */
+.admin-home .list-toolbar__filters {
+  flex: 1 1 0;
 }
-.dashboard-usage-chart__header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  margin-bottom: 1rem;
-}
-.dashboard-usage-chart__title {
-  margin: 0;
-  color: var(--color-text-primary);
-  font-size: var(--type-control-size);
-  font-weight: 600;
-  line-height: var(--type-control-line-height);
-}
-.dashboard-usage-chart__body + .dashboard-usage-chart__body {
-  margin-top: var(--page-gap);
-  border-top: 1px solid var(--border);
-}
-.dashboard-usage-chart__body {
-  width: 100%;
-  height: 28rem;
-  min-width: 0;
-  padding: 0.25rem 0.5rem 0.75rem 0;
-  overflow: visible;
-}
-.dashboard-usage-chart__plot {
-  min-width: 0;
-}
-.dashboard-usage-chart__state {
-  display: flex;
-  min-height: 8rem;
-  align-items: center;
-  justify-content: center;
-  color: var(--color-text-secondary);
-  font-size: var(--type-control-size);
-}
-.dashboard-usage-chart__body .d3-line-chart__legend {
+
+.admin-home .dashboard-usage-chart__body .d3-line-chart__legend {
   display: grid;
-  min-height: 0;
   grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
-  align-items: center;
-  gap: 0.45rem 1rem;
   padding: 0 0.5rem 0.85rem 3.375rem;
 }
-.dashboard-usage-chart__body .d3-line-chart__legend-item {
-  width: 100%;
-  min-width: 0;
-}
-.dashboard-usage-chart__body .d3-line-chart__legend-item > span:last-child {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.dashboard-usage-chart__body .d3-line-chart__frame {
-  min-height: 18rem;
-}
-.admin-stat-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr));
-  gap: var(--page-gap);
-}
-.admin-stat-grid > .card {
-  min-width: 0;
-  padding: clamp(1rem, 1.4vw, 1.25rem);
-  font-variant-numeric: tabular-nums;
-}
-@media (max-width: 640px) {
-.dashboard-usage-chart__header {
-    align-items: flex-start;
-    flex-direction: column;
-}
-.dashboard-usage-chart__body {
-    height: 32rem;
-    padding-right: 0;
-}
-.dashboard-usage-chart__body .d3-line-chart__legend {
+
+@container (max-width: 35rem) {
+  .admin-home .list-toolbar__filters {
+    display: grid;
+    grid-template-columns: minmax(0, max-content) minmax(5.75rem, 1fr);
+  }
+
+  .admin-home .list-toolbar__filters > .app-select {
+    width: 100%;
+  }
+
+  .admin-home .dashboard-usage-chart__body .d3-line-chart__legend {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    padding-left: 0.5rem;
+    padding-inline-start: 0.5rem;
+  }
+
+  .admin-home .date-range-picker .date-range-picker__value {
+    min-width: 0;
+    white-space: normal;
+  }
 }
+
+@container (max-width: 26rem) {
+  .admin-home .date-range-picker__value:has(time) {
+    display: grid;
+    font-size: var(--font-size-xs);
+    line-height: 1.25;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .admin-home .date-range-picker__dash {
+    display: none;
+  }
+}
+
+@container (max-width: 21rem) {
+  .admin-home .date-range-picker .date-range-picker__chevron {
+    display: none;
+  }
 }

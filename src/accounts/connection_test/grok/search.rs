@@ -49,47 +49,6 @@ fn summary(body: &Value) -> (usize, usize, Option<&str>) {
     (calls, sources, preview)
 }
 
-pub(super) async fn forward(
-    response: reqwest::Response,
-    prompt: &str,
-    limit: usize,
-    output: &Sender<Value>,
-    echoes_secret: &(impl Fn(&str) -> bool + Sync),
-) -> std::result::Result<(), &'static str> {
-    let body: Value = crate::accounts::oauth_response::read_json(response, limit)
-        .await
-        .map_err(|e| e.message())?;
-    let (calls, sources, preview) = summary(&body);
-    if echoes_secret(query(prompt)) || preview.is_some_and(echoes_secret) {
-        return Err("Upstream response contains credentials");
-    }
-    let line = format!(
-        "web_search ok: query={:?} tool_calls={calls} sources={sources}\n",
-        query(prompt)
-    );
-    output
-        .send(json!({"type":"content","text":line}))
-        .await
-        .map_err(|_| "Connection closed")?;
-    if let Some(text) = preview {
-        let line = if text.len() > 300 {
-            format!("{}...\n", &text[..text.floor_char_boundary(300)])
-        } else {
-            format!("{text}\n")
-        };
-        output
-            .send(json!({"type":"content","text":line}))
-            .await
-            .map_err(|_| "Connection closed")?;
-    }
-    if calls == 0 && sources == 0 {
-        return Err(
-            "standalone web_search probe completed but no search sources/tool calls were observed",
-        );
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

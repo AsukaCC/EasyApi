@@ -1,5 +1,5 @@
 //! Freeze the user's rate and discount plan across retries.
-use super::{Error, Result, usage};
+use super::{Error, Result};
 use crate::accounts::profit_control::Gate;
 use crate::groups::{self, FrozenDiscount};
 use chrono::{DateTime, Utc};
@@ -37,89 +37,6 @@ impl UserPrice {
             rule: plan.discount.clone(),
             eligible: plan.eligible.clone(),
         }
-    }
-
-    async fn load(
-        db: &mut SqliteConnection,
-        row: &usage::Record,
-        at: DateTime<chrono_tz::Tz>,
-        requested_model: &str,
-    ) -> Result<Self> {
-        let Some(group) = row.group_id.as_deref() else {
-            return Ok(Self {
-                owner: row.user_id.clone(),
-                group: None,
-                rate_e8: 100_000_000,
-                rule: None,
-                eligible: Default::default(),
-            });
-        };
-        let profile = groups::rate_profile(db, &row.user_id, at)
-            .await
-            .map_err(|_| Error::storage())?;
-        let forwarded = row.forwarded_model(requested_model)?;
-        let plan = groups::rate_plan_for_profile(
-            db,
-            &row.user_id,
-            group,
-            at.to_utc(),
-            false,
-            &profile,
-            groups::RateModel::Pending(forwarded.as_deref().unwrap_or(requested_model)),
-        )
-        .await
-        .map_err(|_| Error::storage())?;
-        Ok(Self::ranked(&row.user_id, group, &plan))
-    }
-
-    pub(super) fn belongs_to(&self, row: &usage::Record) -> bool {
-        self.owner == row.user_id && self.group == row.group_id
-    }
-}
-
-pub(super) struct MessagesPricing {
-    pub requested_model: String,
-    zone: chrono_tz::Tz,
-    pub at: DateTime<Utc>,
-    price: Option<UserPrice>,
-    pub vetoes: Vec<String>,
-}
-
-impl MessagesPricing {
-    pub(super) fn now(zone: chrono_tz::Tz) -> Self {
-        Self::at(std::time::SystemTime::now().into(), zone)
-    }
-
-    pub(super) fn at(at: DateTime<Utc>, zone: chrono_tz::Tz) -> Self {
-        Self {
-            requested_model: String::new(),
-            zone,
-            at,
-            price: None,
-            vetoes: Vec::new(),
-        }
-    }
-
-    pub(super) async fn user(
-        &mut self,
-        db: &mut SqliteConnection,
-        row: &usage::Record,
-    ) -> Result<&UserPrice> {
-        if self.price.is_none() {
-            self.price = Some(
-                UserPrice::load(
-                    db,
-                    row,
-                    self.at.with_timezone(&self.zone),
-                    &self.requested_model,
-                )
-                .await?,
-            );
-        }
-        self.price
-            .as_ref()
-            .filter(|p| p.belongs_to(row))
-            .ok_or_else(|| Error::new(503, "api_error", "Service temporarily unavailable"))
     }
 }
 

@@ -219,16 +219,14 @@ export default ui.view('BulkFingerprintModal', ['targets', 'action'], ['onClose'
                     type: 'button',
                     className: '',
                     disabled: !$.canApply,
+                    loading: $.saving,
+                    loadingText: $.t('common.loading'),
                     onClick: $.apply,
                   })}
                 >
-                  {ui.text(
-                    $.saving
-                      ? $.t('common.loading')
-                      : $.t($.mode === 'run' ? 'admin.accounts.fingerprint.bulk.submit' : 'admin.accounts.fingerprint.bulk.apply', {
-                          count: ctx.props.targets.length,
-                        }),
-                  )}
+                  {$.t($.mode === 'run' ? 'admin.accounts.fingerprint.bulk.submit' : 'admin.accounts.fingerprint.bulk.apply', {
+                    count: ctx.props.targets.length,
+                  })}
                 </LiquidButton>
               ) : null}
             </>
@@ -323,9 +321,8 @@ export default ui.view('BulkFingerprintModal', ['targets', 'action'], ['onClose'
                         labelKey: 'display_name',
                         searchable: true,
                         disabled: $.loadingModels,
-                        placeholder: $.loadingModels
-                          ? $.t('common.loading')
-                          : $.t('admin.accounts.selectTestModel'),
+                        loading: $.loadingModels,
+                        placeholder: $.t('admin.accounts.selectTestModel'),
                         modelValue: $.modelId,
                         onUpdateModelValue: ($next: any) => {
                           $.modelId = $next

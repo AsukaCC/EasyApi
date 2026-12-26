@@ -87,13 +87,8 @@ pub(super) async fn read(
         let business = (scaled(worst_rate * 100., 1., 10.)
             + scaled(p99.unwrap_or(0) as f64, 1000., 3000.))
             / 2.;
-        let storage = if snapshot["db_ok"] == false {
-            0.
-        } else if snapshot["redis_ok"] == false {
-            50.
-        } else {
-            100.
-        };
+        // Imported cache metrics remain readable, but only SQLite serves this instance.
+        let storage = if snapshot["db_ok"] == false { 0. } else { 100. };
         let compute = (scaled(
             snapshot["cpu_usage_percent"].as_f64().unwrap_or(0.),
             80.,
@@ -106,4 +101,39 @@ pub(super) async fn read(
         (business * 0.7 + (storage * 0.4 + compute * 0.3 + job_score * 0.3) * 0.3).round() as i64
     };
     (snapshot, jobs, score)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sqlx::Connection;
+
+    #[tokio::test]
+    async fn imported_cache_failure_does_not_penalize_current_storage() {
+        let mut db = SqliteConnection::connect("sqlite::memory:").await.unwrap();
+        sqlx::migrate!().run(&mut db).await.unwrap();
+        let now = "2026-12-24T00:00:00Z".parse::<DateTime<Utc>>().unwrap();
+        sqlx::query(
+            "INSERT INTO ops_system_metrics
+             (id, created_us, window_minutes, db_ok, redis_ok, goroutine_count, concurrency_queue_depth)
+             VALUES ('previous', ?, 1, 1, 0, 17567, 7)",
+        )
+        .bind(now.timestamp_micros())
+        .execute(&mut db)
+        .await
+        .unwrap();
+
+        let (snapshot, _, score) = read(&mut db, 12, now, false, 0., None).await;
+        assert_eq!(score, 100);
+        assert_eq!(snapshot["redis_ok"], false);
+        assert_eq!(snapshot["goroutine_count"], 17567);
+        assert_eq!(snapshot["concurrency_queue_depth"], 7);
+
+        sqlx::query("UPDATE ops_system_metrics SET db_ok=0 WHERE id='previous'")
+            .execute(&mut db)
+            .await
+            .unwrap();
+        let (_, _, score) = read(&mut db, 12, now, false, 0., None).await;
+        assert_eq!(score, 88);
+    }
 }

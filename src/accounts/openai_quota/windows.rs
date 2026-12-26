@@ -136,7 +136,7 @@ pub(crate) async fn openai_usage(
         || original.rate_limited
         || info["five_hour"].is_null()
         || info["seven_day"].is_null())
-        || !store.14.begin(id, force, Duration::from_secs(600))
+        || !store.11.begin(id, force, Duration::from_secs(600))
     {
         return Ok(info);
     }

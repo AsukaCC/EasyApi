@@ -74,12 +74,6 @@ html body :is(.card, .stat-card, .glass-card, .card-glass, .monitor-glass-card) 
   box-shadow: var(--glass-shadow-hover), 0 1px 0 var(--glass-highlight) inset;
 }
 
-.toast {
-  @include glass-surface(floating, true);
-  border: 1px solid var(--glass-border);
-  box-shadow: var(--shadow-lg), 0 1px 0 var(--glass-highlight) inset;
-}
-
 .glass-popover {
   @include glass-surface(floating, true);
   border: 1px solid var(--glass-border-hover);

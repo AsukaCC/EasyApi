@@ -14,13 +14,15 @@ mod platform;
 pub(crate) mod platform_gateway;
 pub(crate) mod scheduling_thresholds;
 pub(crate) use forwarded_ip::reported_ip;
-pub(crate) mod dingtalk;
+#[cfg(feature = "legacy-postgres")]
+mod dingtalk;
 mod email_oauth;
 #[cfg(feature = "legacy-postgres")]
 mod error_rules;
-pub(crate) mod oidc;
+#[cfg(feature = "legacy-postgres")]
+mod oidc;
 pub(crate) mod wechat_connect;
-pub(crate) use email_oauth::Effective as EmailOAuthSettings;
+pub(crate) use email_oauth::{Effective as EmailOAuthSettings, google_available};
 pub(crate) mod mail_history;
 mod mail_templates;
 pub(crate) use mail_templates::balance_low_message;
@@ -240,20 +242,14 @@ struct PublicResponse {
     #[serde(flatten)]
     platform: serde_json::Map<String, Value>,
     #[serde(flatten)]
-    wechat: serde_json::Map<String, Value>,
-    #[serde(flatten)]
     email_oauth: serde_json::Map<String, Value>,
     affiliate_enabled: bool,
     #[serde(flatten)]
     registration: registration::Policy,
-    force_email_on_third_party_signup: bool,
     #[serde(flatten)]
     captcha: captcha::Public,
     #[serde(flatten)]
     common: PublicSettings,
-    dingtalk_oauth_enabled: bool,
-    oidc_oauth_enabled: bool,
-    oidc_oauth_provider_name: String,
 }
 
 #[derive(Serialize)]
@@ -263,14 +259,12 @@ struct PublicSettings {
     support_ticket_refund_enabled: bool,
     api_base_url: String,
     account_quota_notify_enabled: bool,
-    passkey_enabled: bool,
     balance_low_notify_enabled: bool,
     balance_low_notify_threshold: f64,
     balance_low_notify_recharge_url: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     payment_enabled: Option<bool>,
     allow_user_view_error_requests: bool,
-    totp_enabled: bool,
     site_name: String,
     site_subtitle: String,
     backend_mode_enabled: bool,
@@ -304,10 +298,6 @@ struct AdminSettings {
     openai_fast_policy_settings: fast_policy::Policy,
     openai_ttft_mode: &'static str,
     #[serde(flatten)]
-    dingtalk: serde_json::Map<String, Value>,
-    #[serde(flatten)]
-    oidc: serde_json::Map<String, Value>,
-    #[serde(flatten)]
     wechat: serde_json::Map<String, Value>,
     support_tickets_user_visible: bool,
     account_quota_notify_emails: Vec<NotifyEmail>,
@@ -334,10 +324,6 @@ struct AdminSettings {
     auth_sources: serde_json::Map<String, Value>,
     #[serde(flatten)]
     captcha: captcha::Admin,
-    totp_encryption_key_configured: bool,
-    passkey_configured: bool,
-    passkey_rp_id: String,
-    passkey_rp_origins: Vec<String>,
     frontend_url: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     payment_user_visible: Option<bool>,
@@ -388,14 +374,7 @@ struct Changes {
     openai_codex_version_auto_sync_enabled: Option<bool>,
     #[serde(skip)]
     wechat: wechat_connect::Patch,
-    #[serde(skip)]
-    dingtalk: dingtalk::Patch,
-    #[serde(skip)]
-    oidc: oidc::Patch,
     affiliate_rebate_rate: Option<serde_json::Number>,
-    affiliate_rebate_duration_days: Option<i64>,
-    affiliate_transfer_validity_days: Option<i64>,
-    affiliate_admin_recharge_enabled: Option<bool>,
     affiliate_rebate_per_invitee_cap: Option<serde_json::Number>,
     #[serde(rename = "affiliate_rebate_recipient")]
     _affiliate_rebate_recipient: Option<String>,
@@ -413,10 +392,8 @@ struct Changes {
     smtp_from_email: Option<String>,
     smtp_from_name: Option<String>,
     smtp_use_tls: Option<bool>,
-    affiliate_inviter_binding_reward_points: Option<f64>,
-    affiliate_inviter_binding_reward_validity_days: Option<i64>,
-    affiliate_invitee_binding_reward_points: Option<f64>,
-    affiliate_invitee_binding_reward_validity_days: Option<i64>,
+    affiliate_inviter_binding_reward_points: Option<serde_json::Number>,
+    affiliate_invitee_binding_reward_points: Option<serde_json::Number>,
     #[serde(default, deserialize_with = "retention_days_change")]
     audit_log_retention_days: Option<i64>,
     api_key_acl_trust_forwarded_ip: Option<bool>,
@@ -427,7 +404,6 @@ struct Changes {
     captcha: captcha::write::Patch,
     #[serde(skip)]
     auth_sources: serde_json::Map<String, Value>,
-    passkey_enabled: Option<bool>,
     balance_low_notify_enabled: Option<bool>,
     balance_low_notify_threshold: Option<f64>,
     balance_low_notify_recharge_url: Option<String>,
@@ -435,7 +411,6 @@ struct Changes {
     frontend_url: Option<String>,
     allow_user_view_error_requests: Option<bool>,
     allow_ungrouped_key_scheduling: Option<bool>,
-    totp_enabled: Option<bool>,
     session_binding_enabled: Option<bool>,
     step_up_enabled: Option<bool>,
     site_name: Option<String>,
@@ -472,9 +447,6 @@ enum Error {
     FastPolicy(String),
     ClientPolicy(String),
     InvalidTtftMode,
-    DingtalkInput(&'static str),
-    OidcInput(&'static str),
-    WechatInput(&'static str),
     BindingReward(&'static str),
     Visibility,
     CaptchaInput(&'static str),
@@ -482,8 +454,6 @@ enum Error {
     GatewayRulesConflict,
     CaptchaProbe,
     AuthSource(&'static str, String, Option<String>),
-    TotpKeyRequired,
-    PasskeyConfig,
     StepUpEnroll,
     MachineStepUp,
     StepUpMissing,
@@ -515,7 +485,6 @@ impl IntoResponse for Error {
             Self::SchedulingThreshold(message) => return (StatusCode::BAD_REQUEST, Json(json!({"code":400,"reason":"INVALID_ACCOUNT_SCHEDULING_THRESHOLDS","message":message}))).into_response(),
             Self::Platform(message) | Self::FastPolicy(message) | Self::ClientPolicy(message) => return (StatusCode::BAD_REQUEST, Json(json!({"code":400,"message":message}))).into_response(),
             Self::InvalidTtftMode => (StatusCode::INTERNAL_SERVER_ERROR,"internal error"),
-            Self::DingtalkInput(message) | Self::WechatInput(message) | Self::OidcInput(message) => (StatusCode::BAD_REQUEST,message),
             Self::BindingReward(message) => (StatusCode::BAD_REQUEST,message),
             Self::Visibility => (StatusCode::BAD_REQUEST, "user visibility cannot be enabled while the feature is disabled"),
             Self::CaptchaInput(msg) => (StatusCode::BAD_REQUEST, msg),
@@ -527,8 +496,6 @@ impl IntoResponse for Error {
                 if let Some(id) = group_id { body["metadata"] = json!({"group_id":id}); }
                 return (StatusCode::BAD_REQUEST, Json(body)).into_response();
             }
-            Self::TotpKeyRequired => (StatusCode::BAD_REQUEST, "Cannot enable TOTP: TOTP_ENCRYPTION_KEY environment variable must be configured first. Generate a key with 'openssl rand -hex 32' and set it in your environment."),
-            Self::PasskeyConfig => (StatusCode::BAD_REQUEST, "Passkey sign-in requires a valid WebAuthn RP ID and allowed HTTPS origins in the deployment configuration"),
             Self::StepUpEnroll => return (StatusCode::BAD_REQUEST, Json(json!({"code":400,"reason":"STEP_UP_ENABLE_REQUIRES_TOTP","message":"Enable two-factor authentication (TOTP) for your account before turning on step-up verification"}))).into_response(),
             Self::MachineStepUp => return crate::auth::Error::MachineStepUp.into_response(),
             Self::StepUpMissing | Self::StepUpRequired => {
@@ -595,6 +562,12 @@ fn parse_settings(mut body: serde_json::Map<String, Value>) -> Result<Changes, E
         "support_ticket_refund_enabled",
         "affiliate_enabled",
         "affiliate_user_visible",
+        // Retired affiliate settings may still be submitted by a cached admin page.
+        "affiliate_rebate_duration_days",
+        "affiliate_transfer_validity_days",
+        "affiliate_admin_recharge_enabled",
+        "affiliate_inviter_binding_reward_validity_days",
+        "affiliate_invitee_binding_reward_validity_days",
         "risk_control_enabled",
         "ops_monitoring_enabled",
         "available_channels_enabled",
@@ -610,8 +583,6 @@ fn parse_settings(mut body: serde_json::Map<String, Value>) -> Result<Changes, E
     let email_oauth = email_oauth::take_changes(&mut body)?;
     let platform = platform::take_changes(&mut body)?;
     let fast_policy = fast_policy::take_changes(&mut body)?;
-    let dingtalk = dingtalk::take_changes(&mut body)?;
-    let oidc = oidc::take_changes(&mut body)?;
     let wechat = wechat_connect::take_changes(&mut body)?;
     let mut changes: Changes =
         serde_json::from_value(Value::Object(body)).map_err(|_| Error::BadInput)?;
@@ -622,8 +593,6 @@ fn parse_settings(mut body: serde_json::Map<String, Value>) -> Result<Changes, E
     changes.captcha = captcha;
     changes.email_oauth = email_oauth;
     changes.wechat = wechat;
-    changes.dingtalk = dingtalk;
-    changes.oidc = oidc;
     changes.openai_fast_policy_settings = fast_policy;
     if let Some(url) = changes.frontend_url.as_deref()
         && !url.is_empty()

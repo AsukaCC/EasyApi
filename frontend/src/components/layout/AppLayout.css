@@ -41,6 +41,13 @@
     scrollbar-width: thin;
   }
 
+  /* LiquidCard paints its 1px ring outside the box. Give it room inside the
+     scrollport without moving the dashboard or changing its column widths. */
+  .app-layout__page:has(.personal-home, .admin-home) {
+    margin-inline: -1px;
+    padding-inline: 1px;
+  }
+
   .app-layout__page::-webkit-scrollbar {
     width: 0.5rem;
   }

@@ -5,8 +5,7 @@ use serde_json::{Map, Number, Value, json};
 use sqlx::SqliteConnection;
 use std::collections::HashMap;
 
-const VISIBLE: [&str; 6] = ["email", "oidc", "wechat", "github", "google", "dingtalk"];
-const FORCE_EMAIL: &str = "force_email_on_third_party_signup";
+const VISIBLE: [&str; 3] = ["email", "github", "google"];
 mod write;
 pub(super) use write::quotas as validated_quotas;
 pub(super) use write::{save, take_changes};
@@ -20,6 +19,8 @@ const FIELDS: [&str; 6] = [
 ];
 
 impl Store {
+    /// Preserve the original setting keys only when importing an old snapshot.
+    #[cfg(feature = "legacy-postgres")]
     pub fn auth_source_setting_names() -> impl Iterator<Item = String> {
         VISIBLE
             .into_iter()
@@ -29,7 +30,9 @@ impl Store {
                     .into_iter()
                     .map(move |field| format!("auth_source_default_{provider}_{field}"))
             })
-            .chain(std::iter::once(FORCE_EMAIL.to_owned()))
+            .chain(std::iter::once(
+                "force_email_on_third_party_signup".to_owned(),
+            ))
     }
 }
 
@@ -47,10 +50,6 @@ pub(super) async fn admin_fields(conn: &mut SqliteConnection) -> Result<Map<Stri
             .await?;
     let settings: HashMap<_, _> = rows.into_iter().collect();
     let mut fields = Map::new();
-    fields.insert(
-        FORCE_EMAIL.into(),
-        Value::Bool(settings.get(FORCE_EMAIL).is_some_and(|v| v == "true")),
-    );
     for provider in VISIBLE {
         for field in FIELDS {
             let name = format!("auth_source_default_{provider}_{field}");

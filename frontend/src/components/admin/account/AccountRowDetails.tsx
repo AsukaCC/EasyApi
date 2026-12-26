@@ -1,7 +1,9 @@
 import { adminAPI } from '@/api/admin'
 import type { AccountLoginCredentials } from '@/api/admin/accountLogin'
 import AccountLoginFields from '@/components/account/AccountLoginFields'
-import { LiquidButton, LiquidInput } from '@/components/liquid'
+import LoadingState from '@/components/common/LoadingState'
+import Icon from '@/components/icons/Icon'
+import { LiquidButton } from '@/components/liquid'
 import { formatPointAmount } from '@/utils/format'
 import { useI18n } from '@/i18n'
 import { useAppStore } from '@/stores/app'
@@ -9,25 +11,27 @@ import type { Account, AccountUsageInfo, AccountUsageSummary, WindowStats } from
 import { ref, watch } from '@/ui/state'
 import * as ui from '@/ui/view'
 import { parseAccountTotp } from '@/utils/accountTotp'
+import './AccountRowDetails.css'
 
 export const AccountApiFields = ui.view('AccountApiFields', ['baseUrl', 'hasKey'], [], [], ctx => {
   const { t } = useI18n()
   const props = ctx.inputs<{ baseUrl?: string; hasKey: boolean }>()
-  return () => {
-    const baseUrl = props.baseUrl || 'https://api.openai.com'
-    return (
-      <div className="grid min-w-0 content-start gap-2">
-        <label className="grid grid-cols-[5rem_minmax(0,1fr)] items-center gap-2 text-muted-foreground">
-          {t('admin.accounts.loginInfo.upstreamUrl')}
-          <LiquidInput className="h-8 min-w-0 text-xs" readOnly value={baseUrl} title={baseUrl} />
-        </label>
-        <label className="grid grid-cols-[5rem_minmax(0,1fr)] items-center gap-2 text-muted-foreground">
-          {t('admin.accounts.loginInfo.apiPassword')}
-          <LiquidInput className="h-8 min-w-0 text-xs" readOnly value={props.hasKey ? '••••••••••••' : '—'} />
-        </label>
+  return () => (
+    <dl className="account-access">
+      <div>
+        <dt>{t('admin.accounts.loginInfo.upstreamUrl')}</dt>
+        <dd>{props.baseUrl || 'https://api.openai.com'}</dd>
       </div>
-    )
-  }
+      <div>
+        <dt>{t('admin.accounts.loginInfo.apiPassword')}</dt>
+        <dd>{props.hasKey ? '••••••••••••' : '—'}</dd>
+      </div>
+    </dl>
+  )
+})
+
+const upstreamAmount = new Intl.NumberFormat('en-US', {
+  style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 6,
 })
 
 export default ui.view('AccountRowDetails', ['account', 'usage', 'refreshToken'], ['onUpdated', 'onEdit'], [], (ctx) => {
@@ -43,7 +47,8 @@ export default ui.view('AccountRowDetails', ['account', 'usage', 'refreshToken']
 
   watch(
     [() => props.account.id, () => props.refreshToken, retry],
-    async ([id], _, onCleanup) => {
+    async ([id], previous, onCleanup) => {
+      if (id !== previous?.[0]) summary.value = null
       const request = new AbortController()
       onCleanup(() => request.abort())
       failed.value = false
@@ -82,75 +87,96 @@ export default ui.view('AccountRowDetails', ['account', 'usage', 'refreshToken']
     }
   }
 
-  function renderApiFields(account: Account) {
-    return (
-      <div className="grid min-w-0 content-start gap-2">
-        <AccountApiFields baseUrl={String(account.credentials?.base_url || '')}
-          hasKey={account.credentials_status?.has_api_key ?? Boolean(account.credentials?.api_key)} />
-        <LiquidButton type="button" variant="outline" size="sm" className="justify-self-end"
-          onClick={() => ctx.emit('edit', account)}>{t('common.edit')}</LiquidButton>
-      </div>
-    )
-  }
-
   function renderUsage(stats: AccountUsageSummary) {
     const periods: [string, WindowStats | undefined][] = [
-      ['5h', props.usage?.five_hour?.window_stats ?? stats.five_hour],
-      ['7d', props.usage?.seven_day?.window_stats ?? stats.seven_day],
+      [t('admin.accounts.stats.fiveHours'), props.usage?.five_hour?.window_stats ?? stats.five_hour],
+      [t('admin.accounts.stats.sevenDays'), props.usage?.seven_day?.window_stats ?? stats.seven_day],
       [t('admin.accounts.stats.todayPeriod'), stats.today ?? { requests: 0, tokens: 0, user_cost: 0, cost: 0 }],
       [t('admin.accounts.stats.monthPeriod'), {
         requests: stats.total_requests, tokens: stats.total_tokens,
         user_cost: stats.total_user_cost, cost: stats.total_cost,
       }],
     ]
+
     return (
-      <div className="min-w-0 overflow-x-auto">
-        <dl className="grid min-w-max grid-cols-[auto_repeat(4,minmax(max-content,1fr))] items-center gap-x-4 gap-y-2 text-right tabular-nums">
-          <dt className="text-left text-muted-foreground">{t('admin.accounts.stats.period')}</dt>
-          {['tokens', 'requests', 'points', 'upstreamCost'].map(key => (
-            <dd key={key} className="text-muted-foreground">{t('admin.accounts.stats.' + key)}</dd>
-          ))}
-          {periods.map(([label, value]) => (
-            <ui.Fragment key={label}>
-              <dt className="text-left font-medium">{label}</dt>
-              <dd>{value?.tokens.toLocaleString() ?? '—'}</dd>
-              <dd>{value?.requests.toLocaleString() ?? '—'}</dd>
-              <dd>{value?.user_cost == null ? '—' : formatPointAmount(value.user_cost)}</dd>
-              <dd>{value == null ? '—' : '$' + value.cost.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 6 })}</dd>
-            </ui.Fragment>
-          ))}
-        </dl>
+      <div className="account-periods" role="group" aria-label={t('admin.accounts.usageStatistics')}>
+        {periods.map(([label, value], index) => (
+          <section className="account-period" key={label} aria-label={label}>
+            <h4 className="account-period__title">
+              <Icon name={index < 2 ? 'clock' : 'calendar'} size="xs" />
+              {label}
+            </h4>
+            <dl className="account-period__numbers tabular-nums">
+              <div className="account-period__tokens">
+                <dt>{t('admin.accounts.stats.tokens')}</dt>
+                <dd data-long={(value?.tokens ?? 0) >= 1_000_000_000 || undefined}>
+                  {value?.tokens?.toLocaleString() ?? '—'}
+                </dd>
+              </div>
+              <div>
+                <dt>{t('admin.accounts.stats.requests')}</dt>
+                <dd>{value?.requests?.toLocaleString() ?? '—'}</dd>
+              </div>
+              <div>
+                <dt>{t('admin.accounts.stats.points')}</dt>
+                <dd className={value?.user_cost ? 'text-success' : undefined}>
+                  {value?.user_cost == null ? '—' : formatPointAmount(value.user_cost)}
+                </dd>
+              </div>
+              <div>
+                <dt>{t('admin.accounts.stats.upstreamCost')}</dt>
+                <dd>{value?.cost == null ? '—' : upstreamAmount.format(value.cost)}</dd>
+              </div>
+            </dl>
+          </section>
+        ))}
       </div>
     )
   }
 
   return () => (
     <section id={`account-details-${props.account.id}`} aria-label={props.account.name}
-      className="account-list__details rounded-md bg-card px-4 py-3 text-xs text-foreground">
-      <div className="account-list__detail-columns">
-        {props.account.type === 'apikey' ? renderApiFields(props.account) : props.account.parent_account_id ? (
-          <div className="break-all">
-            {t('admin.accounts.loginInfo.inherited')} {props.account.parent_email}
-          </div>
-        ) : (
-          <div className="grid min-w-0 content-start gap-3">
-            <AccountLoginFields key={loginRevision.value} account={props.account} compact
-              readonly={saving.value} modelValue={changes.value}
-              onUpdateModelValue={(value: AccountLoginCredentials) => { changes.value = value }} />
-            {Object.keys(changes.value).length > 0 && (
-              <div className="flex justify-end gap-2">
-                <LiquidButton type="button" size="sm" variant="outline" disabled={saving.value}
-                  onClick={() => { changes.value = {} }}>
-                  {t('common.cancel')}
-                </LiquidButton>
-                <LiquidButton type="button" size="sm" disabled={saving.value} onClick={saveLogin}>
-                  {t('common.save')}
-                </LiquidButton>
-              </div>
+      className="account-list__details account-breakdown text-xs text-foreground">
+      <div className="account-breakdown__content">
+        <div className="account-breakdown__access">
+          <div className="flex items-center justify-between gap-2">
+            <h4 className="flex items-center gap-2 font-semibold text-sm">
+              <Icon name="key" size="sm" className="text-primary" />
+              {t(props.account.type === 'apikey' ? 'admin.accounts.loginInfo.connection' : 'admin.accounts.loginInfo.title')}
+            </h4>
+            {props.account.type === 'apikey' && (
+              <LiquidButton type="button" variant="outline" size="sm" onClick={() => ctx.emit('edit', props.account)}>
+                <Icon name="edit" size="xs" />{t('common.edit')}
+              </LiquidButton>
             )}
           </div>
-        )}
-        <div className="grid min-w-0 content-start gap-3 border-border md:border-l md:pl-5">
+          {props.account.type === 'apikey' ? (
+            <AccountApiFields baseUrl={String(props.account.credentials?.base_url || '')}
+              hasKey={props.account.credentials_status?.has_api_key ?? Boolean(props.account.credentials?.api_key)} />
+          ) : props.account.parent_account_id ? (
+            <div className="break-all">
+              {t('admin.accounts.loginInfo.inherited')} {props.account.parent_email}
+            </div>
+          ) : (
+            <div className="grid min-w-0 content-start gap-3">
+              <AccountLoginFields key={loginRevision.value} account={props.account} compact
+                readonly={saving.value} modelValue={changes.value}
+                onUpdateModelValue={(value: AccountLoginCredentials) => { changes.value = value }} />
+              {Object.keys(changes.value).length > 0 && (
+                <div className="flex justify-end gap-2">
+                  <LiquidButton type="button" size="sm" variant="outline" disabled={saving.value}
+                    onClick={() => { changes.value = {} }}>
+                    {t('common.cancel')}
+                  </LiquidButton>
+                  <LiquidButton type="button" size="sm" disabled={saving.value} onClick={saveLogin}>
+                    {t('common.save')}
+                  </LiquidButton>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+        <div className="account-breakdown__usage">
           {failed.value ? (
             <div role="alert" className="flex items-center gap-2">
               {t('admin.accounts.usageError')}
@@ -160,7 +186,7 @@ export default ui.view('AccountRowDetails', ['account', 'usage', 'refreshToken']
             </div>
           ) : summary.value ? (
             renderUsage(summary.value)
-          ) : <span role="status">{t('common.loading')}</span>}
+          ) : <LoadingState variant="inline" size="sm" />}
         </div>
       </div>
     </section>

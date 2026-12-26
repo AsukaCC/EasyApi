@@ -265,7 +265,7 @@ export default ui.view('UserAttributeForm', ['userId', 'modelValue'], ['onUpdate
       </div>
     ) : $.loading ? (
       <div className="components-user-user-attribute-form__panel-3">
-        {<LoadingSpinner {...ui.props({ size: 'sm', color: 'inherit', decorative: true })} />}
+        <LoadingSpinner size="sm" color="inherit" />
       </div>
     ) : null
 })

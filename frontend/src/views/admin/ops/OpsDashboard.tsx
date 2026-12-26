@@ -5,7 +5,6 @@ import { snapshotParams, type Filters } from '../gateway/traffic'
 import { useSample } from '../gateway/useTraffic'
 import type { OpsRequestDetailsPreset } from './components/OpsRequestDetailsModal'
 import OpsDashboardHeader from './components/OpsDashboardHeader'
-import OpsConcurrencyCard from './components/OpsConcurrencyCard'
 import OpsSwitchRateTrendChart from './components/OpsSwitchRateTrendChart'
 import OpsThroughputTrendChart from './components/OpsThroughputTrendChart'
 import OpsErrorTrendChart from './components/OpsErrorTrendChart'
@@ -20,6 +19,7 @@ interface Props {
   tab: 'analysis' | 'runtime' | 'alerts' | 'logs'
   filters: Filters
   revision: number
+  thresholdRevision: number
   fullscreen: boolean
   ruleId: string
   showAlertEvents: boolean
@@ -55,10 +55,10 @@ const Analysis = observer(function Analysis({ filters, snapshot, loading, onErro
   )
 })
 
-const Runtime = observer(function Runtime({ filters, snapshot, onFilter, revision, loading, fullscreen, onRequests, onErrors }: Props) {
+const Runtime = observer(function Runtime({ filters, snapshot, onFilter, revision, thresholdRevision, loading, fullscreen, onRequests, onErrors }: Props) {
   const { t } = useI18n()
   const { platform, groupId, mode, timeRange } = filters
-  const thresholds = useSample('thresholds', 0, () => opsAPI.getMetricThresholds())
+  const thresholds = useSample('thresholds', thresholdRevision, signal => opsAPI.getMetricThresholds({ signal }))
   // Account switch rate uses a fixed five-hour window independent of the history selector.
   const switches = useSample(JSON.stringify([platform, groupId, mode]), revision, signal => {
     const end = Date.now()
@@ -69,23 +69,22 @@ const Runtime = observer(function Runtime({ filters, snapshot, onFilter, revisio
   })
   const trend = snapshot?.throughput_trend
   return (
-    <>
+    <div className="runtime-board">
       {(switches.failed || thresholds.failed) &&
         <p role="alert" className="text-sm text-destructive">{t('admin.ops.failedToLoadData')}</p>}
       <OpsDashboardHeader overview={snapshot?.overview ?? null} platform={platform}
         groupId={groupId || null} timeRange={timeRange} thresholds={thresholds.value ?? null}
         refreshToken={revision} fullscreen={fullscreen} onOpenRequestDetails={onRequests} onOpenErrorDetails={onErrors} />
-      <div className="grid min-w-0 gap-4 xl:grid-cols-2">
-        <OpsConcurrencyCard platformFilter={platform} groupIdFilter={groupId || null} refreshToken={revision} />
+      <div className="runtime-trends">
+        <OpsThroughputTrendChart points={trend?.points ?? []} byPlatform={trend?.by_platform ?? []}
+          topGroups={trend?.top_groups ?? []} loading={loading} timeRange={timeRange} fullscreen={fullscreen}
+          onSelectPlatform={(next: string) => onFilter({ ...filters, platform: next, groupId: '' })}
+          onSelectGroup={(next: string) => onFilter({ ...filters, groupId: next })}
+          onOpenDetails={onRequests} />
         <OpsSwitchRateTrendChart points={switches.value?.points ?? []} loading={switches.pending}
           timeRange="5h" fullscreen={fullscreen} />
       </div>
-      <OpsThroughputTrendChart points={trend?.points ?? []} byPlatform={trend?.by_platform ?? []}
-        topGroups={trend?.top_groups ?? []} loading={loading} timeRange={timeRange} fullscreen={fullscreen}
-        onSelectPlatform={(next: string) => onFilter({ ...filters, platform: next, groupId: '' })}
-        onSelectGroup={(next: string) => onFilter({ ...filters, groupId: next })}
-        onOpenDetails={onRequests} />
-    </>
+    </div>
   )
 })
 

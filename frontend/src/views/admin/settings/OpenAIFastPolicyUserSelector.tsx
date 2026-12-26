@@ -1,3 +1,4 @@
+import LoadingState from '@/components/common/LoadingState'
 import { LiquidButton, LiquidInput } from '@/components/liquid'
 import { computed, onMounted, onUnmounted, ref, watch } from '@/ui/state'
 import { useI18n } from '@/i18n'
@@ -256,9 +257,7 @@ export default ui.view('OpenAIFastPolicyUserSelector', ['modelValue'], ['onUpdat
       {$.showDropdown && $.searchQuery.trim() ? (
         <div className="views-admin-settings-open-aifast-policy-user-selector__panel-3 dropdown dropdown--menu">
           {$.searchLoading ? (
-            <div className="views-admin-settings-open-aifast-policy-user-selector__panel-4">
-              {ui.text($.t('common.loading'))}
-            </div>
+            <LoadingState variant="inline" />
           ) : $.availableResults.length === 0 ? (
             <div className="views-admin-settings-open-aifast-policy-user-selector__panel-4">
               {ui.text($.t('admin.settings.openaiFastPolicy.userSearchEmpty'))}

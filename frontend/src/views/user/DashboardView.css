@@ -1,98 +1,61 @@
+@layer components {
+  .personal-home {
+    container-type: inline-size;
+  }
 
-/* 紧凑仪表盘:目标是常规桌面分辨率下一屏展示 */
-.dashboard-page[data-s-6b7424f80] {
-  container-type: inline-size;
-  display: flex;
-  flex-direction: column;
-  gap: var(--page-gap);
-}
-.dashboard-page__loading[data-s-6b7424f80] {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 2.5rem 0;
-}
-.dashboard-page__stats[data-s-6b7424f80] {
-  display: grid;
-  gap: 0.75rem;
-}
+  .home-filters {
+    display: grid;
+    width: 100%;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+    align-items: center;
+    gap: 0.5rem;
+  }
 
-/* ---- 整页两栏:左统计 + 图表(2/3),右侧栏(1/3) ---- */
-.dashboard-page__grid[data-s-6b7424f80] {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--page-gap);
-  align-items: start;
-}
-@container (min-width: 62rem) {
-.dashboard-page__grid[data-s-6b7424f80] {
-    grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
-}
-}
-.dashboard-page__main[data-s-6b7424f80] {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  gap: var(--page-gap);
-}
-.dashboard-page__side[data-s-6b7424f80] {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  gap: var(--page-gap);
-}
+  .home-filters > * {
+    min-width: 0;
+  }
 
-/* ---- 图表卡:压缩头部/统计条/图表高度 ---- */
-.dashboard-page__main[data-s-6b7424f80] .dashboard-key-usage__header {
-  padding: 0.75rem 1.25rem;
-}
-.dashboard-page__main[data-s-6b7424f80] .dashboard-key-usage__total {
-  padding: 0.625rem 1.25rem;
-}
-.dashboard-page__main[data-s-6b7424f80] .dashboard-key-usage__key-filter {
-  padding: 0.75rem 1.25rem 0;
-}
-.dashboard-page__main[data-s-6b7424f80] .dashboard-key-usage__chart-toolbar {
-  padding: 0.75rem 1.25rem 0;
-}
-.dashboard-page__main[data-s-6b7424f80] .dashboard-key-usage__chart {
-  height: 15rem;
-  padding: 0.75rem 1.25rem 1rem;
-}
+  .home-report {
+    display: grid;
+    min-width: 0;
+    gap: 1.25rem;
+    grid-template-columns: minmax(0, 1fr);
+  }
 
-/* ---- 右栏:等级卡紧凑(窄栏内两列摘要) ---- */
-.dashboard-page__side[data-s-6b7424f80] .dashboard-level__header {
-  padding: 0.75rem 1.25rem;
-}
-.dashboard-page__side[data-s-6b7424f80] .dashboard-level__body {
-  gap: 0.5rem;
-  padding: 0.875rem 1.25rem 1rem;
-}
+  .home-report__chart {
+    min-width: 0;
+    height: clamp(13rem, 27dvh, 21rem);
+  }
 
-/* ---- 右栏:分时优惠卡紧凑 ---- */
-.dashboard-page__side[data-s-6b7424f80] .rate-offer__header {
-  padding: 0.625rem 1rem;
-}
-.dashboard-page__side[data-s-6b7424f80] .rate-offer__item {
-  padding: 0.625rem 1rem;
-}
+  .home-report__models {
+    min-width: 0;
+    padding-top: 1rem;
+    border-top: 1px solid var(--border);
+  }
 
-/* ---- 右栏:公告卡改单列紧凑列表 ---- */
-.dashboard-page__side[data-s-6b7424f80] .dashboard-announcements__header {
-  padding: 0.75rem 1.25rem;
-}
-.dashboard-page__side[data-s-6b7424f80] .dashboard-announcements__list {
-  grid-template-columns: minmax(0, 1fr);
-}
-.dashboard-page__side[data-s-6b7424f80] .dashboard-announcements__item {
-  min-height: 3rem;
-  padding: 0.5rem 1.25rem;
-  border-right: 0;
-}
-.dashboard-page__side[data-s-6b7424f80] .dashboard-announcements__item + .dashboard-announcements__item {
-  border-top: 1px solid var(--color-border-subtle);
-}
-.dashboard-page__side[data-s-6b7424f80] .dashboard-announcements__state {
-  min-height: 4rem;
-  padding: 0.75rem;
+  .home-report__list {
+    margin-top: 0.75rem;
+    overflow: auto;
+    max-height: clamp(16rem, 31dvh, 24rem);
+  }
+
+  @container (min-width: 43rem) {
+    .home-filters {
+      width: min(50%, 30rem);
+    }
+  }
+
+  @container (min-width: 56rem) {
+    .home-report {
+      grid-template-columns: minmax(0, 2fr) minmax(17rem, 1fr);
+      gap: 1.5rem;
+    }
+
+    .home-report__models {
+      padding-top: 0;
+      padding-inline-start: 1.5rem;
+      border-top: none;
+      border-inline-start: 1px solid var(--border);
+    }
+  }
 }

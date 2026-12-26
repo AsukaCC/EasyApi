@@ -11,7 +11,7 @@ fn deployment_defaults_match_release_with_optional_captcha() {
 }
 
 #[tokio::test]
-async fn forced_auth_captcha_does_not_extend_to_passkey_actions() {
+async fn forced_auth_captcha_does_not_extend_to_other_actions() {
     let dir = tempfile::tempdir().unwrap();
     let mut store = Store::open(&dir.path().join("captcha.sqlite"))
         .await

@@ -4,7 +4,7 @@
  */
 
 import { apiClient } from './client'
-import type { RedeemCodeRequest } from '@/types'
+import type { BasePaginationResponse, RedeemCodeRequest } from '@/types'
 
 export interface RedeemHistoryItem {
   id: string
@@ -12,7 +12,7 @@ export interface RedeemHistoryItem {
   type: string
   value: number
   status: string
-  used_at: string
+  used_at: string | null
   created_at: string
   // Notes from admin for admin_balance/admin_concurrency types
   notes?: string
@@ -59,9 +59,18 @@ export async function getHistory(): Promise<RedeemHistoryItem[]> {
   return data
 }
 
+/** Request only personal redemptions. The unpaged API also includes account adjustments. */
+export async function getHistoryPage(page: number, pageSize: number): Promise<BasePaginationResponse<RedeemHistoryItem>> {
+  const { data } = await apiClient.get<BasePaginationResponse<RedeemHistoryItem>>('/redeem/history', {
+    params: { page, page_size: pageSize },
+  })
+  return data
+}
+
 export const redeemAPI = {
   redeem,
-  getHistory
+  getHistory,
+  getHistoryPage,
 }
 
 export default redeemAPI

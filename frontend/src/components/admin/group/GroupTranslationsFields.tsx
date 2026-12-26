@@ -1,4 +1,4 @@
-import { LiquidInput, LiquidTextarea } from '@/components/liquid'
+import { LiquidInput, LiquidLabel, LiquidTextarea } from '@/components/liquid'
 import { computed, ref } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import Select from '@/components/common/Select'
@@ -16,62 +16,32 @@ export default ui.view('GroupTranslationsFields', ['modelValue'], ['onUpdateMode
     { value: '', label: t('admin.groups.translations') },
     ...availableLocales.map((locale) => ({ value: locale.code, label: locale.name })),
   ])
-  function update(field: 'name' | 'description', event: Event) {
+  function update(field: 'name' | 'description', value: string) {
     if (!language.value) return
     emit('update:modelValue', {
       ...props.modelValue,
-      [language.value]: {
-        ...props.modelValue[language.value],
-        [field]: (event.target as HTMLInputElement).value,
-      },
+      [language.value]: { ...props.modelValue[language.value], [field]: value },
     })
   }
 
-  const $ = ui.bindings({ t, options, language, update })
   return () => (
-    <div>
-      {<label className="input-label">{ui.text($.t('admin.groups.translations'))}</label>}
-      {
-        <Select
-          {...ui.props({
-            options: $.options,
-            modelValue: $.language,
-            onUpdateModelValue: ($next: any) => {
-              $.language = $next
-            },
-          })}
-        />
-      }
-      {$.language ? (
+    <div className="grid min-w-0 grid-cols-1 gap-2">
+      <Select ariaLabel={t('admin.groups.translations')} options={options.value} modelValue={language.value}
+        onUpdateModelValue={(value: unknown) => { language.value = typeof value === 'string' ? value : '' }} />
+      {language.value && (
         <>
-          {<label className="input-label">{ui.text($.t('admin.groups.form.name'))}</label>}
-          {
-            <LiquidInput
-              {...ui.dom({
-                className: 'input',
-                value: ctx.props.modelValue[$.language]?.name || '',
-                maxLength: '100',
-                onInput: ($event: any) => {
-                  $.update('name', $event)
-                },
-              })}
-            />
-          }
-          {<label className="input-label">{ui.text($.t('admin.groups.form.description'))}</label>}
-          {
-            <LiquidTextarea
-              {...ui.dom({
-                className: 'input',
-                rows: '3',
-                value: ctx.props.modelValue[$.language]?.description || '',
-                onInput: ($event: any) => {
-                  $.update('description', $event)
-                },
-              })}
-            />
-          }
+          <LiquidLabel className="grid gap-1.5">
+            {t('admin.groups.form.name')}
+            <LiquidInput maxLength={100} value={props.modelValue[language.value]?.name || ''}
+              onChange={event => update('name', event.currentTarget.value)} />
+          </LiquidLabel>
+          <LiquidLabel className="grid gap-1.5">
+            {t('admin.groups.form.description')}
+            <LiquidTextarea rows={2} value={props.modelValue[language.value]?.description || ''}
+              onChange={event => update('description', event.currentTarget.value)} />
+          </LiquidLabel>
         </>
-      ) : null}
+      )}
     </div>
   )
 })

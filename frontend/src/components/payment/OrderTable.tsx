@@ -12,7 +12,7 @@ import * as ui from '@/ui/view'
 
 export default ui.view(
   'OrderTable',
-  ['orders', 'loading', 'showUser'],
+  ['orders', 'loading', 'showUser', 'columns'],
   [],
   ['loading', 'showUser'],
   (ctx) => {
@@ -20,6 +20,7 @@ export default ui.view(
     const localeCode = computed(() => String(locale.value || ''))
 
     const props = ctx.inputs<{
+      columns: Column[]
       orders: PaymentOrder[]
       loading: boolean
       showUser?: boolean
@@ -33,26 +34,7 @@ export default ui.view(
       return order.wallet_amount > 0 ? order.wallet_amount : order.amount
     }
 
-    const columns = computed((): Column[] => {
-      const cols: Column[] = [
-        { key: 'id', label: t('payment.orders.orderId') },
-        { key: 'out_trade_no', label: t('payment.orders.orderNo') },
-      ]
-      if (props.showUser) {
-        cols.push({ key: 'user_email', label: t('payment.admin.colUser') })
-      }
-      cols.push(
-        { key: 'pay_amount', label: t('payment.orders.payAmount') },
-        { key: 'payment_type', label: t('payment.orders.paymentMethod') },
-        { key: 'status', label: t('payment.orders.status') },
-        { key: 'created_at', label: t('payment.orders.createdAt') },
-        { key: 'actions', label: t('common.actions') },
-      )
-      return cols
-    })
-
     const $ = ui.bindings({
-      columns,
       formatCNY,
       localeCode,
       formatPoints,
@@ -64,7 +46,7 @@ export default ui.view(
     return () => (
       <DataTable
         {...ui.props({
-          columns: $.columns,
+          columns: props.columns,
           data: ctx.props.orders,
           loading: ctx.props.loading,
           slots: {

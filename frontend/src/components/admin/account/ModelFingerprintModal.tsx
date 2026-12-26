@@ -1,3 +1,4 @@
+import { useListColumns } from '@/composables/useListColumns'
 import { gatewayPaths, requestRecordQuery } from '@/router/gateway'
 import { LiquidButton, LiquidCheckboxField } from '@/components/liquid'
 import { computed, onUnmounted, ref, watch } from '@/ui/state'
@@ -100,13 +101,13 @@ export default ui.view(
       viewedSnapshot.value = value
       resultElement.value?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
     }
-    const historyColumns = computed(() => [
+    const historyDisplay = useListColumns('fingerprint-history', () => [
       { key: 'started_at', label: t('admin.accounts.fingerprint.time') },
       { key: 'model', label: t('admin.accounts.selectTestModel') },
       { key: 'protocol', label: t('admin.accounts.fingerprint.protocolEffort') },
       { key: 'source', label: t('admin.accounts.fingerprint.source') },
       { key: 'result', label: t('admin.accounts.fingerprint.attribution') },
-    ])
+    ], ['model', 'result'])
     const selectedModel = ref('')
     const loadingModels = ref(false)
     const loadError = ref('')
@@ -393,7 +394,6 @@ export default ui.view(
       viewedSnapshot,
       submitError,
       historyError,
-      historyColumns,
       history,
       loadingHistory,
       viewHistory,
@@ -526,9 +526,8 @@ export default ui.view(
                   labelKey: 'display_name',
                   searchable: true,
                   disabled: $.loadingModels || $.busy || $.starting,
-                  placeholder: $.loadingModels
-                    ? $.t('common.loading')
-                    : $.t('admin.accounts.selectTestModel'),
+                  loading: $.loadingModels,
+                  placeholder: $.t('admin.accounts.selectTestModel'),
                   modelValue: $.selectedModel,
                   onUpdateModelValue: ($next: any) => {
                     $.selectedModel = $next
@@ -713,6 +712,8 @@ export default ui.view(
             {
               <div data-s-3191ab599="" className="fingerprint-history-heading">
                 {<strong data-s-3191ab599="">{ui.text($.t('admin.accounts.fingerprint.history'))}</strong>}
+                <div className="flex flex-wrap items-center gap-2">
+                {historyDisplay.picker()}
                 {$.accountId ? (
                   <RouterLink
                     {...ui.props({
@@ -733,6 +734,7 @@ export default ui.view(
                     {ui.text($.t('admin.accounts.fingerprint.usageRecords'))}
                   </RouterLink>
                 ) : null}
+                </div>
               </div>
             }
             {$.historyError ? (
@@ -744,7 +746,7 @@ export default ui.view(
               <DataTable
                 {...ui.props({
                   'data-s-3191ab599': '',
-                  columns: $.historyColumns,
+                  columns: historyDisplay.columns.value,
                   data: $.history.items,
                   loading: $.loadingHistory,
                   onRowClick: $.viewHistory,

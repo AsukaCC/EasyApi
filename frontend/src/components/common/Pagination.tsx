@@ -1,3 +1,4 @@
+import { createRef } from 'react'
 import { LiquidButton, LiquidInput, LiquidSelect } from '@/components/liquid'
 import { Pagination as LiquidPagination } from '@asukacc/liquid-sc/pagination'
 import { computed, ref } from '@/ui/state'
@@ -93,8 +94,22 @@ export default ui.view(
       return pages
     })
 
+    const container = createRef<HTMLDivElement>()
+    const resetVerticalScroll = () => {
+      const list = container.current?.closest<HTMLElement>('.list-page')
+      const body = Array.from(list?.children ?? []).find(
+        (child) => child.classList.contains('list-page__body'),
+      )
+      if (!body) return
+      body.scrollTop = 0
+      const viewport = body.querySelector<HTMLElement>('.data-table__viewport, .table-wrapper')
+      if (viewport) viewport.scrollTop = 0
+      if (body.getBoundingClientRect().top < 0) body.scrollIntoView?.({ block: 'start', behavior: 'instant' })
+    }
+
     const goToPage = (newPage: number) => {
       if (newPage >= 1 && newPage <= totalPages.value && newPage !== props.page) {
+        resetVerticalScroll()
         emit('update:page', newPage)
       }
     }
@@ -103,6 +118,8 @@ export default ui.view(
       if (value === null || typeof value === 'boolean') return
       const newPageSize = Number(value)
       if (!pageSizeSelectOptions.value.some(option => Number(option.value) === newPageSize)) return
+      if (newPageSize === props.pageSize) return
+      resetVerticalScroll()
       setPersistedPageSize(newPageSize)
       emit('update:pageSize', newPageSize)
     }
@@ -118,7 +135,7 @@ export default ui.view(
     }
 
     return () => (
-      <div className="list-pagination">
+      <div className="list-pagination" ref={container}>
         <span className="list-pagination__total" aria-live="polite">
           {t('pagination.totalCount', { count: props.total })}
         </span>

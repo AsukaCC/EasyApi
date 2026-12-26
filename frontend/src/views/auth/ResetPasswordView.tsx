@@ -1,14 +1,14 @@
-import { LiquidButton, LiquidInput, buttonVariants } from '@/components/liquid'
-import LoadingButtonContent from '@/components/common/LoadingButtonContent'
+import PasswordStrength from '@/components/auth/PasswordStrength'
+import { passwordIssue } from '@/utils/passwordPolicy'
+import { buttonVariants } from '@/components/liquid'
+import { AuthField, AuthSubmit } from '@/components/auth/AuthForm'
 import { ref, reactive, computed, onMounted, watch } from '@/ui/state'
-import { useRoute } from '@/router/navigation'
+import { RouterLink, useRoute } from '@/router/navigation'
 import { useI18n } from '@/i18n'
 import { AuthLayout } from '@/components/layout'
 import Icon from '@/components/icons/Icon'
 import { useAppStore } from '@/stores'
 import { resetPassword } from '@/api/auth'
-import { RouterLink } from '@/router/navigation'
-import './ResetPasswordView.css'
 
 import * as ui from '@/ui/view'
 
@@ -25,8 +25,6 @@ export default ui.view('ResetPasswordView', [], [], [], (_ctx) => {
   const isLoading = ref<boolean>(false)
   const isSuccess = ref<boolean>(false)
   const errorMessage = ref<string>('')
-  const showPassword = ref<boolean>(false)
-  const showConfirmPassword = ref<boolean>(false)
 
   // URL parameters
   const email = ref<string>('')
@@ -74,11 +72,9 @@ export default ui.view('ResetPasswordView', [], [], [], (_ctx) => {
     let isValid = true
 
     // Password validation
-    if (!formData.password) {
-      errors.password = t('auth.passwordRequired')
-      isValid = false
-    } else if (formData.password.length < 6) {
-      errors.password = t('auth.passwordMinLength')
+    const issue = formData.password ? passwordIssue(formData.password) : 'auth.passwordRequired'
+    if (issue) {
+      errors.password = t(issue)
       isValid = false
     }
 
@@ -140,400 +136,100 @@ export default ui.view('ResetPasswordView', [], [], [], (_ctx) => {
     isSuccess,
     handleSubmit,
     email,
-    showPassword,
     isLoading,
     errors,
     formData,
-    showConfirmPassword,
   })
+
   return () => (
     <AuthLayout
-      {...ui.props({
-        'data-s-d569a85de': '',
-        slots: {
-          footer: () => (
-            <p data-s-d569a85de="" className="views-auth-reset-password-view__description-4">
-              {ui.text($.t('auth.rememberedPassword'))}{' '}
-              {
-                <RouterLink
-                  {...ui.props({
-                    'data-s-d569a85de': '',
-                    to: '/login',
-                    className: 'views-auth-reset-password-view__router-link-3',
-                  })}
-                >
-                  {ui.text($.t('auth.signIn'))}
-                </RouterLink>
-              }
-            </p>
-          ),
-        },
-      })}
+      slots={{
+        footer: $.isSuccess ? undefined : () => (
+          <p>
+            {$.t('auth.rememberedPassword')}{' '}
+            <RouterLink className="auth-link" to="/login">{$.t('auth.signIn')}</RouterLink>
+          </p>
+        ),
+      }}
     >
-      {
-        <div data-s-d569a85de="" className="views-auth-reset-password-view__panel">
-          {
-            <div data-s-d569a85de="" className="views-auth-reset-password-view__panel-2">
-              {
-                <h2 data-s-d569a85de="" className="views-auth-reset-password-view__heading">
-                  {ui.text($.t('auth.resetPasswordTitle'))}
-                </h2>
-              }
-              {
-                <p data-s-d569a85de="" className="views-auth-reset-password-view__description">
-                  {ui.text($.t('auth.resetPasswordHint'))}
-                </p>
-              }
-            </div>
-          }
-          {$.isInvalidLink ? (
-            <div data-s-d569a85de="" className="views-auth-reset-password-view__panel">
-              {
-                <div data-s-d569a85de="" className="views-auth-reset-password-view__panel-3 card-body">
-                  {
-                    <div data-s-d569a85de="" className="views-auth-reset-password-view__panel-4">
-                      {
-                        <div data-s-d569a85de="" className="views-auth-reset-password-view__panel-5">
-                          {
-                            <Icon
-                              {...ui.props({
-                                'data-s-d569a85de': '',
-                                name: 'exclamationCircle',
-                                size: 'lg',
-                                className: 'views-auth-reset-password-view__icon',
-                              })}
-                            />
-                          }
-                        </div>
-                      }
-                      {
-                        <div data-s-d569a85de="">
-                          {
-                            <h3 data-s-d569a85de="" className="views-auth-reset-password-view__heading-2">
-                              {ui.text($.t('auth.invalidResetLink'))}
-                            </h3>
-                          }
-                          {
-                            <p data-s-d569a85de="" className="views-auth-reset-password-view__description-2">
-                              {ui.text($.t('auth.invalidResetLinkHint'))}
-                            </p>
-                          }
-                        </div>
-                      }
-                    </div>
-                  }
-                </div>
-              }
-              {
-                <div data-s-d569a85de="" className="views-auth-reset-password-view__panel-2">
-                  {
-                    <RouterLink
-                      {...ui.props({
-                        'data-s-d569a85de': '',
-                        to: '/forgot-password',
-                        className: 'views-auth-reset-password-view__router-link',
-                      })}
-                    >
-                      {ui.text($.t('auth.requestNewResetLink'))}
-                    </RouterLink>
-                  }
-                </div>
-              }
-            </div>
-          ) : $.isSuccess ? (
-            <div data-s-d569a85de="" className="views-auth-reset-password-view__panel">
-              {
-                <div data-s-d569a85de="" className="views-auth-reset-password-view__panel-6 card-body">
-                  {
-                    <div data-s-d569a85de="" className="views-auth-reset-password-view__panel-4">
-                      {
-                        <div data-s-d569a85de="" className="views-auth-reset-password-view__panel-7">
-                          {
-                            <Icon
-                              {...ui.props({
-                                'data-s-d569a85de': '',
-                                name: 'checkCircle',
-                                size: 'lg',
-                                className: 'views-auth-reset-password-view__icon-2',
-                              })}
-                            />
-                          }
-                        </div>
-                      }
-                      {
-                        <div data-s-d569a85de="">
-                          {
-                            <h3 data-s-d569a85de="" className="views-auth-reset-password-view__heading-3">
-                              {ui.text($.t('auth.passwordResetSuccess'))}
-                            </h3>
-                          }
-                          {
-                            <p data-s-d569a85de="" className="views-auth-reset-password-view__description-3">
-                              {ui.text($.t('auth.passwordResetSuccessHint'))}
-                            </p>
-                          }
-                        </div>
-                      }
-                    </div>
-                  }
-                </div>
-              }
-              {
-                <div data-s-d569a85de="" className="views-auth-reset-password-view__panel-2">
-                  {
-                    <RouterLink
-                      {...ui.props({
-                        'data-s-d569a85de': '',
-                        to: '/login',
-                        className: buttonVariants({ variant: 'default', className: 'views-auth-reset-password-view__router-link-2' }),
-                      })}
-                    >
-                      {<Icon {...ui.props({ 'data-s-d569a85de': '', name: 'login', size: 'md' })} />}{' '}
-                      {ui.text($.t('auth.signIn'))}
-                    </RouterLink>
-                  }
-                </div>
-              }
-            </div>
-          ) : (
-            <form
-              {...ui.dom({
-                'data-s-d569a85de': '',
-                onSubmit: ui.event(['prevent'], $.handleSubmit),
-                className: 'views-auth-reset-password-view__form',
-              })}
-            >
-              {
-                <div data-s-d569a85de="">
-                  {
-                    <label data-s-d569a85de="" htmlFor="email" className="input-label">
-                      {ui.text($.t('auth.emailLabel'))}
-                    </label>
-                  }
-                  {
-                    <div data-s-d569a85de="" className="views-auth-reset-password-view__panel-8">
-                      {
-                        <div data-s-d569a85de="" className="views-auth-reset-password-view__panel-9">
-                          {
-                            <Icon
-                              {...ui.props({
-                                'data-s-d569a85de': '',
-                                name: 'mail',
-                                size: 'md',
-                                className: 'views-auth-reset-password-view__icon-3',
-                              })}
-                            />
-                          }
-                        </div>
-                      }
-                      {
-                        <LiquidInput
-                          {...ui.dom({
-                            'data-s-d569a85de': '',
-                            id: 'email',
-                            value: $.email,
-                            type: 'email',
-                            readOnly: true,
-                            disabled: true,
-                            className: 'views-auth-reset-password-view__field input',
-                          })}
-                        />
-                      }
-                    </div>
-                  }
-                </div>
-              }
-              {
-                <div data-s-d569a85de="">
-                  {
-                    <label data-s-d569a85de="" htmlFor="password" className="input-label">
-                      {ui.text($.t('auth.newPassword'))}
-                    </label>
-                  }
-                  {
-                    <div data-s-d569a85de="" className="views-auth-reset-password-view__panel-8">
-                      {
-                        <div data-s-d569a85de="" className="views-auth-reset-password-view__panel-9">
-                          {
-                            <Icon
-                              {...ui.props({
-                                'data-s-d569a85de': '',
-                                name: 'lock',
-                                size: 'md',
-                                className: 'views-auth-reset-password-view__icon-3',
-                              })}
-                            />
-                          }
-                        </div>
-                      }
-                      {
-                        <LiquidInput passwordToggle={false}
-                          {...ui.dom(
-                            {
-                              'data-s-d569a85de': '',
-                              id: 'password',
-                              type: $.showPassword ? 'text' : 'password',
-                              required: true,
-                              autoComplete: 'new-password',
-                              disabled: $.isLoading,
-                              className: [
-                                'views-auth-reset-password-view__field-2 input',
-                                {
-                                  'input-error': $.errors.password,
-                                },
-                              ],
-                              placeholder: $.t('auth.newPasswordPlaceholder'),
-                            },
-                            ui.control(
-                              'input',
-                              $.showPassword ? 'text' : 'password',
-                              $.formData.password,
-                              ($next: any) => {
-                                $.formData.password = $next
-                              },
-                              [],
-                              undefined,
-                            ),
-                          )}
-                        />
-                      }
-                      {
-                        <LiquidButton
-                          {...ui.props({
-                            'data-s-d569a85de': '',
-                            variant: 'ghost',
-                            type: 'button',
-                            onClick: () => {
-                              $.showPassword = !$.showPassword
-                            },
-                            className: 'views-auth-reset-password-view__action',
-                          })}
-                        >
-                          {$.showPassword ? (
-                            <Icon {...ui.props({ 'data-s-d569a85de': '', name: 'eyeOff', size: 'md' })} />
-                          ) : (
-                            <Icon {...ui.props({ 'data-s-d569a85de': '', name: 'eye', size: 'md' })} />
-                          )}
-                        </LiquidButton>
-                      }
-                    </div>
-                  }
-                </div>
-              }
-              {
-                <div data-s-d569a85de="">
-                  {
-                    <label data-s-d569a85de="" htmlFor="confirmPassword" className="input-label">
-                      {ui.text($.t('auth.confirmPassword'))}
-                    </label>
-                  }
-                  {
-                    <div data-s-d569a85de="" className="views-auth-reset-password-view__panel-8">
-                      {
-                        <div data-s-d569a85de="" className="views-auth-reset-password-view__panel-9">
-                          {
-                            <Icon
-                              {...ui.props({
-                                'data-s-d569a85de': '',
-                                name: 'lock',
-                                size: 'md',
-                                className: 'views-auth-reset-password-view__icon-3',
-                              })}
-                            />
-                          }
-                        </div>
-                      }
-                      {
-                        <LiquidInput passwordToggle={false}
-                          {...ui.dom(
-                            {
-                              'data-s-d569a85de': '',
-                              id: 'confirmPassword',
-                              type: $.showConfirmPassword ? 'text' : 'password',
-                              required: true,
-                              autoComplete: 'new-password',
-                              disabled: $.isLoading,
-                              className: [
-                                'views-auth-reset-password-view__field-2 input',
-                                {
-                                  'input-error': $.errors.confirmPassword,
-                                },
-                              ],
-                              placeholder: $.t('auth.confirmPasswordPlaceholder'),
-                            },
-                            ui.control(
-                              'input',
-                              $.showConfirmPassword ? 'text' : 'password',
-                              $.formData.confirmPassword,
-                              ($next: any) => {
-                                $.formData.confirmPassword = $next
-                              },
-                              [],
-                              undefined,
-                            ),
-                          )}
-                        />
-                      }
-                      {
-                        <LiquidButton
-                          {...ui.props({
-                            'data-s-d569a85de': '',
-                            variant: 'ghost',
-                            type: 'button',
-                            onClick: () => {
-                              $.showConfirmPassword = !$.showConfirmPassword
-                            },
-                            className: 'views-auth-reset-password-view__action',
-                          })}
-                        >
-                          {$.showConfirmPassword ? (
-                            <Icon {...ui.props({ 'data-s-d569a85de': '', name: 'eyeOff', size: 'md' })} />
-                          ) : (
-                            <Icon {...ui.props({ 'data-s-d569a85de': '', name: 'eye', size: 'md' })} />
-                          )}
-                        </LiquidButton>
-                      }
-                    </div>
-                  }
-                </div>
-              }
-              {
-                <LiquidButton
-                  {...ui.props({
-                    'data-s-d569a85de': '',
-                    'aria-busy': $.isLoading,
-                    type: 'submit',
-                    disabled: $.isLoading,
-                    className: 'views-auth-reset-password-view__action-2',
-                  })}
-                >
-                  {
-                    <LoadingButtonContent
-                      {...ui.props({
-                        'data-s-d569a85de': '',
-                        loading: $.isLoading,
-                        loadingText: $.t('auth.resettingPassword'),
-                      })}
-                    >
-                      {
-                        <Icon
-                          {...ui.props({
-                            'data-s-d569a85de': '',
-                            name: 'checkCircle',
-                            size: 'md',
-                            className: 'views-auth-reset-password-view__icon-5',
-                          })}
-                        />
-                      }{' '}
-                      {ui.text($.t('auth.resetPassword'))}
-                    </LoadingButtonContent>
-                  }
-                </LiquidButton>
-              }
-            </form>
-          )}
+      <div className="grid gap-2 text-center">
+        <h2 className="text-xl font-semibold text-foreground">{$.t('auth.resetPasswordTitle')}</h2>
+        {!$.isInvalidLink && !$.isSuccess && (
+          <p className="text-sm leading-relaxed text-muted-foreground">{$.t('auth.resetPasswordHint')}</p>
+        )}
+      </div>
+
+      {$.isInvalidLink ? (
+        <div role="alert" className="grid justify-items-center gap-3 text-center">
+          <Icon name="exclamationCircle" size="lg" className="text-destructive" />
+          <h3 className="font-semibold">{$.t('auth.invalidResetLink')}</h3>
+          <p className="text-sm text-muted-foreground">{$.t('auth.invalidResetLinkHint')}</p>
+          <RouterLink className="auth-link" to="/forgot-password">
+            {$.t('auth.requestNewResetLink')}
+          </RouterLink>
         </div>
-      }
+      ) : $.isSuccess ? (
+        <div role="status" className="grid justify-items-center gap-3 text-center">
+          <Icon name="checkCircle" size="lg" className="text-success" />
+          <h3 className="font-semibold">{$.t('auth.passwordResetSuccess')}</h3>
+          <p className="text-sm text-muted-foreground">{$.t('auth.passwordResetSuccessHint')}</p>
+          <RouterLink className={buttonVariants({ className: 'h-11 w-full rounded-xl' })} to="/login">
+            <Icon name="login" size="sm" />
+            {$.t('auth.signIn')}
+          </RouterLink>
+        </div>
+      ) : (
+        <form className="auth-form" onSubmit={ui.event(['prevent'], $.handleSubmit)}>
+          <AuthField
+            id="email"
+            icon="mail"
+            label={$.t('auth.emailLabel')}
+            type="email"
+            autoComplete="email"
+            value={$.email}
+            readOnly
+            disabled
+          />
+          <div className="grid gap-1.5">
+            <AuthField
+              id="password"
+              icon="lock"
+              label={$.t('auth.newPassword')}
+              type="password"
+              autoComplete="new-password"
+              aria-describedby="password-hint"
+              required
+              disabled={$.isLoading}
+              aria-invalid={Boolean($.formData.password && passwordIssue($.formData.password))}
+              placeholder={$.t('auth.newPasswordPlaceholder')}
+              value={$.formData.password}
+              onChange={(event) => { $.formData.password = event.currentTarget.value }}
+            />
+            <PasswordStrength id="password-hint" value={$.formData.password} />
+          </div>
+          <AuthField
+            id="confirmPassword"
+            icon="lock"
+            label={$.t('auth.confirmPassword')}
+            type="password"
+            autoComplete="new-password"
+            required
+            disabled={$.isLoading}
+            aria-invalid={Boolean($.errors.confirmPassword)}
+            placeholder={$.t('auth.confirmPasswordPlaceholder')}
+            value={$.formData.confirmPassword}
+            onChange={(event) => { $.formData.confirmPassword = event.currentTarget.value }}
+          />
+          <AuthSubmit
+            icon="checkCircle"
+            loading={$.isLoading}
+            loadingText={$.t('auth.resettingPassword')}
+            disabled={$.isLoading || Boolean(passwordIssue($.formData.password))}
+          >
+            {$.t('auth.resetPassword')}
+          </AuthSubmit>
+        </form>
+      )}
     </AuthLayout>
   )
 })

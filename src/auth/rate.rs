@@ -29,21 +29,9 @@ enum Bucket {
     PendingSendCode,
     PendingCreate,
     PendingBind,
-    WechatBind,
-    WechatCreate,
-    WechatComplete,
-    DingtalkComplete,
-    DingtalkBind,
-    DingtalkCreate,
-    OidcComplete,
-    OidcCreate,
-    OidcBind,
     Promo,
     Invitation,
     GithubStart,
-    WechatStart,
-    OidcStart,
-    DingtalkStart,
     GoogleStart,
     PendingExchange,
     GithubComplete,
@@ -52,8 +40,6 @@ enum Bucket {
     SecondFactor,
     Refresh,
     Enrollment,
-    PasskeyBegin,
-    PasskeyFinish,
 }
 #[derive(Clone, Default)]
 pub(super) struct Limiter(Arc<Mutex<Buckets>>);
@@ -95,13 +81,7 @@ impl Limiter {
             | Bucket::GithubComplete
             | Bucket::GoogleComplete
             | Bucket::PendingBind
-            | Bucket::PendingCreate
-            | Bucket::OidcCreate
-            | Bucket::DingtalkComplete
-            | Bucket::DingtalkCreate
-            | Bucket::OidcComplete
-            | Bucket::WechatComplete
-            | Bucket::WechatCreate => 10,
+            | Bucket::PendingCreate => 10,
             _ => 20,
         };
         if entry.1 >= limit {
@@ -153,25 +133,13 @@ pub(super) async fn check(
         req.extensions_mut().insert(ClientIp(ip));
         return Ok(next.run(req).await);
     }
-    let oauth =
-        if path.ends_with("/oauth/wechat/start") || path.ends_with("/oauth/wechat/bind/start") {
-            store.backend_registration_guard().await?;
-            Some(Bucket::WechatStart)
-        } else if path.ends_with("/oauth/dingtalk/start")
-            || path.ends_with("/oauth/dingtalk/bind/start")
-        {
-            store.backend_registration_guard().await?;
-            Some(Bucket::DingtalkStart)
-        } else if path.ends_with("/oauth/oidc/start") || path.ends_with("/oauth/oidc/bind/start") {
-            store.backend_registration_guard().await?;
-            Some(Bucket::OidcStart)
-        } else if path.ends_with("/oauth/github/start") {
-            Some(Bucket::GithubStart)
-        } else if path.ends_with("/oauth/google/start") {
-            Some(Bucket::GoogleStart)
-        } else {
-            None
-        };
+    let oauth = if path.ends_with("/oauth/github/start") {
+        Some(Bucket::GithubStart)
+    } else if path.ends_with("/oauth/google/start") {
+        Some(Bucket::GoogleStart)
+    } else {
+        None
+    };
     if let Some(bucket) = oauth {
         if req.method() == axum::http::Method::POST {
             limiter.admit(ip, bucket)?;
@@ -187,20 +155,6 @@ pub(super) async fn check(
             Bucket::GithubComplete
         } else if path.ends_with("/oauth/google/complete-registration") {
             Bucket::GoogleComplete
-        } else if path.ends_with("/oauth/oidc/complete-registration") {
-            Bucket::OidcComplete
-        } else if path.ends_with("/oauth/oidc/bind-login") {
-            Bucket::OidcBind
-        } else if path.ends_with("/oauth/oidc/create-account") {
-            Bucket::OidcCreate
-        } else if path.ends_with("/oauth/dingtalk/complete-registration") {
-            Bucket::DingtalkComplete
-        } else if path.ends_with("/oauth/dingtalk/bind-login") {
-            Bucket::DingtalkBind
-        } else if path.ends_with("/oauth/dingtalk/create-account") {
-            Bucket::DingtalkCreate
-        } else if path.ends_with("/oauth/wechat/complete-registration") {
-            Bucket::WechatComplete
         } else if path.ends_with("/oauth/pending/exchange") {
             Bucket::PendingExchange
         } else if path.ends_with("/forgot-password") {
@@ -209,12 +163,8 @@ pub(super) async fn check(
             Bucket::Register
         } else if path.ends_with("/oauth/pending/bind-login") {
             Bucket::PendingBind
-        } else if path.ends_with("/oauth/wechat/bind-login") {
-            Bucket::WechatBind
         } else if path.ends_with("/oauth/pending/create-account") {
             Bucket::PendingCreate
-        } else if path.ends_with("/oauth/wechat/create-account") {
-            Bucket::WechatCreate
         } else if path.ends_with("/oauth/pending/send-verify-code") {
             Bucket::PendingSendCode
         } else if path.ends_with("/send-verify-code") {
@@ -229,10 +179,6 @@ pub(super) async fn check(
             Bucket::SecondFactor
         } else if path.ends_with("/refresh") {
             Bucket::Refresh
-        } else if path.ends_with("/passkey/login/begin") {
-            Bucket::PasskeyBegin
-        } else if path.ends_with("/passkey/login/finish") {
-            Bucket::PasskeyFinish
         } else {
             Bucket::Enrollment
         },

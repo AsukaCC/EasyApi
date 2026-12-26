@@ -1,5 +1,5 @@
 //! Per-installation, per-scheduling-group observations of profit admission.
-use crate::{Store, settings::ops::system_logs::Sink};
+use crate::settings::ops::system_logs::Sink;
 use serde::Serialize;
 use serde_json::json;
 use std::{
@@ -69,38 +69,6 @@ pub(crate) struct Gate {
 }
 
 impl Gate {
-    pub(crate) fn install(
-        store: &Store,
-        id: &str,
-        platform: &str,
-        threshold_e16: i128,
-        max_rate_e4: i64,
-    ) -> Self {
-        let group = store
-            .2
-            .profit_control
-            .0
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .entry((platform.to_owned(), id.to_owned()))
-            .or_insert_with(|| {
-                Arc::new(Group {
-                    id: id.to_owned(),
-                    platform: platform.to_owned(),
-                    activity: Mutex::default(),
-                })
-            })
-            .clone();
-        let gate = Self {
-            group,
-            sink: store.2.system_logs.clone(),
-            threshold_e16,
-            max_rate_e4,
-        };
-        gate.observe(Event::Install);
-        gate
-    }
-
     pub(crate) fn allows(&self, rate: Option<i64>) -> bool {
         match rate {
             Some(rate) if (0..=self.max_rate_e4).contains(&rate) => true,

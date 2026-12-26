@@ -69,7 +69,7 @@ pub(in crate::accounts) async fn start(
         ("state", &pkce.state),
     ]);
     let reply = proxies::success(json!({"auth_url":url.as_str(),"session_id":pkce.session_id}));
-    store.12.insert(
+    store.10.insert(
         pkce.session_id,
         Session {
             state: pkce.state,
@@ -113,7 +113,7 @@ impl Callback {
         if !missing.is_empty() {
             return Err(Error::JsonBinding(missing.join("\n")).into());
         }
-        let grant = store.12.claim(id, state)?;
+        let grant = store.10.claim(id, state)?;
         let selected = proxy_on(store, &mut tx, self.proxy_id.as_deref()).await?;
         tx.commit().await.map_err(Error::from)?;
         let proxy = selected.as_ref().or(grant.proxy.as_ref());
@@ -126,7 +126,7 @@ impl Callback {
         let mut info =
             openai::exchange_code(&client, code, &grant.verifier, redirect, proxy.is_some())
                 .await?;
-        store.12.consume(id);
+        store.10.consume(id);
         drop(grant);
         openai::enrich_info(&client, &mut info).await;
         Ok((info, selected))

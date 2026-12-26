@@ -276,7 +276,12 @@ fn payload_tags(
             Some(legacy),
         )
     } else {
-        (crypto::tag(keys, b"payload", &bytes), None)
+        let domain: &[u8] = if input.data.kind == super::portable::KIND {
+            b"account-config-v1"
+        } else {
+            b"payload"
+        };
+        (crypto::tag(keys, domain, &bytes), None)
     })
 }
 
@@ -525,6 +530,11 @@ impl<'a> ImportTransaction<'a> {
             source_route,
             failed,
             skip: skip || restore_groups,
+            core_tags: if data.kind == super::portable::KIND {
+                Some(super::portable::existing_tags(&mut tx, &store.1, &data.accounts).await?)
+            } else {
+                None
+            },
             privacy_ids: Vec::new(),
             confirm,
         };
@@ -763,6 +773,7 @@ struct Batch<'a> {
     failed: HashSet<Vec<u8>>,
     privacy_ids: Vec<String>,
     skip: bool,
+    core_tags: Option<HashSet<Vec<u8>>>,
     confirm: bool,
 }
 impl Batch<'_> {
@@ -782,6 +793,9 @@ impl Batch<'_> {
                 &mut row,
             )
             .await?;
+        }
+        if self.core_tags.is_some() && !super::portable::prepare(&mut row) {
+            return Ok(Err(super::portable::INVALID.into()));
         }
         let rate = match row.prepare(self.origin.is_some()) {
             Ok(n) => n,
@@ -842,10 +856,15 @@ impl Batch<'_> {
                 Err(message) => return Ok(Err(message.into())),
             };
         let cred = forwarding.as_ref().unwrap_or(before_forwarding);
-        if !self.confirm && sqlx::query_scalar::<_,bool>(
+        let same_core = self.core_tags.as_ref().is_some_and(|tags| {
+            tags.contains(&original) || tags.contains(cred)
+        });
+        if !self.confirm && (same_core || sqlx::query_scalar::<_,bool>(
             "SELECT EXISTS(SELECT 1 FROM upstream_account_data d JOIN upstream_accounts a ON a.id=d.account_id
-             WHERE a.deleted_at IS NULL AND d.credential_tag IN (?,?,?,?,?,?) AND d.batch_id<>?)")
-            .bind(cred).bind(&original).bind(enriched.as_deref()).bind(normalized.as_deref()).bind(headers.as_deref()).bind(rules.as_deref()).bind(&self.id).fetch_one(&mut *db).await? {
+             WHERE a.deleted_at IS NULL AND d.credential_tag IN (?,?,?,?,?,?) AND (d.batch_id<>? OR ?))")
+            .bind(cred).bind(&original).bind(enriched.as_deref()).bind(normalized.as_deref())
+            .bind(headers.as_deref()).bind(rules.as_deref()).bind(&self.id)
+            .bind(self.core_tags.is_some()).fetch_one(&mut *db).await?) {
             return Ok(Err("matching credentials already imported; review before setting confirm_existing_credentials".into()));
         }
         if self.origin.is_none() {

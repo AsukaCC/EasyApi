@@ -102,13 +102,8 @@ impl Pending {
                 metadata[key] = value.into();
             }
         }
-        for (source, target) in [
-            ("display_name", "suggested_display_name"),
-            ("avatar_url", "suggested_avatar_url"),
-        ] {
-            if metadata[source].is_string() {
-                metadata[target] = metadata[source].clone();
-            }
+        if metadata["display_name"].is_string() {
+            metadata["suggested_display_name"] = metadata["display_name"].clone();
         }
         Ok(metadata)
     }
@@ -122,9 +117,7 @@ pub(in crate::auth) async fn handle(
     body: Bytes,
 ) -> Result<Response, auth::Error> {
     let input: Input = serde_json::from_slice(&body).map_err(|_| auth::Error::BadInput)?;
-    if input.password.chars().count() < 6 {
-        return Err(auth::Error::BadInput);
-    }
+    auth::validate_new_password(&input.password)?;
     let pending = Store::pending_registration(&mut *auth.store.0.acquire().await?, &headers).await;
     match pending {
         Err(e) => return clear(e.into_response(), &headers),
@@ -144,13 +137,6 @@ pub(in crate::auth) async fn handle(
         _ => {}
     }
     auth.store.backend_registration_guard().await?;
-    if input.password.trim().is_empty() {
-        return Ok((
-            StatusCode::BAD_REQUEST,
-            Json(json!({"code":400,"reason":"PASSWORD_REQUIRED","message":"password is required"})),
-        )
-            .into_response());
-    }
     let hash = auth::register::hash_password(&auth, input.password).await?;
     let result = auth
         .register_pending(

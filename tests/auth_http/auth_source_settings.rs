@@ -1,7 +1,7 @@
 use super::*;
 
 #[tokio::test]
-async fn auth_source_admin_update_replaces_quota_and_rolls_back_bad_groups() {
+async fn auth_source_admin_update_replaces_quota_and_rejects_retired_settings() {
     let (_dir, app, db) = fixture().await;
     let admin = login(&app, "a").await;
     let user = login(&app, "b").await;
@@ -15,7 +15,7 @@ async fn auth_source_admin_update_replaces_quota_and_rolls_back_bad_groups() {
         .execute(&db)
         .await
         .unwrap();
-    let initial = json!({(balance): 4.12345678, (quotas): {"openai":{"weekly":0}}, "force_email_on_third_party_signup":true});
+    let initial = json!({(balance): 4.12345678, (quotas): {"openai":{"weekly":0}}});
     assert_eq!(
         api(
             &app,
@@ -42,6 +42,18 @@ async fn auth_source_admin_update_replaces_quota_and_rolls_back_bad_groups() {
         assert_eq!(code, 200);
         assert_eq!(response["data"][quotas], saved["data"][quotas]);
     }
+    for retired in [
+        json!({(balance):2,"auth_source_default_email_subscriptions":[{"group_id":"00000000-0000-7000-8000-000000000001","validity_days":5}]}),
+        json!({(balance):2,"force_email_on_third_party_signup":true}),
+        json!({(balance):2,"totp_enabled":false}),
+        json!({(balance):2,"passkey_enabled":true}),
+    ] {
+        assert_eq!(api(&app, "PUT", path, Some(retired), jwt).await.0, 400);
+        assert_eq!(
+            api(&app, "GET", path, None, jwt).await.1["data"][balance],
+            saved["data"][balance]
+        );
+    }
     for (invalid, reason) in [
         (
             json!({(balance):2,(quotas):{"unknown":null}}),
@@ -50,10 +62,6 @@ async fn auth_source_admin_update_replaces_quota_and_rolls_back_bad_groups() {
         (
             json!({(balance):2,(quotas):{"grok":{"daily":-1}}}),
             "INVALID_DEFAULT_PLATFORM_QUOTA",
-        ),
-        (
-            json!({(balance):2,"auth_source_default_email_subscriptions":[{"group_id":"00000000-0000-7000-8000-000000000001","validity_days":5}]}),
-            "DEFAULT_SUBSCRIPTION_GROUP_INVALID",
         ),
     ] {
         let (code, response) = api(&app, "PUT", path, Some(invalid), jwt).await;
@@ -78,6 +86,16 @@ async fn auth_source_admin_update_replaces_quota_and_rolls_back_bad_groups() {
             .unwrap();
     assert_eq!(preserved, r#"{"grok":{"daily":"archived"}}"#);
     let public = api(&app, "GET", "settings/public", None, None).await.1;
-    assert_eq!(public["data"]["force_email_on_third_party_signup"], true);
+    assert!(
+        saved["data"]
+            .get("force_email_on_third_party_signup")
+            .is_none()
+    );
+    assert!(
+        public["data"]
+            .get("force_email_on_third_party_signup")
+            .is_none()
+    );
+    assert_eq!(sqlx::query_scalar::<_,i64>("SELECT COUNT(*) FROM auth_source_default_settings WHERE name='force_email_on_third_party_signup'").fetch_one(&db).await.unwrap(),0);
     assert!(public["data"].get(balance).is_none());
 }

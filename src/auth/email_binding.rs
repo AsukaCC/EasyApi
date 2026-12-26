@@ -107,6 +107,10 @@ pub(super) async fn bind(
     if input.password.trim().is_empty() {
         return Err(mfa::Failure::PasswordRequired.into());
     }
+    let first = !user_directory::bindable(&user_directory::normalized(&owner.email));
+    if first {
+        super::validate_new_password(&input.password)?;
+    }
     store
         .consume_signup_code(&email, input.verify_code.trim())
         .await
@@ -117,12 +121,8 @@ pub(super) async fn bind(
             }
             _ => Error::Unavailable,
         })?;
-    let first = !user_directory::bindable(&user_directory::normalized(&owner.email));
-    if first && input.password.len() < 6 {
-        return Err(Error::PasswordTooShort);
-    }
     if !first {
-        super::passkeys::verify_password(&auth, input.password.clone(), &owner.password_hash)
+        super::password::verify_password(&auth, input.password.clone(), &owner.password_hash)
             .await?;
     }
     let hash = register::hash_password(&auth, input.password).await?;

@@ -1,5 +1,3 @@
-use super::super::{Result, temp_rules};
-use crate::Store;
 use serde_json::{Map, Value};
 
 pub(crate) struct PoolMode {
@@ -59,34 +57,6 @@ impl PoolMode {
     pub(crate) fn retries(&self, status: u16) -> Option<u8> {
         self.codes.contains(&status).then_some(self.limit)
     }
-}
-
-// The handler only schedules a one-minute cooldown for a retryable HTTP 502
-// on this path. A compatibility 400 is never marked retryable on the same account.
-pub(crate) async fn exhausted(
-    store: &Store,
-    route: &super::Route,
-    status: Option<u16>,
-) -> Result<()> {
-    if status != Some(502) {
-        return Ok(());
-    }
-    let mut tx = store.0.begin_with("BEGIN IMMEDIATE").await?;
-    let now = chrono::DateTime::<chrono::Utc>::from(std::time::SystemTime::now()).timestamp();
-    temp_rules::apply_on(
-        &mut tx,
-        store,
-        &route.account_id,
-        &route.credential_tag,
-        temp_rules::Change::Account {
-            until: now + 60,
-            reason: "empty stream response".to_owned(),
-        },
-        now,
-    )
-    .await?;
-    tx.commit().await?;
-    Ok(())
 }
 
 #[cfg(test)]

@@ -1,10 +1,12 @@
+import ColumnPicker from '@/components/common/ColumnPicker'
 import { shallowRef as handleRef } from '@/ui/state'
 import { AccountConcurrency, AccountDeadline, AccountIdentity, AccountLastUsed, getAccountExpiryState } from '@/components/admin/account/AccountTableCells'
 import BatchAddAccounts from '@/components/admin/account/BatchAddAccounts'
 import { LiquidBadge, LiquidButton, LiquidCheckboxField, LiquidSwitch } from '@/components/liquid'
 import PlatformIcon from '@/components/common/PlatformIcon'
+import { selectedAccountIds } from '@/utils/accountSelection'
 import { formatDateValue } from '@/utils/datetime'
-import { ref, reactive, computed, onMounted, onUnmounted, toRaw, watch } from '@/ui/state'
+import { ref, reactive, computed, onMounted, onUnmounted, watch } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
@@ -31,7 +33,7 @@ import {
 import AccountTableActions from '@/components/admin/account/AccountTableActions'
 import AccountTableFilters from '@/components/admin/account/AccountTableFilters'
 import AccountBulkActionsBar from '@/components/admin/account/AccountBulkActionsBar'
-import AccountActionMenu, { hasAccountActions } from '@/components/admin/account/AccountActionMenu'
+import AccountActionMenu from '@/components/admin/account/AccountActionMenu'
 import ImportDataModal from '@/components/admin/account/ImportDataModal'
 import ReAuthAccountModal from '@/components/admin/account/ReAuthAccountModal'
 import SubscriptionRenewalDialog from '@/components/admin/account/SubscriptionRenewalDialog'
@@ -43,12 +45,10 @@ import { GroupSwatch } from '@/components/admin/group/GroupColor'
 import UpstreamBillingRateCell from '@/components/account/UpstreamBillingRateCell'
 import PlatformTypeBadge from '@/components/common/PlatformTypeBadge'
 import Icon from '@/components/icons/Icon'
-import { fetchAllAccountIds } from '@/utils/accountSelection'
 import { formatDateTime } from '@/utils/format'
 import { proxyExpiryBadgeVariant, proxyExpiryLabelKey } from '@/utils/proxyExpiry'
 import { extractApiErrorMessage } from '@/utils/apiError'
 import { sanitizeUrl } from '@/utils/url'
-import { getFloatingPanelPosition } from '@/utils/floatingPanel'
 import { formatMultiplier } from '@/utils/formatters'
 import type {
   Account,
@@ -65,6 +65,18 @@ import './AccountsView.css'
 
 import * as ui from '@/ui/view'
 
+function downloadAccountFile(content: string, filename: string, type: string) {
+  const url = URL.createObjectURL(new Blob([content], { type: type + ';charset=utf-8' }))
+  try {
+    const link = document.createElement('a')
+    link.href = url
+    link.download = filename
+    link.click()
+  } finally {
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
+}
+
 export default ui.view('AccountsView', [], [], [], (ctx) => {
   const { t } = useI18n()
   const appStore = useAppStore()
@@ -74,38 +86,16 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
   const groups = ref<AdminGroup[]>([])
   const accountTableRef = ref<HTMLElement | null>(null)
   const dataTableRef = handleRef<React.ComponentRef<typeof DataTable> | null>(null)
-  type AccountBulkEditTarget =
-    | {
-        mode: 'selected'
-        accountIds: string[]
-        upstreamAccountId?: string
-        upstreamAccountType?: AccountType
-        upstreamAccountPlatform?: AccountPlatform
-        selectedPlatforms: AccountPlatform[]
-        selectedTypes: AccountType[]
-        selectedTiers: string[]
-      }
-    | {
-        mode: 'filtered'
-        filters: {
-          platform?: string
-          type?: string
-          status?: string
-          group?: string
-          search?: string
-          expiry_status?: string
-          subscription_tier?: string
-          sort_by?: string
-          sort_order?: AccountSortOrder
-        }
-        previewCount: number
-        upstreamAccountId?: string
-        upstreamAccountType?: AccountType
-        upstreamAccountPlatform?: AccountPlatform
-        selectedPlatforms: AccountPlatform[]
-        selectedTypes: AccountType[]
-        selectedTiers: string[]
-      }
+  type AccountBulkEditTarget = {
+    mode: 'selected'
+    accountIds: string[]
+    upstreamAccountId?: string
+    upstreamAccountType?: AccountType
+    upstreamAccountPlatform?: AccountPlatform
+    selectedPlatforms: AccountPlatform[]
+    selectedTypes: AccountType[]
+    selectedTiers: string[]
+  }
   const selPlatforms = computed<AccountPlatform[]>(() => {
     const platforms = new Set(accounts.value.filter((a) => isSelected(a.id)).map((a) => a.platform))
     return [...platforms]
@@ -125,8 +115,10 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
   const renewalAccount = ref<Account | null>(null)
   const showSync = ref(false)
   const showImportData = ref(false)
-  const showExportDataDialog = ref(false)
-  const includeProxyOnExport = ref(true)
+  type ExportFormat = 'original' | 'config'
+  const exportRequest = handleRef<{ format: ExportFormat; ids: string[] } | null>(null)
+  const archiveRequest = ref<string[] | null>(null)
+  const archiving = ref(false)
   const showBulkEdit = ref(false)
   const bulkEditTarget = ref<AccountBulkEditTarget | null>(null)
   const showTempUnsched = ref(false)
@@ -137,33 +129,12 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
   const archivingAcc = ref<Account | null>(null)
   const reAuthAcc = ref<Account | null>(null)
   const togglingSchedulable = ref<string | null>(null)
-  const menu = reactive<{ show: boolean; acc: Account | null; anchorRect: DOMRect | null }>({
-    show: false,
-    acc: null,
-    anchorRect: null,
-  })
+  const openMenuId = ref<string | null>(null)
   const exportingData = ref(false)
   const probingUpstreamBilling = reactive(new Set<string>())
   const upstreamBillingNow = ref(Date.now())
 
-  // Account tools dropdown
   const showBulkActions = ref(false)
-  const showAccountToolsDropdown = ref(false)
-  const accountToolsDropdownRef = ref<HTMLElement | null>(null)
-  const accountToolsTriggerRef = ref<HTMLElement | null>(null)
-  const accountToolsDropdownPosition = reactive({
-    top: null as number | null,
-    bottom: null as number | null,
-    left: 16,
-    width: 320,
-    maxHeight: 0,
-  })
-  const accountToolsDropdownStyle = computed(() => ({
-    top: accountToolsDropdownPosition.top == null ? 'auto' : `${accountToolsDropdownPosition.top}px`,
-    bottom: accountToolsDropdownPosition.bottom == null ? 'auto' : `${accountToolsDropdownPosition.bottom}px`,
-    left: `${accountToolsDropdownPosition.left}px`,
-    width: `${accountToolsDropdownPosition.width}px`,
-  }))
   const expandedAccountId = ref<string | null>(null)
   const toggleDetails = (id: string) => {
     expandedAccountId.value = expandedAccountId.value === id ? null : id
@@ -284,7 +255,7 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
       usageBatchCache.set(id, { data: usage, ts: Date.now() })
       setUsageBatchLoading(id, false)
       setUsageBatchState(id, usage, null)
-      if (menu.acc?.id === id) menu.show = false
+      if (openMenuId.value === id) openMenuId.value = null
     } catch {
       appStore.showError(t('admin.accounts.usageError'))
     } finally {
@@ -552,7 +523,6 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
   })
 
   const {
-    selectedSet,
     selectedIds: selIds,
     allVisibleSelected,
     isSelected,
@@ -560,35 +530,14 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
     select,
     deselect,
     toggle: toggleSel,
-    clear: clearSelectedIds,
+    clear: clearSelection,
     removeMany: removeSelectedAccounts,
     toggleVisible,
-    selectVisible: selectCurrentPage,
     batchUpdate,
   } = useTableSelection<Account>({
     rows: accounts,
     getId: (account) => account.id,
   })
-
-  const selectingAllResults = ref(false)
-  const selectedAllResultIDs = ref<Set<string> | null>(null)
-  const selectionRequestVersion = ref(0)
-  const allResultsSelected = computed(() => {
-    const snapshot = selectedAllResultIDs.value
-    if (!snapshot || snapshot.size === 0 || snapshot.size !== selectedSet.value.size) return false
-    return Array.from(snapshot).every((id) => selectedSet.value.has(id))
-  })
-
-  const clearSelection = () => {
-    selectionRequestVersion.value++
-    selectingAllResults.value = false
-    selectedAllResultIDs.value = null
-    clearSelectedIds()
-  }
-
-  const selectPage = () => {
-    selectCurrentPage()
-  }
 
   const swipeVirtualContext: SwipeSelectVirtualContext = {
     getVirtualizer: () => dataTableRef.value?.virtualizer ?? null,
@@ -642,6 +591,7 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
   }
 
   const handlePageChange = (page: number) => {
+    clearSelection()
     syncAccountListDerivedParams()
     hasPendingListSync.value = false
     pendingTodayStatsRefresh.value = true
@@ -649,6 +599,7 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
   }
 
   const handlePageSizeChange = (size: number) => {
+    clearSelection()
     syncAccountListDerivedParams()
     hasPendingListSync.value = false
     pendingTodayStatsRefresh.value = true
@@ -656,6 +607,7 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
   }
 
   const handleSort = (key: string, order: AccountSortOrder) => {
+    clearSelection()
     sortState.sort_by = key
     sortState.sort_order = order
     const requestParams = params as any
@@ -682,6 +634,7 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
 
   watch(accounts, (rows) => {
     const visibleIDs = new Set(rows.map((row) => String(row.id)))
+    removeSelectedAccounts(selIds.value.filter((id) => !visibleIDs.has(id)))
     if (expandedAccountId.value && !visibleIDs.has(expandedAccountId.value)) expandedAccountId.value = null
     usageBatchByAccountId.value = Object.fromEntries(
       Object.entries(usageBatchByAccountId.value).filter(([key]) => visibleIDs.has(key)),
@@ -702,50 +655,12 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
     if (reAuthAcc.value?.id === nextAccount.id) reAuthAcc.value = nextAccount
     if (tempUnschedAcc.value?.id === nextAccount.id) tempUnschedAcc.value = nextAccount
     if (archivingAcc.value?.id === nextAccount.id) archivingAcc.value = nextAccount
-    if (menu.acc?.id === nextAccount.id) menu.acc = nextAccount
   }
 
   const handleManualRefresh = async () => {
     await load()
     // Force usage cells to refetch /usage on explicit user refresh.
     usageManualRefreshToken.value += 1
-  }
-
-  const closeAccountToolsDropdown = () => {
-    showAccountToolsDropdown.value = false
-  }
-
-  const updateAccountToolsDropdownPosition = () => {
-    const trigger = accountToolsTriggerRef.value
-    if (!trigger) return
-
-    const position = getFloatingPanelPosition(
-      trigger.getBoundingClientRect(),
-      document.documentElement.clientWidth || window.innerWidth,
-      window.innerHeight,
-    )
-    Object.assign(accountToolsDropdownPosition, position)
-  }
-
-  const toggleAccountToolsDropdown = () => {
-    const nextVisible = !showAccountToolsDropdown.value
-    if (nextVisible) updateAccountToolsDropdownPosition()
-    showAccountToolsDropdown.value = nextVisible
-  }
-
-  const openSyncFromCrs = () => {
-    closeAccountToolsDropdown()
-    showSync.value = true
-  }
-
-  const openImportData = () => {
-    closeAccountToolsDropdown()
-    showImportData.value = true
-  }
-
-  const openExportDataDialogFromMenu = () => {
-    closeAccountToolsDropdown()
-    openExportDataDialog()
   }
 
   const syncPendingListChanges = async () => {
@@ -890,19 +805,20 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
     edAcc.value = a
     showEdit.value = true
   }
-  const openMenu = (a: Account, e: { currentTarget: HTMLElement }) => {
-    menu.acc = a
-    const target = e.currentTarget as HTMLElement
-    menu.anchorRect = target.getBoundingClientRect()
-    menu.show = true
-  }
   const toggleSelectAllVisible = (event: Event) => {
     const target = event.target as HTMLInputElement
     toggleVisible(target.checked)
   }
+  const selectedOnPage = () => selectedAccountIds(selIds.value, accounts.value)
+  const confirmBulkArchive = () => {
+    const ids = selectedOnPage()
+    if (ids.length) archiveRequest.value = ids
+  }
   const handleBulkArchive = async () => {
-    const accountIds = [...selIds.value]
-    if (!confirm(t('admin.accounts.bulkActions.confirmArchive', { count: accountIds.length }))) return
+    const accountIds = archiveRequest.value
+    if (!accountIds?.length || archiving.value) return
+    archiveRequest.value = null
+    archiving.value = true
     try {
       const result = await adminAPI.accounts.batchArchive(accountIds)
       if (result.failed > 0) {
@@ -918,86 +834,13 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
         clearSelection()
       }
       await reload()
-    } catch (error) {
-      console.error('Failed to archive accounts:', error)
-      appStore.showError(String(error))
-    }
-  }
-  const handleBulkResetStatus = async () => {
-    if (!confirm(t('common.confirm'))) return
-    try {
-      const result = await adminAPI.accounts.batchClearError(selIds.value)
-      if (result.failed > 0) {
-        appStore.showError(
-          t('admin.accounts.bulkActions.partialSuccess', { success: result.success, failed: result.failed }),
-        )
-      } else {
-        appStore.showSuccess(t('admin.accounts.bulkActions.resetStatusSuccess', { count: result.success }))
-        clearSelection()
-      }
-      reload()
-    } catch (error) {
-      console.error('Failed to bulk reset status:', error)
-      appStore.showError(String(error))
-    }
-  }
-  const handleBulkRefreshToken = async () => {
-    if (!confirm(t('common.confirm'))) return
-    const accountIds = [...selIds.value]
-    try {
-      const result = await adminAPI.accounts.batchRefresh(accountIds)
-      if (result.failed > 0) {
-        appStore.showError(
-          t('admin.accounts.bulkActions.partialSuccess', { success: result.success, failed: result.failed }),
-        )
-        const failedIds = result.errors?.map((error) => error.account_id) ?? []
-        setSelectedIds(failedIds.length > 0 ? failedIds : accountIds)
-      } else {
-        appStore.showSuccess(t('admin.accounts.bulkActions.refreshTokenSuccess', { count: result.success }))
-        clearSelection()
-      }
-      reload()
-    } catch (error) {
-      console.error('Failed to bulk refresh token:', error)
-      appStore.showError(String(error))
-    }
-  }
-  const handleBulkProbeUpstreamBilling = async () => {
-    const accountIDs = [...selIds.value]
-    if (accountIDs.length === 0) {
-      appStore.showError(t('admin.accounts.upstreamBilling.noEligibleAccounts'))
-      return
-    }
-    if (accountIDs.length > 20) {
-      appStore.showError(t('admin.accounts.upstreamBilling.batchLimit'))
-      return
-    }
-    accountIDs.forEach((id) => probingUpstreamBilling.add(id))
-    try {
-      const results = await adminAPI.accounts.probeUpstreamBillingBatch(accountIDs)
-      let patched = false
-      results.forEach((result) => {
-        if (result.snapshot) {
-          patchUpstreamBillingSnapshot(result.account_id, result.snapshot)
-          patched = true
-        }
-      })
-      if (patched) await refreshAccountsAfterUpstreamBillingProbe()
-      const failed = results.filter((result) => result.error).length
-      if (failed > 0) {
-        appStore.showError(
-          t('admin.accounts.upstreamBilling.batchPartial', { success: results.length - failed, failed }),
-        )
-      } else {
-        appStore.showSuccess(t('admin.accounts.upstreamBilling.batchCompleted', { count: results.length }))
-      }
-    } catch (error) {
-      console.error('Failed to probe upstream billing in batch:', error)
-      appStore.showError(extractApiErrorMessage(error, t('admin.accounts.upstreamBilling.probeFailed')))
+    } catch {
+      appStore.showError(t('admin.accounts.bulkActions.archiveFailed'))
     } finally {
-      accountIDs.forEach((id) => probingUpstreamBilling.delete(id))
+      archiving.value = false
     }
   }
+
   const updateSchedulableInList = (accountIds: string[], schedulable: boolean) => {
     if (accountIds.length === 0) return
     const idSet = new Set(accountIds)
@@ -1005,189 +848,19 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
       idSet.has(account.id) ? { ...account, schedulable: schedulable && !account.fingerprint_cooldown && !account.quota_exhausted } : account,
     )
   }
-  const normalizeBulkSchedulableResult = (
-    result: {
-      success?: number
-      failed?: number
-      success_ids?: string[]
-      failed_ids?: string[]
-      results?: Array<{ account_id: string; success: boolean }>
-    },
-    accountIds: string[],
-  ) => {
-    const responseSuccessIds = Array.isArray(result.success_ids) ? result.success_ids : []
-    const responseFailedIds = Array.isArray(result.failed_ids) ? result.failed_ids : []
-    if (responseSuccessIds.length > 0 || responseFailedIds.length > 0) {
-      return {
-        successIds: responseSuccessIds,
-        failedIds: responseFailedIds,
-        successCount: typeof result.success === 'number' ? result.success : responseSuccessIds.length,
-        failedCount: typeof result.failed === 'number' ? result.failed : responseFailedIds.length,
-        hasIds: true,
-        hasCounts: true,
-      }
-    }
-
-    const results = Array.isArray(result.results) ? result.results : []
-    if (results.length > 0) {
-      const successIds = results.filter((item) => item.success).map((item) => item.account_id)
-      const failedIds = results.filter((item) => !item.success).map((item) => item.account_id)
-      return {
-        successIds,
-        failedIds,
-        successCount: typeof result.success === 'number' ? result.success : successIds.length,
-        failedCount: typeof result.failed === 'number' ? result.failed : failedIds.length,
-        hasIds: true,
-        hasCounts: true,
-      }
-    }
-
-    const hasExplicitCounts = typeof result.success === 'number' || typeof result.failed === 'number'
-    const successCount = typeof result.success === 'number' ? result.success : 0
-    const failedCount = typeof result.failed === 'number' ? result.failed : 0
-    if (
-      hasExplicitCounts &&
-      failedCount === 0 &&
-      successCount === accountIds.length &&
-      accountIds.length > 0
-    ) {
-      return {
-        successIds: accountIds,
-        failedIds: [],
-        successCount,
-        failedCount,
-        hasIds: true,
-        hasCounts: true,
-      }
-    }
-
-    return {
-      successIds: [],
-      failedIds: [],
-      successCount,
-      failedCount,
-      hasIds: false,
-      hasCounts: hasExplicitCounts,
-    }
-  }
-  const handleBulkToggleSchedulable = async (schedulable: boolean) => {
-    const accountIds = [...selIds.value]
-    try {
-      const result = await adminAPI.accounts.bulkUpdate(accountIds, { schedulable })
-      const { successIds, failedIds, successCount, failedCount, hasIds, hasCounts } =
-        normalizeBulkSchedulableResult(result, accountIds)
-      if (!hasIds && !hasCounts) {
-        appStore.showError(t('admin.accounts.bulkSchedulableResultUnknown'))
-        setSelectedIds(accountIds)
-        load().catch((error) => {
-          console.error('Failed to refresh accounts:', error)
-        })
-        return
-      }
-      if (successIds.length > 0) {
-        updateSchedulableInList(successIds, schedulable)
-      }
-      if (successCount > 0 && failedCount === 0) {
-        const message = schedulable
-          ? t('admin.accounts.bulkSchedulableEnabled', { count: successCount })
-          : t('admin.accounts.bulkSchedulableDisabled', { count: successCount })
-        appStore.showSuccess(message)
-      }
-      if (failedCount > 0) {
-        const message =
-          hasCounts || hasIds
-            ? t('admin.accounts.bulkSchedulablePartial', { success: successCount, failed: failedCount })
-            : t('admin.accounts.bulkSchedulableResultUnknown')
-        appStore.showError(message)
-        setSelectedIds(failedIds.length > 0 ? failedIds : accountIds)
-      } else {
-        if (hasIds) clearSelection()
-        else setSelectedIds(accountIds)
-      }
-    } catch (error) {
-      console.error('Failed to bulk toggle schedulable:', error)
-      appStore.showError(t('common.error'))
-    }
-  }
-  const buildBulkEditFilterSnapshot = () => {
-    const rawParams = toRaw(params) as Record<string, unknown>
-    const sortOrder: AccountSortOrder = rawParams.sort_order === 'desc' ? 'desc' : 'asc'
-    return {
-      platform: typeof rawParams.platform === 'string' ? rawParams.platform : '',
-      type: typeof rawParams.type === 'string' ? rawParams.type : '',
-      status: typeof rawParams.status === 'string' ? rawParams.status : '',
-      group: typeof rawParams.group === 'string' ? rawParams.group : '',
-      search: typeof rawParams.search === 'string' ? rawParams.search : '',
-      expiry_status: typeof rawParams.expiry_status === 'string' ? rawParams.expiry_status : '',
-      subscription_tier: typeof rawParams.subscription_tier === 'string' ? rawParams.subscription_tier : '',
-      sort_by: typeof rawParams.sort_by === 'string' ? rawParams.sort_by : '',
-      sort_order: sortOrder,
-    }
-  }
-
-  const handleSelectAllResults = async () => {
-    if (selectingAllResults.value || pagination.total === 0) return
-
-    const requestVersion = ++selectionRequestVersion.value
-    const filters = buildBulkEditFilterSnapshot()
-    selectingAllResults.value = true
-    try {
-      const ids = await fetchAllAccountIds(
-        (page, pageSize, requestFilters) => adminAPI.accounts.list(page, pageSize, requestFilters),
-        filters,
-      )
-      if (requestVersion !== selectionRequestVersion.value) return
-
-      setSelectedIds(ids)
-      selectedAllResultIDs.value = new Set(ids)
-    } catch (error) {
-      if (requestVersion !== selectionRequestVersion.value) return
-      console.error('Failed to select all account results:', error)
-      appStore.showError(t('admin.accounts.bulkActions.selectAllFailed'))
-    } finally {
-      if (requestVersion === selectionRequestVersion.value) {
-        selectingAllResults.value = false
-      }
-    }
-  }
-
-  const collectSelectionMetadata = (rows: Account[]) => {
-    const selectedPlatforms = Array.from(new Set(rows.map((account) => account.platform)))
-    const selectedTypes = Array.from(new Set(rows.map((account) => account.type)))
-    const selectedTiers = Array.from(new Set(rows.map((account) => account.subscription_tier || '')))
-    return { selectedPlatforms, selectedTypes, selectedTiers }
-  }
-
   const openBulkEditSelected = () => {
-    const upstreamAccount = accounts.value.find((account) => account.id === selIds.value[0])
+    const ids = selectedOnPage()
+    if (!ids.length) return
+    const upstreamAccount = accounts.value.find((account) => account.id === ids[0])
     bulkEditTarget.value = {
       mode: 'selected',
-      accountIds: [...selIds.value],
-      upstreamAccountId: selIds.value[0],
+      accountIds: ids,
+      upstreamAccountId: ids[0],
       upstreamAccountType: upstreamAccount?.type,
       upstreamAccountPlatform: upstreamAccount?.platform,
       selectedPlatforms: [...selPlatforms.value],
       selectedTypes: [...selTypes.value],
       selectedTiers: [...selTiers.value],
-    }
-    showBulkEdit.value = true
-  }
-
-  const openBulkEditFiltered = async () => {
-    const filters = buildBulkEditFilterSnapshot()
-    const preview = await adminAPI.accounts.list(1, 100, filters)
-    const upstreamAccount = preview.items[0]
-    const { selectedPlatforms, selectedTypes, selectedTiers } = collectSelectionMetadata(preview.items)
-    bulkEditTarget.value = {
-      mode: 'filtered',
-      filters,
-      previewCount: preview.total,
-      upstreamAccountId: upstreamAccount?.id,
-      upstreamAccountType: upstreamAccount?.type,
-      upstreamAccountPlatform: upstreamAccount?.platform,
-      selectedPlatforms,
-      selectedTypes,
-      selectedTiers,
     }
     showBulkEdit.value = true
   }
@@ -1200,6 +873,8 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
   }
   const handleDataImported = () => {
     showImportData.value = false
+    clearSelection()
+    void loadDependencies()
     reload()
   }
   const ACCOUNT_UNGROUPED_GROUP_QUERY_VALUE = 'ungrouped'
@@ -1302,10 +977,7 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
       accounts.value = accounts.value.filter((account) => account.id !== mergedAccount.id)
       syncPaginationAfterLocalRemoval()
       removeSelectedAccounts([mergedAccount.id])
-      if (menu.acc?.id === mergedAccount.id) {
-        menu.show = false
-        menu.acc = null
-      }
+      if (openMenuId.value === mergedAccount.id) openMenuId.value = null
       return
     }
     const nextAccounts = [...accounts.value]
@@ -1353,53 +1025,53 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
       }
     }
   }
-  const formatExportTimestamp = () => {
-    return formatDateValue(new Date(), 'YYYYMMDDHHmmss')
-  }
-  const openExportDataDialog = () => {
-    includeProxyOnExport.value = true
-    showExportDataDialog.value = true
+  const openExportDataDialog = (format: ExportFormat) => {
+    const ids = selectedOnPage()
+    if (exportingData.value || !ids.length) return
+    exportRequest.value = { format, ids }
   }
   const handleExportData = async () => {
-    if (exportingData.value) return
+    const request = exportRequest.value
+    if (!request || exportingData.value) return
+    const { ids, format } = request
+    exportRequest.value = null
     exportingData.value = true
-    // Keep the confirmed scope on retry and release the confirmation dialog before step-up.
-    const options =
-      selIds.value.length > 0
-        ? { ids: [...selIds.value], includeProxies: includeProxyOnExport.value }
-        : { filters: buildAccountQueryFilters(), includeProxies: includeProxyOnExport.value }
-    showExportDataDialog.value = false
     try {
-      const dataPayload = await accountExportStepUp.run(() => adminAPI.accounts.exportData(options))
-      const timestamp = formatExportTimestamp()
-      const filename = `easysub2api-account-${timestamp}.json`
-      const blob = new Blob([JSON.stringify(dataPayload, null, 2)], { type: 'application/json' })
-      const url = URL.createObjectURL(blob)
-      const link = document.createElement('a')
-      link.href = url
-      link.download = filename
-      link.click()
-      URL.revokeObjectURL(url)
-      // spark 影子账号被后端排除出备份(其凭据透传母账号、调度配置不可经凭据型导入重建);
-      // 跳过非零时明确提示用户,避免「下载成功但少了账号」的静默丢失。
-      if (dataPayload.skipped_shadows && dataPayload.skipped_shadows > 0) {
-        appStore.showWarning(
-          t('admin.accounts.dataExportedSkippedShadows', { count: dataPayload.skipped_shadows }),
-        )
+      const timestamp = formatDateValue(new Date(), 'YYYYMMDDHHmmss')
+      if (format === 'original') {
+        const result = await accountExportStepUp.run(() => adminAPI.accounts.exportSelected('original', ids))
+        if (!result.exported || !result.text) {
+          appStore.showWarning(t('admin.accounts.bulkActions.noOriginal'))
+          return
+        }
+        downloadAccountFile(result.text, 'easyapi-login-' + timestamp + '.txt', 'text/plain')
+        if (result.skipped) {
+          appStore.showWarning(t('admin.accounts.bulkActions.originalSkipped', {
+            exported: result.exported, skipped: result.skipped,
+          }))
+          return
+        }
       } else {
-        appStore.showSuccess(t('admin.accounts.dataExported'))
+        const payload = await accountExportStepUp.run(() => adminAPI.accounts.exportSelected('config', ids))
+        if (!payload.accounts.length) {
+          appStore.showWarning(t('admin.accounts.bulkActions.noConfig'))
+          return
+        }
+        const config = { type: payload.type, version: payload.version, accounts: payload.accounts }
+        downloadAccountFile(JSON.stringify(config, null, 2), 'easyapi-accounts-' + timestamp + '.json', 'application/json')
+        if (payload.skipped_shadows) {
+          appStore.showWarning(t('admin.accounts.dataExportedSkippedShadows', { count: payload.skipped_shadows }))
+          return
+        }
       }
-    } catch (error: any) {
-      if (isStepUpCancelled(error)) {
-        // 用户主动取消 step-up 验证，静默返回，不弹错误提示。
-      } else if (isStepUpBlocked(error)) {
-        appStore.showError(
-          stepUpBlockReason(error) === 'STEP_UP_ADMIN_API_KEY_FORBIDDEN'
-            ? t('stepUp.adminApiKeyForbidden')
-            : t('stepUp.notEnabled'),
-        )
+      appStore.showSuccess(t('admin.accounts.dataExported'))
+    } catch (error) {
+      if (isStepUpCancelled(error)) return
+      if (isStepUpBlocked(error)) {
+        appStore.showError(stepUpBlockReason(error) === 'STEP_UP_ADMIN_API_KEY_FORBIDDEN'
+          ? t('stepUp.adminApiKeyForbidden') : t('stepUp.notEnabled'))
       } else {
-        appStore.showError(error?.message || t('admin.accounts.dataExportFailed'))
+        appStore.showError(t('admin.accounts.dataExportFailed'))
       }
     } finally {
       exportingData.value = false
@@ -1529,22 +1201,27 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
     return params ? t(key, params) : t(key)
   }
 
-  // 表格滚动时关闭行操作菜单，并让顶部工具菜单继续贴紧触发按钮。
+  // 表格滚动时关闭行操作菜单，保留弹窗内部的滚动。
   const handleScroll = (event: Event) => {
-    if (event.target instanceof Element && event.target.closest('.action-menu-content, [role="dialog"], [role="alertdialog"]')) return
-    menu.show = false
-    if (showAccountToolsDropdown.value) updateAccountToolsDropdownPosition()
+    if (openMenuId.value == null) return
+    if (event.target instanceof Element && event.target.closest('[role="dialog"], [role="alertdialog"]')) return
+    openMenuId.value = null
   }
 
-  const handleViewportResize = () => {
-    if (showAccountToolsDropdown.value) updateAccountToolsDropdownPosition()
-  }
-
-  // 点击外部关闭顶部下拉菜单
-  const handleClickOutside = (event: MouseEvent) => {
-    const target = event.target as HTMLElement
-    if (accountToolsDropdownRef.value && !accountToolsDropdownRef.value.contains(target)) {
-      showAccountToolsDropdown.value = false
+  const loadDependencies = async () => {
+    const [proxiesResult, groupsResult] = await Promise.allSettled([
+      adminAPI.proxies.getAll(),
+      adminAPI.groups.getAll(),
+    ])
+    if (proxiesResult.status === 'fulfilled') {
+      proxies.value = proxiesResult.value
+    } else {
+      console.error('Failed to load proxies:', proxiesResult.reason)
+    }
+    if (groupsResult.status === 'fulfilled') {
+      groups.value = groupsResult.value
+    } else {
+      console.error('Failed to load groups:', groupsResult.reason)
     }
   }
 
@@ -1563,23 +1240,8 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
     }
 
     load()
-    const [proxiesResult, groupsResult] = await Promise.allSettled([
-      adminAPI.proxies.getAll(),
-      adminAPI.groups.getAll(),
-    ])
-    if (proxiesResult.status === 'fulfilled') {
-      proxies.value = proxiesResult.value
-    } else {
-      console.error('Failed to load proxies:', proxiesResult.reason)
-    }
-    if (groupsResult.status === 'fulfilled') {
-      groups.value = groupsResult.value
-    } else {
-      console.error('Failed to load groups:', groupsResult.reason)
-    }
+    await loadDependencies()
     window.addEventListener('scroll', handleScroll, true)
-    window.addEventListener('resize', handleViewportResize)
-    document.addEventListener('click', handleClickOutside)
   })
 
   onUnmounted(() => {
@@ -1589,8 +1251,6 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
     }
     pendingUsageBatchIds.clear()
     window.removeEventListener('scroll', handleScroll, true)
-    window.removeEventListener('resize', handleViewportResize)
-    document.removeEventListener('click', handleClickOutside)
     if (desktopViewportMediaQuery && desktopViewportListener) {
       if (typeof desktopViewportMediaQuery.removeEventListener === 'function') {
         desktopViewportMediaQuery.removeEventListener('change', desktopViewportListener)
@@ -1606,14 +1266,7 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
     loading,
     handleManualRefresh,
     showCreate,
-    showAccountToolsDropdown,
     t,
-    toggleAccountToolsDropdown,
-    accountToolsDropdownStyle,
-    accountToolsDropdownPosition,
-    openSyncFromCrs,
-    openImportData,
-    openExportDataDialogFromMenu,
     selIds,
     toggleableColumns,
     toggleColumn,
@@ -1624,18 +1277,6 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
     syncPendingListChanges,
     hasPendingListSync,
     pagination,
-    selectingAllResults,
-    allResultsSelected,
-    handleBulkArchive,
-    handleBulkResetStatus,
-    handleBulkRefreshToken,
-    handleBulkProbeUpstreamBilling,
-    openBulkEditSelected,
-    openBulkEditFiltered,
-    clearSelection,
-    selectPage,
-    handleSelectAllResults,
-    handleBulkToggleSchedulable,
     cols,
     accounts,
     handleSort,
@@ -1679,7 +1320,6 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
     formatStickySchedulerScore,
     handleEdit,
     handleArchive,
-    openMenu,
     handlePageChange,
     handlePageSizeChange,
     proxies,
@@ -1689,7 +1329,7 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
     showReAuth,
     reAuthAcc,
     closeReAuthModal,
-    menu,
+    openMenuId,
     queryUsage,
     queryingUsage,
     handleReAuth,
@@ -1702,9 +1342,6 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
     handleDataImported,
     showBulkEdit,
     bulkEditTarget,
-    selPlatforms,
-    selTypes,
-    selTiers,
     handleBulkUpdated,
     showTempUnsched,
     tempUnschedAcc,
@@ -1712,9 +1349,7 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
     showArchiveDialog,
     archivingAcc,
     confirmArchive,
-    showExportDataDialog,
     handleExportData,
-    includeProxyOnExport,
     accountExportStepUp,
   })
 
@@ -1764,300 +1399,19 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
                         </LiquidButton>
                       ),
                       beforeCreate: () => (
-                        <BatchAddAccounts groups={$.groups} proxies={$.proxies} onCreated={$.reload} />
+                        <>
+                          <ColumnPicker columns={$.toggleableColumns} isVisible={$.isColumnVisible} onToggle={$.toggleColumn} />
+                          <BatchAddAccounts groups={$.groups} proxies={$.proxies} onCreated={$.reload} />
+                        </>
                       ),
                       after: () => (
-                        <>
-                          {
-                            <div
-                              {...ui.dom({
-                                'data-s-ad6b8b950': '',
-                                className: 'views-admin-accounts-view__panel-2',
-                                ref: ctx.attach('accountToolsDropdownRef', accountToolsDropdownRef),
-                              })}
-                            >
-                              {
-                                <LiquidButton
-                                  {...ui.props({
-                                    'data-s-ad6b8b950': '',
-                                    ref: ctx.attach('accountToolsTriggerRef', accountToolsTriggerRef),
-                                    onClick: $.toggleAccountToolsDropdown,
-                                    variant: 'outline', className: 'views-admin-accounts-view__action',
-                                    title: $.t('admin.accounts.moreActions'),
-                                    'aria-expanded': $.showAccountToolsDropdown,
-                                  })}
-                                >
-                                  {
-                                    <Icon
-                                      {...ui.props({
-                                        'data-s-ad6b8b950': '',
-                                        name: 'more',
-                                        size: 'sm',
-                                        className: 'views-admin-accounts-view__icon-2',
-                                      })}
-                                    />
-                                  }
-                                  {
-                                    <span data-s-ad6b8b950="" className="views-admin-accounts-view__text">
-                                      {ui.text($.t('admin.accounts.moreActions'))}
-                                    </span>
-                                  }
-                                  {
-                                    <Icon
-                                      {...ui.props({
-                                        'data-s-ad6b8b950': '',
-                                        name: 'chevronDown',
-                                        size: 'xs',
-                                        className: 'views-admin-accounts-view__icon-3',
-                                      })}
-                                    />
-                                  }
-                                </LiquidButton>
-                              }
-                              {
-                                <ui.Portal {...ui.props({ 'data-s-ad6b8b950': '', to: 'body' })}>
-                                  {$.showAccountToolsDropdown ? (
-                                    <div
-                                      {...ui.dom({
-                                        'data-s-ad6b8b950': '',
-                                        className: 'views-admin-accounts-view__panel-6 dropdown dropdown--portal',
-                                        style: $.accountToolsDropdownStyle,
-                                        onClick: ui.event(['stop'], () => {}),
-                                      })}
-                                    >
-                                      {
-                                        <div
-                                          {...ui.dom({
-                                            'data-s-ad6b8b950': '',
-                                            className: 'views-admin-accounts-view__panel-7',
-                                            style: {
-                                              maxHeight: `${$.accountToolsDropdownPosition.maxHeight}px`,
-                                            },
-                                          })}
-                                        >
-                                          {
-                                            <div
-                                              data-s-ad6b8b950=""
-                                              className="views-admin-accounts-view__panel-8"
-                                            >
-                                              {
-                                                <div
-                                                  data-s-ad6b8b950=""
-                                                  className="views-admin-accounts-view__panel-9"
-                                                >
-                                                  {ui.text($.t('admin.accounts.dataActions'))}
-                                                </div>
-                                              }
-                                            </div>
-                                          }
-                                          {
-                                            <LiquidButton
-                                              {...ui.props({
-                                                'data-s-ad6b8b950': '',
-                                                variant: 'ghost',
-                                                className: 'dropdown-item',
-                                                onClick: $.openSyncFromCrs,
-                                              })}
-                                            >
-                                              {
-                                                <span
-                                                  data-s-ad6b8b950=""
-                                                  className="views-admin-accounts-view__text-2 account-tools-menu-icon"
-                                                >
-                                                  {
-                                                    <Icon
-                                                      {...ui.props({
-                                                        'data-s-ad6b8b950': '',
-                                                        name: 'sync',
-                                                        size: 'sm',
-                                                      })}
-                                                    />
-                                                  }
-                                                </span>
-                                              }
-                                              {
-                                                <span
-                                                  data-s-ad6b8b950=""
-                                                  className="views-admin-accounts-view__text-3"
-                                                >
-                                                  {ui.text($.t('admin.accounts.syncFromCrs'))}
-                                                </span>
-                                              }
-                                            </LiquidButton>
-                                          }
-                                          {
-                                            <LiquidButton
-                                              {...ui.props({
-                                                'data-s-ad6b8b950': '',
-                                                variant: 'ghost',
-                                                className: 'dropdown-item',
-                                                onClick: $.openImportData,
-                                              })}
-                                            >
-                                              {
-                                                <span
-                                                  data-s-ad6b8b950=""
-                                                  className="views-admin-accounts-view__text-4 account-tools-menu-icon"
-                                                >
-                                                  {
-                                                    <Icon
-                                                      {...ui.props({
-                                                        'data-s-ad6b8b950': '',
-                                                        name: 'upload',
-                                                        size: 'sm',
-                                                      })}
-                                                    />
-                                                  }
-                                                </span>
-                                              }
-                                              {
-                                                <span
-                                                  data-s-ad6b8b950=""
-                                                  className="views-admin-accounts-view__text-3"
-                                                >
-                                                  {ui.text($.t('admin.accounts.dataImport'))}
-                                                </span>
-                                              }
-                                            </LiquidButton>
-                                          }
-                                          {
-                                            <LiquidButton
-                                              {...ui.props({
-                                                'data-s-ad6b8b950': '',
-                                                variant: 'ghost',
-                                                className: 'dropdown-item',
-                                                onClick: $.openExportDataDialogFromMenu,
-                                              })}
-                                            >
-                                              {
-                                                <span
-                                                  data-s-ad6b8b950=""
-                                                  className="views-admin-accounts-view__text-5 account-tools-menu-icon"
-                                                >
-                                                  {
-                                                    <Icon
-                                                      {...ui.props({
-                                                        'data-s-ad6b8b950': '',
-                                                        name: 'download',
-                                                        size: 'sm',
-                                                      })}
-                                                    />
-                                                  }
-                                                </span>
-                                              }
-                                              {
-                                                <span
-                                                  data-s-ad6b8b950=""
-                                                  className="views-admin-accounts-view__text-3"
-                                                >
-                                                  {ui.text(
-                                                    $.selIds.length
-                                                      ? $.t('admin.accounts.dataExportSelected')
-                                                      : $.t('admin.accounts.dataExport'),
-                                                  )}
-                                                </span>
-                                              }
-                                              {$.selIds.length ? (
-                                                <span
-                                                  data-s-ad6b8b950=""
-                                                  className="views-admin-accounts-view__text-6"
-                                                >
-                                                  {ui.text(
-                                                    $.t('admin.accounts.selectedCount', {
-                                                      count: $.selIds.length,
-                                                    }),
-                                                  )}
-                                                </span>
-                                              ) : null}
-                                            </LiquidButton>
-                                          }
-                                          {
-                                            <div
-                                              data-s-ad6b8b950=""
-                                              className="views-admin-accounts-view__panel-10"
-                                            />
-                                          }
-                                          {
-                                            <div
-                                              data-s-ad6b8b950=""
-                                              className="views-admin-accounts-view__panel-8"
-                                            >
-                                              {
-                                                <div
-                                                  data-s-ad6b8b950=""
-                                                  className="views-admin-accounts-view__panel-11"
-                                                >
-                                                  {
-                                                    <span
-                                                      data-s-ad6b8b950=""
-                                                      className="views-admin-accounts-view__panel-9"
-                                                    >
-                                                      {ui.text($.t('admin.accounts.viewColumns'))}
-                                                    </span>
-                                                  }
-                                                  {
-                                                    <Icon
-                                                      {...ui.props({
-                                                        'data-s-ad6b8b950': '',
-                                                        name: 'grid',
-                                                        size: 'sm',
-                                                        className: 'views-admin-accounts-view__icon-4',
-                                                      })}
-                                                    />
-                                                  }
-                                                </div>
-                                              }
-                                            </div>
-                                          }
-                                          {
-                                            <div
-                                              data-s-ad6b8b950=""
-                                              className="views-admin-accounts-view__panel-12"
-                                            >
-                                              {ui.list($.toggleableColumns, (col) => (
-                                                <LiquidButton
-                                                  key={col.key}
-                                                  {...ui.props({
-                                                    'data-s-ad6b8b950': '',
-                                                    variant: 'ghost',
-                                                    onClick: () => {
-                                                      $.toggleColumn(col.key)
-                                                    },
-                                                    className:
-                                                      'views-admin-accounts-view__action-3 dropdown-item',
-                                                  })}
-                                                >
-                                                  {
-                                                    <span
-                                                      data-s-ad6b8b950=""
-                                                      className="views-admin-accounts-view__text-9"
-                                                    >
-                                                      {ui.text(col.label)}
-                                                    </span>
-                                                  }
-                                                  {$.isColumnVisible(col.key) ? (
-                                                    <Icon
-                                                      {...ui.props({
-                                                        'data-s-ad6b8b950': '',
-                                                        name: 'check',
-                                                        size: 'sm',
-                                                        className: 'views-admin-accounts-view__icon',
-                                                      })}
-                                                    />
-                                                  ) : null}
-                                                </LiquidButton>
-                                              ))}
-                                            </div>
-                                          }
-                                        </div>
-                                      }
-                                    </div>
-                                  ) : null}
-                                </ui.Portal>
-                              }
-                            </div>
-                          }
-                        </>
+                        <LiquidButton type="button" variant="outline"
+                          title={t('admin.accounts.syncFromCrs')} aria-label={t('admin.accounts.syncFromCrs')}
+                          onClick={() => { $.showSync = true }}>
+                          <Icon name="sync" size="sm" />
+                          <span className="max-md:hidden">{t('admin.accounts.syncFromCrs')}</span>
+                          <span className="md:hidden">CRS</span>
+                        </LiquidButton>
                       ),
                     },
                   })}
@@ -2066,22 +1420,13 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
               ),
               summary: () => (showBulkActions.value || $.selIds.length > 0) && (
                 <AccountBulkActionsBar
-                  {...ui.props({
-                      selectedIds: $.selIds,
-                    totalResults: $.pagination.total,
-                    selectingAll: $.selectingAllResults,
-                    allResultsSelected: $.allResultsSelected,
-                    onArchive: $.handleBulkArchive,
-                    onResetStatus: $.handleBulkResetStatus,
-                    onRefreshToken: $.handleBulkRefreshToken,
-                    onProbeUpstreamBilling: $.handleBulkProbeUpstreamBilling,
-                    onEditSelected: $.openBulkEditSelected,
-                    onEditFiltered: $.openBulkEditFiltered,
-                    onClear: $.clearSelection,
-                    onSelectPage: $.selectPage,
-                    onSelectAllResults: $.handleSelectAllResults,
-                    onToggleSchedulable: $.handleBulkToggleSchedulable,
-                  })}
+                  hasSelection={$.selIds.length > 0}
+                  busy={$.loading || archiving.value || exportingData.value}
+                  onArchive={confirmBulkArchive}
+                  onEditSelected={openBulkEditSelected}
+                  onExportOriginal={() => openExportDataDialog('original')}
+                  onExportConfig={() => openExportDataDialog('config')}
+                  onImport={() => { $.showImportData = true }}
                 />
               ),
               filters: () => (
@@ -2125,9 +1470,8 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
                   {
                     <div
                       {...ui.dom({
-                        'data-s-ad6b8b950': '',
                         ref: ctx.attach('accountTableRef', accountTableRef),
-                        className: 'views-admin-accounts-view__panel-14 account-list',
+                        className: 'account-list flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden',
                       })}
                     >
                       {
@@ -2137,7 +1481,7 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
                             ref: ctx.attach('dataTableRef', dataTableRef),
                             columns: $.cols,
                             data: $.accounts,
-                            loading: $.loading && $.accounts.length === 0,
+                            loading: $.loading,
                             rowKey: 'id',
                             serverSideSort: true,
                             onSort: $.handleSort,
@@ -2528,21 +1872,23 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
                               ),
                               'cell-actions': ({ row }: { row: Account }) => (
                                 <div className="flex items-center gap-0.5">
-                                  <LiquidButton type="button" variant="ghost" size="sm" className="size-8 p-0 text-primary"
+                                  <LiquidButton type="button" variant="ghost" size="icon-sm" className="text-primary"
                                     title={$.t('common.edit')} aria-label={$.t('common.edit')} onClick={() => $.handleEdit(row)}>
                                     <Icon name="edit" size="sm" />
                                   </LiquidButton>
-                                  <LiquidButton type="button" variant="ghost" size="sm" className="size-8 p-0 text-destructive"
+                                  <LiquidButton type="button" variant="ghost" size="icon-sm" className="text-destructive"
                                     title={$.t('admin.accounts.archiveAccount')} aria-label={$.t('admin.accounts.archiveAccount')}
                                     onClick={() => $.handleArchive(row)}>
                                     <Icon name="inbox" size="sm" />
                                   </LiquidButton>
-                                  {hasAccountActions(row) && (
-                                    <LiquidButton type="button" variant="ghost" size="icon-sm"
-                                      title={$.t('common.more')} aria-label={$.t('common.more')} onClick={event => $.openMenu(row, event)}>
-                                      <Icon name="more" size="sm" />
-                                    </LiquidButton>
-                                  )}
+                                  <AccountActionMenu key={row.id} account={row} open={$.openMenuId === row.id}
+                                    onOpenChange={open => {
+                                      if (open || $.openMenuId === row.id) $.openMenuId = open ? row.id : null
+                                    }}
+                                    onQueryUsage={$.queryUsage} queryingUsage={$.queryingUsage.has(row.id)}
+                                    onAccountUpdated={$.handleAccountUpdated} onReauth={$.handleReAuth}
+                                    onRefreshToken={$.handleRefresh} onRecoverState={$.handleRecoverState}
+                                    onResetQuota={$.handleResetQuota} onSetPrivacy={$.handleSetPrivacy} />
                                 </div>
                               ),
                             },
@@ -2617,73 +1963,34 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
           })}
         />
       }
-      {
-        <AccountActionMenu
-          {...ui.props({
-            'data-s-ad6b8b950': '',
-            show: $.menu.show,
-            account: $.menu.acc,
-            anchorRect: $.menu.anchorRect,
-            onClose: () => {
-              $.menu.show = false
-            },
-            onQueryUsage: $.queryUsage,
-            queryingUsage: !!$.menu.acc && $.queryingUsage.has($.menu.acc.id),
-            onAccountUpdated: $.handleAccountUpdated,
-            onReauth: $.handleReAuth,
-            onRefreshToken: $.handleRefresh,
-            onRecoverState: $.handleRecoverState,
-            onResetQuota: $.handleResetQuota,
-            onSetPrivacy: $.handleSetPrivacy,
-          })}
-        />
-      }
-      {
-        <SyncFromCrsModal
-          {...ui.props({
-            'data-s-ad6b8b950': '',
-            show: $.showSync,
-            onClose: () => {
-              $.showSync = false
-            },
-            onSynced: $.reload,
-          })}
-        />
-      }
-      {
-        <ImportDataModal
-          {...ui.props({
-            'data-s-ad6b8b950': '',
-            show: $.showImportData,
-            onClose: () => {
-              $.showImportData = false
-            },
-            onImported: $.handleDataImported,
-          })}
-        />
-      }
-      {
-        <BulkEditAccountModal
-          {...ui.props({
-            'data-s-ad6b8b950': '',
-            show: $.showBulkEdit,
-            accountIds: $.selIds,
-            upstreamAccountId: $.bulkEditTarget?.upstreamAccountId,
-            upstreamAccountType: $.bulkEditTarget?.upstreamAccountType,
-            upstreamAccountPlatform: $.bulkEditTarget?.upstreamAccountPlatform,
-            selectedPlatforms: $.selPlatforms,
-            selectedTypes: $.selTypes,
-            selectedTiers: $.selTiers,
-            target: $.bulkEditTarget ?? undefined,
-            proxies: $.proxies,
-            groups: $.groups,
-            onClose: () => {
-              $.showBulkEdit = false
-            },
-            onUpdated: $.handleBulkUpdated,
-          })}
-        />
-      }
+      <SyncFromCrsModal
+        show={$.showSync}
+        onClose={() => { $.showSync = false }}
+        onSynced={$.reload}
+      />
+      <ImportDataModal
+        show={$.showImportData}
+        onClose={() => { $.showImportData = false }}
+        onImported={$.handleDataImported}
+      />
+      <BulkEditAccountModal
+        show={$.showBulkEdit}
+        accountIds={$.bulkEditTarget?.accountIds ?? []}
+        upstreamAccountId={$.bulkEditTarget?.upstreamAccountId}
+        upstreamAccountType={$.bulkEditTarget?.upstreamAccountType}
+        upstreamAccountPlatform={$.bulkEditTarget?.upstreamAccountPlatform}
+        selectedPlatforms={$.bulkEditTarget?.selectedPlatforms ?? []}
+        selectedTypes={$.bulkEditTarget?.selectedTypes ?? []}
+        selectedTiers={$.bulkEditTarget?.selectedTiers ?? []}
+        target={$.bulkEditTarget ?? undefined}
+        proxies={$.proxies}
+        groups={$.groups}
+        onClose={() => {
+          $.showBulkEdit = false
+          $.bulkEditTarget = null
+        }}
+        onUpdated={$.handleBulkUpdated}
+      />
       {
         <TempUnschedStatusModal
           {...ui.props({
@@ -2716,58 +2023,29 @@ export default ui.view('AccountsView', [], [], [], (ctx) => {
           })}
         />
       }
-      {
-        <ConfirmDialog
-          {...ui.props({
-            'data-s-ad6b8b950': '',
-            show: $.showExportDataDialog,
-            title: $.t('admin.accounts.dataExport'),
-            message: $.t('admin.accounts.dataExportConfirmMessage'),
-            confirmText: $.t('admin.accounts.dataExportConfirm'),
-            cancelText: $.t('common.cancel'),
-            onConfirm: $.handleExportData,
-            onCancel: () => {
-              $.showExportDataDialog = false
-            },
-          })}
-        >
-          {
-            <label data-s-ad6b8b950="" className="views-admin-accounts-view__label">
-              {
-                <LiquidCheckboxField
-                  {...ui.props(
-                    {
-                      'data-s-ad6b8b950': '',
-                      type: 'checkbox',
-                      className: 'views-admin-accounts-view__field-3',
-                    },
-                    ui.control(
-                      'input',
-                      'checkbox',
-                      $.includeProxyOnExport,
-                      ($next: any) => {
-                        $.includeProxyOnExport = $next
-                      },
-                      [],
-                      undefined,
-                    ),
-                  )}
-                />
-              }
-              {<span data-s-ad6b8b950="">{ui.text($.t('admin.accounts.dataExportIncludeProxies'))}</span>}
-            </label>
-          }
-        </ConfirmDialog>
-      }
-      {
-        <TotpStepUpDialog
-          {...ui.props({
-            'data-s-ad6b8b950': '',
-            className: 'account-export-step-up',
-            controller: $.accountExportStepUp,
-          })}
-        />
-      }
+      <ConfirmDialog
+        show={!!archiveRequest.value}
+        title={t('admin.accounts.bulkActions.archive')}
+        message={t('admin.accounts.bulkActions.confirmArchive', { count: archiveRequest.value?.length ?? 0 })}
+        confirmText={t('admin.accounts.bulkActions.archive')}
+        cancelText={t('common.cancel')}
+        danger
+        onConfirm={handleBulkArchive}
+        onCancel={() => { archiveRequest.value = null }}
+      />
+      <ConfirmDialog
+        show={!!exportRequest.value}
+        title={exportRequest.value?.format === 'original' ? t('admin.accounts.bulkActions.exportOriginal')
+          : t('admin.accounts.bulkActions.exportConfig')}
+        message={exportRequest.value?.format === 'original'
+          ? t('admin.accounts.bulkActions.confirmOriginal', { count: exportRequest.value.ids.length })
+          : t('admin.accounts.bulkActions.confirmConfig', { count: exportRequest.value?.ids.length ?? 0 })}
+        confirmText={t('admin.accounts.dataExportConfirm')}
+        cancelText={t('common.cancel')}
+        onConfirm={$.handleExportData}
+        onCancel={() => { exportRequest.value = null }}
+      />
+      <TotpStepUpDialog className="account-export-step-up" controller={$.accountExportStepUp} />
     </AppLayout>
   )
 })

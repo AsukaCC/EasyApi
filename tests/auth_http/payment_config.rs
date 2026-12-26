@@ -184,12 +184,16 @@ async fn confirmed_local_recharge_credits_once_when_result_page_retries() {
     assert_eq!(status, 200);
     assert_eq!(settings["data"]["affiliate_rebate_recipient"], "inviter");
     assert_eq!(settings["data"]["affiliate_rebate_freeze_hours"], 168);
-    assert_eq!(settings["data"]["affiliate_rebate_duration_days"], 3650);
+    assert!(
+        settings["data"]
+            .get("affiliate_rebate_duration_days")
+            .is_none()
+    );
     assert_eq!(
         settings["data"]["affiliate_rebate_rate"].as_f64(),
         Some(35.0)
     );
-    sqlx::query("UPDATE wallet_recharge_policy SET affiliate_enabled=1")
+    sqlx::query("UPDATE wallet_recharge_policy SET affiliate_enabled=0")
         .execute(&db)
         .await
         .unwrap();
@@ -235,7 +239,7 @@ async fn confirmed_local_recharge_credits_once_when_result_page_retries() {
     .execute(&db)
     .await
     .unwrap();
-    for (trade, expected) in [("sub2_after_reversal", 0.5), ("sub2_after_deadline", 0.0)] {
+    for (trade, expected) in [("sub2_after_reversal", 0.5), ("sub2_after_deadline", 1.5)] {
         if trade == "sub2_after_deadline" {
             sqlx::query("UPDATE user_affiliates SET created_us=0 WHERE user_id=?")
                 .bind(&owner)
@@ -275,6 +279,54 @@ async fn confirmed_local_recharge_credits_once_when_result_page_retries() {
         );
         assert_eq!(r["data"]["status"], "COMPLETED");
     }
+    // The net for these orders is 2.75. A manual recharge can use only the
+    // remaining 0.25 of a shared 3-point cap, even with a 12.5% custom rate.
+    let admin_token = admin["access_token"].as_str();
+    let (status, _) = api(
+        &app,
+        "PUT",
+        "admin/settings",
+        Some(json!({"affiliate_rebate_per_invitee_cap":3})),
+        admin_token,
+    )
+    .await;
+    assert_eq!(status, 200);
+    let (status, _) = api(
+        &app,
+        "POST",
+        &format!("admin/users/{owner}/balance"),
+        Some(json!({"balance_type":"recharge","operation":"add","balance":20})),
+        admin_token,
+    )
+    .await;
+    assert_eq!(status, 200);
+    for order in ["asc", "desc"] {
+        let path = format!("admin/affiliates/rebates?sort_by=pay_amount&sort_order={order}");
+        let (status, records) = api(&app, "GET", &path, None, admin_token).await;
+        assert_eq!(status, 200);
+        let entries = records["data"]["items"].as_array().unwrap();
+        assert_eq!(entries.len(), 4);
+        assert!(
+            entries[..3]
+                .iter()
+                .all(|item| item["pay_amount"].is_number())
+        );
+        assert!(entries[3]["order_id"].is_null() && entries[3]["pay_amount"].is_null());
+        assert_eq!(entries[3]["payment_type"], "admin_recharge");
+        assert_eq!(entries[3]["rebate_amount"].to_string(), "0.25000000");
+    }
+    assert_eq!(
+        api(
+            &app,
+            "PUT",
+            "admin/settings",
+            Some(json!({"affiliate_rebate_per_invitee_cap":0})),
+            admin_token,
+        )
+        .await
+        .0,
+        200
+    );
     sqlx::raw_sql(r#"UPDATE installation SET native_dispatch=0;
         INSERT INTO legacy_usage_manifest VALUES(1,'fixture',0,NULL,NULL,'0','0','0');
         INSERT INTO legacy_grant_manifest VALUES(1,'fixture',0,0,0,0);
@@ -3010,9 +3062,7 @@ async fn wechat_checkout_requests_authorization_before_enforcing_recharge_limits
         (
             "PUT",
             "admin/settings",
-            json!({"wechat_connect_enabled":true,"wechat_connect_mp_enabled":true,
-            "wechat_connect_mp_app_id":"checkout","wechat_connect_mp_app_secret":"synthetic",
-            "wechat_connect_redirect_url":"https://panel.example.test/api/v1/auth/oauth/wechat/callback"}),
+            json!({"wechat_connect_mp_enabled":true,"wechat_connect_mp_app_id":"checkout","wechat_connect_mp_app_secret":"synthetic"}),
             200,
         ),
         (

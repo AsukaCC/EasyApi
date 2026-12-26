@@ -5,10 +5,10 @@ use super::{
     rate::ClientIp,
     send_code::chinese_locale,
     success,
-    wechat_oauth::pending as wechat,
 };
+use crate::Store;
 use crate::{
-    Store, VerificationCodeError,
+    VerificationCodeError,
     settings::captcha::action::Proof,
     user_directory::{bindable, email_blacklist::local_probe, normalized},
 };
@@ -62,29 +62,17 @@ pub(super) struct Input {
 }
 
 pub(super) enum Action {
-    Create {
-        provider: String,
-        member_bypass: bool,
-    },
+    Create { provider: String },
     Choose(Value),
 }
 
 pub(super) async fn next_action(
-    store: &Store,
     db: &mut SqliteConnection,
     h: &HeaderMap,
     address: &str,
-    only: Option<&str>,
 ) -> Result<Action, Error> {
     let token = cookie(h, "oauth_pending_session").unwrap_or_default();
-    if let Some(provider) = wechat::token_provider(&token) {
-        if only.is_some_and(|p| p != provider) {
-            return Err(Error::PendingProviderMismatch);
-        }
-        wechat::select_existing(store, db, h, &token, address).await
-    } else {
-        email::select_existing(db, h, &token, address, only.is_some()).await
-    }
+    email::select_existing(db, h, &token, address).await
 }
 
 pub(super) fn clear(h: &HeaderMap, mut response: Response) -> Result<Response, Error> {
@@ -126,7 +114,7 @@ pub(super) async fn handle(
     let store = &auth.store;
     store.verify_auth_captcha(input.proof, ip).await?;
     let mut tx = store.0.begin_with("BEGIN IMMEDIATE").await?;
-    match next_action(store, &mut tx, &h, &address, None).await {
+    match next_action(&mut tx, &h, &address).await {
         Ok(Action::Choose(status)) => {
             tx.commit().await?;
             return Ok(Json(status).into_response());

@@ -37,6 +37,30 @@ describe('useTableLoader', () => {
     vi.useRealTimers()
   })
 
+  it('discards stale results even if the transport ignores abort', async () => {
+    const fetchFn = createMockFetchFn(['current'], 1)
+    let finish!: (result: unknown) => void
+    fetchFn.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    const { items, load, pagination } = useTableLoader({ fetchFn })
+    const stale = load()
+    await load()
+    finish({ items: ['stale'], total: 29, pages: 2 })
+    await stale
+    expect(items.value).toEqual(['current'])
+    expect(pagination.total).toBe(1)
+  })
+
+  it('recovers from deleting the only item on the last page', async () => {
+    const fetchFn = createMockFetchFn(['one'], 1)
+    fetchFn.mockResolvedValueOnce({ items: [], total: 1, pages: 1 })
+    const { items, load, pagination } = useTableLoader({ fetchFn })
+    pagination.page = 2
+    await load()
+    expect(fetchFn.mock.calls.map(call => call[0])).toEqual([2, 1])
+    expect(pagination.page).toBe(1)
+    expect(items.value).toEqual(['one'])
+  })
+
   // --- 基础加载 ---
 
   describe('基础加载', () => {

@@ -1,39 +1,34 @@
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { gatewayAliases, gatewayPaths } from '@/router/gateway'
+import { initialModels, modelPatch } from '../gateway/models'
 
-/**
- * Regression guard for features_config.web_search_emulation:
- * the channel editor used to render and submit the anthropic dimension only,
- * so any UI save overwrote the other platform dimensions written by the API.
- * Both sides must now follow the platform whitelist.
- */
-describe('ChannelsView web_search_emulation platform whitelist', () => {
-  const source = readFileSync(resolve('src/views/admin/ChannelsView.tsx'), 'utf8')
-  const zh = readFileSync(resolve('src/i18n/locales/zh/admin/channels.ts'), 'utf8')
-  const en = readFileSync(resolve('src/i18n/locales/en/admin/channels.ts'), 'utf8')
-
-  it('declares the whitelist aligned with the backend platform whitelist', () => {
-    expect(source).toContain('const WEB_SEARCH_EMULATION_PLATFORMS: ReadonlySet<string> = new Set([')
-    expect(source).toContain("const WEB_SEARCH_EMULATION_PLATFORMS: ReadonlySet<string> = new Set(['openai'])")
+// The old channel form used to overwrite hidden platform settings when saving.
+// Its replacement edits only group model fields. Legacy feature data stays on the server.
+describe('legacy channel entry points and model settings', () => {
+  it.each([
+    ['/admin/channels', gatewayPaths.traffic],
+    ['/admin/channels/monitor', gatewayPaths.traffic],
+    ['/admin/channels/pricing', gatewayPaths.models],
+  ])('routes %s directly to its active page', (legacy, destination) => {
+    expect(new Map<string, string>(gatewayAliases).get(legacy)).toBe(destination)
   })
 
-  it('renders the toggle for every whitelisted platform section', () => {
-    expect(source).toContain('WEB_SEARCH_EMULATION_PLATFORMS.has(section.platform) && webSearchGlobalEnabled')
-    expect(source).not.toContain("section.platform === 'anthropic' && webSearchGlobalEnabled")
-  })
-
-  it('submits every whitelisted platform dimension on save', () => {
-    const block = source.match(/const wsEmulation[\s\S]*?delete featuresConfig\.web_search_emulation/)?.[0] ?? ''
-    expect(block).toContain('WEB_SEARCH_EMULATION_PLATFORMS.has(section.platform)')
-    expect(block).toContain('wsEmulation[section.platform] = section.enabled ? !!section.web_search_emulation : false')
-    expect(block).not.toContain("'anthropic'")
-  })
-
-  it('i18n hint no longer hardcodes Anthropic as the only platform', () => {
-    expect(zh).not.toContain('所有 Anthropic 分组的账号将自动拦截')
-    expect(en).not.toContain("Anthropic groups will intercept")
-    expect(zh).toContain('webSearchEmulationHint')
-    expect(en).toContain('webSearchEmulationHint')
+  it('does not submit legacy web search settings while editing forwarding or the catalog', () => {
+    const stored = {
+      model_forwarding: { source: 'target' },
+      models_list_config: { enabled: true, models: ['source'] },
+      features_config: { web_search_emulation: { openai: true, archived: false } },
+    }
+    const original = structuredClone(stored)
+    const initial = initialModels(stored, ['source'])
+    const payload = modelPatch(initial, {
+      mappings: [{ from: 'source', to: 'changed' }],
+      catalog: { ...initial.catalog, enabled: false },
+    })
+    expect(payload).toStrictEqual({
+      model_forwarding: { source: 'changed' },
+      models_list_config: { enabled: false, models: ['source'] },
+    })
+    expect(stored).toEqual(original)
   })
 })

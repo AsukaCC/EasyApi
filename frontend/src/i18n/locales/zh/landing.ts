@@ -10,7 +10,6 @@ export default {
     login: '登录',
     getStarted: '立即开始',
     goToDashboard: '进入控制台',
-    channelMonitor: '渠道监控',
     // 新增：面向用户的价值主张
     heroSubtitle: '一个密钥，畅用多个 AI 模型',
     heroDescription: '充值积分后，使用 API 密钥按量调用 OpenAI 模型',
@@ -204,26 +203,12 @@ export default {
         verifyFull: '完全验证'
       }
     },
-    redis: {
-      title: 'Redis 配置',
-      description: '连接到您的 Redis 服务器',
-      host: '主机',
-      port: '端口',
-      username: '用户名（可选）',
-      password: '密码（可选）',
-      database: '数据库',
-      usernamePlaceholder: '默认用户留空',
-      passwordPlaceholder: '密码',
-      enableTls: '启用 TLS',
-      enableTlsHint: '连接 Redis 时使用 TLS（公共 CA 证书）'
-    },
     admin: {
       title: '管理员账户',
       description: '创建您的管理员账户',
       email: '邮箱',
       password: '密码',
       confirmPassword: '确认密码',
-      passwordPlaceholder: '至少 8 个字符',
       confirmPasswordPlaceholder: '确认密码',
       passwordMismatch: '密码不匹配'
     },
@@ -231,7 +216,6 @@ export default {
       title: '准备安装',
       description: '检查您的配置并完成安装',
       database: '数据库',
-      redis: 'Redis',
       adminEmail: '管理员邮箱'
     },
     status: {

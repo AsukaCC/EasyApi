@@ -1,3 +1,7 @@
+import LoadingState from '@/components/common/LoadingState'
+import { readListPage } from '@/composables/usePageRequest'
+import { getPersistedPageSize } from '@/composables/usePersistedPageSize'
+import { useListColumns } from '@/composables/useListColumns'
 import Select from '@/components/common/Select'
 import { computed, onMounted, onUnmounted, ref } from '@/ui/state'
 import * as ui from '@/ui/view'
@@ -16,15 +20,14 @@ import { Alert, AlertDescription } from '@asukacc/liquid-sc/alert'
 import { Checkbox } from '@asukacc/liquid-sc/checkbox'
 import { Label } from '@asukacc/liquid-sc/label'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@asukacc/liquid-sc/tooltip'
-import {
-  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
-} from '@asukacc/liquid-sc/dropdown-menu'
+import { DropdownMenuItem } from '@asukacc/liquid-sc/dropdown-menu'
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from '@asukacc/liquid-sc/alert-dialog'
 import Icon from '@/components/icons/Icon'
 import Pagination from '@/components/common/Pagination'
+import RowActionMenu from '@/components/common/RowActionMenu'
 import DataTable from '@/components/common/DataTable'
 import AccountStatusIndicator from '@/components/account/AccountStatusIndicator'
 import AccountPriorityCell from '@/components/account/AccountPriorityCell'
@@ -60,7 +63,7 @@ export default ui.view('AccountMonitorView', [], [], [], () => {
     })),
   ])
   const page = ref(1)
-  const size = ref(20)
+  const size = ref(getPersistedPageSize())
   const total = ref(0)
   const ready = ref(false)
   const failed = ref(false)
@@ -97,18 +100,14 @@ export default ui.view('AccountMonitorView', [], [], [], () => {
     try {
       const [pool, result] = await Promise.all([
         getPoolStatus(signal),
-        adminAPI.accounts.list(next, size.value, {
+        readListPage(next, target => adminAPI.accounts.list(target, size.value, {
           platform: 'openai', group: group.value, status: status.value, search: query.value,
           subscription_tier: tier.value || undefined,
           type: accountType.value || undefined,
           sort_by: 'created_at', sort_order: 'desc',
-        }, { signal }),
+        }, { signal }), () => !signal.aborted),
       ])
       if (signal.aborted) return
-      if (!result.items.length && next > 1 && result.pages < next) {
-        await load(Math.max(1, result.pages))
-        return
-      }
       summary.value = pool
       rows.value = result.items
       const latest = new Map(result.items.map(row => [row.id, row]))
@@ -320,29 +319,21 @@ export default ui.view('AccountMonitorView', [], [], [], () => {
           </Tooltip>
         ))}
         {moreActions.length > 0 && (
-          <DropdownMenu>
-            <DropdownMenuTrigger disabled={disabled} render={
-              <LiquidButton type="button" variant="ghost" size="icon-sm"
-                title={t('common.more')} aria-label={t('common.more') + ' ' + row.name} />
-            }>
-              <Icon name="more" size="sm" />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="start">
-              {moreActions.map(action => (
-                <DropdownMenuItem key={action.icon} disabled={disabled} onClick={action.click}
-                  variant={action.icon === 'power' ? 'destructive' : 'default'}>
-                  <Icon name={action.icon} size="sm" />
-                  {action.title}
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <RowActionMenu disabled={disabled} label={t('common.more') + ' ' + row.name}>
+            {moreActions.map(action => (
+              <DropdownMenuItem key={action.icon} disabled={disabled} onClick={action.click}
+                variant={action.icon === 'power' ? 'destructive' : 'default'}>
+                <Icon name={action.icon} size="sm" />
+                {action.title}
+              </DropdownMenuItem>
+            ))}
+          </RowActionMenu>
         )}
       </div>
     )
   }
   
-  const columns = computed(() => [
+  const allColumns = computed(() => [
     { key: 'select', label: '' },
     { key: 'name', label: t('admin.accounts.account') },
     { key: 'status', label: t('admin.accounts.columns.status') },
@@ -354,6 +345,8 @@ export default ui.view('AccountMonitorView', [], [], [], () => {
     { key: 'expires_at', label: t('admin.accounts.expiresAt') },
     { key: 'actions', label: t('admin.accounts.columns.actions'), sortable: false },
   ])
+  const columnSettings = useListColumns('monitor', () => allColumns.value)
+  const { columns } = columnSettings
 
   function updateAccount(updated: Account) {
     rows.value = rows.value.map(row => row.id === updated.id ? { ...row, ...updated } : row)
@@ -367,7 +360,7 @@ export default ui.view('AccountMonitorView', [], [], [], () => {
           <LiquidButton variant="outline" onClick={loadGroups}>{t('common.refresh')}</LiquidButton>
         </Alert>
       )
-      return <LiquidEmpty>{ready.value ? label('noGroups') : t('common.loading')}</LiquidEmpty>
+      return ready.value ? <LiquidEmpty>{label('noGroups')}</LiquidEmpty> : <LoadingState variant="page" />
     }
 
     return (
@@ -409,6 +402,7 @@ export default ui.view('AccountMonitorView', [], [], [], () => {
           ),
           actions: () => (
             <>
+              {columnSettings.picker()}
               <div className="admin-row justify-end">
                 <LiquidButton type="submit" form="pool-search">{t('common.search')}</LiquidButton>
                 <LiquidButton variant="outline" disabled={loading.value} onClick={loadGroups}>

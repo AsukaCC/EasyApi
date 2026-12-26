@@ -117,7 +117,7 @@ export default {
       },
       imageStorage: {
         title: '异步生图对象存储',
-        description: '开启后，异步生图接口可用，生成结果转存到对象存储，只把短链接写入 Redis。与备份共用同一套 S3 客户端，保存后立即生效，无需重启。',
+        description: '异步生成的图片保存到对象存储，可复用备份的 S3 配置。',
         enabled: '启用异步生图',
         reuseBackupS3: '复用上方备份的 S3 配置（只用不同的存储桶/前缀）',
         bucket: '存储桶',
@@ -290,7 +290,7 @@ export default {
         },
         backup: {
           title: '备份操作',
-          description: '触发 PostgreSQL、Redis 与全量备份任务。'
+          description: '按所选数据源创建备份。'
         },
         history: {
           title: '备份历史',
@@ -301,13 +301,11 @@ export default {
         sourceMode: '源模式',
         backupRoot: '备份根目录',
         activePostgresProfile: '当前激活 PostgreSQL 配置',
-        activeRedisProfile: '当前激活 Redis 配置',
         activeS3Profile: '当前激活 S3 账号',
         retentionDays: '保留天数',
         keepLast: '至少保留最近任务数',
         uploadToS3: '上传到 S3',
         useActivePostgresProfile: '使用当前激活 PostgreSQL 配置',
-        useActiveRedisProfile: '使用当前激活 Redis 配置',
         useActiveS3Profile: '使用当前激活账号',
         idempotencyKey: '幂等键（可选）',
         secretConfigured: '已配置，留空不变',
@@ -324,14 +322,6 @@ export default {
           password: '密码',
           database: '数据库',
           sslMode: 'SSL 模式',
-          containerName: '容器名（docker_exec 模式）'
-        },
-        redis: {
-          title: 'Redis',
-          addr: '地址（host:port）',
-          username: '用户名',
-          password: '密码',
-          db: '数据库编号',
           containerName: '容器名（docker_exec 模式）'
         },
         s3: {
@@ -386,7 +376,6 @@ export default {
           status: '状态',
           triggeredBy: '触发人',
           pgProfile: 'PostgreSQL 配置',
-          redisProfile: 'Redis 配置',
           s3Profile: 'S3 账号',
           finishedAt: '完成时间',
           artifact: '产物',
@@ -434,9 +423,31 @@ export default {
     },
 
     affiliates: {
+      inviterEditor: {
+        title: '编辑邀请人',
+        archived: '已归档',
+        current: '当前邀请人',
+        next: '新邀请人',
+        search: '邮箱、用户名、ID 或邀请码',
+        change: '重新选择',
+        noMatch: '未找到其他可用用户',
+        remove: '解除绑定',
+        confirmRemove: '确认解除绑定',
+        removeHint: '解除后，该用户可以自行绑定其他邀请码。',
+        impact: '仅影响后续充值返利。保留已发积分，不补发绑定奖励。',
+        conflict: '邀请人已被其他管理员修改，列表已刷新。请重新编辑。',
+        unavailable: '该邀请人不可用，请重新选择。',
+        invalid: '用户不能邀请自己。',
+        cycle: '不能选择该用户，会形成循环邀请。',
+        missing: '该用户已不存在，请刷新列表。',
+        lookupFailed: '搜索失败，请重试。',
+        failed: '未能保存邀请人，请重试。',
+        saved: '邀请人已更新',
+        removed: '已解除邀请关系'
+      },
       invitesDescription: '查看全站邀请关系和被邀请用户累计返利',
-      rebatesDescription: '查看每一笔产生返利的充值订单',
-      transfersDescription: '查看返利积分转入平台积分的流水',
+      rebatesDescription: '查看自助充值和管理员充值产生的返利',
+      transfersDescription: '查看返利计入赠送积分的流水',
       errors: {
         loadFailed: '加载邀请返利记录失败'
       },
@@ -450,7 +461,9 @@ export default {
         recipient: '返利接收方',
         user: '用户',
         affCode: '邀请码',
-        order: '订单',
+        order: '充值来源',
+        rebateSearchPlaceholder: '用户、充值来源或流水号',
+        adminRecharge: '管理员充值',
         totalRebate: '累计返利',
         orderAmount: '充值金额',
         payAmount: '支付金额',
@@ -459,15 +472,15 @@ export default {
         netRebatePoints: '净返利积分',
         reservedReversalPoints: '另有 {amount} 撤销中',
         paymentType: '支付方式',
-        orderStatus: '订单状态',
-        transferAmount: '提取金额',
-        balanceAfter: '转入后积分',
-        availableQuotaAfter: '提取后可提',
-        frozenQuotaAfter: '提取后冻结',
-        historyQuotaAfter: '提取后历史返利',
+        orderStatus: '充值状态',
+        transferAmount: '入账积分',
+        balanceAfter: '入账后积分',
+        availableQuotaAfter: '入账后剩余返利',
+        frozenQuotaAfter: '入账后冻结',
+        historyQuotaAfter: '累计返利',
         invitedAt: '邀请时间',
         rebatedAt: '返利时间',
-        transferredAt: '提取时间'
+        transferredAt: '入账时间'
       },
       overview: {
         title: '用户返利概览',
@@ -475,7 +488,7 @@ export default {
         rebateRate: '返利比例',
         invitedCount: '邀请人数',
         rebatedInviteeCount: '已产生返利人数',
-        availableQuota: '可转返利积分',
+        availableQuota: '待入账返利',
         historyQuota: '历史返利'
       }
     },
@@ -723,7 +736,7 @@ export default {
         },
         title: '积分变动', keyword: '用户邮箱 / 用户名', direction: '变动方向',
         increase: '增加', decrease: '扣除', date: '变动日期', user: '用户', amount: '变动积分',
-        balance: '余额（前 → 后）', source: '关联记录 / 备注', frozen: '冻结',
+        balance: '余额（前 → 后）', frozen: '冻结',
         selectedUser: '当前用户', allUsers: '全部用户', snapshotUnavailable: '历史余额快照不可用',
         refundRecovery: '退款追回', refundRestore: '退款失败恢复', recharge: '充值入账',
         affiliateRecovery: '订单邀请返佣追回',
@@ -874,6 +887,7 @@ export default {
 
     // Groups Management
     groups: {
+      modelsAndAccess: '模型与访问权限',
       translations: '名称与描述译文',
       title: '分组管理',
       description: '管理 API 密钥分组和费率配置',

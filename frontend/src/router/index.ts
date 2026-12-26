@@ -82,16 +82,6 @@ const routes: RouteRecordRaw[] = [
     }
   },
   {
-    path: '/auth/wechat/callback',
-    name: 'WeChatOAuthCallback',
-    component: () => import('@/views/auth/WechatCallbackView'),
-    meta: {
-      requiresAuth: false,
-      title: 'WeChat OAuth Callback',
-      titleKey: 'auth.wechatCallbackPageTitle'
-    }
-  },
-  {
     path: '/auth/wechat/payment/callback',
     name: 'WeChatPaymentOAuthCallback',
     component: () => import('@/views/auth/WechatPaymentCallbackView'),
@@ -99,35 +89,6 @@ const routes: RouteRecordRaw[] = [
       requiresAuth: false,
       title: 'WeChat Payment Callback',
       titleKey: 'auth.wechatPaymentCallbackPageTitle'
-    }
-  },
-  {
-    path: '/auth/dingtalk/callback',
-    name: 'DingTalkOAuthCallback',
-    component: () => import('@/views/auth/DingTalkCallbackView'),
-    meta: {
-      requiresAuth: false,
-      title: 'DingTalk OAuth Callback',
-      titleKey: 'auth.dingtalkCallbackPageTitle'
-    }
-  },
-  {
-    path: '/auth/dingtalk/email-completion',
-    name: 'dingtalk-email-completion',
-    component: () => import('@/views/auth/DingTalkEmailCompletionView'),
-    meta: {
-      requiresAuth: false,
-      title: 'DingTalk Email Completion'
-    }
-  },
-  {
-    path: '/auth/oidc/callback',
-    name: 'OIDCOAuthCallback',
-    component: () => import('@/views/auth/OidcCallbackView'),
-    meta: {
-      requiresAuth: false,
-      title: 'OIDC OAuth Callback',
-      titleKey: 'auth.oidcCallbackPageTitle'
     }
   },
   {
@@ -282,8 +243,7 @@ const routes: RouteRecordRaw[] = [
       requiresAdmin: false,
       title: 'Recharge Points',
       titleKey: 'nav.recharge',
-      descriptionKey: 'purchase.rechargeDescription',
-      userFeature: 'payment'
+      descriptionKey: 'purchase.rechargeDescription'
     }
   },
   {
@@ -294,9 +254,7 @@ const routes: RouteRecordRaw[] = [
       requiresAuth: true,
       requiresAdmin: false,
       title: 'My Orders',
-      titleKey: 'nav.myOrders',
-      requiresPayment: true,
-      userFeature: 'payment'
+      titleKey: 'nav.myOrders'
     }
   },
   {
@@ -400,8 +358,8 @@ const routes: RouteRecordRaw[] = [
     }
   },
   ...['/admin/ops/settings', '/admin/settings/features/ops-monitoring'].map(path => ({
-    path, redirect: gatewayPaths.traffic, redirectQuery: { tab: 'settings' },
-    omitQueryOnRedirect: ['open_error_details', 'error_type', 'open_alert_rules', 'alert_rule_id', 'fullscreen'],
+    path, redirect: gatewayPaths.traffic, redirectQuery: { settings: '1' },
+    omitQueryOnRedirect: ['tab', 'view', 'open_error_details', 'error_type', 'open_alert_rules', 'alert_rule_id', 'fullscreen'],
   })),
   {
     path: '/admin/audit-logs',
@@ -706,15 +664,13 @@ const routes: RouteRecordRaw[] = [
   {
     path: '/admin/affiliates/settings',
     name: 'AdminAffiliateSettings',
-    component: () => import('@/views/admin/SettingsView'),
+    component: () => import('@/views/admin/affiliates/AdminAffiliateSettingsView'),
     meta: {
       requiresAuth: true,
       requiresAdmin: true,
       title: 'Affiliate Settings',
       titleKey: 'admin.settings.sections.feature-affiliate',
       descriptionKey: 'admin.settings.sectionDescriptions.feature-affiliate',
-      settingsTabs: ['features'],
-      settingsSection: 'feature-affiliate',
     },
   },
 
@@ -809,10 +765,6 @@ let routePrefetch: ReturnType<typeof useRoutePrefetch> | null = null
 const BACKEND_MODE_ALLOWED_PATHS = ['/login', '/key-usage', '/setup', '/payment/result', '/payment/airwallex', '/legal']
 const BACKEND_MODE_CALLBACK_PATHS = [
   '/auth/callback',
-  '/auth/dingtalk/callback',
-  '/auth/dingtalk/email-completion',
-  '/auth/oidc/callback',
-  '/auth/wechat/callback',
   '/auth/wechat/payment/callback',
 ]
 const BACKEND_MODE_PENDING_AUTH_PATHS = ['/register', '/email-verify']

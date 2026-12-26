@@ -28,7 +28,7 @@ impl Command<'_> {
         kind: &str,
         amount: Amount,
         reward: Amount,
-    ) -> Result<()> {
+    ) -> Result<String> {
         let w: Balances = sqlx::query_as("SELECT * FROM wallet_balances WHERE user_id=?")
             .bind(self.id)
             .fetch_one(&mut *db)
@@ -69,7 +69,7 @@ impl Command<'_> {
             }
             _ => return Err(Error::BadUpdate),
         };
-        self.event(db, action, initial, after, self.now).await?;
+        let event_id = self.event(db, action, initial, after, self.now).await?;
         if reward > zero {
             let next = (after.0, add(after.1, reward)?);
             self.grant(db, reward).await?;
@@ -96,7 +96,7 @@ impl Command<'_> {
             getrandom::fill(&mut code).map_err(|_| Error::BatchWrite)?;
             one(sqlx::query("INSERT INTO admin_balance_adjustments(id,source_id,code,user_id,value,notes,created_at_us) VALUES(?,?,?,?,?,?,?)").bind(uuid::Uuid::now_v7().to_string()).bind(self.source).bind(hex::encode(code)).bind(self.id).bind(net.text()).bind(self.notes).bind(self.now).execute(db).await?)?;
         }
-        Ok(())
+        Ok(event_id)
     }
     async fn event(
         &self,
@@ -105,8 +105,10 @@ impl Command<'_> {
         before: Buckets,
         after: Buckets,
         time: i64,
-    ) -> Result<()> {
-        one(sqlx::query("INSERT INTO admin_wallet_events(id,user_id,actor_id,action,amount,recharge_amount,bonus_amount,recharge_before,recharge_after,bonus_before,bonus_after,source_id,notes,created_at_us) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)").bind(uuid::Uuid::now_v7().to_string()).bind(self.id).bind(self.actor).bind(action).bind(delta(before,after)?.text()).bind(sub(after.0,before.0)?.text()).bind(sub(after.1,before.1)?.text()).bind(before.0.text()).bind(after.0.text()).bind(before.1.text()).bind(after.1.text()).bind(self.source).bind(self.notes.trim()).bind(time).execute(db).await?)
+    ) -> Result<String> {
+        let id = uuid::Uuid::now_v7().to_string();
+        one(sqlx::query("INSERT INTO admin_wallet_events(id,user_id,actor_id,action,amount,recharge_amount,bonus_amount,recharge_before,recharge_after,bonus_before,bonus_after,source_id,notes,created_at_us) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)").bind(&id).bind(self.id).bind(self.actor).bind(action).bind(delta(before,after)?.text()).bind(sub(after.0,before.0)?.text()).bind(sub(after.1,before.1)?.text()).bind(before.0.text()).bind(after.0.text()).bind(before.1.text()).bind(after.1.text()).bind(self.source).bind(self.notes.trim()).bind(time).execute(db).await?)?;
+        Ok(id)
     }
     async fn grant(&self, db: &mut SqliteConnection, amount: Amount) -> Result<()> {
         one(sqlx::query("INSERT INTO wallet_bonus_grants(id,user_id,original_amount,remaining_amount,source_type,source_id,status,created_at_us,updated_at_us) VALUES(?,?,?,?,'admin_adjustment',?,'active',?,?)").bind(uuid::Uuid::now_v7().to_string()).bind(self.id).bind(amount.text()).bind(amount.text()).bind(self.source).bind(self.now).bind(self.now).execute(db).await?)

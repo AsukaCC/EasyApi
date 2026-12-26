@@ -105,8 +105,8 @@ async fn run(
         _ => anyhow::bail!("EASYAPI_OPENAI_WS_PAID_TEXT must be 0 or 1"),
     };
     let ws_origin = ws_origin.as_deref().filter(|s| !s.is_empty());
-    let ws = easyapi::OpenAiWsConfig::from_deployment(warmup == "1", ws_origin)?
-        .with_paid_text(paid_ws);
+    let ws =
+        easyapi::OpenAiWsConfig::from_deployment(warmup == "1", ws_origin)?.with_paid_text(paid_ws);
     let cleanup_zone = store.cleanup_timezone(zone);
     let shutdown_store = store.clone();
     let worker_store = store.clone();
@@ -191,6 +191,7 @@ async fn run(
             worker_store.run_account_oauth_expiry(),
             worker_store.run_pool_monitor(),
             worker_store.run_model_fingerprints(),
+            worker_store.run_affiliate_settlement(),
             worker_store.run_backup_recovery(),
             worker_store.run_backup_schedule(zone),
             worker_store.run_log_settings_refresh(),
@@ -202,7 +203,6 @@ async fn run(
             worker_store.run_usage_cleanup(zone),
             worker_store.run_group_usage_rollups(zone),
             worker_store.run_ops_alerts(),
-            worker_store.run_dingtalk_profile_sync(),
             worker_store.run_model_price_refresh(),
             worker_store.run_codex_version_sync(),
             easyapi::run_billing_probes(&worker_store),

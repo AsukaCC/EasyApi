@@ -87,10 +87,25 @@ async fn user_read_keys_project_directory_rows_and_authorize_only_read_routes() 
                     Some(if path == &detail { 2.0 } else { 0.0 })
                 );
             }
+            assert!(user.get("inviter").is_none());
             assert!(user.get("subscriptions").is_none());
         }
         assert_eq!(
             call("PUT", &format!("{detail}/attributes"))
+                .await
+                .unwrap()
+                .status(),
+            403
+        );
+        assert_eq!(
+            call("PUT", &format!("{detail}/inviter"))
+                .await
+                .unwrap()
+                .status(),
+            403
+        );
+        assert_eq!(
+            call("GET", "admin/affiliates/users/lookup?purpose=inviter&q=x")
                 .await
                 .unwrap()
                 .status(),

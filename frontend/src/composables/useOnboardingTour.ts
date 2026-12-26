@@ -185,9 +185,6 @@ export function useOnboardingTour(options: OnboardingOptions) {
     const isAdmin = userStore.user?.role === 'admin'
     const isSimpleMode = userStore.isSimpleMode
     const steps = isAdmin ? getAdminSteps(t, isSimpleMode) : getUserSteps(t)
-    for (const step of steps) {
-      if (isSidebarTarget(step.element)) step.scrollIntoView = false
-    }
 
     // 确保 DOM 就绪
     await nextTick()

@@ -21,7 +21,7 @@ struct Config {
     emails: String,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Provider {
     Github,
     Google,
@@ -113,7 +113,7 @@ impl Provider {
             emails,
         })
     }
-    async fn authorize_url(self, store: &Store, state: &str) -> Result<Url, Error> {
+    pub(super) async fn authorize_url(self, store: &Store, state: &str) -> Result<Url, Error> {
         let config = self.config(store).await?;
         let cfg = config.panel;
         let mut url = config.authorize;
@@ -141,6 +141,20 @@ impl Provider {
         url.query_pairs_mut().clear().extend_pairs(query);
         Ok(url)
     }
+}
+
+const GOOGLE_VERIFIER: &str = "google_oauth_verifier";
+
+pub(super) fn add_google_pkce(url: &mut Url) -> Result<String, Error> {
+    use sha2::{Digest, Sha256};
+    let verifier = super::random_hex::<32>()?;
+    url.query_pairs_mut()
+        .append_pair("code_challenge_method", "S256")
+        .append_pair(
+            "code_challenge",
+            &URL_SAFE_NO_PAD.encode(Sha256::digest(&verifier)),
+        );
+    Ok(verifier)
 }
 
 pub(super) fn add_cookie(
@@ -189,7 +203,10 @@ pub(super) async fn start(
     let mut random = [0u8; 32];
     getrandom::fill(&mut random).map_err(|_| Error::OAuthState)?;
     let state = URL_SAFE_NO_PAD.encode(random);
-    let authorize = provider.authorize_url(&store, &state).await?;
+    let mut authorize = provider.authorize_url(&store, &state).await?;
+    let verifier = (provider == Provider::Google)
+        .then(|| add_google_pkce(&mut authorize))
+        .transpose()?;
     let params =
         form_urlencoded::parse(raw.as_deref().unwrap_or_default().as_bytes()).collect::<Vec<_>>();
     let param = |key| {
@@ -220,6 +237,9 @@ pub(super) async fn start(
         ("email_oauth_affiliate", affiliate),
     ] {
         add_cookie(response.headers_mut(), name, value, secure)?;
+    }
+    if let Some(verifier) = verifier {
+        add_cookie(response.headers_mut(), GOOGLE_VERIFIER, &verifier, secure)?;
     }
     Ok(response)
 }

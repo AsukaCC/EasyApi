@@ -1,8 +1,7 @@
 //! Panel usage history (JWT), intentionally separate from personal-key /v1/usage.
 mod admin;
 pub(crate) use admin::{
-    account_window_cost, account_window_tokens, attach_grok_quota_stats, attach_window_costs,
-    archived_profit, authorize_account_usage,
+    account_window_tokens, archived_profit, attach_window_costs, authorize_account_usage,
 };
 mod batch_keys;
 mod charts;

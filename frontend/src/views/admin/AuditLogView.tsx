@@ -1,3 +1,7 @@
+import LoadingState from '@/components/common/LoadingState'
+import { usePageRequest } from '@/composables/usePageRequest'
+import { getPageSizePreferences } from '@/composables/usePersistedPageSize'
+import { useListColumns } from '@/composables/useListColumns'
 import { ListFilterButton } from '@/components/layout/ListPage'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@asukacc/liquid-sc/input-group'
 import { LiquidButton, LiquidInput, LiquidSelect, LiquidBadge } from '@/components/liquid'
@@ -28,7 +32,8 @@ export default ui.view('AuditLogView', [], [], [], (_ctx) => {
   const logs = ref<AuditLog[]>([])
   const total = ref(0)
   const page = ref(1)
-  const pageSize = ref(20)
+  const sizes = getPageSizePreferences(200)
+  const pageSize = ref(sizes.pageSize)
 
   const expanded = ref(false)
   const filters = reactive({
@@ -115,7 +120,7 @@ export default ui.view('AuditLogView', [], [], [], (_ctx) => {
     showCustomTimeRangeDialog.value = false
   }
 
-  const columns = computed<Column[]>(() => [
+  const allColumns = computed<Column[]>(() => [
     { key: 'created_at', label: t('admin.audit.columns.time') },
     { key: 'actor', label: t('admin.audit.columns.actor') },
     { key: 'action', label: t('admin.audit.columns.action') },
@@ -124,6 +129,8 @@ export default ui.view('AuditLogView', [], [], [], (_ctx) => {
     { key: 'client_ip', label: t('admin.audit.columns.clientIp') },
     { key: 'actions', label: t('common.actions') },
   ])
+  const columnSettings = useListColumns('audit', () => allColumns.value)
+  const { columns } = columnSettings
 
   const methodOptions = computed(() => [
     { value: '', label: t('admin.audit.filters.all') },
@@ -186,17 +193,24 @@ export default ui.view('AuditLogView', [], [], [], (_ctx) => {
     }
   }
 
-  async function fetchLogs() {
-    loading.value = true
-    try {
-      const res = await adminAPI.audit.list(buildQuery())
-      logs.value = res.items
-      total.value = res.total
-    } catch (err: any) {
-      appStore.showError(err?.message || t('admin.audit.loadFailed'))
-    } finally {
-      loading.value = false
-    }
+  const request = usePageRequest(loading)
+  function fetchLogs() {
+    const query = buildQuery()
+    return request.load(page.value,
+      page => adminAPI.audit.list({ ...query, page }),
+      data => {
+        logs.value = data.items
+        page.value = data.page
+        pageSize.value = data.page_size
+        total.value = data.total
+      },
+      () => {
+        logs.value = []
+        page.value = 1
+        total.value = 0
+        appStore.showError(t('admin.audit.loadFailed'))
+      },
+    )
   }
 
   function search() {
@@ -377,6 +391,7 @@ export default ui.view('AuditLogView', [], [], [], (_ctx) => {
             slots: {
               actions: () => (
                 <>
+                  {columnSettings.picker()}
                   {
                     <LiquidButton
                       {...ui.props({
@@ -555,6 +570,7 @@ export default ui.view('AuditLogView', [], [], [], (_ctx) => {
                     total: $.total,
                     page: $.page,
                     pageSize: $.pageSize,
+                    pageSizeOptions: sizes.pageSizes,
                     onUpdatePage: $.onPageChange,
                     onUpdatePageSize: $.onPageSizeChange,
                   })}
@@ -577,18 +593,7 @@ export default ui.view('AuditLogView', [], [], [], (_ctx) => {
           })}
         >
           {$.detailLoading ? (
-            <div className="views-admin-audit-log-view__panel-19">
-              {
-                <div className="views-admin-audit-log-view__panel-20">
-                  {<div className="views-admin-audit-log-view__panel-21" />}
-                  {
-                    <div className="views-admin-audit-log-view__description">
-                      {ui.text($.t('common.loading'))}
-                    </div>
-                  }
-                </div>
-              }
-            </div>
+            <LoadingState variant="section" />
           ) : $.detail ? (
             <div className="views-admin-audit-log-view__panel-22">
               {
@@ -863,7 +868,7 @@ export default ui.view('AuditLogView', [], [], [], (_ctx) => {
                     </LiquidButton>
                   }
                   {
-                    <LiquidButton
+                    <LiquidButton loading={$.clearing} loadingText={$.t('common.loading')}
                       {...ui.props({
                         variant: 'destructive',
                         type: 'button',
@@ -872,7 +877,7 @@ export default ui.view('AuditLogView', [], [], [], (_ctx) => {
                         onClick: $.submitClear,
                       })}
                     >
-                      {ui.text($.clearing ? $.t('common.loading') : $.t('admin.audit.clearAll'))}
+                      {$.t('admin.audit.clearAll')}
                     </LiquidButton>
                   }
                 </>

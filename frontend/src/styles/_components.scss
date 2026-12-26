@@ -579,8 +579,9 @@
   }
 }
 
-.group-badge__label--neutral {
-  background: rgba(0, 0, 0, 0.1);
+:root:not(.dark) .group-badge__label--neutral {
+  background: var(--color-surface-muted);
+  color: var(--color-text-secondary);
 }
 
 .group-badge__label--danger { background: rgba(254, 202, 202, 0.8); color: #991b1b; }

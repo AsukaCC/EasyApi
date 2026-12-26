@@ -1,45 +1,5 @@
 use super::*;
-use serde::Deserialize;
 use sqlx::Row;
-
-#[derive(Default, Deserialize)]
-#[serde(default)]
-pub(super) struct Filters {
-    user_id: String,
-    group_id: String,
-    platform: String,
-}
-
-pub(super) async fn list(
-    db: &mut SqliteConnection,
-    owner: Option<&str>,
-    f: &Filters,
-) -> Result<Value> {
-    let mut q = sqlx::QueryBuilder::new(
-        "SELECT p.*,g.name AS group_name FROM pending_subscriptions p LEFT JOIN groups g ON g.id=p.group_id AND g.deleted_at IS NULL WHERE p.status='PENDING'",
-    );
-    if let Some(uid) = owner {
-        q.push(" AND p.user_id=")
-            .push_bind(uid)
-            .push(" ORDER BY p.created_at_us,p.id");
-    } else {
-        for (predicate, v) in [
-            (" AND p.user_id=", &f.user_id),
-            (" AND p.group_id=", &f.group_id),
-            (" AND p.platform COLLATE NOCASE=", &f.platform),
-        ] {
-            if !v.trim().is_empty() {
-                q.push(predicate).push_bind(v.trim());
-            }
-        }
-        q.push(" ORDER BY p.expected_activation_us NULLS LAST,p.id");
-    }
-    let mut list = Vec::new();
-    for r in q.build().fetch_all(db).await? {
-        list.push(dto(&r)?);
-    }
-    Ok(Value::Array(list))
-}
 
 pub(super) fn dto(r: &sqlx::sqlite::SqliteRow) -> Result<Value> {
     let mut v = json!({});

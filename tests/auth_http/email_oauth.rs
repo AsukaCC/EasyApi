@@ -39,17 +39,12 @@ async fn logout_clears_scoped_cookies_and_consumes_only_matching_pending_registr
             .iter()
             .map(|v| v.to_str().unwrap())
             .collect();
-        // Also clear the four scoped DingTalk cookies on logout.
-        assert_eq!(cookies.len(), 18 + 4);
+        assert_eq!(cookies.len(), 13);
         for (name, path) in [
             ("oauth_pending_session", "/api/v1/auth/oauth"),
             ("oauth_pending_browser_session", "/api/v1/auth/oauth"),
-            ("dingtalk_oauth_state", "/api/v1/auth/oauth/dingtalk"),
-            ("dingtalk_oauth_redirect", "/api/v1/auth/oauth/dingtalk"),
-            ("dingtalk_oauth_intent", "/api/v1/auth/oauth/dingtalk"),
-            ("dingtalk_oauth_bind_user", "/api/v1/auth/oauth/dingtalk"),
-            ("oidc_oauth_verifier", "/api/v1/auth/oauth/oidc"),
-            ("wechat_oauth_bind_user", "/api/v1/auth/oauth/wechat"),
+            ("google_oauth_verifier", "/api/v1/auth/oauth"),
+            ("google_link_browser", "/api/v1/auth/oauth"),
             (
                 "wechat_payment_oauth_context",
                 "/api/v1/auth/oauth/wechat/payment",

@@ -1,4 +1,4 @@
-//! Gemini native POST requests, shared with the account connection checker.
+//! Legacy wire fixtures for account-import and endpoint regression tests.
 use super::dto::PrivateFields;
 use crate::gemini_config::{UpstreamPolicy, safe_path_segment};
 use axum::http::{HeaderMap, HeaderValue, header};
@@ -11,36 +11,7 @@ const STUDIO: &str = "https://generativelanguage.googleapis.com";
 const CODE_ASSIST: &str = "https://cloudcode-pa.googleapis.com";
 const CLI_AGENT: &str = "GeminiCLI/0.1.5 (Windows; AMD64)";
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Action {
-    Generate,
-    Stream,
-    Count,
-}
-impl std::str::FromStr for Action {
-    type Err = &'static str;
-    fn from_str(value: &str) -> Result<Self, Self::Err> {
-        match value.trim() {
-            "generateContent" => Ok(Self::Generate),
-            "streamGenerateContent" => Ok(Self::Stream),
-            "countTokens" => Ok(Self::Count),
-            _ => Err("Unsupported Gemini action"),
-        }
-    }
-}
-impl Action {
-    pub fn method(self) -> &'static str {
-        match self {
-            Self::Generate => "generateContent",
-            Self::Stream => "streamGenerateContent",
-            Self::Count => "countTokens",
-        }
-    }
-
-    pub fn query(self) -> Option<&'static str> {
-        (self == Self::Stream).then_some("alt=sse")
-    }
-}
+use super::dispatch::gemini::Action;
 
 pub(super) fn studio_base(policy: &UpstreamPolicy, configured: &str) -> Result<Url, &'static str> {
     let base = match configured.trim() {
@@ -177,28 +148,6 @@ pub(super) async fn vertex(
         headers,
         payload,
     })
-}
-
-/// Normalize only message parts handled by the pinned Gemini native forwarder.
-pub(super) fn normalize(payload: &mut Value) {
-    let Some(contents) = payload.get_mut("contents").and_then(Value::as_array_mut) else {
-        return;
-    };
-    contents.retain(|message| !message["parts"].as_array().is_some_and(Vec::is_empty));
-    for message in contents {
-        let Some(parts) = message.get_mut("parts").and_then(Value::as_array_mut) else {
-            continue;
-        };
-        for part in parts {
-            if part["functionCall"].is_object()
-                && part["thoughtSignature"]
-                    .as_str()
-                    .is_none_or(|value| value.trim().is_empty())
-            {
-                part["thoughtSignature"] = "skip_thought_signature_validator".into();
-            }
-        }
-    }
 }
 
 pub(super) fn cached_location(body: &Value) -> Option<&str> {

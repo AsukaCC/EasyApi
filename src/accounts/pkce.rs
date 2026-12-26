@@ -15,21 +15,6 @@ fn random<const N: usize>() -> Result<[u8; N]> {
     Ok(bytes)
 }
 impl Pkce {
-    pub(super) fn generate() -> Result<Self> {
-        Self::with_values(
-            URL_SAFE_NO_PAD.encode(random::<32>()?),
-            URL_SAFE_NO_PAD.encode(random::<32>()?),
-        )
-    }
-
-    pub(super) fn grok() -> Result<(Self, String)> {
-        let pkce = Self::with_values(
-            hex::encode(random::<32>()?),
-            URL_SAFE_NO_PAD.encode(random::<32>()?),
-        )?;
-        Ok((pkce, hex::encode(random::<16>()?)))
-    }
-
     pub(super) fn openai() -> Result<Self> {
         Self::with_values(hex::encode(random::<32>()?), hex::encode(random::<64>()?))
     }

@@ -24,6 +24,13 @@
     min-width: 0;
   }
 
+  @media (min-width: 48rem) and (min-height: 36rem) {
+    .usage-report #usage-chart {
+      max-height: min(26rem, 40dvh);
+      overflow: auto;
+    }
+  }
+
   @media (max-width: 767px) {
     .usage-filters__tabs {
       flex-basis: 100%;

@@ -94,27 +94,6 @@ impl Record {
         let rules = self.forwarding_rules()?;
         Ok(crate::groups::forwarded_model(&rules, source).map(str::to_owned))
     }
-    pub(super) fn messages_policy(&self, paid: bool) -> Result<bool> {
-        if self.group_id.is_none() {
-            return Ok(true);
-        }
-        let Some(raw) = self.group_admin_config.as_deref() else {
-            return Ok(false);
-        };
-        Self::supports_messages_policy(raw, paid)
-    }
-    pub(super) fn supports_messages_policy(raw: &str, paid: bool) -> Result<bool> {
-        let cfg: Value = serde_json::from_str(raw)?;
-        Ok(cfg.is_object()
-            && (!paid
-                || [
-                    "force_openai_fast",
-                    "force_openai_ultrafast",
-                    "free_openai_fast",
-                ]
-                .iter()
-                .all(|k| cfg[k] == false)))
-    }
     pub(super) fn messages_dispatch_model(&self, requested: &str) -> Result<Option<String>> {
         #[derive(serde::Deserialize)]
         struct Config {

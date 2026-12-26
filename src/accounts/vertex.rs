@@ -1,4 +1,4 @@
-use super::gemini_request::Action;
+use super::dispatch::gemini::Action;
 use super::{crypto, dto::PrivateFields, oauth_response};
 use crate::{Store, proxies::ForwardProxy};
 use axum::http::HeaderValue;
@@ -102,30 +102,6 @@ fn request_location<'a>(
     })
 }
 
-pub(super) fn regional_google_price(
-    fields: &PrivateFields,
-    model: &str,
-    cached_location: Option<&str>,
-) -> bool {
-    if !multi_region_model(model) {
-        return false;
-    }
-    if credential(fields, "auth_mode") == "apikey"
-        && credential(fields, "project_id").is_empty()
-        && ServiceKey::read(fields).is_err()
-    {
-        return false;
-    }
-    let location = request_location(
-        Publisher::Google {
-            action: Action::Generate,
-            cached_location,
-        },
-        fields,
-        model.trim(),
-    );
-    matches!(location, "us" | "eu")
-}
 fn endpoint(
     publisher: Publisher<'_>,
     fields: &PrivateFields,
@@ -358,14 +334,6 @@ impl ServiceTarget {
         token(store, id, tag, &self.key, proxy).await
     }
 
-    pub(super) fn longest_key_line(&self) -> usize {
-        self.key
-            .private_key
-            .lines()
-            .map(str::len)
-            .max()
-            .unwrap_or(0)
-    }
     pub fn echoes_key(&self, text: &str) -> bool {
         text.contains(self.key.private_key.trim())
             || self

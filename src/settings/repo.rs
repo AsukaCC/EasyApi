@@ -6,22 +6,16 @@ use sqlx::SqliteConnection;
 struct PublicRow {
     api_base_url: String,
     account_quota_notify_enabled: bool,
-    passkey_enabled: Option<bool>,
     balance_low_notify_enabled: bool,
     balance_low_notify_threshold: String,
     balance_low_notify_recharge_url: String,
     allow_user_view_error_requests: bool,
-    totp_enabled: bool,
     site_name: String,
     site_subtitle: String,
     backend_mode_enabled: bool,
 }
 impl PublicSettings {
-    async fn from_row(
-        db: &mut SqliteConnection,
-        row: PublicRow,
-        passkey_configured: bool,
-    ) -> Result<Self, Error> {
+    async fn from_row(db: &mut SqliteConnection, row: PublicRow) -> Result<Self, Error> {
         let tickets = crate::user_directory::tickets_ready(db).await?;
         let payment = crate::user_directory::payment_configured(db)
             .await
@@ -32,7 +26,6 @@ impl PublicSettings {
             support_ticket_refund_enabled: tickets && payment,
             api_base_url: row.api_base_url,
             account_quota_notify_enabled: row.account_quota_notify_enabled,
-            passkey_enabled: passkey_configured && row.passkey_enabled.unwrap_or(true),
             balance_low_notify_enabled: row.balance_low_notify_enabled,
             balance_low_notify_threshold: row
                 .balance_low_notify_threshold
@@ -43,21 +36,12 @@ impl PublicSettings {
             balance_low_notify_recharge_url: row.balance_low_notify_recharge_url,
             payment_enabled: Some(payment),
             allow_user_view_error_requests: row.allow_user_view_error_requests,
-            totp_enabled: row.totp_enabled,
             site_name: row.site_name,
             site_subtitle: row.site_subtitle,
             backend_mode_enabled: row.backend_mode_enabled,
         })
     }
 }
-#[derive(sqlx::FromRow)]
-struct PublicOidcRow {
-    #[sqlx(flatten)]
-    common: PublicRow,
-    oidc_connect_enabled: Option<bool>,
-    oidc_connect_provider_name: Option<String>,
-}
-
 #[derive(sqlx::FromRow)]
 struct SettingsRow {
     openai_fast_policy_settings: Option<String>,
@@ -82,11 +66,10 @@ pub(crate) fn semantic_ttft(mode: Option<&str>) -> bool {
 }
 
 async fn settings_row(conn: &mut SqliteConnection, store: &Store) -> Result<AdminSettings, Error> {
-    let deployment = store.5.as_deref();
     let row: SettingsRow = sqlx::query_as("SELECT * FROM panel_settings WHERE singleton=1")
         .fetch_one(&mut *conn)
         .await?;
-    let public = PublicSettings::from_row(conn, row.public, deployment.is_some()).await?;
+    let public = PublicSettings::from_row(conn, row.public).await?;
     let affiliate = super::registration::affiliate(conn).await?;
     let policy = &store.gateway_policy();
     Ok(AdminSettings {
@@ -123,9 +106,7 @@ async fn settings_row(conn: &mut SqliteConnection, store: &Store) -> Result<Admi
         } else {
             "visible"
         },
-        dingtalk: super::dingtalk::read(store, conn).await?,
-        oidc: super::oidc::read(store, conn).await?,
-        wechat: super::wechat_connect::read(store, conn, true).await?,
+        wechat: super::wechat_connect::read(store, conn).await?,
         support_tickets_user_visible: public.support_tickets_enabled,
         account_quota_notify_emails: serde_json::from_str(&row.account_quota_notify_emails)
             .map_err(|_| Error::Unavailable)?,
@@ -138,14 +119,10 @@ async fn settings_row(conn: &mut SqliteConnection, store: &Store) -> Result<Admi
         audit_log_retention_days: crate::audit::retention::days(conn).await?,
         forwarded_ip: super::forwarded_ip::read(conn).await?,
         bonus_balance_default_validity_days: super::bonus_validity_days(conn).await?,
-        registration: super::registration::read(conn, affiliate.affiliate_user_visible).await?,
+        registration: super::registration::read(conn, affiliate.affiliate_enabled).await?,
         affiliate,
         auth_sources: super::auth_sources::admin_fields(conn).await?,
         captcha: store.admin_captcha_settings(conn).await?,
-        totp_encryption_key_configured: store.1.totp_encryption_key_configured(),
-        passkey_configured: deployment.is_some(),
-        passkey_rp_id: deployment.map(|d| d.rp_id.clone()).unwrap_or_default(),
-        passkey_rp_origins: deployment.map(|d| d.origins.clone()).unwrap_or_default(),
         frontend_url: row.frontend_url,
         payment_user_visible: public.payment_enabled,
         allow_ungrouped_key_scheduling: row.allow_ungrouped_key_scheduling,
@@ -163,29 +140,13 @@ impl Store {
     }
     pub(super) async fn public_settings(&self, mcp_enabled: bool) -> Result<PublicResponse, Error> {
         let mut tx = self.0.begin().await?;
-        let row: PublicOidcRow = sqlx::query_as("SELECT * FROM panel_settings WHERE singleton=1")
+        let row: PublicRow = sqlx::query_as("SELECT * FROM panel_settings WHERE singleton=1")
             .fetch_one(&mut *tx)
             .await?;
-        let common = PublicSettings::from_row(&mut tx, row.common, self.5.is_some()).await?;
-        let enabled = row.oidc_connect_enabled.unwrap_or_else(|| {
-            std::env::var("OIDC_CONNECT_ENABLED")
-                .is_ok_and(|v| matches!(v.as_str(), "1" | "t" | "T" | "true" | "TRUE" | "True"))
-        });
-        let name = row
-            .oidc_connect_provider_name
-            .filter(|s| !s.trim().is_empty())
-            .or_else(|| {
-                std::env::var("OIDC_CONNECT_PROVIDER_NAME")
-                    .ok()
-                    .filter(|s| !s.trim().is_empty())
-            })
-            .unwrap_or_else(|| "OIDC".to_owned());
+        let common = PublicSettings::from_row(&mut tx, row).await?;
         let affiliate = super::registration::affiliate(&mut tx).await?;
-        let registration =
-            super::registration::read(&mut tx, affiliate.affiliate_user_visible).await?;
+        let registration = super::registration::read(&mut tx, affiliate.affiliate_enabled).await?;
         let email_oauth = super::email_oauth::read(&mut tx, false).await?;
-        let dingtalk_oauth_enabled = super::dingtalk::public_enabled(self, &mut tx).await?;
-        let wechat = super::wechat_connect::read(self, &mut tx, false).await?;
         let platform = super::platform::read(&mut tx, false).await?;
         let mut monitor = super::channel_monitor::read(&mut tx).await?.public();
         monitor.channel_monitor_enabled = false;
@@ -198,16 +159,11 @@ impl Store {
             mcp_enabled,
             available_channels_enabled: channels.available_channels_user_visible,
             platform,
-            wechat,
             email_oauth,
             registration,
             affiliate_enabled: affiliate.affiliate_user_visible,
-            force_email_on_third_party_signup:sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM auth_source_default_settings WHERE name='force_email_on_third_party_signup' AND value='true')").fetch_one(&self.0).await?,
             captcha: super::captcha::Public::read(&mut *self.0.acquire().await?).await?,
             common,
-            dingtalk_oauth_enabled,
-            oidc_oauth_enabled: enabled,
-            oidc_oauth_provider_name: name.trim().to_owned(),
         })
     }
     pub(super) async fn admin_settings(&self) -> Result<AdminSettings, Error> {
@@ -239,12 +195,6 @@ impl Store {
         let before = settings_row(&mut tx, self).await?;
         if let Some(expected) = expected_rules {
             super::gateway_rules::check(&before, expected)?;
-        }
-        if changes.totp_enabled == Some(true)
-            && !before.public.totp_enabled
-            && !before.totp_encryption_key_configured
-        {
-            return Err(Error::TotpKeyRequired);
         }
         let mut fields = Vec::new();
         if !changes.payment.panel_fields.is_empty() {
@@ -331,8 +281,6 @@ impl Store {
             fields.push("account_quota_notify_emails");
         }
         fields.extend(super::email_oauth::save(self, &mut tx, &changes.email_oauth).await?);
-        fields.extend(super::dingtalk::save(self, &mut tx, &changes.dingtalk).await?);
-        fields.extend(super::oidc::save(self, &mut tx, changes.oidc.clone()).await?);
         fields.extend(super::wechat_connect::save(self, &mut tx, &changes.wechat).await?);
         fields.extend(super::smtp::save(self, &mut tx, changes, &before.smtp).await?);
         fields.extend(super::rewards::save(&mut tx, changes, &before.rewards).await?);
@@ -350,18 +298,6 @@ impl Store {
         fields.extend(
             super::auth_sources::save(&mut tx, &changes.auth_sources, &before.auth_sources).await?,
         );
-        if let Some(enabled) = changes.passkey_enabled {
-            if enabled && !before.passkey_configured {
-                return Err(Error::PasskeyConfig);
-            }
-            sqlx::query("UPDATE panel_settings SET passkey_enabled=? WHERE singleton=1")
-                .bind(enabled)
-                .execute(&mut *tx)
-                .await?;
-            if enabled != before.public.passkey_enabled {
-                fields.push("passkey_enabled");
-            }
-        }
         if changes
             .balance_low_notify_enabled
             .is_some_and(|v| v != before.public.balance_low_notify_enabled)
@@ -412,12 +348,6 @@ impl Store {
             .await?;
             fields.push("allow_ungrouped_key_scheduling");
         }
-        if changes
-            .totp_enabled
-            .is_some_and(|b| b != before.public.totp_enabled)
-        {
-            fields.push("totp_enabled");
-        }
         if let Some(enabled) = changes.session_binding_enabled
             && enabled != before.session_binding_enabled
         {
@@ -464,13 +394,9 @@ impl Store {
                 .bind(changes.balance_low_notify_threshold.map(|v| format!("{v:.8}")))
                 .bind(&changes.balance_low_notify_recharge_url)
                 .execute(&mut *tx).await?;
-            if fields.contains(&"totp_enabled") || fields.contains(&"step_up_enabled") {
-                sqlx::query("UPDATE panel_settings SET totp_enabled=coalesce(?,totp_enabled),step_up_enabled=coalesce(?,step_up_enabled) WHERE singleton=1").bind(changes.totp_enabled).bind(changes.step_up_enabled).execute(&mut *tx).await?;
-                if changes.totp_enabled == Some(false) {
-                    sqlx::query("DELETE FROM totp_setups")
-                        .execute(&mut *tx)
-                        .await?;
-                }
+            if fields.contains(&"step_up_enabled") {
+                sqlx::query("UPDATE panel_settings SET step_up_enabled=coalesce(?,step_up_enabled) WHERE singleton=1")
+                    .bind(changes.step_up_enabled).execute(&mut *tx).await?;
             }
             sqlx::query(
                 "UPDATE panel_settings SET site_name=coalesce(?,site_name),
@@ -489,11 +415,7 @@ impl Store {
                 .await?;
         }
         let result = settings_row(&mut tx, self).await?;
-        super::dingtalk::ensure_attributes(&mut tx, &result.dingtalk).await;
         tx.commit().await?;
-        if fields.contains(&"channel_monitor_enabled") {
-            self.13.notify_one();
-        }
         Ok(result)
     }
 }

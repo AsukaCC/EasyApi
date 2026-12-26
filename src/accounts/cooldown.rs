@@ -1,5 +1,5 @@
-//! Observations from direct Anthropic API-key calls, not wallet or retry state.
-use super::{Result, dispatch::Route};
+//! Rate-limit observations from upstream response headers and stored account windows.
+use super::Result;
 use crate::Store;
 use axum::http::HeaderMap;
 
@@ -127,112 +127,6 @@ fn classify(headers: &HeaderMap, now: i64) -> Limits {
         session_end: window.and(short).or(window).or(unified),
         ..Default::default()
     }
-}
-
-pub(crate) fn needs_body(route: &Route, status: u16, headers: &HeaderMap) -> bool {
-    if !route.handles_error(status) {
-        return false;
-    }
-    if matches!(status, 400 | 404) {
-        return true;
-    }
-    if !route
-        .rules
-        .iter()
-        .any(|rule| rule.code == i64::from(status))
-    {
-        return false;
-    }
-    let now = chrono::DateTime::<chrono::Utc>::from(std::time::SystemTime::now()).timestamp();
-    (route.pool.is_some() && !route.custom_codes_enabled())
-        || status != 429
-        || !classify(headers, now).official
-}
-
-pub(crate) async fn observe(
-    store: &Store,
-    route: &Route,
-    status: u16,
-    headers: &HeaderMap,
-    body: &[u8],
-) -> Result<()> {
-    if !route.handles_error(status) {
-        return Ok(());
-    }
-    let observed = chrono::DateTime::<chrono::Utc>::from(std::time::SystemTime::now());
-    let now = observed.timestamp();
-    if route.pool.is_some() && !route.custom_codes_enabled() {
-        super::temp_rules::apply(store, route, status, body, now).await?;
-        return Ok(());
-    }
-    let mut limits = if status == 429 {
-        classify(headers, now)
-    } else {
-        Limits::default()
-    };
-    if !limits.official && super::temp_rules::apply(store, route, status, body, now).await? {
-        return Ok(());
-    }
-    let db = &store.0;
-    let id = &route.account_id;
-    if status == 529 {
-        overload(store, id, &route.credential_tag, now).await?;
-    } else if status == 429 {
-        let mut tx = db.begin_with("BEGIN IMMEDIATE").await?;
-        if route.is_bedrock() {
-            let settings = crate::settings::cooldown::effective(&mut tx).await?;
-            if settings.enabled {
-                super::temp_rules::apply_on(
-                    &mut tx,
-                    store,
-                    id,
-                    &route.credential_tag,
-                    super::temp_rules::Change::Model {
-                        model: route.scheduling_model().into(),
-                        until: now + settings.cooldown_seconds,
-                        reason: "bedrock_throttling".into(),
-                    },
-                    now,
-                )
-                .await?;
-            }
-            tx.commit().await?;
-            return Ok(());
-        }
-        if !limits.official && limits.session_end.is_none() {
-            match crate::settings::cooldown::effective(&mut tx).await {
-                Ok(settings) if settings.enabled => {
-                    limits.global = Some(now + settings.cooldown_seconds)
-                }
-                Ok(_) => return Ok(()),
-                Err(_) => eprintln!("Failed to read 429 cooldown settings; using default"),
-            }
-        }
-        let changed = sqlx::query("UPDATE upstream_account_data SET
-            rate_limited_at=CASE WHEN ?1 IS NULL THEN rate_limited_at ELSE ?2 END,
-            rate_limit_reset_at=CASE WHEN ?1 IS NULL THEN rate_limit_reset_at ELSE max(coalesce(rate_limit_reset_at,?1),?1) END,
-            fable_limit_until=CASE WHEN ?3 IS NOT NULL AND coalesce(fable_observed_us,0)<=?5 THEN max(coalesce(fable_limit_until,?3),?3) ELSE fable_limit_until END,
-            fable_observed_us=CASE WHEN ?3 IS NOT NULL THEN max(coalesce(fable_observed_us,0),?5) ELSE fable_observed_us END
-            WHERE account_id=?4 AND credential_tag=?6").bind(limits.global).bind(now).bind(limits.fable).bind(id).bind(observed.timestamp_micros()).bind(&route.credential_tag).execute(&mut *tx).await?;
-        if changed.rows_affected() == 1
-            && let Some(end) = limits
-                .session_end
-                .and_then(|s| chrono::DateTime::from_timestamp(s, 0))
-            && let Some(start) = end.checked_sub_signed(chrono::Duration::hours(5))
-        {
-            super::session_window::save(
-                &mut tx,
-                id,
-                observed.timestamp_micros(),
-                Some(start.timestamp_micros()),
-                Some(end.timestamp_micros()),
-                "rejected",
-            )
-            .await?;
-        }
-        tx.commit().await?;
-    }
-    Ok(())
 }
 
 pub(crate) async fn overload(

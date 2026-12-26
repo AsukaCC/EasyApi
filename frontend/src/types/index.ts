@@ -34,7 +34,7 @@ export interface NotifyEmailEntry {
 
 // ==================== User & Auth Types ====================
 
-export type UserAuthProvider = 'email' | 'oidc' | 'wechat' | 'github' | 'google' | 'dingtalk'
+export type UserAuthProvider = 'email' | 'google' | 'github'
 
 export interface UserAuthBindingStatus {
   bound?: boolean
@@ -56,34 +56,15 @@ export interface UserAuthBindingStatus {
   metadata?: Record<string, unknown>
 }
 
-export interface UserProfileSourceContext {
-  provider?: UserAuthProvider | string
-  source?: string | null
-  label?: string | null
-  provider_label?: string | null
-}
-
 export interface User {
   id: string
   has_available_channels?: boolean
   username: string
   email: string
-  avatar_url?: string | null
-  avatar_source?: string | UserProfileSourceContext | null
-  username_source?: string | UserProfileSourceContext | null
-  display_name_source?: string | UserProfileSourceContext | null
-  nickname_source?: string | UserProfileSourceContext | null
-  profile_sources?: {
-    avatar?: string | UserProfileSourceContext | null
-    username?: string | UserProfileSourceContext | null
-    display_name?: string | UserProfileSourceContext | null
-    nickname?: string | UserProfileSourceContext | null
-  }
   auth_bindings?: Partial<Record<UserAuthProvider, boolean | UserAuthBindingStatus>>
   identity_bindings?: Partial<Record<UserAuthProvider, boolean | UserAuthBindingStatus>>
   email_bound?: boolean
-  oidc_bound?: boolean
-  wechat_bound?: boolean
+  google_bound?: boolean
   role: 'admin' | 'user' // User role for authorization
 	available_balance?: number
 	recharge_balance?: number
@@ -108,6 +89,8 @@ export interface User {
 }
 
 export interface AdminUser extends User {
+  /** Returned only on full-access admin directory rows. */
+  inviter?: Pick<User, 'id' | 'email' | 'username'> & { archived: boolean } | null
   // 管理员备注（普通用户接口不返回）
   notes: string
   last_used_at?: string | null
@@ -131,7 +114,7 @@ export interface TencentCaptchaRequestProof {
   tencent_captcha_randstr: string
 }
 
-// 动作触发式验证码（OAuth 启动、passkey 等入口）的请求凭据：
+// 动作触发式验证码（OAuth 启动）的请求凭据：
 // 腾讯填 tencent_captcha_*，阿里云的 captchaVerifyParam 复用 turnstile_token 字段
 export interface ActionCaptchaRequestProof extends Partial<TencentCaptchaRequestProof> {
   turnstile_token?: string
@@ -173,14 +156,13 @@ export interface UserAffiliateDetail {
   code_regeneration_remaining: number
   code_regeneration_reset_at: string
   invitees: AffiliateInvitee[]
+  invitees_pagination?: { total: number; page: number; page_size: number }
   can_bind_inviter: boolean
   invitee_binding_reward_points: number
-  invitee_binding_reward_validity_days: number
 }
 
 export interface AffiliateBindingRewardResult {
   points: number
-  expires_at?: string
   applied: boolean
 }
 
@@ -200,11 +182,6 @@ export interface AffiliateCodeRegenerationResponse {
   used: number
   remaining: number
   reset_at: string
-}
-
-export interface AffiliateTransferResponse {
-  transferred_quota: number
-  balance: number
 }
 
 export interface SendVerifyCodeRequest {
@@ -240,7 +217,6 @@ export interface CustomEndpoint {
 export interface PublicSettings {
   registration_enabled: boolean
   email_verify_enabled: boolean
-  force_email_on_third_party_signup: boolean
   registration_email_suffix_whitelist: string[]
   registration_email_domain_quota_enabled?: boolean
   promo_code_enabled: boolean
@@ -250,7 +226,6 @@ export interface PublicSettings {
   tencent_captcha_enabled?: boolean
   tencent_captcha_app_id?: string
   tencent_captcha_region?: string
-  passkey_enabled?: boolean
   turnstile_site_key: string
   aliyun_captcha_enabled?: boolean
   aliyun_captcha_scene_id?: string
@@ -272,13 +247,6 @@ export interface PublicSettings {
   table_page_size_options: number[]
   custom_menu_items: CustomMenuItem[]
   custom_endpoints: CustomEndpoint[]
-  dingtalk_oauth_enabled?: boolean
-  wechat_oauth_enabled: boolean
-  wechat_oauth_open_enabled?: boolean
-  wechat_oauth_mp_enabled?: boolean
-  wechat_oauth_mobile_enabled?: boolean
-  oidc_oauth_enabled: boolean
-  oidc_oauth_provider_name: string
   github_oauth_enabled: boolean
   google_oauth_enabled: boolean
   backend_mode_enabled: boolean
@@ -290,17 +258,7 @@ export interface PublicSettings {
   balance_low_notify_enabled: boolean
   account_quota_notify_enabled: boolean
   balance_low_notify_threshold: number
-  channel_monitor_enabled: boolean
-  /** Legacy compatibility field; passive aggregation is always selected. */
-  channel_monitor_mode?: 'v1' | 'v2'
-  channel_monitor_default_interval_seconds: number
-  /** When true, user monitor hides RPM/TPM so scale cannot be reverse-estimated. */
-  channel_monitor_hide_throughput?: boolean
-  /** When true, user monitor shows account quota/balance snapshots (default off). */
-  channel_monitor_show_quota?: boolean
-  /** When true, user monitor hides the user ranking tab and /users payload. */
-  channel_monitor_hide_user_ranking?: boolean
-	available_channels_enabled: boolean
+  available_channels_enabled: boolean
   service_quota_enabled: boolean
   affiliate_enabled: boolean
   support_tickets_enabled?: boolean
@@ -497,7 +455,6 @@ export interface Toast {
   message: string
   title?: string
   duration?: number // in milliseconds, undefined means no auto-dismiss
-  startTime?: number // timestamp when toast was created, for progress bar
 }
 
 export interface AppState {
@@ -1102,7 +1059,7 @@ export interface Account {
   proxy_fallback_origin_name?: string | null
   concurrency: number
   load_factor?: number | null
-  current_concurrency?: number // Real-time concurrency count from Redis
+  current_concurrency?: number // Real-time concurrency count
   scheduler_score?: {
     base_score: number
     sticky_score?: number
@@ -1532,6 +1489,13 @@ export interface AdminDataProxy {
   username?: string | null
   password?: string | null
   status: 'active' | 'inactive'
+}
+
+export interface AccountConfigFile {
+  type: 'easyapi-account-config'
+  version: 1
+  accounts: Pick<AdminDataAccount, 'name' | 'platform' | 'type' | 'credentials' | 'extra' | 'notes' | 'expires_at'>[]
+  skipped_shadows?: number
 }
 
 export interface AdminDataAccount {
@@ -2266,8 +2230,8 @@ export interface TotpEnableResponse {
 }
 
 export interface TotpDisableRequest {
-  email_code?: string
-  password?: string
+  password: string
+  totp_code: string
 }
 
 export interface TotpVerificationMethod {

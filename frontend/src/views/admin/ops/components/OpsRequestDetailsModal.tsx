@@ -1,3 +1,5 @@
+import { readListPage } from '@/composables/usePageRequest'
+import { useListColumns } from '@/composables/useListColumns'
 import { LiquidBadge, LiquidButton } from '@/components/liquid'
 import { computed, onBeforeUnmount, ref, watch } from '@/ui/state'
 import DataTable from '@/components/common/DataTable'
@@ -6,6 +8,7 @@ import { useI18n } from '@/i18n'
 import TrafficRequestDialog from '../../gateway/TrafficRequestDialog'
 import BaseDialog from '@/components/common/BaseDialog'
 import Pagination from '@/components/common/Pagination'
+import { getPageSizePreferences } from '@/composables/usePersistedPageSize'
 import { useClipboard } from '@/composables/useClipboard'
 import { useAppStore } from '@/stores'
 import { opsAPI, type OpsRequestDetailsParams, type OpsRequestDetail } from '@/api/admin/ops'
@@ -52,7 +55,8 @@ export default ui.view(
     const items = ref<OpsRequestDetail[]>([])
     const total = ref(0)
     const page = ref(1)
-    const pageSize = ref(10)
+    const sizes = getPageSizePreferences(100)
+    const pageSize = ref(sizes.pageSize)
     const accountNames = ref(new Map<string, string>())
     let requestVersion = 0
     onBeforeUnmount(() => {
@@ -120,8 +124,12 @@ export default ui.view(
         if (typeof props.preset.max_duration_ms === 'number')
           params.max_duration_ms = props.preset.max_duration_ms
 
-        const res = await opsAPI.listRequestDetails(params)
+        const res = await readListPage(page.value,
+          page => opsAPI.listRequestDetails({ ...params, page }),
+          () => version === requestVersion && props.modelValue,
+        )
         if (version !== requestVersion || !props.modelValue) return
+        page.value = res.page
         items.value = res.items || []
         total.value = res.total || 0
       } catch (e: any) {
@@ -140,7 +148,6 @@ export default ui.view(
       (open) => {
         if (open) {
           page.value = 1
-          pageSize.value = 10
           fetchData()
         } else {
           requestVersion++
@@ -193,7 +200,7 @@ export default ui.view(
       emit('openErrorDetail', errorId)
     }
 
-    const columns = computed<Column[]>(() => [
+    const display = useListColumns<Column>('runtime-requests', () => [
       { key: 'created_at', label: t('admin.ops.requestDetails.table.time'), formatter: formatDateTime },
       { key: 'kind', label: t('admin.ops.requestDetails.table.kind') },
       {
@@ -214,7 +221,7 @@ export default ui.view(
         formatter: (value) => String(value ?? '-'),
       },
       { key: 'request_id', label: t('admin.ops.requestDetails.table.requestId') },
-      { key: 'actions', label: t('admin.ops.requestDetails.table.actions'), align: 'end' },
+      { key: 'actions', label: t('admin.ops.requestDetails.table.actions') },
     ])
 
     return () => (
@@ -230,14 +237,17 @@ export default ui.view(
             <span className="text-xs text-muted-foreground">
               {t('admin.ops.requestDetails.rangeLabel', { range: rangeLabel.value })}
             </span>
-            <LiquidButton variant="outline" size="sm" type="button" onClick={fetchData}>
-              {t('common.refresh')}
-            </LiquidButton>
+            <div className="flex items-center gap-2">
+              {display.picker()}
+              <LiquidButton variant="outline" size="sm" type="button" onClick={fetchData}>
+                {t('common.refresh')}
+              </LiquidButton>
+            </div>
           </div>
           <div className="flex min-h-0 flex-1 flex-col overflow-auto">
             {/* Request IDs may repeat or be absent; retain DataTable's index fallback. */}
             <DataTable
-              columns={columns.value}
+              columns={display.columns.value}
               data={items.value}
               loading={loading.value}
               virtualizeThreshold={Number.POSITIVE_INFINITY}
@@ -287,11 +297,12 @@ export default ui.view(
               }}
             />
           </div>
-          {!loading.value && items.value.length > 0 && (
+          {total.value > 0 && (
             <Pagination
               total={total.value}
               page={page.value}
               pageSize={pageSize.value}
+              pageSizeOptions={sizes.pageSizes}
               onUpdatePage={handlePageChange}
               onUpdatePageSize={handlePageSizeChange}
             />

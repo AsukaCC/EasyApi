@@ -120,25 +120,20 @@ async fn tier_reward_uses_highest_eligible_rounded_principal_and_fails_closed_on
     assert_eq!(receipts().await, (2, 1, 1, "11.22900001".into()));
     let settings = "admin/settings";
     let set = |body| api(&app, "PUT", settings, Some(body), Some(jwt));
-    let saved = set(
-        json!({"affiliate_rebate_rate":20,"affiliate_admin_recharge_enabled":true,
-        "bonus_balance_default_validity_days":120}),
-    )
-    .await;
+    let saved =
+        set(json!({"affiliate_rebate_rate":20, "affiliate_admin_recharge_enabled":false})).await;
     assert_eq!(saved.0, 200);
-    assert_eq!(saved.1["data"]["affiliate_transfer_validity_days"], 120);
-    let invalid = set(
-        json!({"affiliate_admin_recharge_enabled":false,"affiliate_transfer_validity_days":3651}),
-    )
-    .await;
-    assert_eq!(invalid.0, 400);
-    assert_eq!(
-        set(json!({"affiliate_transfer_validity_days":120})).await.0,
-        200
+    assert!(
+        saved.1["data"]
+            .get("affiliate_admin_recharge_enabled")
+            .is_none()
     );
-    let pinned = set(json!({"bonus_balance_default_validity_days":60})).await;
-    assert_eq!(pinned.1["data"]["affiliate_transfer_validity_days"], 120);
-    assert_eq!(pinned.1["data"]["affiliate_admin_recharge_enabled"], true);
+    sqlx::query("UPDATE wallet_recharge_policy SET admin_rebate_enabled=0,affiliate_enabled=0")
+        .execute(&db)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO affiliate_reward_settings(name,value) VALUES('affiliate_rebate_duration_days','1')")
+        .execute(&db).await.unwrap();
     sqlx::query("INSERT INTO user_affiliates(user_id,aff_code,inviter_id,created_us,updated_us) VALUES(?,'TESTUSER','a',0,0)")
         .bind(ID).execute(&db).await.unwrap();
     sqlx::query("CREATE TRIGGER fail_rebate BEFORE INSERT ON user_affiliate_ledger BEGIN SELECT RAISE(ABORT,'fixture'); END")
@@ -380,4 +375,122 @@ async fn wallet_write_authorization_validation_and_atomic_failure() {
         .await
         .unwrap();
     assert_eq!(post(&app, ID, jwt, "another", &body).await.0, 404);
+}
+
+#[tokio::test]
+async fn affiliate_admin_principal_uses_custom_rate_and_shares_cap_across_concurrent_credits() {
+    let (_dir, app, db) = fixture().await;
+    native(&db).await;
+    let admin = login(&app, "a").await;
+    let jwt = admin["access_token"].as_str().unwrap();
+    let settings = json!({"affiliate_rebate_rate":10,"affiliate_rebate_per_invitee_cap":1.60});
+    assert_eq!(
+        api(&app, "PUT", "admin/settings", Some(settings), Some(jwt))
+            .await
+            .0,
+        200
+    );
+    sqlx::query("INSERT INTO user_affiliates(user_id,aff_code,aff_rebate_rate_percent,created_us,updated_us)
+        VALUES ('a','TESTREF','12.5',1,1) ON CONFLICT(user_id) DO UPDATE SET aff_rebate_rate_percent='12.5'").execute(&db).await.unwrap();
+    sqlx::query(
+        "INSERT INTO user_affiliates(user_id,aff_code,inviter_id,created_us,updated_us)
+        VALUES (?,'TESTMEMBER','a',1,1)",
+    )
+    .bind(ID)
+    .execute(&db)
+    .await
+    .unwrap();
+    for (key, body) in [
+        (
+            "gift",
+            json!({"operation":"add","balance_type":"bonus","balance":10}),
+        ),
+        (
+            "adjust",
+            json!({"operation":"set","balance_type":"recharge","balance":10}),
+        ),
+        ("debit", json!({"operation":"subtract","balance":1})),
+    ] {
+        assert_eq!(post(&app, ID, jwt, key, &body).await.0, 200);
+    }
+    let ledger = async || {
+        sqlx::query_scalar::<_,String>(
+        "SELECT amount FROM user_affiliate_ledger WHERE action='accrue' AND source_user_id=? ORDER BY amount"
+    ).bind(ID).fetch_all(&db).await.unwrap()
+    };
+    assert!(ledger().await.is_empty());
+    let body = json!({"operation":"add","balance_type":"recharge","balance":10});
+    // A saved override alone cannot create an unclaimable credit on an inactive site.
+    for rate in [0, 10] {
+        let (status, _) = api(
+            &app,
+            "PUT",
+            "admin/settings",
+            Some(json!({"affiliate_rebate_rate":rate})),
+            Some(jwt),
+        )
+        .await;
+        assert_eq!(status, 200);
+        if rate == 0 {
+            assert_eq!(post(&app, ID, jwt, "inactive", &body).await.0, 200);
+            assert!(ledger().await.is_empty());
+        }
+    }
+    let (a, b) = tokio::join!(
+        post(&app, ID, jwt, "first-payment", &body),
+        post(&app, ID, jwt, "second-payment", &body)
+    );
+    assert_eq!((a.0, b.0), (200, 200));
+    assert_eq!(ledger().await, ["0.35000000", "1.25000000"]);
+    assert_eq!(post(&app, ID, jwt, "capped", &body).await.0, 200);
+    assert_eq!(ledger().await.len(), 2);
+    for query in [
+        "sort_by=pay_amount",
+        "search=00000000-0000-7000-8000-000000000055",
+        "search=admin_recharge&sort_by=order_amount",
+        "search=%E7%AE%A1%E7%90%86%E5%91%98%E5%85%85%E5%80%BC&sort_by=payment_type",
+    ] {
+        let path = format!("admin/affiliates/rebates?{query}");
+        let (status, page) = api(&app, "GET", &path, None, Some(jwt)).await;
+        assert_eq!(status, 200);
+        assert_eq!(page["data"]["total"], 2);
+        for entry in page["data"]["items"].as_array().unwrap() {
+            assert!(entry["order_id"].is_null() && entry["pay_amount"].is_null());
+            assert_eq!(entry["payment_type"], "admin_recharge");
+            assert_eq!(entry["order_amount"].as_f64(), Some(10.0));
+            let id = entry["admin_event_id"].as_str().unwrap();
+            let event: String =
+                sqlx::query_scalar("SELECT recharge_amount FROM admin_wallet_events WHERE id=?")
+                    .bind(id)
+                    .fetch_one(&db)
+                    .await
+                    .unwrap();
+            assert_eq!(event, "10.00000000");
+        }
+    }
+    let (status, detail) = api(&app, "GET", "user/aff", None, Some(jwt)).await;
+    assert_eq!(status, 200);
+    assert_eq!(detail["data"]["aff_frozen_quota"].as_f64(), Some(1.6));
+    assert_eq!(detail["data"]["aff_quota"].as_f64(), Some(0.0));
+    assert_eq!(
+        api(&app, "POST", "user/aff/transfer", None, Some(jwt))
+            .await
+            .0,
+        400
+    );
+    sqlx::query("UPDATE user_affiliate_ledger SET frozen_until_us=1 WHERE user_id='a'")
+        .execute(&db)
+        .await
+        .unwrap();
+    let (status, moved) = api(&app, "POST", "user/aff/transfer", None, Some(jwt)).await;
+    assert_eq!(status, 200);
+    assert_eq!(moved["data"]["transferred_quota"].as_f64(), Some(1.6));
+    let permanent: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM wallet_bonus_grants
+        WHERE source_type='affiliate_transfer' AND expires_at_us IS NULL AND user_id='a'",
+    )
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert_eq!(permanent, 1);
 }

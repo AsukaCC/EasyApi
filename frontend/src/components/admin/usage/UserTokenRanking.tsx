@@ -1,309 +1,126 @@
-import { ref, watch } from '@/ui/state'
+import { onUnmounted, ref, watch } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import { getUserBreakdown, type UserBreakdownParams } from '@/api/admin/dashboard'
 import { formatCompactNumber, formatUsagePoints } from '@/utils/format'
 import type { UserBreakdownItem } from '@/types'
+import DataTable from '@/components/common/DataTable'
+import Pagination from '@/components/common/Pagination'
 import Select from '@/components/common/Select'
-import LoadingSpinner from '@/components/common/LoadingSpinner'
-
+import Icon from '@/components/icons/Icon'
+import ListPage from '@/components/layout/ListPage'
+import { LiquidBadge, LiquidButton } from '@/components/liquid'
+import { useListColumns } from '@/composables/useListColumns'
+import { useLocalPagination } from '@/composables/useLocalPagination'
 import * as ui from '@/ui/view'
 
-export default ui.view(
-  'UserTokenRanking',
-  ['startDate', 'endDate', 'filters', 'model'],
-  ['onSelectUser'],
-  [],
-  (ctx) => {
-    const props = ctx.inputs<{
-      startDate: string
-      endDate: string
-      filters: Record<string, unknown>
-      model?: string
-    }>()
+type Metric = Exclude<NonNullable<UserBreakdownParams['sort_by']>, 'cost'>
+const metrics: [Metric, string][] = [
+  ['requests', 'requests'], ['input_tokens', 'inputTokens'], ['output_tokens', 'outputTokens'],
+  ['cache_tokens', 'cacheTokens'], ['total_tokens', 'totalTokens'], ['actual_cost', 'cost'],
+]
+const limitOptions = [20, 50, 100, 200].map(value => ({ value, label: 'Top ' + value }))
 
-    ctx.events<{ (e: 'select-user', userId: string, email: string): void }>()
+export default ui.view('UserTokenRanking', ['startDate', 'endDate', 'filters', 'model'], ['onSelectUser'], [], ctx => {
+  const props = ctx.inputs<{ startDate: string; endDate: string; filters: Record<string, unknown>; model?: string }>()
+  const emit = ctx.events<{ (e: 'select-user', userId: string, email: string): void }>()
+  const { t } = useI18n()
+  type RankedUser = UserBreakdownItem & { rank: number }
+  const items = ref<RankedUser[]>([])
+  const loading = ref(false)
+  const failed = ref(false)
+  const sortBy = ref<Metric>('total_tokens')
+  const limit = ref(50)
+  const paging = useLocalPagination(() => items.value)
+  const display = useListColumns('traffic-ranking', () => [
+    { key: 'email', label: t('admin.usage.tokenRanking.columns.user'), minWidth: '15rem' },
+    ...metrics.map(([key, label]) => ({
+      key, label: t('admin.usage.tokenRanking.columns.' + label), cellClass: 'tabular-nums',
+    })),
+  ])
 
-    const { t } = useI18n()
-
-    type SortKey = NonNullable<UserBreakdownParams['sort_by']>
-    const sortableColumns: { key: SortKey; label: string }[] = [
-      { key: 'requests', label: 'admin.usage.tokenRanking.columns.requests' },
-      { key: 'input_tokens', label: 'admin.usage.tokenRanking.columns.inputTokens' },
-      { key: 'output_tokens', label: 'admin.usage.tokenRanking.columns.outputTokens' },
-      { key: 'cache_tokens', label: 'admin.usage.tokenRanking.columns.cacheTokens' },
-      { key: 'total_tokens', label: 'admin.usage.tokenRanking.columns.totalTokens' },
-      { key: 'actual_cost', label: 'admin.usage.tokenRanking.columns.cost' },
-    ]
-
-    const limitOptions = [
-      { value: 20, label: 'Top 20' },
-      { value: 50, label: 'Top 50' },
-      { value: 100, label: 'Top 100' },
-      { value: 200, label: 'Top 200' },
-    ]
-
-    // 前三名金/银/铜徽章
-    const RANK_BADGE_CLASSES = [
-      'components-admin-usage-user-token-ranking__state',
-      'components-admin-usage-user-token-ranking__state-2',
-      'components-admin-usage-user-token-ranking__state-3',
-    ]
-
-    const items = ref<UserBreakdownItem[]>([])
-    const loading = ref(false)
-    const sortBy = ref<SortKey>('total_tokens')
-    const limit = ref(50)
-    let reqSeq = 0
-
-    const fmtTokens = (v: number) => formatCompactNumber(v)
-    const setSort = (key: SortKey) => {
-      if (sortBy.value === key) return
-      sortBy.value = key
-      load()
+  let version = 0
+  onUnmounted(() => { ++version })
+  async function load() {
+    const seq = ++version
+    loading.value = true
+    failed.value = false
+    try {
+      const res = await getUserBreakdown({
+        ...props.filters, start_date: props.startDate, end_date: props.endDate,
+        model: props.model || undefined, sort_by: sortBy.value, limit: limit.value,
+      })
+      if (seq === version) items.value = (res.users ?? []).map((user, index) => ({ ...user, rank: index + 1 }))
+    } catch {
+      if (seq !== version) return
+      failed.value = true
+      items.value = []
+    } finally {
+      if (seq === version) loading.value = false
     }
+  }
 
-    const load = async () => {
-      const seq = ++reqSeq
-      loading.value = true
-      try {
-        const params: UserBreakdownParams = {
-          ...props.filters,
-          start_date: props.startDate,
-          end_date: props.endDate,
-          sort_by: sortBy.value,
-          limit: limit.value,
-        }
-        if (props.model) params.model = props.model
-        const res = await getUserBreakdown(params)
-        if (seq !== reqSeq) return
-        items.value = res.users || []
-      } catch {
-        if (seq !== reqSeq) return
-        items.value = []
-      } finally {
-        if (seq === reqSeq) loading.value = false
-      }
-    }
+  watch(
+    () => [props.startDate, props.endDate, props.model, JSON.stringify(props.filters), limit.value, sortBy.value],
+    () => { paging.reset(); void load() },
+    { immediate: true },
+  )
+  const handle = ctx.expose({ reload: load })
+  const select = (user: UserBreakdownItem) => emit('select-user', user.user_id, user.email)
+  const controls = () => (
+    <>
+      <div className="w-36 md:hidden">
+        <Select options={metrics.map(([value, key]) => ({ value, label: t('admin.usage.tokenRanking.columns.' + key) }))}
+          modelValue={sortBy.value} ariaLabel={t('admin.usage.tokenRanking.metric')}
+          onUpdateModelValue={(next: Metric) => { sortBy.value = next }} />
+      </div>
+      <div className="w-28">
+        <Select options={limitOptions} modelValue={limit.value} ariaLabel={t('admin.usage.tokenRanking.limit')}
+          onUpdateModelValue={(next: number) => { limit.value = next }} />
+      </div>
+      {display.picker()}
+    </>
+  )
 
-    // Reload when the shared filters / date range / model change.
-    watch(
-      () => [props.startDate, props.endDate, props.model, JSON.stringify(props.filters)],
-      () => load(),
-      { immediate: true },
-    )
-
-    const exposedHandle = ctx.expose({ reload: load })
-
-    const $ = ui.bindings({
-      t,
-      items,
-      loading,
-      limitOptions,
-      load,
-      limit,
-      sortableColumns,
-      sortBy,
-      setSort,
-      RANK_BADGE_CLASSES,
-      fmtTokens,
-      formatUsagePoints,
-    })
-    return Object.assign(
-      () => (
-        <div>
-          {
-            <div className="components-admin-usage-user-token-ranking__panel">
-              {
-                <p className="components-admin-usage-user-token-ranking__description">
-                  {ui.text($.t('admin.usage.tokenRanking.subtitle'))}
-                </p>
-              }
-              {
-                <div className="components-admin-usage-user-token-ranking__panel-2">
-                  {!$.loading && $.items.length > 0 ? (
-                    <span className="components-admin-usage-user-token-ranking__description">
-                      {ui.text(
-                        $.t('admin.usage.tokenRanking.userCount', {
-                          count: $.items.length,
-                        }),
-                      )}
-                    </span>
-                  ) : null}
-                  {
-                    <div className="components-admin-usage-user-token-ranking__panel-3">
-                      {
-                        <Select
-                          {...ui.props({
-                            options: $.limitOptions,
-                            onChange: $.load,
-                            modelValue: $.limit,
-                            onUpdateModelValue: ($next: any) => {
-                              $.limit = $next
-                            },
-                          })}
-                        />
-                      }
-                    </div>
-                  }
-                </div>
-              }
-            </div>
-          }
-          {
-            <div className="components-admin-usage-user-token-ranking__panel-4">
-              {
-                <table className="components-admin-usage-user-token-ranking__table">
-                  {
-                    <thead className="components-admin-usage-user-token-ranking__header">
-                      {
-                        <tr>
-                          {<th className="components-admin-usage-user-token-ranking__heading">{'#'}</th>}
-                          {
-                            <th className="components-admin-usage-user-token-ranking__heading-2">
-                              {ui.text($.t('admin.usage.tokenRanking.columns.user'))}
-                            </th>
-                          }
-                          {ui.list($.sortableColumns, (col) => (
-                            <th
-                              key={col.key}
-                              {...ui.dom({
-                                className: [
-                                  'components-admin-usage-user-token-ranking__heading-3',
-                                  $.sortBy === col.key
-                                    ? 'components-admin-usage-user-token-ranking__heading-4'
-                                    : 'components-admin-usage-user-token-ranking__heading-5',
-                                ],
-                                onClick: () => {
-                                  $.setSort(col.key)
-                                },
-                              })}
-                            >
-                              {ui.text($.t(col.label))}{' '}
-                              {$.sortBy === col.key ? <span aria-hidden="true">{'↓'}</span> : null}
-                            </th>
-                          ))}
-                        </tr>
-                      }
-                    </thead>
-                  }
-                  {
-                    <tbody className="components-admin-usage-user-token-ranking__body">
-                      {$.loading ? (
-                        <tr>
-                          {
-                            <td
-                              {...ui.dom({
-                                colSpan: $.sortableColumns.length + 2,
-                                className: 'components-admin-usage-user-token-ranking__cell',
-                              })}
-                            >
-                              {<LoadingSpinner />}
-                            </td>
-                          }
-                        </tr>
-                      ) : $.items.length === 0 ? (
-                        <tr>
-                          {
-                            <td
-                              {...ui.dom({
-                                colSpan: $.sortableColumns.length + 2,
-                                className: 'components-admin-usage-user-token-ranking__cell-2',
-                              })}
-                            >
-                              {ui.text($.t('admin.dashboard.noDataAvailable'))}
-                            </td>
-                          }
-                        </tr>
-                      ) : (
-                        ui.list($.items, (item, index) => (
-                          <tr
-                            key={item.user_id}
-                            {...ui.dom({
-                              className: 'components-admin-usage-user-token-ranking__row',
-                              title: $.t('admin.usage.tokenRanking.rowHint'),
-                              onClick: () => {
-                                ctx.emit('select-user', item.user_id, item.email)
-                              },
-                            })}
-                          >
-                            {
-                              <td className="components-admin-usage-user-token-ranking__cell-3">
-                                {index < 3 ? (
-                                  <span
-                                    {...ui.dom({
-                                      className: [
-                                        'components-admin-usage-user-token-ranking__3',
-                                        $.RANK_BADGE_CLASSES[index],
-                                      ],
-                                    })}
-                                  >
-                                    {ui.text(index + 1)}
-                                  </span>
-                                ) : (
-                                  <span className="components-admin-usage-user-token-ranking__text">
-                                    {ui.text(index + 1)}
-                                  </span>
-                                )}
-                              </td>
-                            }
-                            {
-                              <td
-                                {...ui.dom({
-                                  className: 'components-admin-usage-user-token-ranking__cell-4',
-                                  title: item.email,
-                                })}
-                              >
-                                {ui.text(item.email || `User #${item.user_id}`)}{' '}
-                                {
-                                  <span className="components-admin-usage-user-token-ranking__text-2">
-                                    {'#'}
-                                    {ui.text(item.user_id)}
-                                  </span>
-                                }
-                              </td>
-                            }
-                            {
-                              <td className="components-admin-usage-user-token-ranking__cell-5">
-                                {ui.text(item.requests.toLocaleString())}
-                              </td>
-                            }
-                            {
-                              <td className="components-admin-usage-user-token-ranking__cell-5">
-                                {ui.text($.fmtTokens(item.input_tokens))}
-                              </td>
-                            }
-                            {
-                              <td className="components-admin-usage-user-token-ranking__cell-5">
-                                {ui.text($.fmtTokens(item.output_tokens))}
-                              </td>
-                            }
-                            {
-                              <td className="components-admin-usage-user-token-ranking__cell-5">
-                                {ui.text($.fmtTokens(item.cache_tokens))}
-                              </td>
-                            }
-                            {
-                              <td className="components-admin-usage-user-token-ranking__cell-6">
-                                {ui.text($.fmtTokens(item.total_tokens))}
-                              </td>
-                            }
-                            {
-                              <td className="components-admin-usage-user-token-ranking__cell-7">
-                                {ui.text($.formatUsagePoints(item.actual_cost))}
-                              </td>
-                            }
-                          </tr>
-                        ))
-                      )}
-                    </tbody>
-                  }
-                </table>
-              }
-            </div>
-          }
+  return Object.assign(() => (
+    <ListPage className="traffic-records" toolbar={ctx.slot('toolbar', { controls: controls() })}
+      pagination={!failed.value && <Pagination page={paging.page.value} pageSize={paging.pageSize.value}
+        total={paging.total.value} onUpdatePage={paging.updatePage} onUpdatePageSize={paging.updateSize} />}>
+      {failed.value ? (
+        <div className="flex flex-col items-center gap-3 py-10 text-sm" role="alert">
+          {t('usage.failedToLoad')}
+          <LiquidButton size="sm" variant="outline" onClick={load}>{t('common.retry')}</LiquidButton>
         </div>
-      ),
-      { handle: exposedHandle },
-    )
-  },
-)
+      ) : (
+        <DataTable rowKey="user_id" data={paging.rows.value} columns={display.columns.value} loading={loading.value}
+          clickableRows onRowClick={select} slots={{
+            'cell-email': ({ row }: { row: RankedUser }) => {
+              const { rank } = row
+              return (
+                <div className="flex min-w-0 items-center gap-2">
+                  <LiquidBadge size="sm" variant={rank <= 3 ? 'default' : 'secondary'} className="tabular-nums">{rank}</LiquidBadge>
+                  <div className="min-w-0 max-w-56">
+                    <LiquidButton variant="ghost" size="sm" type="button" className="h-auto max-w-full p-0 font-semibold"
+                      title={t('admin.usage.tokenRanking.rowHint')} onClick={event => { event.stopPropagation(); select(row) }}>
+                      <span className="truncate">{row.email || '#' + row.user_id}</span>
+                    </LiquidButton>
+                    {row.email && <div className="truncate text-xs text-muted-foreground" title={row.user_id}>#{row.user_id}</div>}
+                  </div>
+                </div>
+              )
+            },
+            ...Object.fromEntries(metrics.flatMap(([key, label]) => [
+              ['header-' + key, () => (
+                <LiquidButton type="button" variant="ghost" size="sm" aria-pressed={sortBy.value === key}
+                  className="h-auto p-0 text-xs" onClick={() => { sortBy.value = key }}>
+                  {t('admin.usage.tokenRanking.columns.' + label)}
+                  {sortBy.value === key && <Icon name="arrowDown" size="sm" />}
+                </LiquidButton>
+              )],
+              ['cell-' + key, ({ row }: { row: UserBreakdownItem }) => key === 'actual_cost'
+                ? formatUsagePoints(row[key]) : key === 'requests' ? row[key].toLocaleString() : formatCompactNumber(row[key])],
+            ])),
+          }} />
+      )}
+    </ListPage>
+  ), { handle })
+})

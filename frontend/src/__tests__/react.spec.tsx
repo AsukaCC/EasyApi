@@ -1,3 +1,4 @@
+import { transferableAbortController } from 'node:util'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, waitFor } from '@testing-library/react'
 import { RouterProvider } from 'react-router-dom'
@@ -23,12 +24,16 @@ vi.mock('@/components/layout', () => ({
 
 afterEach(() => {
   cleanup()
+  vi.unstubAllGlobals()
   vi.useRealTimers()
   window.history.replaceState(null, '', '/')
 })
 
 describe('React frontend', () => {
   it('defers protected page import until login and preserves the return URL', async () => {
+    // React Router passes the controller's signal to Node's Request in jsdom.
+    vi.stubGlobal('AbortController', transferableAbortController().constructor)
+    vi.stubGlobal('scrollTo', vi.fn())
     const load = vi.fn(async () => ({ default: () => <main>Account</main> }))
     const router = createNavigation([
       { path: '/account', component: load },

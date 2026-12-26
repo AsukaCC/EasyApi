@@ -1,7 +1,0 @@
-
-.opencode-usage[data-s-b043b917c] { min-width: 0; display: grid; gap: 4px; font-size: var(--font-size-2xs);
-}
-.opencode-usage time[data-s-b043b917c] { font-size: var(--font-size-3xs); overflow-wrap: anywhere; opacity: .7;
-}
-.opencode-usage__controls[data-s-b043b917c], .opencode-usage label[data-s-b043b917c] { display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
-}

@@ -4,8 +4,8 @@ import './AdminPageLayout.css'
 
 export { ListToolbar as AdminToolbar }
 
-export default ui.view('AdminPageLayout', ['table'], [], [], (ctx) => {
-  const props = ctx.inputs<{ table?: boolean }>()
+export default ui.view('AdminPageLayout', ['table', 'fitRows'], [], [], (ctx) => {
+  const props = ctx.inputs<{ table?: boolean; fitRows?: boolean }>()
   return () => {
     const filters = ctx.slot('filters', {})
     const actions = ctx.slot('actions', {})
@@ -24,7 +24,8 @@ export default ui.view('AdminPageLayout', ['table'], [], [], (ctx) => {
       )
     }
     return (
-      <ListPage className="admin-page-layout admin-page-layout--table" filters={filters}
+      <ListPage className={`admin-page-layout admin-page-layout--table${props.fitRows ? ' list-page--fit' : ''}`}
+        filters={filters}
         actions={actions} expanded={expanded} summary={summary} pagination={pagination}>
         {content}
       </ListPage>

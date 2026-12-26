@@ -23,7 +23,6 @@ async fn audit_clear_needs_a_fresh_factor_and_commits_its_trace_atomically() {
     )
     .await;
     assert_eq!(no_factor.1["reason"], "TOTP_NOT_SETUP");
-    seed_enabled_totp_policy(&db).await;
     let otp = bind(&app, &db, jwt).await;
     sqlx::query("UPDATE totp_factors SET last_step=last_step-4")
         .execute(&db)
@@ -92,6 +91,10 @@ async fn audit_clear_needs_a_fresh_factor_and_commits_its_trace_atomically() {
 }
 
 pub(super) async fn bind(app: &Router, db: &SqlitePool, jwt: &str) -> TOTP {
+    bind_at(app, db, jwt, 0).await
+}
+
+async fn bind_at(app: &Router, db: &SqlitePool, jwt: &str, offset: i64) -> TOTP {
     let (_, setup) = api(
         app,
         "POST",
@@ -109,7 +112,7 @@ pub(super) async fn bind(app: &Router, db: &SqlitePool, jwt: &str) -> TOTP {
         .unwrap();
     assert!(!sealed.windows(otp.secret.len()).any(|w| w == otp.secret));
     let token = &setup["data"]["setup_token"];
-    let enable = Some(json!({"setup_token":token,"totp_code":code(&otp,0)}));
+    let enable = Some(json!({"setup_token":token,"totp_code":code(&otp,offset)}));
     assert_eq!(
         api(app, "POST", "user/totp/enable", enable.clone(), None)
             .await
@@ -132,7 +135,6 @@ async fn restored_factor_still_works_but_pending_proofs_do_not() {
     let a = login(&app, "a").await;
     let b = login(&app, "b").await;
     let jwt = a["access_token"].as_str().unwrap();
-    seed_enabled_totp_policy(&db).await;
     let otp = bind(&app, &db, jwt).await;
     let temp = challenge(&app, "a").await;
     assert_eq!(
@@ -192,6 +194,13 @@ async fn restored_factor_still_works_but_pending_proofs_do_not() {
 pub(super) fn code(otp: &TOTP, offset: i64) -> String {
     otp.generate((jsonwebtoken::get_current_timestamp() as i64 + 30 * offset) as u64)
 }
+fn invalid_code(otp: &TOTP) -> String {
+    (0..100)
+        .map(|n| format!("{n:06}"))
+        .find(|v| (-3..=3).all(|d| code(otp, d) != *v))
+        .unwrap()
+}
+
 async fn challenge(app: &Router, id: &str) -> Value {
     let (status, r) = request(
         app,
@@ -209,13 +218,6 @@ async fn challenge(app: &Router, id: &str) -> Value {
     assert!(r["data"].get("access_token").is_none() && r["data"].get("refresh_token").is_none());
     r["data"]["temp_token"].clone()
 }
-pub(super) async fn seed_enabled_totp_policy(db: &SqlitePool) {
-    sqlx::query("UPDATE panel_settings SET totp_enabled=1 WHERE singleton=1")
-        .execute(db)
-        .await
-        .unwrap();
-}
-
 #[tokio::test]
 async fn factor_login_is_atomic_refreshable_and_scopes_step_up() {
     let (_dir, app, db) = fixture().await;
@@ -234,7 +236,6 @@ async fn factor_login_is_atomic_refreshable_and_scopes_step_up() {
         .1["reason"],
         "STEP_UP_ENABLE_REQUIRES_TOTP"
     );
-    seed_enabled_totp_policy(&db).await;
     let otp = bind(&app, &db, jwt).await;
     // Simulate enough time passing for the enrollment code to be outside the skew window.
     sqlx::query("UPDATE totp_factors SET last_step=last_step-4")
@@ -296,9 +297,18 @@ async fn factor_login_is_atomic_refreshable_and_scopes_step_up() {
     let first = refreshed.1["data"]["access_token"].as_str();
     let temp = challenge(&app, "a").await;
     let reused = json!({"temp_token":temp,"totp_code":proof.as_ref().unwrap()["totp_code"]});
+    // Retrying a spent code must neither create another session nor lock out a fresh code.
+    for _ in 0..5 {
+        let (status, reply) = request(&app, "login/2fa", Some(reused.clone()), None).await;
+        assert_eq!(status, 400);
+        assert_eq!(reply["reason"], "TOTP_CODE_ALREADY_USED");
+    }
     assert_eq!(
-        request(&app, "login/2fa", Some(reused), None).await.1["reason"],
-        "TOTP_INVALID_CODE"
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM totp_attempts WHERE user_id='a'")
+            .fetch_one(&db)
+            .await
+            .unwrap(),
+        0
     );
     let second = request(
         &app,
@@ -314,7 +324,7 @@ async fn factor_login_is_atomic_refreshable_and_scopes_step_up() {
             &app,
             "PUT",
             settings,
-            Some(json!({"step_up_enabled":true,"totp_enabled":false})),
+            Some(json!({"step_up_enabled":true})),
             first
         )
         .await
@@ -442,7 +452,6 @@ async fn setup_binding_expiry_lockout_and_login_revocation() {
     let b = login(&app, "b").await;
     let admin = a["access_token"].as_str().unwrap();
     let jwt = b["access_token"].as_str().unwrap();
-    seed_enabled_totp_policy(&db).await;
     let tmp = api(
         &app,
         "POST",
@@ -475,11 +484,7 @@ async fn setup_binding_expiry_lockout_and_login_revocation() {
     );
     let otp = bind(&app, &db, jwt).await;
     let temp = challenge(&app, "b").await;
-    // The invalid code is chosen outside a wide neighborhood of the actual clock.
-    let bad = (0..100)
-        .map(|n| format!("{n:06}"))
-        .find(|v| (-3..=3).all(|d| code(&otp, d) != *v))
-        .unwrap();
+    let bad = invalid_code(&otp);
     for _ in 0..5 {
         assert_eq!(
             request(
@@ -542,7 +547,6 @@ async fn email_verification_for_factor_changes_keeps_the_admin_password_requirem
     let member = login(&app, "b").await;
     let admin = admin["access_token"].as_str().unwrap();
     let member = member["access_token"].as_str();
-    seed_enabled_totp_policy(&db).await;
     sqlx::query(
         "INSERT OR REPLACE INTO registration_settings VALUES('email_verify_enabled','true')",
     )
@@ -612,30 +616,98 @@ async fn email_verification_for_factor_changes_keeps_the_admin_password_requirem
     .await;
     assert_eq!(status, 200);
     let member = signed["data"]["access_token"].as_str();
-    let disable = "user/totp/disable";
-    assert_eq!(
-        api(
-            &app,
-            "POST",
-            disable,
-            Some(json!({"password":PASSWORD})),
-            member
-        )
-        .await
-        .1["reason"],
-        "VERIFY_CODE_REQUIRED"
-    );
     let email = store.issue_signup_code("b@example.test").await.unwrap();
-    assert_eq!(
-        api(
+    for body in [
+        json!({"email_code":email.for_delivery()}),
+        json!({"password":PASSWORD,"email_code":email.for_delivery()}),
+        json!({"email_code":email.for_delivery(),"totp_code":code(&otp,1)}),
+    ] {
+        assert_eq!(api(&app, "POST", DISABLE, Some(body), member).await.0, 400);
+    }
+    let both = json!({"password":PASSWORD,"totp_code":code(&otp,1)});
+    assert_eq!(api(&app, "POST", DISABLE, Some(both), member).await.0, 200);
+    assert_eq!(request(&app, "me", None, member).await.0, 401);
+}
+
+const DISABLE: &str = "user/totp/disable";
+
+#[tokio::test]
+async fn disable_requires_both_current_password_and_unused_factor_for_each_role() {
+    for id in ["a", "b"] {
+        let (_dir, app, db) = fixture().await;
+        let session = login(&app, id).await;
+        let otp = bind_at(&app, &db, session["access_token"].as_str().unwrap(), -1).await;
+        let temp = challenge(&app, id).await;
+        let used = code(&otp, 0);
+        let (status, signed) = request(
             &app,
-            "POST",
-            disable,
-            Some(json!({"email_code":email.for_delivery()})),
-            member
+            "login/2fa",
+            Some(json!({"temp_token":temp,"totp_code":used})),
+            None,
         )
-        .await
-        .0,
-        200
-    );
+        .await;
+        assert_eq!(status, 200);
+        let jwt = signed["data"]["access_token"].as_str();
+        let fresh = code(&otp, 1);
+        let disable = |body| api(&app, "POST", DISABLE, Some(body), jwt);
+        for body in [
+            json!({"password":PASSWORD}),
+            json!({"totp_code":fresh}),
+            json!({"password":"","totp_code":fresh}),
+            json!({"password":PASSWORD,"totp_code":&fresh[..5]}),
+            json!({"password":PASSWORD,"totp_code":format!("{}x", &fresh[..5])}),
+        ] {
+            assert_eq!(disable(body).await.0, 400);
+        }
+        assert_eq!(
+            disable(json!({"password":format!("{PASSWORD} "),"totp_code":fresh}))
+                .await
+                .1["reason"],
+            "PASSWORD_INCORRECT"
+        );
+        assert_eq!(
+            disable(json!({"password":PASSWORD,"totp_code":used}))
+                .await
+                .1["reason"],
+            "TOTP_CODE_ALREADY_USED"
+        );
+        let bad = invalid_code(&otp);
+        assert_eq!(
+            disable(json!({"password":PASSWORD,"totp_code":bad}))
+                .await
+                .1["reason"],
+            "TOTP_INVALID_CODE"
+        );
+        assert_eq!(
+            api(&app, "GET", "user/totp/status", None, jwt).await.1["data"]["enabled"],
+            true
+        );
+        let both = json!({"password":PASSWORD,"totp_code":code(&otp,1)});
+        let (one, two) = tokio::join!(disable(both.clone()), disable(both));
+        let mut statuses = [one.0, two.0];
+        statuses.sort();
+        assert_eq!(statuses, [200, 401]);
+        assert_eq!(request(&app, "me", None, jwt).await.0, 401);
+        let after = login(&app, id).await;
+        assert_eq!(
+            api(
+                &app,
+                "GET",
+                "user/totp/status",
+                None,
+                after["access_token"].as_str()
+            )
+            .await
+            .1["data"]["enabled"],
+            false
+        );
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM totp_factors WHERE user_id=?")
+                .bind(id)
+                .fetch_one(&db)
+                .await
+                .unwrap(),
+            0
+        );
+    }
 }

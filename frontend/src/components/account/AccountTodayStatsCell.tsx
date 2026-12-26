@@ -1,3 +1,4 @@
+import LoadingSpinner from '@/components/common/LoadingSpinner'
 import { useI18n } from '@/i18n'
 import type { WindowStats } from '@/types'
 import { formatNumber, formatPoints, formatUSD } from '@/utils/format'
@@ -31,11 +32,7 @@ export default ui.view('AccountTodayStatsCell', ['stats', 'loading', 'error'], [
   return () => (
     <div>
       {$.props.loading && !$.props.stats ? (
-        <div className="components-account-account-today-stats-cell__panel">
-          {<div className="components-account-account-today-stats-cell__panel-2 loading-shimmer" />}
-          {<div className="components-account-account-today-stats-cell__panel-3 loading-shimmer" />}
-          {<div className="components-account-account-today-stats-cell__panel-4 loading-shimmer" />}
-        </div>
+        <LoadingSpinner size="sm" />
       ) : $.props.error && !$.props.stats ? (
         <div className="components-account-account-today-stats-cell__panel-5">{ui.text($.props.error)}</div>
       ) : $.props.stats ? (

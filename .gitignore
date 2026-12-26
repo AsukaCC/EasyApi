@@ -2,6 +2,7 @@
 /.cache/
 /data/
 /.env
+/compose.override.yaml
 *.sqlite*
 *.db-wal
 *.db-shm

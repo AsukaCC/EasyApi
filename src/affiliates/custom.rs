@@ -22,7 +22,7 @@ use serde_json::{Number, Value, json};
 use sqlx::{Sqlite, SqliteConnection, Transaction};
 
 mod write;
-pub(super) use write::{batch, reset, update};
+pub(super) use write::{batch, reset, update, update_inviter};
 
 pub(super) enum Fault {
     Auth(auth::Error),
@@ -128,6 +128,31 @@ async fn lookup_users(store: &Store, db: &mut SqliteConnection, q: &str) -> Resu
         .collect())
 }
 
+// Inviter selection uses public account identifiers only. Never search notes or keys.
+async fn lookup_inviters(db: &mut SqliteConnection, raw: &str) -> Result<Vec<Value>> {
+    let query = raw.trim();
+    if query.is_empty() || query.len() > 320 {
+        return Ok(vec![]);
+    }
+    let pattern = format!("(?is){}", regex::escape(query));
+    let rows = sqlx::query_as::<_, (String, String, String)>(
+        "SELECT u.id,u.email,u.username FROM users u
+         LEFT JOIN user_affiliates a ON a.user_id=u.id
+         WHERE u.deleted_at IS NULL AND u.status='active'
+         AND (u.email REGEXP ?1 OR u.username REGEXP ?1 OR u.id=?2 OR a.aff_code=upper(?2))
+         ORDER BY CASE WHEN u.id=?2 OR a.aff_code=upper(?2) THEN 0
+                       WHEN u.email=?2 COLLATE NOCASE THEN 1 ELSE 2 END,u.email,u.id LIMIT 20",
+    )
+    .bind(pattern)
+    .bind(query)
+    .fetch_all(db)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(id, email, username)| json!({"id":id,"email":email,"username":username}))
+        .collect())
+}
+
 pub(super) async fn lookup(
     State(store): State<Store>,
     _: AdminReader,
@@ -135,7 +160,11 @@ pub(super) async fn lookup(
 ) -> Result<Response> {
     let mut tx = store.0.begin().await?;
     let p = ListParams::parse(raw.as_deref().unwrap_or(""));
-    let users = lookup_users(&store, &mut tx, p.raw("q")).await?;
+    let users = if p.raw("purpose") == "inviter" {
+        lookup_inviters(&mut tx, p.raw("q")).await?
+    } else {
+        lookup_users(&store, &mut tx, p.raw("q")).await?
+    };
     tx.commit().await?;
     Ok(success(json!(users)))
 }

@@ -194,3 +194,78 @@ pub(in crate::affiliates) async fn batch(
     tx.commit().await?;
     Ok(success(json!({"affected":count})))
 }
+
+/// Both keys are required. Only explicit null may detach an inviter.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct InviterChange {
+    expected_inviter_id: Value,
+    inviter_id: Value,
+}
+
+fn parent_id(raw: &Value) -> Result<Option<&str>> {
+    match raw {
+        Value::Null => Ok(None),
+        Value::String(id) if !id.trim().is_empty() && id.len() <= 128 => Ok(Some(id)),
+        _ => Err(bad("Invalid inviter ID")),
+    }
+}
+
+async fn correct_inviter(
+    db: &mut SqliteConnection,
+    user: &str,
+    change: &InviterChange,
+) -> Result<Response> {
+    use crate::affiliates::bind;
+
+    let expected = parent_id(&change.expected_inviter_id)?;
+    let next = parent_id(&change.inviter_id)?;
+    let row: Option<(Option<String>,)> = sqlx::query_as(
+        "SELECT a.inviter_id FROM users u LEFT JOIN user_affiliates a ON a.user_id=u.id
+         WHERE u.id=? AND u.deleted_at IS NULL",
+    )
+    .bind(user)
+    .fetch_optional(&mut *db)
+    .await?;
+    let (previous,) = row.ok_or(Fault::Http(
+        StatusCode::NOT_FOUND,
+        "USER_NOT_FOUND",
+        "user not found",
+    ))?;
+    let current = previous.as_deref();
+    if current == next {
+        return Ok(success(json!({"inviter_id":current,"changed":false})));
+    }
+    if current != expected {
+        return Err(Fault::Http(
+            StatusCode::CONFLICT,
+            "AFFILIATE_INVITER_CHANGED",
+            "inviter has changed",
+        ));
+    }
+    let now = now_us();
+    if let Some(parent) = next {
+        if let Err(failure) = bind::validate_inviter(db, user, parent).await {
+            // No writes have happened yet. Use the same error contract as self-service.
+            return Ok(failure.into_response());
+        }
+        detail::ensure_profile(db, parent, now).await?;
+    }
+    detail::ensure_profile(db, user, now).await?;
+    bind::change_parent(db, user, current, next, now).await?;
+    Ok(success(json!({"inviter_id":next,"changed":true})))
+}
+
+pub(in crate::affiliates) async fn update_inviter(
+    State(store): State<Store>,
+    actor: AdminCredential,
+    Path(raw): Path<String>,
+    body: Bytes,
+) -> Result<Response> {
+    let mut tx = begin_write(&store, &actor).await?;
+    let user = id(&raw)?;
+    let input = serde_json::from_slice(&body).map_err(|_| bad("Invalid inviter change"))?;
+    let response = correct_inviter(&mut tx, &user, &input).await?;
+    tx.commit().await?;
+    Ok(response)
+}

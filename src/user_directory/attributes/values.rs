@@ -171,24 +171,3 @@ fn validate(
     }
     Ok(())
 }
-
-impl Store {
-    pub(crate) async fn sync_attribute_value(
-        db: &mut SqliteConnection,
-        owner: &str,
-        key: &str,
-        value: &str,
-    ) -> Result<()> {
-        require_source(db).await?;
-        let id:String=sqlx::query_scalar("SELECT id FROM user_attribute_definitions WHERE key=? AND enabled=1 AND deleted_us IS NULL")
-            .bind(key).fetch_optional(&mut *db).await?.ok_or(Error::AttributeNotFound)?;
-        save(
-            db,
-            owner,
-            Update {
-                values: BTreeMap::from([(id, Some(value.to_string()))]),
-            },
-        )
-        .await
-    }
-}

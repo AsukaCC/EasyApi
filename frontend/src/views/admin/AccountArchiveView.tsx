@@ -1,4 +1,7 @@
-import { onMounted, onUnmounted, ref } from '@/ui/state'
+import { readListPage } from '@/composables/usePageRequest'
+import { getPageSizePreferences } from '@/composables/usePersistedPageSize'
+import { useListColumns } from '@/composables/useListColumns'
+import { computed, onMounted, onUnmounted, ref } from '@/ui/state'
 import * as ui from '@/ui/view'
 import { useI18n } from '@/i18n'
 import { useAppStore } from '@/stores/app'
@@ -14,6 +17,7 @@ import { LiquidButton } from '@/components/liquid'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@asukacc/liquid-sc/input-group'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@asukacc/liquid-sc/table'
 import DataTable from '@/components/common/DataTable'
+import LoadingState from '@/components/common/LoadingState'
 import AccountLoginFields from '@/components/account/AccountLoginFields'
 import { AccountApiFields } from '@/components/admin/account/AccountRowDetails'
 import { AccountIdentity } from '@/components/admin/account/AccountTableCells'
@@ -72,7 +76,7 @@ const ArchiveDetails = ui.view('ArchiveDetails', ['account'], [], [], ctx => {
                 {t('admin.accounts.loginInfo.loadFailed')}
                 <LiquidButton variant="ghost" size="sm" onClick={loadProfile}>{t('common.retry')}</LiquidButton>
               </div>
-            ) : !details ? t('common.loading') : account.parent_name ? (
+            ) : !details ? <LoadingState variant="inline" /> : account.parent_name ? (
               <span>{t('admin.accounts.archivePage.parent')} · {account.parent_name}</span>
             ) : account.type === 'apikey' ? (
               <AccountApiFields baseUrl={details.base_url} hasKey={!!details.has_api_key} />
@@ -120,7 +124,8 @@ export default ui.view('AccountArchiveView', [], [], [], () => {
   const expandedId = ref<string | null>(null)
   const search = ref('')
   const page = ref(1)
-  const pageSize = ref(20)
+  const sizes = getPageSizePreferences(100)
+  const pageSize = ref(sizes.pageSize)
   const total = ref(0)
   const loading = ref(true)
   const failed = ref(false)
@@ -137,11 +142,15 @@ export default ui.view('AccountArchiveView', [], [], [], () => {
     loading.value = true
     failed.value = false
     try {
-      const data = await listArchivedAccounts(nextPage, pageSize.value, search.value.trim(), controller.signal)
+      const data = await readListPage(nextPage,
+        next => listArchivedAccounts(next, pageSize.value, search.value.trim(), controller.signal),
+        () => !controller.signal.aborted,
+      )
       if (controller.signal.aborted) return
       rows.value = data.items
       total.value = data.total
       page.value = data.page
+      pageSize.value = data.page_size
     } catch {
       if (!controller.signal.aborted) failed.value = true
     } finally {
@@ -178,6 +187,15 @@ export default ui.view('AccountArchiveView', [], [], [], () => {
     request?.abort()
   })
 
+  const allColumns = computed(() => [
+    { key: 'name', label: t('admin.accounts.account') },
+    { key: 'model_fingerprint', label: label('latestTest') },
+    { key: 'profit', label: t('admin.accounts.profit.lifetime') },
+    { key: 'actions', label: t('common.actions') },
+  ])
+  const columnSettings = useListColumns('archive', () => allColumns.value)
+  const { columns } = columnSettings
+
   return () => (
     <AppLayout>
       <AdminPageLayout aria-busy={loading.value || saving.value} slots={{
@@ -201,6 +219,7 @@ export default ui.view('AccountArchiveView', [], [], [], () => {
         ),
         actions: () => (
           <>
+            {columnSettings.picker()}
             <LiquidButton type="submit" form="archive-search">{t('common.search')}</LiquidButton>
             <LiquidButton type="button" variant="outline" disabled={loading.value} onClick={() => load()}>
               <Icon name="refresh" size="sm" />
@@ -210,12 +229,7 @@ export default ui.view('AccountArchiveView', [], [], [], () => {
         ),
         default: () => (
           <div className="account-list">
-            <DataTable columns={[
-              { key: 'name', label: t('admin.accounts.account') },
-              { key: 'model_fingerprint', label: label('latestTest') },
-              { key: 'profit', label: t('admin.accounts.profit.lifetime') },
-              { key: 'actions', label: t('common.actions') },
-            ]} data={failed.value ? [] : rows.value} loading={loading.value && !rows.value.length}
+            <DataTable columns={columns.value} data={failed.value ? [] : rows.value} loading={loading.value && !rows.value.length}
               rowKey="id" expandableActions={false} expandedRowKey={expandedId.value}
               estimateRowHeight={68} virtualizeThreshold={50} slots={{
                 empty: () => <span role="status">{label(failed.value ? 'loadFailed' : search.value ? 'noMatch' : 'empty')}</span>,
@@ -270,6 +284,7 @@ export default ui.view('AccountArchiveView', [], [], [], () => {
             total={total.value}
             page={page.value}
             pageSize={pageSize.value}
+            pageSizeOptions={sizes.pageSizes}
             onUpdatePage={load}
             onUpdatePageSize={(size: number) => {
               pageSize.value = size

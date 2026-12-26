@@ -1,7 +1,10 @@
-import { LiquidButton } from '@/components/liquid'
+import { usePageRequest } from '@/composables/usePageRequest'
+import { getPageSizePreferences } from '@/composables/usePersistedPageSize'
+import { useOrderColumns } from '@/components/payment/useOrderColumns'
+import { LiquidButton, buttonVariants } from '@/components/liquid'
 import { ref, reactive, computed, onMounted } from '@/ui/state'
 import { useI18n } from '@/i18n'
-import { useRouter } from '@/router/navigation'
+import { RouterLink, useRouter } from '@/router/navigation'
 import { useAppStore } from '@/stores'
 import { paymentAPI } from '@/api/payment'
 import { extractI18nErrorMessage } from '@/utils/apiError'
@@ -13,12 +16,12 @@ import BaseDialog from '@/components/common/BaseDialog'
 import Select from '@/components/common/Select'
 import Icon from '@/components/icons/Icon'
 import OrderTable from '@/components/payment/OrderTable'
-import './UserOrdersView.css'
 
 import * as ui from '@/ui/view'
 
 export default ui.view('UserOrdersView', [], [], [], (_ctx) => {
   const { t } = useI18n()
+  const columnSettings = useOrderColumns(false)
   const router = useRouter()
   const appStore = useAppStore()
 
@@ -29,7 +32,8 @@ export default ui.view('UserOrdersView', [], [], [], (_ctx) => {
   const currentFilter = ref('')
   const cancelTargetId = ref<string | null>(null)
   const deleteTargetId = ref<string | null>(null)
-  const pagination = reactive({ page: 1, page_size: 20, total: 0 })
+  const sizes = getPageSizePreferences(100)
+  const pagination = reactive({ page: 1, page_size: sizes.pageSize, total: 0 })
 
   const statusFilters = computed(() => [
     { value: '', label: t('common.all') },
@@ -40,21 +44,27 @@ export default ui.view('UserOrdersView', [], [], [], (_ctx) => {
     { value: 'REFUNDED', label: t('payment.status.refunded') },
   ])
 
-  async function fetchOrders() {
-    loading.value = true
-    try {
-      const res = await paymentAPI.getMyOrders({
-        page: pagination.page,
-        page_size: pagination.page_size,
-        status: currentFilter.value || undefined,
-      })
-      orders.value = res.data.items || []
-      pagination.total = res.data.total || 0
-    } catch (err: unknown) {
-      appStore.showError(extractI18nErrorMessage(err, t, 'payment.errors', t('common.error')))
-    } finally {
-      loading.value = false
+  const request = usePageRequest(loading)
+  function fetchOrders() {
+    const params = {
+      page_size: pagination.page_size,
+      status: currentFilter.value || undefined,
     }
+    return request.load(pagination.page,
+      async page => (await paymentAPI.getMyOrders({ ...params, page })).data,
+      data => {
+        orders.value = data.items
+        pagination.page = data.page
+        pagination.page_size = data.page_size
+        pagination.total = data.total
+      },
+      error => {
+        orders.value = []
+        pagination.page = 1
+        pagination.total = 0
+        appStore.showError(extractI18nErrorMessage(error, t, 'payment.errors', t('common.error')))
+      },
+    )
   }
 
   function handlePageChange(page: number) {
@@ -106,7 +116,13 @@ export default ui.view('UserOrdersView', [], [], [], (_ctx) => {
     void router.push({ path: '/tickets', query: { new: 'refund', order_id: order.id } })
   }
 
+  const refundEnabled = computed(() => {
+    const settings = appStore.cachedPublicSettings
+    return settings?.payment_enabled === true && settings.support_ticket_refund_enabled !== false
+  })
+
   function canRequestRefund(order: PaymentOrder): boolean {
+    if (!refundEnabled.value) return false
     if (order.order_type !== 'balance') return false
     if (!['COMPLETED', 'PARTIALLY_REFUNDED', 'REFUND_FAILED'].includes(order.status)) return false
     if (!order.provider_instance_id) return false
@@ -115,6 +131,8 @@ export default ui.view('UserOrdersView', [], [], [], (_ctx) => {
 
   async function loadRefundEligibility() {
     try {
+      await appStore.fetchPublicSettings()
+      if (!refundEnabled.value) return
       const res = await paymentAPI.getRefundEligibleProviders()
       refundCapableProviders.value = new Set(
         res.data.refund_enabled_provider_instance_ids || res.data.provider_instance_ids || [],
@@ -133,7 +151,6 @@ export default ui.view('UserOrdersView', [], [], [], (_ctx) => {
     fetchOrders,
     loading,
     t,
-    router,
     statusFilters,
     currentFilter,
     orders,
@@ -150,127 +167,80 @@ export default ui.view('UserOrdersView', [], [], [], (_ctx) => {
     confirmDelete,
   })
   return () => (
-    <AppLayout data-s-50e31fe41="">
+    <AppLayout>
       {
         <TablePageLayout
           {...ui.props({
-            'data-s-50e31fe41': '',
             slots: {
               actions: () => (
                 <>
-                  {
-                    <LiquidButton
-                      {...ui.props({
-                        'data-s-50e31fe41': '',
-                        variant: 'outline',
-                        onClick: $.fetchOrders,
-                        disabled: $.loading,
-                        className: '',
-                        title: $.t('common.refresh'),
-                      })}
-                    >
-                      {
-                        <Icon
-                          {...ui.props({
-                            'data-s-50e31fe41': '',
-                            name: 'refresh',
-                            size: 'md',
-                            className: $.loading ? 'views-user-user-orders-view__icon' : '',
-                          })}
-                        />
-                      }
-                    </LiquidButton>
-                  }
-                  {
-                    <LiquidButton
-                      {...ui.props({
-                        'data-s-50e31fe41': '',
-                        className: '',
-                        onClick: () => {
-                          $.router.push('/purchase')
-                        },
-                      })}
-                    >
-                      {ui.text($.t('payment.result.backToRecharge'))}
-                    </LiquidButton>
-                  }
+                  {columnSettings.picker()}
+                  <LiquidButton size="icon" variant="outline" onClick={$.fetchOrders} disabled={$.loading}
+                    aria-label={$.t('common.refresh')} title={$.t('common.refresh')}>
+                    <Icon name="refresh" size="md" className={$.loading ? 'animate-spin' : ''} />
+                  </LiquidButton>
+                  <RouterLink to="/purchase" className={buttonVariants({ variant: 'default' })}>
+                    {$.t('payment.result.backToRecharge')}
+                  </RouterLink>
                 </>
               ),
               filters: () => (
-                <div data-s-50e31fe41="" className="toolbar-surface toolbar-row">
-                  {
-                    <div data-s-50e31fe41="" className="toolbar-group">
-                      {
-                        <Select
-                          {...ui.props({
-                            'data-s-50e31fe41': '',
-                            options: $.statusFilters,
-                            className: 'views-user-user-orders-view__field',
-                            onChange: $.fetchOrders,
-                            modelValue: $.currentFilter,
-                            onUpdateModelValue: ($next: any) => {
-                              $.currentFilter = $next
-                            },
-                          })}
-                        />
-                      }
-                    </div>
-                  }
+                <div className="w-full sm:w-40">
+                  <Select options={$.statusFilters} modelValue={$.currentFilter}
+                    onUpdateModelValue={(status: string) => { $.currentFilter = status }}
+                    onChange={() => $.handlePageChange(1)} />
                 </div>
               ),
               table: () => (
                 <OrderTable
                   {...ui.props({
-                    'data-s-50e31fe41': '',
+                    columns: columnSettings.columns.value,
                     orders: $.orders,
                     loading: $.loading,
                     slots: {
-                      actions: ({ row }: any) => (
-                        <div data-s-50e31fe41="" className="views-user-user-orders-view__panel-5">
+                      actions: ({ row }: { row: PaymentOrder }) => (
+                        <div className="flex flex-wrap items-center gap-1">
                           {row.status === 'PENDING' ? (
                             <LiquidButton
                               {...ui.props({
-                                'data-s-50e31fe41': '',
                                 variant: 'ghost',
                                 onClick: () => {
                                   $.handleCancel(row.id)
                                 },
-                                className: 'views-user-user-orders-view__action',
+                                size: 'sm',
                               })}
                             >
                               {<Icon {...ui.props({ 'data-s-50e31fe41': '', name: 'x', size: 'sm' })} />}
-                              {<span data-s-50e31fe41="">{ui.text($.t('payment.orders.cancel'))}</span>}
+                              {<span>{ui.text($.t('payment.orders.cancel'))}</span>}
                             </LiquidButton>
                           ) : null}
                           {row.status === 'CANCELLED' ? (
                             <LiquidButton
                               {...ui.props({
-                                'data-s-50e31fe41': '',
                                 variant: 'destructive',
-                                size: 'xs', className: '',
+                                size: 'xs',
                                 onClick: () => {
                                   $.deleteTargetId = row.id
                                 },
                               })}
                             >
                               {<Icon {...ui.props({ 'data-s-50e31fe41': '', name: 'trash', size: 'sm' })} />}
-                              {<span data-s-50e31fe41="">{ui.text($.t('common.delete'))}</span>}
+                              {<span>{ui.text($.t('common.delete'))}</span>}
                             </LiquidButton>
                           ) : null}
                           {$.canRequestRefund(row) ? (
                             <LiquidButton
                               {...ui.props({
-                                'data-s-50e31fe41': '',
                                 variant: 'ghost',
                                 onClick: () => {
                                   $.openRefundTicket(row)
                                 },
-                                className: 'views-user-user-orders-view__action-2',
+                                size: 'sm',
                               })}
                             >
                               {<Icon {...ui.props({ 'data-s-50e31fe41': '', name: 'dollar', size: 'sm' })} />}
                               {
-                                <span data-s-50e31fe41="">
+                                <span>
                                   {ui.text($.t('payment.orders.requestRefund'))}
                                 </span>
                               }
@@ -285,10 +255,10 @@ export default ui.view('UserOrdersView', [], [], [], (_ctx) => {
               pagination: () => (
                 <Pagination
                   {...ui.props({
-                    'data-s-50e31fe41': '',
                     page: $.pagination.page,
                     total: $.pagination.total,
                     pageSize: $.pagination.page_size,
+                    pageSizeOptions: sizes.pageSizes,
                     onUpdatePage: $.handlePageChange,
                     onUpdatePageSize: $.handlePageSizeChange,
                   })}
@@ -301,7 +271,6 @@ export default ui.view('UserOrdersView', [], [], [], (_ctx) => {
       {
         <BaseDialog
           {...ui.props({
-            'data-s-50e31fe41': '',
             show: !!$.cancelTargetId,
             title: $.t('payment.orders.cancel'),
             width: 'narrow',
@@ -310,13 +279,11 @@ export default ui.view('UserOrdersView', [], [], [], (_ctx) => {
             },
             slots: {
               footer: () => (
-                <div data-s-50e31fe41="" className="views-user-user-orders-view__panel-6">
+                <div className="flex flex-wrap justify-end gap-2">
                   {
                     <LiquidButton
                       {...ui.props({
-                        'data-s-50e31fe41': '',
                         variant: 'outline',
-                        className: '',
                         onClick: () => {
                           $.cancelTargetId = null
                         },
@@ -328,9 +295,7 @@ export default ui.view('UserOrdersView', [], [], [], (_ctx) => {
                   {
                     <LiquidButton
                       {...ui.props({
-                        'data-s-50e31fe41': '',
                         variant: 'destructive',
-                        className: '',
                         disabled: $.actionLoading,
                         onClick: $.confirmCancel,
                       })}
@@ -344,7 +309,7 @@ export default ui.view('UserOrdersView', [], [], [], (_ctx) => {
           })}
         >
           {
-            <p data-s-50e31fe41="" className="views-user-user-orders-view__description">
+            <p className="text-sm">
               {ui.text($.t('payment.confirmCancel'))}
             </p>
           }
@@ -353,7 +318,6 @@ export default ui.view('UserOrdersView', [], [], [], (_ctx) => {
       {
         <BaseDialog
           {...ui.props({
-            'data-s-50e31fe41': '',
             show: !!$.deleteTargetId,
             title: $.t('payment.deleteOrder'),
             width: 'narrow',
@@ -362,13 +326,11 @@ export default ui.view('UserOrdersView', [], [], [], (_ctx) => {
             },
             slots: {
               footer: () => (
-                <div data-s-50e31fe41="" className="views-user-user-orders-view__panel-6">
+                <div className="flex flex-wrap justify-end gap-2">
                   {
                     <LiquidButton
                       {...ui.props({
-                        'data-s-50e31fe41': '',
                         variant: 'outline',
-                        className: '',
                         disabled: $.actionLoading,
                         onClick: () => {
                           $.deleteTargetId = null
@@ -381,9 +343,7 @@ export default ui.view('UserOrdersView', [], [], [], (_ctx) => {
                   {
                     <LiquidButton
                       {...ui.props({
-                        'data-s-50e31fe41': '',
                         variant: 'destructive',
-                        className: '',
                         disabled: $.actionLoading,
                         onClick: $.confirmDelete,
                       })}
@@ -397,7 +357,7 @@ export default ui.view('UserOrdersView', [], [], [], (_ctx) => {
           })}
         >
           {
-            <p data-s-50e31fe41="" className="views-user-user-orders-view__description">
+            <p className="text-sm">
               {ui.text($.t('payment.confirmDeleteOrder'))}
             </p>
           }

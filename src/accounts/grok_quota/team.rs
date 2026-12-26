@@ -27,7 +27,7 @@ fn key(store: &Store, credentials: &Object, model: &str) -> Option<Vec<u8>> {
 pub(in crate::accounts) fn blocked(store: &Store, fields: &Object, model: &str, now: i64) -> bool {
     key(store, fields, model).is_some_and(|k| {
         store
-            .16
+            .12
             .0
             .lock()
             .unwrap()
@@ -61,7 +61,7 @@ pub(super) fn observe(
     let Some(key) = key(store, fields, model) else {
         return;
     };
-    let mut limits = store.16.0.lock().unwrap();
+    let mut limits = store.12.0.lock().unwrap();
     limits.retain(|_, end| *end > now);
     let previous = limits.entry(key).or_insert(until);
     *previous = (*previous).max(until);

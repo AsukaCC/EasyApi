@@ -30,14 +30,14 @@ pub(crate) async fn check(
         if !p.blocked_keywords.is_empty()
             && let Some(hit) = cfg.keyword_hit(body.keyword_text())
         {
-            store.17.decision("block", 0);
+            store.13.decision("block", 0);
             store
-                .17
+                .13
                 .enqueue(store, Job::Record(Event::keyword(&input, cfg, &hit)), p);
             return Some(block());
         }
         if p.keyword_blocking_mode == "keyword_only" {
-            store.17.decision("allow", 0);
+            store.13.decision("allow", 0);
             return None;
         }
     }
@@ -49,11 +49,11 @@ pub(crate) async fn check(
     let sync = p.mode == "pre_block";
     if p.pre_hash_check_enabled && repo::contains_hash(store, &hash).await.unwrap_or(false) {
         if sync {
-            store.17.decision("block", 0);
+            store.13.decision("block", 0);
         }
         let mut event = Event::new(&input, cfg, &text);
         event.rule("hash_block", "hash");
-        store.17.enqueue(store, Job::Record(event), p);
+        store.13.enqueue(store, Job::Record(event), p);
         return Some((
             p.block_status as u16,
             format!("{}（hash: {}）", p.block_message, hash),
@@ -62,13 +62,13 @@ pub(crate) async fn check(
     let sample = u16::from_be_bytes([digest[0], digest[1]]) % 100;
     if i64::from(sample) >= p.sample_rate {
         if sync {
-            store.17.decision("allow", 0);
+            store.13.decision("allow", 0);
         }
         return None;
     }
     if cfg.profiles[&cfg.engine].keys.is_empty() {
         if sync {
-            store.17.decision("error", 0);
+            store.13.decision("error", 0);
         }
         return None;
     }
@@ -80,12 +80,12 @@ pub(crate) async fn check(
         image: media.map(|m| m.url().into_owned()),
     };
     if !sync {
-        store.17.enqueue(store, Job::Observe(audit), p);
+        store.13.enqueue(store, Job::Observe(audit), p);
         return None;
     }
-    let _active = store.17.enter_preblock();
+    let _active = store.13.enter_preblock();
     let outcome = classify(store, cfg, audit, true).await;
-    store.17.decision(outcome.action, outcome.latency);
+    store.13.decision(outcome.action, outcome.latency);
     if let Some(mut event) = outcome.event {
         if outcome.action == "error" {
             event.queued = None;
@@ -96,7 +96,7 @@ pub(crate) async fn check(
                 );
             }
         } else {
-            store.17.enqueue(store, Job::Record(event), p);
+            store.13.enqueue(store, Job::Record(event), p);
         }
     }
     (outcome.action == "block").then(block)
@@ -186,7 +186,7 @@ async fn attempts(
 ) -> Result<Value, String> {
     let engine = &cfg.engine;
     let profile = &cfg.profiles[engine];
-    let health = &store.17.health;
+    let health = &store.13.health;
     let mut error = "no moderation api key available".to_owned();
     for attempt in 0..=profile.retry_count {
         let i = health

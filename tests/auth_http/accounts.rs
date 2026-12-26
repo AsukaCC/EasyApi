@@ -4,7 +4,7 @@ use super::*;
 async fn import_accepts_null_numeric_defaults_and_reports_invalid_rows_in_order() {
     let (_dir, app, db) = fixture().await;
     let admin = login(&app, "a").await;
-    let valid = json!({"name":format!("{}a", "测".repeat(33)),"platform":"openai","type":"apikey","credentials":{"api_key":"synthetic-import-only"},"priority":null,"concurrency":null});
+    let valid = json!({"name":format!("{}a", "测".repeat(33)),"platform":"openai","type":"apikey","credentials":{"api_key":uuid::Uuid::now_v7().to_string()},"priority":null,"concurrency":null,"extra":{"request_integrity_mode":true}});
     let mut rows = vec![valid.clone()];
     let invalid = [
         ("name", Value::Null, "account name is required"),
@@ -19,8 +19,8 @@ async fn import_accepts_null_numeric_defaults_and_reports_invalid_rows_in_order(
         ),
         (
             "extra",
-            json!({"request_integrity_mode":true}),
-            "请求完整性模式必须为关闭、仅观察或严格拦截",
+            json!({"upstream_request_id_header":true}),
+            "upstream_request_id_header must be a string",
         ),
         ("priority", json!(-1), "priority must be >= 0"),
         ("concurrency", json!(-1), "concurrency must be >= 0"),
@@ -63,7 +63,10 @@ async fn import_accepts_null_numeric_defaults_and_reports_invalid_rows_in_order(
             .fetch_all(&db)
             .await
             .unwrap();
-    assert_eq!(stored, [(16, 0)]);
+    assert_eq!(stored, [(0, 0)]);
+    let (code, bundle) = api(&app, "GET", "admin/accounts/data", None, admin["access_token"].as_str()).await;
+    assert_eq!(code, 200);
+    assert!(bundle["data"]["accounts"][0]["extra"].get("request_integrity_mode").is_none());
 }
 
 #[tokio::test]

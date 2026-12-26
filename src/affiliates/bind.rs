@@ -1,4 +1,4 @@
-use super::{code, detail, reward_config, worker};
+use super::{code, credit, detail, reward_config};
 use crate::{Store, auth::Error, settings, wallet::Amount};
 use axum::{
     Extension, Json,
@@ -42,8 +42,8 @@ impl Store {
         } else {
             code
         };
-        let visible = settings::affiliate(&mut tx).await?.affiliate_user_visible;
-        let required=visible && sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM registration_settings WHERE name='invitation_code_enabled' AND value='true')").fetch_one(&mut *tx).await?;
+        let policy = settings::affiliate(&mut tx).await?;
+        let required=policy.affiliate_enabled && sqlx::query_scalar::<_,bool>("SELECT EXISTS(SELECT 1 FROM registration_settings WHERE name='invitation_code_enabled' AND value='true')").fetch_one(&mut *tx).await?;
         let time = DateTime::<Utc>::from(std::time::SystemTime::now()).timestamp_micros();
         if required {
             if code.is_empty() {
@@ -65,7 +65,7 @@ impl Store {
             } else {
                 profile.rollback().await?;
             }
-            if visible && !code.is_empty() {
+            if policy.affiliate_user_visible && !code.is_empty() {
                 let mut optional = tx.begin().await?;
                 if bind(&mut optional, user, code, time).await.is_ok() {
                     optional.commit().await?;
@@ -84,7 +84,7 @@ struct Input {
     aff_code: Option<String>,
 }
 
-enum Failure {
+pub(super) enum Failure {
     Invalid,
     AlreadyBound,
     Cycle,
@@ -153,6 +153,71 @@ impl Binding {
     }
 }
 
+pub(super) async fn validate_inviter(
+    db: &mut SqliteConnection,
+    user: &str,
+    inviter: &str,
+) -> Result<(), Failure> {
+    if user == inviter {
+        return Err(Failure::Invalid);
+    }
+    let active: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM users WHERE id=? AND deleted_at IS NULL AND status='active')",
+    )
+    .bind(inviter)
+    .fetch_one(&mut *db)
+    .await?;
+    if !active {
+        return Err(Failure::Inactive);
+    }
+    let cycle: bool = sqlx::query_scalar(
+        "WITH RECURSIVE chain(id) AS (SELECT ?1 UNION SELECT a.inviter_id FROM chain
+         JOIN user_affiliates a ON a.user_id=chain.id WHERE a.inviter_id IS NOT NULL)
+         SELECT EXISTS(SELECT 1 FROM chain WHERE id=?2)",
+    )
+    .bind(inviter)
+    .bind(user)
+    .fetch_one(&mut *db)
+    .await?;
+    if cycle {
+        return Err(Failure::Cycle);
+    }
+    Ok(())
+}
+
+/// Call inside the write transaction, only after validation and a change of parent.
+pub(super) async fn change_parent(
+    db: &mut SqliteConnection,
+    user: &str,
+    before: Option<&str>,
+    after: Option<&str>,
+    time: i64,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE user_affiliates SET inviter_id=?1,inviter_bound_us=?2,updated_us=?3,
+         binding_reward_version=max(binding_reward_version,1) WHERE user_id=?4",
+    )
+    .bind(after)
+    .bind(after.map(|_| time))
+    .bind(time)
+    .bind(user)
+    .execute(&mut *db)
+    .await?;
+    for (id, delta) in [(before, -1), (after, 1)] {
+        if let Some(id) = id {
+            sqlx::query(
+                "UPDATE user_affiliates SET aff_count=max(0,aff_count+?),updated_us=? WHERE user_id=?",
+            )
+            .bind(delta)
+            .bind(time)
+            .bind(id)
+            .execute(&mut *db)
+            .await?;
+        }
+    }
+    Ok(())
+}
+
 async fn bind(
     db: &mut SqliteConnection,
     user: &str,
@@ -187,41 +252,20 @@ async fn bind(
         }
         return Err(Failure::AlreadyBound);
     }
-    let inviter = inviter.filter(|id| id != user).ok_or(Failure::Invalid)?;
-    let active: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM users WHERE id=? AND deleted_at IS NULL AND status='active')",
-    )
-    .bind(&inviter)
-    .fetch_one(&mut *db)
-    .await?;
-    if !active {
-        return Err(Failure::Inactive);
-    }
-    let cycle: bool = sqlx::query_scalar(
-        "WITH RECURSIVE chain(id) AS (SELECT ?1 UNION SELECT a.inviter_id FROM chain
-         JOIN user_affiliates a ON a.user_id=chain.id WHERE a.inviter_id IS NOT NULL)
-         SELECT EXISTS(SELECT 1 FROM chain WHERE id=?2)",
-    )
-    .bind(&inviter)
-    .bind(user)
-    .fetch_one(&mut *db)
-    .await?;
-    if cycle {
-        return Err(Failure::Cycle);
-    }
-    let config = reward_config(db).await?;
-    if config.iter().any(|(units, _)| *units > 0) {
-        worker::check_imported_receipts(db)
+    let inviter = inviter.ok_or(Failure::Invalid)?;
+    validate_inviter(db, user, &inviter).await?;
+    // A correction, removal or a previous binding cannot start a second reward cycle.
+    let config = if profile.binding_reward_version > 0 {
+        [Amount::default(); 2]
+    } else {
+        reward_config(db).await?
+    };
+    if config.iter().any(|points| *points > Amount::default()) {
+        credit::check_imported_receipts(db)
             .await
             .map_err(|_| Failure::Storage)?;
     }
-    sqlx::query("UPDATE user_affiliates SET inviter_id=?1,inviter_bound_us=?2,updated_us=?2,binding_reward_version=1 WHERE user_id=?3")
-        .bind(&inviter).bind(time).bind(user).execute(&mut *db).await?;
-    sqlx::query("UPDATE user_affiliates SET aff_count=aff_count+1,updated_us=? WHERE user_id=?")
-        .bind(time)
-        .bind(&inviter)
-        .execute(&mut *db)
-        .await?;
+    change_parent(db, user, None, Some(&inviter), time).await?;
     let mut binding = Binding {
         bound: true,
         ..Binding::default()
@@ -233,11 +277,11 @@ async fn bind(
     .into_iter()
     .enumerate()
     {
-        let points = Amount::from_units(config[side].0).ok_or(Failure::Storage)?;
-        let applied = worker::credit(
+        let points = config[side];
+        let applied = credit::credit(
             db,
             owner,
-            worker::CreditSource::Binding { kind, source: user },
+            credit::CreditSource::Binding { kind, source: user },
             points,
             time,
         )
@@ -292,7 +336,7 @@ pub(super) async fn submit(
     db.commit().await?;
     // A detail read failure must not undo a binding that the upstream already committed.
     let mut db = store.0.begin_with("BEGIN IMMEDIATE").await?;
-    let detail = detail::read(&mut db, &user, now).await?;
+    let detail = detail::read(&mut db, &user, now, None).await?;
     db.commit().await?;
     Ok(Json(
         json!({"code":0,"message":"success","data":{"binding":result.response(),"detail":detail}}),

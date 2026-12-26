@@ -1,3 +1,6 @@
+import LoadingState from '@/components/common/LoadingState'
+import { usePageRequest } from '@/composables/usePageRequest'
+import { useListColumns } from '@/composables/useListColumns'
 import { LiquidBadge, LiquidButton, LiquidInput, LiquidSwitch } from '@/components/liquid'
 import DateTimePicker from '@/components/common/DateTimePicker'
 import { formatDateWithOptions } from '@/utils/datetime'
@@ -220,18 +223,23 @@ export default ui.view('OpsSystemLogTable', ['platformFilter', 'refreshToken'], 
     return query
   }
 
-  const fetchLogs = async () => {
-    loading.value = true
-    try {
-      const res = await opsAPI.listSystemLogs(buildQuery())
-      logs.value = res.items || []
-      total.value = res.total || 0
-    } catch (err: any) {
-      console.error('[OpsSystemLogTable] Failed to fetch logs', err)
-      appStore.showError(err?.response?.data?.detail || t('admin.ops.systemLogs.loadFailed'))
-    } finally {
-      loading.value = false
-    }
+  const logQuery = usePageRequest(loading)
+  const fetchLogs = () => {
+    const query = buildQuery()
+    return logQuery.load(page.value,
+      next => opsAPI.listSystemLogs({ ...query, page: next }),
+      res => {
+        logs.value = res.items || []
+        page.value = res.page
+        total.value = res.total || 0
+      },
+      () => {
+        logs.value = []
+        page.value = 1
+        total.value = 0
+        appStore.showError(t('admin.ops.systemLogs.loadFailed'))
+      },
+    )
   }
 
   const fetchHealth = async () => {
@@ -396,12 +404,14 @@ export default ui.view('OpsSystemLogTable', ['platformFilter', 'refreshToken'], 
     fetchLogs()
   }
 
-  const columns = computed<Column[]>(() => [
+  const allColumns = computed<Column[]>(() => [
     { key: 'created_at', label: t('admin.ops.systemLogs.time'), formatter: formatTime },
     { key: 'host', label: t('admin.ops.systemLogs.host') },
     { key: 'level', label: t('admin.ops.systemLogs.level') },
     { key: 'message', label: t('admin.ops.systemLogs.logDetails'), minWidth: '18rem' },
   ])
+  const columnSettings = useListColumns('system-logs', () => allColumns.value)
+  const { columns } = columnSettings
 
   onMounted(async () => {
     if (props.platformFilter) {
@@ -464,6 +474,7 @@ export default ui.view('OpsSystemLogTable', ['platformFilter', 'refreshToken'], 
 
   const renderActions = () => (
     <>
+      {columnSettings.picker()}
       <LiquidButton type="submit" form="system-log-search" disabled={loading.value}>{label('search')}</LiquidButton>
       <LiquidButton type="button" variant="outline" onClick={resetFilters}>{t('common.reset')}</LiquidButton>
       <LiquidButton type="button" variant="outline" size="icon-sm" title={label('refreshHealth')}
@@ -488,7 +499,7 @@ export default ui.view('OpsSystemLogTable', ['platformFilter', 'refreshToken'], 
 
   const renderConfig = () => configOpen.value && (
     <BaseDialog show title={label('runtimeConfig')} width="normal" onClose={() => { if (!runtimeSaving.value) configOpen.value = false }}>
-      {runtimeLoading.value ? <p role="status">{t('common.loading')}</p> : configFailed.value ? (
+      {runtimeLoading.value ? <LoadingState variant="section" /> : configFailed.value ? (
         <div className="flex items-center justify-between gap-4">
           <span role="alert">{label('configLoadFailed')}</span>
           <LiquidButton type="button" variant="outline" onClick={loadRuntimeConfig}>{t('common.retry')}</LiquidButton>

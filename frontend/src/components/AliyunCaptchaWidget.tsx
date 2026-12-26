@@ -214,7 +214,7 @@ export default ui.view(
       }
     }
 
-    // 程序化触发验证（OAuth 启动、passkey、未预验证时的表单提交兜底）：
+    // 程序化触发验证（OAuth 启动、未预验证时的表单提交兜底）：
     // 已通过预验证则直接复用缓存的 captchaVerifyParam；否则弹出验证码等待结果。
     // 用户关闭/未能弹出 resolve null；脚本加载失败 reject。
     async function verify(): Promise<string | null> {

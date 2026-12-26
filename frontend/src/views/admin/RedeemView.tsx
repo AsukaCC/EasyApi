@@ -1,3 +1,5 @@
+import { readListPage } from '@/composables/usePageRequest'
+import { useListColumns } from '@/composables/useListColumns'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@asukacc/liquid-sc/tooltip'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@asukacc/liquid-sc/input-group'
 import { LiquidButton, LiquidInput, LiquidTextarea, LiquidCheckboxField, LiquidBadge, LiquidSelect } from '@/components/liquid'
@@ -80,7 +82,7 @@ export default ui.view('RedeemView', [], [], [], (_ctx) => {
     window.URL.revokeObjectURL(url)
   }
 
-  const columns = computed<Column[]>(() => [
+  const allColumns = computed<Column[]>(() => [
     { key: 'select', label: '' },
     { key: 'code', label: t('admin.redeem.columns.code') },
     { key: 'type', label: t('admin.redeem.columns.type'), sortable: true },
@@ -91,6 +93,8 @@ export default ui.view('RedeemView', [], [], [], (_ctx) => {
     { key: 'expires_at', label: t('admin.redeem.columns.expiresAt'), sortable: true },
     { key: 'actions', label: t('admin.redeem.columns.actions') },
   ])
+  const columnSettings = useListColumns('admin-redeem', () => allColumns.value)
+  const { columns } = columnSettings
 
   const typeOptions = computed(() => [
     { value: 'balance', label: t('admin.redeem.balance') },
@@ -208,17 +212,18 @@ export default ui.view('RedeemView', [], [], [], (_ctx) => {
     abortController = currentController
     loading.value = true
     try {
-      const response = await adminAPI.redeem.list(
-        pagination.page,
+      const response = await readListPage(pagination.page, next => adminAPI.redeem.list(
+        next,
         pagination.page_size,
         buildRedeemQueryFilters(),
         {
           signal: currentController.signal,
         },
-      )
+      ), () => !currentController.signal.aborted)
       if (currentController.signal.aborted) {
         return
       }
+      pagination.page = response.page
       codes.value = response.items
       pagination.total = response.total
       pagination.pages = response.pages
@@ -559,6 +564,7 @@ export default ui.view('RedeemView', [], [], [], (_ctx) => {
             slots: {
               actions: () => (
                 <>
+                  {columnSettings.picker()}
                   {
                     <LiquidButton
                       variant="outline" size="icon" disabled={$.loading} onClick={$.loadCodes}

@@ -1,4 +1,4 @@
-import { LiquidButton } from '@/components/liquid'
+import { AuthDivider, AuthMethodButton } from './AuthForm'
 import { computed } from '@/ui/state'
 import { useRoute } from '@/router/navigation'
 import { useI18n } from '@/i18n'
@@ -71,54 +71,22 @@ export default ui.view(
     }
 
     const $ = ui.bindings({ t, providerGridClass, visibleProviders, startLogin, providerLabel, hasProviders })
-    return () =>
-      $.hasProviders ? (
-        <div className="components-auth-email-oauth-buttons__panel">
-          {ctx.props.showDivider ? (
-            <div className="components-auth-email-oauth-buttons__panel-2">
-              {<div className="components-auth-email-oauth-buttons__panel-3" />}
-              {
-                <span className="components-auth-email-oauth-buttons__text">
-                  {ui.text($.t('auth.oauthOrContinue'))}
-                </span>
-              }
-              {<div className="components-auth-email-oauth-buttons__panel-3" />}
-            </div>
-          ) : null}
-          {
-            <div {...ui.dom({ className: $.providerGridClass })}>
-              {ui.list($.visibleProviders, (provider) => (
-                <LiquidButton
-                  key={provider}
-                  {...ui.props({
-                    variant: 'outline',
-                    type: 'button',
-                    disabled: ctx.props.disabled,
-                    className: 'components-auth-email-oauth-buttons__action',
-                    onClick: () => {
-                      $.startLogin(provider)
-                    },
-                  })}
-                >
-                  {provider === 'github' ? (
-                    <GitHubMark
-                      {...ui.props({ className: 'components-auth-email-oauth-buttons__git-hub-mark' })}
-                    />
-                  ) : (
-                    <GoogleMark
-                      {...ui.props({ className: 'components-auth-email-oauth-buttons__google-mark' })}
-                    />
-                  )}
-                  {
-                    <span className="components-auth-email-oauth-buttons__text-2">
-                      {ui.text($.providerLabel(provider))}
-                    </span>
-                  }
-                </LiquidButton>
-              ))}
-            </div>
-          }
+    return () => $.hasProviders ? (
+      <div className="grid min-w-0 gap-3">
+        {ctx.props.showDivider && <AuthDivider>{$.t('auth.oauthOrContinue')}</AuthDivider>}
+        <div {...ui.dom({ className: $.providerGridClass })}>
+          {$.visibleProviders.map((provider) => (
+            <AuthMethodButton
+              key={provider}
+              disabled={ctx.props.disabled}
+              onClick={() => $.startLogin(provider)}
+              label={$.providerLabel(provider)}
+            >
+              {provider === 'github' ? <GitHubMark className="size-4" /> : <GoogleMark className="size-4" />}
+            </AuthMethodButton>
+          ))}
         </div>
-      ) : null
+      </div>
+    ) : null
   },
 )

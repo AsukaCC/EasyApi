@@ -1,7 +1,13 @@
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@asukacc/liquid-sc/table'
-import { Checkbox } from '@asukacc/liquid-sc/checkbox'
+import { readListPage } from '@/composables/usePageRequest'
+import { useListColumns } from '@/composables/useListColumns'
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
+} from '@asukacc/liquid-sc/dropdown-menu'
 import { LiquidButton } from '@/components/liquid'
-import LoadingState from '@/components/common/LoadingState'
+import DataTable from '@/components/common/DataTable'
+import type { Column } from '@/components/common/types'
+import { getPageSizePreferences } from '@/composables/usePersistedPageSize'
+import { getAccountExpiryState, SubscriptionTierBadge } from '@/components/admin/account/AccountTableCells'
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import AppLayout from '@/components/layout/AppLayout'
@@ -17,11 +23,13 @@ import { extractApiErrorMessage } from '@/utils/apiError'
 import { formatDateTime, formatNumber, formatPoints, formatUSD } from '@/utils/format'
 import { accountPlatformOptions } from '@/utils/accountPlatforms'
 import type { AccountPlatform, AccountProfitListItem, SelectOption } from '@/types'
-import './AccountProfitView.css'
+import './AccountsView.css'
 
 import * as ui from '@/ui/view'
 
-export default ui.view('AccountProfitView', [], [], [], (_ctx) => {
+export default ui.view('AccountProfitView', [], [], [], (ctx) => {
+  type ProfitRow = { row: AccountProfitListItem }
+  type SortOrder = 'asc' | 'desc'
   type MetricKey = 'revenue' | 'cost' | 'tokens'
   interface MetricColumn {
     key: MetricKey
@@ -36,13 +44,13 @@ export default ui.view('AccountProfitView', [], [], [], (_ctx) => {
   const loading = ref(false)
   const error = ref('')
   const page = ref(1)
-  const pageSize = ref(20)
+  const { pageSize: initialSize, pageSizes } = getPageSizePreferences(100)
+  const pageSize = ref(initialSize)
   const total = ref(0)
   const sortBy = ref('created_at')
-  const sortOrder = ref<'asc' | 'desc'>('desc')
-  const showColumnsMenu = ref(false)
+  const sortOrder = ref<SortOrder>('desc')
+  const profitTable = ref<{ setSort: (key: string, order: SortOrder) => void } | null>(null)
   const selectedAccount = ref<AccountProfitListItem | null>(null)
-  const showProfit = ref(false)
 
   const filters = reactive<Record<string, string>>({
     search: '',
@@ -68,38 +76,39 @@ export default ui.view('AccountProfitView', [], [], [], (_ctx) => {
     { value: 'lifetime', label: t('admin.accounts.profit.lifetime') },
   ])
   const metricColumns = computed<MetricColumn[]>(() => [
-      { key: 'revenue', label: t('admin.accounts.profit.revenuePoints'), value: 'revenue_points' },
-      { key: 'cost', label: t('admin.accounts.profit.upstreamCost'), value: 'cost_usd' },
-      { key: 'tokens', label: t('admin.accounts.profit.tokens'), value: 'tokens' },
-    ])
-  const columnVisibility = reactive({
-    quota_7d: true,
-    revenue: true,
-    cost: true,
-    tokens: true,
-  })
+    { key: 'revenue', label: t('admin.accounts.profit.revenuePoints'), value: 'revenue_points' },
+    { key: 'cost', label: t('admin.accounts.profit.upstreamCost'), value: 'cost_usd' },
+    { key: 'tokens', label: t('admin.accounts.profit.tokens'), value: 'tokens' },
+  ])
+  const optionalColumns = computed(() => [
+    { key: 'quota_7d_utilization' as const, label: t('admin.accounts.profit.quota7d') },
+    ...metricColumns.value,
+  ])
+  const allColumns = computed<Column[]>(() => [
+    { key: 'name', label: t('admin.accounts.columns.name'), width: '20%', minWidth: '10rem' },
+    { key: 'platform', label: t('admin.accounts.columns.platform'), width: '8%' },
+    { key: 'subscription_tier', label: t('admin.accounts.columns.subscriptionTier') },
+    { key: 'expires_at', label: t('admin.accounts.columns.expiresAt'), sortable: true },
+    ...optionalColumns.value.map(({ key, label }) => ({
+      key, label, sortable: true, cellClass: 'whitespace-nowrap tabular-nums',
+    })),
+    { key: 'actions', label: t('admin.accounts.columns.actions'), resizable: false },
+  ])
 
-  const visibleMetricColumns = computed(() =>
-    metricColumns.value.filter((column) => columnVisibility[column.key]),
-  )
-  const tableColumnCount = computed(
-    () => 4 + (columnVisibility.quota_7d ? 1 : 0) + visibleMetricColumns.value.length + 1,
-  )
+  const columnSettings = useListColumns('account-profit', () => allColumns.value, ['platform', 'subscription_tier', 'expires_at'])
+  const { columns } = columnSettings
 
   function changePeriod(value: string) {
     if (value !== 'week' && value !== 'period_30d' && value !== 'lifetime') return
     if (period.value === value) return
     period.value = value
-    page.value = 1
+    loadPage()
   }
 
-  function updateFilter(key: string, value: string | number | boolean | null) {
-    filters[key] = value === null ? '' : String(value)
-  }
-
-  function updatePlatform(value: string | number | boolean | null) {
-    filters.platform = value === null ? '' : String(value)
-    filters.subscription_tier = ''
+  function updateFilter(key: 'platform' | 'subscription_tier', value: string | number | boolean | null) {
+    filters[key] = String(value ?? '')
+    if (key === 'platform') filters.subscription_tier = ''
+    loadPage()
   }
 
   let request: AbortController | undefined
@@ -113,15 +122,16 @@ export default ui.view('AccountProfitView', [], [], [], (_ctx) => {
     loading.value = true
     error.value = ''
     try {
-      const result = await adminAPI.accounts.listProfit(page.value, pageSize.value, {
+      const result = await readListPage(page.value, next => adminAPI.accounts.listProfit(next, pageSize.value, {
         search: filters.search || undefined,
         platform: filters.platform || undefined,
         subscription_tier: filters.subscription_tier || undefined,
         period: period.value,
         sort_by: metricSort ? period.value + '_' + sortBy.value : sortBy.value,
         sort_order: sortOrder.value,
-      }, { signal })
+      }, { signal }), () => !signal.aborted)
       if (signal.aborted) return
+      page.value = result.page
       accounts.value = result.items
       total.value = result.total
     } catch (err) {
@@ -134,24 +144,17 @@ export default ui.view('AccountProfitView', [], [], [], (_ctx) => {
     }
   }
 
-  function reload() {
-    page.value = 1
+  function loadPage(next = 1) {
+    page.value = next
     void load()
   }
 
   function toggleSort(field: string) {
-    if (sortBy.value === field) {
-      sortOrder.value = sortOrder.value === 'asc' ? 'desc' : 'asc'
-    } else {
-      sortBy.value = field
-      sortOrder.value = 'desc'
-    }
-    page.value = 1
-  }
-
-  function openProfit(account: AccountProfitListItem) {
-    selectedAccount.value = account
-    showProfit.value = true
+    // All profit metrics start with the highest values, including after switching columns.
+    sortOrder.value = sortBy.value === field && sortOrder.value === 'desc' ? 'asc' : 'desc'
+    sortBy.value = field
+    profitTable.value?.setSort(field, sortOrder.value)
+    loadPage()
   }
 
   function platformLabel(value: AccountPlatform) {
@@ -179,282 +182,131 @@ export default ui.view('AccountProfitView', [], [], [], (_ctx) => {
     return formatPoints(Number(value ?? 0))
   }
 
-  function sortableHead(field: string, label: string) {
-    const active = sortBy.value === field
-    const direction = sortOrder.value === 'asc' ? 'ascending' : 'descending'
-    return (
-      <TableHead key={field} aria-sort={active ? direction : undefined}>
-        <LiquidButton type="button" variant="ghost" size="sm" className="-mx-2 gap-1 px-2"
-          onClick={() => toggleSort(field)}>
-          {label}
-          {active && <Icon name={sortOrder.value === 'asc' ? 'chevronUp' : 'chevronDown'} size="xs" />}
-        </LiquidButton>
-      </TableHead>
-    )
-  }
-
-  watch([period, page, pageSize, sortBy, sortOrder], () => void load())
-
+  let tierRequest = 0
   watch(
     () => filters.platform,
     async (platform) => {
+      const current = ++tierRequest
       loadingTiers.value = true
       try {
-        tiers.value = await adminAPI.accounts.listSubscriptionTiers(platform)
+        const result = await adminAPI.accounts.listSubscriptionTiers(platform)
+        if (current === tierRequest) tiers.value = result
       } catch {
-        tiers.value = []
+        if (current === tierRequest) tiers.value = []
       } finally {
-        loadingTiers.value = false
+        if (current === tierRequest) loadingTiers.value = false
       }
     },
     { immediate: true },
   )
-
   onMounted(() => void load())
 
-  const $ = ui.bindings({
-    t,
-    showColumnsMenu,
-    columnVisibility,
-    period,
-    periodOptions,
-    changePeriod,
-    metricColumns,
-    loading,
-    reload,
-    filters,
-    updateFilter,
-    platformOptions,
-    updatePlatform,
-    tierOptions,
-    loadingTiers,
-    visibleMetricColumns,
-    tableColumnCount,
-    error,
-    accounts,
-    platformLabel,
-    formatExpiry,
-    quotaTitle,
-    formatMetric,
-    openProfit,
-    page,
-    total,
-    pageSize,
-    showProfit,
-    selectedAccount,
-  })
   return () => (
-    <AppLayout data-s-e6c9d5fe7="">
-      {
-        <div data-s-e6c9d5fe7="" className="account-profit-view">
-          {
-            <AdminPageLayout
-              {...ui.props({
-                'data-s-e6c9d5fe7': '',
-                slots: {
-                  actions: () => (
-                    <>
-                      {
-                        <div data-s-e6c9d5fe7="" className="account-profit-view__columns-menu-wrap">
-                          {
-                            <LiquidButton
-                              {...ui.props({
-                                'data-s-e6c9d5fe7': '',
-                                variant: 'outline',
-                                type: 'button',
-                                className: '',
-                                title: $.t('admin.accounts.profit.viewColumns'),
-                                'aria-expanded': $.showColumnsMenu,
-                                onClick: () => {
-                                  $.showColumnsMenu = !$.showColumnsMenu
-                                },
-                              })}
-                            >
-                              {<Icon {...ui.props({ 'data-s-e6c9d5fe7': '', name: 'grid', size: 'sm' })} />}
-                            </LiquidButton>
-                          }
-                          {$.showColumnsMenu ? (
-                            <div data-s-e6c9d5fe7="" className="account-profit-view__columns-menu">
-                              <label data-s-e6c9d5fe7="" className="account-profit-view__column-option">
-                                <Checkbox checked={$.columnVisibility.quota_7d}
-                                  onCheckedChange={checked => { $.columnVisibility.quota_7d = checked }} />
-                                {$.t('admin.accounts.profit.quota7d')}
-                              </label>
-                              {ui.list($.metricColumns, (column) => (
-                                <label key={column.key} data-s-e6c9d5fe7="" className="account-profit-view__column-option">
-                                  <Checkbox checked={$.columnVisibility[column.key]}
-                                    onCheckedChange={checked => { $.columnVisibility[column.key] = checked }} />
-                                  {column.label}
-                                </label>
-                              ))}
-                            </div>
-                          ) : null}
-                        </div>
-                      }
-                      {
-                        <LiquidButton
-                          {...ui.props({
-                            'data-s-e6c9d5fe7': '',
-                            variant: 'outline',
-                            type: 'button',
-                            className: '',
-                            disabled: $.loading,
-                            onClick: $.reload,
-                          })}
-                        >
-                          {<Icon {...ui.props({ 'data-s-e6c9d5fe7': '', name: 'refresh', size: 'sm' })} />}{' '}
-                          {ui.text($.t('common.refresh'))}
-                        </LiquidButton>
-                      }
-                    </>
+    <AppLayout>
+      <AdminPageLayout slots={{
+        filters: () => (
+          <div className="grid w-full min-w-0 grid-cols-2 gap-2 xl:grid-cols-[minmax(13rem,1.6fr)_repeat(3,minmax(8.5rem,1fr))]">
+            <SearchInput className="col-span-2 md:col-span-1" modelValue={filters.search} placeholder={t('admin.accounts.searchAccounts')}
+              onUpdateModelValue={value => { filters.search = value }} onSearch={() => loadPage()} />
+            <Select searchable={false} className="w-full min-w-0" ariaLabel={t('admin.accounts.profit.periodLabel')}
+              modelValue={period.value} options={periodOptions.value} onUpdateModelValue={changePeriod} />
+            <Select searchable={false} className="w-full min-w-0" ariaLabel={t('admin.accounts.columns.platform')}
+              modelValue={filters.platform} options={platformOptions.value}
+              onUpdateModelValue={(value: string | null) => updateFilter('platform', value)} />
+            <Select className="col-span-2 w-full min-w-0 md:col-span-1" ariaLabel={t('admin.accounts.columns.subscriptionTier')}
+              modelValue={filters.subscription_tier} options={tierOptions.value} disabled={loadingTiers.value}
+              onUpdateModelValue={(value: string | null) => updateFilter('subscription_tier', value)} />
+          </div>
+        ),
+        actions: () => (
+          <>
+            <div className="md:hidden">
+              <DropdownMenu>
+                <DropdownMenuTrigger render={
+                  <LiquidButton type="button" variant="outline" size="icon" aria-label={t('admin.accounts.profit.sort')} />
+                }>
+                  <Icon name="arrowsUpDown" size="sm" />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" glass={false} className="w-max min-w-48 bg-card text-left">
+                  {columns.value.filter(column => column.sortable).map(({ key, label }) => (
+                    <DropdownMenuItem key={key} onClick={() => toggleSort(key)}>
+                      {label}
+                      {sortBy.value === key && (
+                        <span className="ml-auto inline-flex items-center text-primary">
+                          <Icon name={sortOrder.value === 'asc' ? 'arrowUp' : 'arrowDown'} size="sm" />
+                          <span className="sr-only">{t('admin.accounts.profit.' + sortOrder.value)}</span>
+                        </span>
+                      )}
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
+            {columnSettings.picker()}
+            <LiquidButton type="button" variant="outline" disabled={loading.value} onClick={() => loadPage()}>
+              <Icon name="refresh" size="sm" />
+              {t('common.refresh')}
+            </LiquidButton>
+          </>
+        ),
+        default: () => (
+          <div className="account-list">
+            <DataTable ref={ctx.attach('profitTable', profitTable)} rowKey="id"
+              columns={columns.value} data={accounts.value} loading={loading.value}
+              serverSideSort defaultSortKey={sortBy.value} defaultSortOrder={sortOrder.value} onSort={toggleSort}
+              expandableActions={false} estimateRowHeight={68} virtualizeThreshold={50}
+              slots={{
+                empty: () => (
+                  <span role="status" className={error.value ? 'text-destructive' : 'text-muted-foreground'}>
+                    {error.value || t('admin.accounts.profit.listEmpty')}
+                  </span>
+                ),
+                ...Object.fromEntries(columns.value.filter(column => column.sortable).map(({ key, label }) => [
+                  'header-' + key, () => (
+                    <LiquidButton type="button" variant="ghost" size="sm" className="h-auto p-0 text-xs">
+                      {label}
+                    </LiquidButton>
                   ),
-                  filters: () => (
-                    <div data-s-e6c9d5fe7="" className="account-profit-view__filters toolbar-surface">
-                      {
-                        <SearchInput
-                          {...ui.props({
-                            'data-s-e6c9d5fe7': '',
-                            modelValue: $.filters.search,
-                            placeholder: $.t('admin.accounts.searchAccounts'),
-                            className: 'account-profit-view__search',
-                            onUpdateModelValue: ($event: any) => {
-                              $.updateFilter('search', $event)
-                            },
-                            onSearch: $.reload,
-                          })}
-                        />
-                      }
-                      <Select searchable={false} className="w-full min-w-0"
-                        ariaLabel={$.t('admin.accounts.profit.periodLabel')}
-                        modelValue={$.period} options={$.periodOptions} onUpdateModelValue={$.changePeriod} />
-                      {
-                        <Select
-                          {...ui.props({
-                            'data-s-e6c9d5fe7': '',
-                            modelValue: $.filters.platform,
-                            options: $.platformOptions,
-                            onUpdateModelValue: $.updatePlatform,
-                            onChange: $.reload,
-                          })}
-                        />
-                      }
-                      {
-                        <Select
-                          {...ui.props({
-                            'data-s-e6c9d5fe7': '',
-                            modelValue: $.filters.subscription_tier,
-                            options: $.tierOptions,
-                            disabled: $.loadingTiers,
-                            onUpdateModelValue: ($event: any) => {
-                              $.updateFilter('subscription_tier', $event)
-                            },
-                            onChange: $.reload,
-                          })}
-                        />
-                      }
-                    </div>
+                ])),
+                'cell-name': ({ row }: ProfitRow) => (
+                  <div className="w-[min(56vw,16rem)] leading-5 text-muted-foreground md:w-0 md:min-w-full">
+                    <div className="truncate font-semibold text-foreground" title={row.name}>{row.name}</div>
+                    <div className="truncate text-xs tabular-nums" title={row.id}>{row.id}</div>
+                  </div>
+                ),
+                'cell-platform': ({ row }: ProfitRow) => platformLabel(row.platform),
+                'cell-subscription_tier': ({ row }: ProfitRow) => row.subscription_tier
+                  ? <SubscriptionTierBadge tier={row.subscription_tier} />
+                  : <span className="text-muted-foreground">—</span>,
+                'cell-expires_at': ({ row }: ProfitRow) => (
+                  <span className={'whitespace-nowrap tabular-nums account-expiry--' + getAccountExpiryState(row.expires_at)}>
+                    {formatExpiry(row.expires_at)}
+                  </span>
+                ),
+                'cell-quota_7d_utilization': ({ row }: ProfitRow) => row.quota_7d.known
+                  ? <span className="tabular-nums" title={quotaTitle(row)}>{row.quota_7d.used_percent.toFixed(1)}%</span>
+                  : <span className="text-muted-foreground">{t('admin.accounts.profit.quotaUnavailable')}</span>,
+                ...Object.fromEntries(metricColumns.value.map(column => [
+                  'cell-' + column.key, ({ row }: ProfitRow) => (
+                    <span className="whitespace-nowrap tabular-nums">{formatMetric(row, column)}</span>
                   ),
-                  default: () => (
-                    <div className="table-wrapper min-w-0">
-                      <Table glass={false} className="w-full whitespace-nowrap text-left text-sm tabular-nums">
-                        <TableHeader className="text-muted-foreground">
-                          <TableRow>
-                            <TableHead>{$.t('admin.accounts.columns.name')}</TableHead>
-                            <TableHead>{$.t('admin.accounts.columns.platform')}</TableHead>
-                            <TableHead>{$.t('admin.accounts.columns.subscriptionTier')}</TableHead>
-                            {sortableHead('expires_at', $.t('admin.accounts.columns.expiresAt'))}
-                            {$.columnVisibility.quota_7d &&
-                              sortableHead('quota_7d_utilization', $.t('admin.accounts.profit.quota7d'))}
-                            {ui.list($.visibleMetricColumns, column => sortableHead(column.key, column.label))}
-                            <TableHead>{$.t('admin.accounts.columns.actions')}</TableHead>
-                          </TableRow>
-                        </TableHeader>
-                        <TableBody>
-                          {$.loading || $.error || !$.accounts.length ? (
-                            <TableRow>
-                              <TableCell colSpan={$.tableColumnCount} className="text-center" role="status">
-                                {$.loading ? (
-                                  <LoadingState variant="section" />
-                                ) : $.error ? (
-                                  <span className="text-destructive">{$.error}</span>
-                                ) : (
-                                  <span className="text-muted-foreground">{$.t('admin.accounts.profit.listEmpty')}</span>
-                                )}
-                              </TableCell>
-                            </TableRow>
-                          ) : (
-                            ui.list($.accounts, account => (
-                              <TableRow key={account.id}>
-                                <TableCell>
-                                  <span className="block max-w-60 truncate font-semibold" title={account.name}>
-                                    {account.name}
-                                  </span>
-                                  <small className="block max-w-60 truncate text-muted-foreground" title={account.id}>{account.id}</small>
-                                </TableCell>
-                                <TableCell>{$.platformLabel(account.platform)}</TableCell>
-                                <TableCell>{account.subscription_tier || '—'}</TableCell>
-                                <TableCell>{$.formatExpiry(account.expires_at)}</TableCell>
-                                {$.columnVisibility.quota_7d && (
-                                  <TableCell>
-                                    {account.quota_7d.known ? (
-                                      <span title={$.quotaTitle(account)}>{account.quota_7d.used_percent.toFixed(1)}%</span>
-                                    ) : (
-                                      <span className="text-muted-foreground">{$.t('admin.accounts.profit.quotaUnavailable')}</span>
-                                    )}
-                                  </TableCell>
-                                )}
-                                {ui.list($.visibleMetricColumns, column => (
-                                  <TableCell key={column.key}>{$.formatMetric(account, column)}</TableCell>
-                                ))}
-                                <TableCell>
-                                    <LiquidButton type="button" variant="outline" size="sm"
-                                      onClick={() => $.openProfit(account)}>
-                                      {$.t('admin.accounts.viewProfit')}
-                                    </LiquidButton>
-                                </TableCell>
-                              </TableRow>
-                            ))
-                          )}
-                        </TableBody>
-                      </Table>
-                    </div>
-                  ),
-                  pagination: () => (
-                    <Pagination
-                      {...ui.props({
-                        'data-s-e6c9d5fe7': '',
-                        page: $.page,
-                        total: $.total,
-                        pageSize: $.pageSize,
-                        onUpdatePage: ($event: any) => {
-                          $.page = $event
-                        },
-                        onUpdatePageSize: ($event: any) => {
-                          $.pageSize = $event
-                        },
-                      })}
-                    />
-              ),
-                },
-              })}
-            />
-          }
-        </div>
-      }
-      {
-        <AccountProfitModal
-          {...ui.props({
-            'data-s-e6c9d5fe7': '',
-            period: $.period,
-            show: $.showProfit,
-            account: $.selectedAccount,
-            onClose: () => {
-              $.showProfit = false
-              $.selectedAccount = null
-            },
-          })}
-        />
-      }
+                ])),
+                'cell-actions': ({ row }: ProfitRow) => (
+                  <LiquidButton type="button" variant="outline" size="sm" onClick={() => { selectedAccount.value = row }}>
+                    {t('admin.accounts.viewProfit')}
+                  </LiquidButton>
+                ),
+              }} />
+          </div>
+        ),
+        pagination: () => !error.value && (
+          <Pagination page={page.value} total={total.value} pageSize={pageSize.value} pageSizeOptions={pageSizes}
+            onUpdatePage={(next: number) => { if (next !== page.value) loadPage(next) }}
+            onUpdatePageSize={(size: number) => { pageSize.value = size; loadPage() }} />
+        ),
+      }} />
+      <AccountProfitModal show={selectedAccount.value !== null} account={selectedAccount.value}
+        period={period.value} onClose={() => { selectedAccount.value = null }} />
     </AppLayout>
   )
 })

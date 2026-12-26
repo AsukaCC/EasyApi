@@ -1,7 +1,7 @@
 import type { LocationQuery } from '@/router/navigation'
 import type { OpsQueryMode, getDashboardSnapshotV2 } from '@/api/admin/ops'
 
-export const trafficTabs = ['overview', 'analysis', 'billing', 'runtime', 'alerts', 'logs', 'settings'] as const
+export const trafficTabs = ['overview', 'analysis', 'billing', 'runtime', 'alerts', 'logs'] as const
 export const ranges = ['5m', '30m', '1h', '6h', '24h'] as const
 export const queryModes = ['auto', 'raw', 'preagg'] as const
 export type TrafficTab = typeof trafficTabs[number]
@@ -50,7 +50,8 @@ export function readTrafficQuery(query: LocationQuery, defaultMode: string) {
     mode: queryModes.find(v => v === mode) ?? queryModes.find(v => v === defaultMode) ?? 'auto',
   }
   return {
-    selected, filters, rule, fullscreen: flag(query, 'fullscreen'),
+    selected, filters, rule, fullscreen: tab !== 'settings' && flag(query, 'fullscreen'),
+    configure: (tab === 'settings' || flag(query, 'settings')) && !rule && !errors && !flag(query, 'open_alert_rules'),
     errorType: errors ? (read(query, 'error_type') === 'upstream' ? 'upstream' : 'request') : undefined,
   } as const
 }
@@ -82,7 +83,15 @@ export function forTrafficTab(query: LocationQuery, tab: TrafficTab): LocationQu
   for (const key of ['open_alert_rules', 'alert_rule_id', 'open_error_details', 'error_type']) delete next[key]
   if (tab === 'overview') delete next.tab
   else next.tab = tab
-  if (tab === 'settings') delete next.fullscreen
+  delete next.settings
+  return next
+}
+
+export function forTrafficSettings(query: LocationQuery, tab: TrafficTab): LocationQuery {
+  const next = { ...query, settings: '1' } as LocationQuery
+  // A rule deep link selects Alerts even without an explicit tab.
+  if (read(query, 'alert_rule_id') || flag(query, 'open_alert_rules')) next.tab = tab
+  for (const key of ['open_alert_rules', 'alert_rule_id', 'open_error_details', 'error_type']) delete next[key]
   return next
 }
 
@@ -114,7 +123,7 @@ export function trafficSections(tab: TrafficTab, inspect: boolean): Section[] {
 export function trafficAccess(query: LocationQuery, requested: TrafficTab, simple: boolean, ops: boolean) {
   const inspect = !simple && ops
   const tabs = trafficTabs.filter(tab => inspect || tab === 'overview' || tab === 'analysis' ||
-    tab === 'billing' || (!simple && tab === 'settings'))
+    tab === 'billing')
   const tab = tabs.includes(requested) ? requested : 'overview'
   const sections = trafficSections(tab, inspect)
   const selected = flag(query, 'open_error_details') ? 'performance' : read(query, 'view')

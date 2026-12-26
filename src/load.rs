@@ -1,4 +1,5 @@
-pub(crate) mod message_queue;
+#[cfg(test)]
+mod message_queue;
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex},
@@ -38,7 +39,6 @@ pub(crate) async fn remaining_user_slots(
 
 #[derive(Clone)]
 pub(crate) struct Activity {
-    pub(crate) message_queues: message_queue::Queues,
     pub(crate) system_logs: Arc<crate::settings::ops::system_logs::Sink>,
     pub(crate) openai_oauth_rate_limits: Arc<crate::accounts::openai_health::OAuthRateLimits>,
     pub(crate) credit_probes: Arc<crate::accounts::scheduling_threshold::CreditProbes>,
@@ -57,7 +57,6 @@ pub(crate) struct Activity {
 impl Default for Activity {
     fn default() -> Self {
         Self {
-            message_queues: Default::default(),
             system_logs: Default::default(),
             ingress: Default::default(),
             profit_control: Default::default(),
@@ -137,6 +136,7 @@ struct Entry {
     owners: HashMap<String, u32>,
 }
 impl Entry {
+    #[cfg(test)]
     fn key_activity(entry: Option<&Self>, key_id: &str) -> (Occupancy, usize, bool) {
         let Some(entry) = entry else {
             return Default::default();
@@ -177,6 +177,7 @@ impl Loads {
             key_id: None,
         }
     }
+    #[cfg(test)]
     pub(crate) fn enter(&self, id: &str) -> Lease {
         self.lock().entry(id.into()).or_default().usage.active += 1;
         self.lease(id, false)
@@ -329,19 +330,11 @@ impl Loads {
             .map(|entry| entry.usage)
             .unwrap_or_default()
     }
+    #[cfg(test)]
     pub(crate) fn account_activity(&self, id: &str, key_id: &str) -> (Occupancy, usize, bool) {
         Entry::key_activity(self.lock().get(id), key_id)
     }
 
-    pub(crate) fn account_activities<'a>(
-        &self,
-        ids: impl Iterator<Item = &'a str>,
-        key_id: &str,
-    ) -> Vec<(Occupancy, usize, bool)> {
-        let entries = self.lock();
-        ids.map(|id| Entry::key_activity(entries.get(id), key_id))
-            .collect()
-    }
     pub(crate) fn get(&self, id: &str) -> u32 {
         self.lock().get(id).map_or(0, |entry| entry.usage.active)
     }

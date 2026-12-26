@@ -1,5 +1,9 @@
+import PasswordStrength from '@/components/auth/PasswordStrength'
+import { passwordIssue } from '@/utils/passwordPolicy'
 import { shallowRef as handleRef } from '@/ui/state'
-import { LiquidButton, LiquidInput } from '@/components/liquid'
+import { LiquidButton, LiquidInput, LiquidLabel } from '@/components/liquid'
+import { AuthLayout } from '@/components/layout'
+import LoadingState from '@/components/common/LoadingState'
 import { computed, onMounted, ref, watch } from '@/ui/state'
 import TotpLoginModal from '@/components/auth/TotpLoginModal'
 import { useI18n } from '@/i18n'
@@ -24,7 +28,7 @@ export default ui.view('OAuthCallbackView', [], [], [], (ctx) => {
   const { copyToClipboard } = useClipboard()
   const appStore = useAppStore()
   const authStore = useAuthStore()
-  const isProcessing = ref(false)
+  const isProcessing = ref(true)
   const isSubmitting = ref(false)
   const needsRegistrationCompletion = ref(false)
   const invitationRequired = ref(false)
@@ -58,17 +62,17 @@ export default ui.view('OAuthCallbackView', [], [], [], (ctx) => {
 
   const fullUrl = computed(() => {
     if (typeof window === 'undefined') return ''
-    return window.location.href
+    return window.location.origin + window.location.pathname + window.location.search
   })
   const providerName = computed(() => (pendingProvider.value === 'google' ? 'Google' : 'GitHub'))
   const registrationHint = computed(() =>
     invitationRequired.value
-      ? t('auth.oidc.invitationRequired', { providerName: providerName.value })
-      : t('auth.oidc.completeRegistration'),
+      ? t('auth.oauthRegistration.invitationRequired', { providerName: providerName.value })
+      : '',
   )
   const canSubmitRegistration = computed(() => {
     if (!registrationEmail.value.trim()) return false
-    if (password.value.length < 6) return false
+    if (passwordIssue(password.value)) return false
     if (password.value !== confirmPassword.value) return false
     if (invitationRequired.value && !invitationCode.value.trim()) return false
     return true
@@ -170,7 +174,7 @@ export default ui.view('OAuthCallbackView', [], [], [], (ctx) => {
         return
       }
 
-      appStore.showError(completion.error || t('auth.loginFailed'))
+      invalidCallback.value = true
     } catch (e: unknown) {
       const err = e as { message?: string; response?: { data?: { message?: string } } }
       const message = err.response?.data?.message || err.message || t('auth.loginFailed')
@@ -189,8 +193,9 @@ export default ui.view('OAuthCallbackView', [], [], [], (ctx) => {
       registrationError.value = t('auth.emailRequired')
       return
     }
-    if (password.value.length < 6) {
-      registrationError.value = t('auth.passwordMinLength')
+    const issue = passwordIssue(password.value)
+    if (issue) {
+      registrationError.value = t(issue)
       return
     }
     if (password.value !== confirmPassword.value) {
@@ -217,7 +222,7 @@ export default ui.view('OAuthCallbackView', [], [], [], (ctx) => {
     } catch (e: unknown) {
       const err = e as { message?: string; response?: { data?: { message?: string } } }
       registrationError.value =
-        err.response?.data?.message || err.message || t('auth.oidc.completeRegistrationFailed')
+        err.response?.data?.message || err.message || t('auth.oauthRegistration.completeRegistrationFailed')
     } finally {
       isSubmitting.value = false
     }
@@ -234,9 +239,7 @@ export default ui.view('OAuthCallbackView', [], [], [], (ctx) => {
     try {
       await authStore.login2FA(factorToken.value, code)
     } catch (error: unknown) {
-      const err = error as { message?: string; response?: { data?: { message?: string } } }
-      factorModal.value?.setError(err.response?.data?.message || err.message || t('profile.totp.loginFailed'))
-      factorModal.value?.setVerifying(false)
+      factorModal.value?.setError(error)
       return
     }
     isProcessing.value = true
@@ -258,12 +261,16 @@ export default ui.view('OAuthCallbackView', [], [], [], (ctx) => {
       factorToken.value = params.get('temp_token')?.trim() || ''
       factorEmail.value = params.get('user_email_masked') || ''
       redirectTo.value = sanitizeRedirectPath(params.get('redirect'))
+      isProcessing.value = false
       invalidCallback.value = !factorToken.value
       return
     }
 
     if (fragmentError) {
-      appStore.showError(fragmentErrorDescription || fragmentError)
+      window.history.replaceState(window.history.state, '', window.location.pathname)
+      appStore.showError(fragmentError === 'GOOGLE_LINK_REQUIRED' || fragmentErrorDescription === 'GOOGLE_LINK_REQUIRED'
+        ? t('auth.googleLinkRequired') : t('auth.loginFailed'))
+      await router.replace('/login')
       return
     }
     if (!tokenResponse) {
@@ -274,16 +281,20 @@ export default ui.view('OAuthCallbackView', [], [], [], (ctx) => {
           return
         }
         await resumePendingEmailOAuth()
+      } else {
+        isProcessing.value = false
       }
       return
     }
 
+    window.history.replaceState(window.history.state, '', window.location.pathname)
     isProcessing.value = true
     try {
       await finalizeTokenResponse(tokenResponse, params.get('redirect') || '/dashboard')
     } catch (error: unknown) {
       const message = (error as { message?: string })?.message || t('auth.loginFailed')
       appStore.showError(message)
+      invalidCallback.value = true
       isProcessing.value = false
     }
   })
@@ -329,317 +340,98 @@ export default ui.view('OAuthCallbackView', [], [], [], (ctx) => {
     state,
     fullUrl,
   })
-  return () => (
-    <div className="views-auth-oauth-callback-view__panel">
-      {
-        <div className="views-auth-oauth-callback-view__panel-2">
-          {$.factorToken ? (
-            <TotpLoginModal
-              {...ui.props({
-                ref: ctx.attach('factorModal', factorModal),
-                tempToken: $.factorToken,
-                userEmailMasked: $.factorEmail,
-                onVerify: $.verifyFactor,
-                onCancel: $.cancelFactor,
-              })}
-            />
-          ) : $.isProcessing ? (
-            <div className="views-auth-oauth-callback-view__panel-3 card-body card">
-              {<div className="views-auth-oauth-callback-view__panel-4" />}
-              {
-                <h1 className="views-auth-oauth-callback-view__heading">
-                  {ui.text($.t('auth.oauth.callbackTitle'))}
-                </h1>
-              }
-              {
-                <p className="views-auth-oauth-callback-view__description">
-                  {ui.text($.t('auth.oauth.callbackHint'))}
-                </p>
-              }
+  return () => {
+    if ($.factorToken) {
+      return (
+        <TotpLoginModal
+          {...ui.props({
+            ref: ctx.attach('factorModal', factorModal),
+            tempToken: $.factorToken,
+            userEmailMasked: $.factorEmail,
+            onVerify: $.verifyFactor,
+            onCancel: $.cancelFactor,
+          })}
+        />
+      )
+    }
+    if ($.isProcessing) return <LoadingState variant="page" />
+    if ($.needsRegistrationCompletion) {
+      return (
+        <AuthLayout>
+          <h1 className="text-center text-xl font-semibold">
+            {$.t('auth.oauthRegistration.callbackTitle', { providerName: $.providerName })}
+          </h1>
+          <form className="grid min-w-0 gap-4" onSubmit={event => {
+            event.preventDefault()
+            if (!$.isSubmitting && $.canSubmitRegistration) void $.handleSubmitRegistration()
+          }}>
+            <div className="grid gap-1.5">
+              <LiquidLabel htmlFor="registration-email">{$.t('auth.emailLabel')}</LiquidLabel>
+              <LiquidInput type="email" id="registration-email" value={$.registrationEmail} readOnly autoComplete="username" />
             </div>
-          ) : $.needsRegistrationCompletion ? (
-            <div className="views-auth-oauth-callback-view__panel-5 card-body card">
-              {
-                <h1 className="views-auth-oauth-callback-view__heading-2">
-                  {ui.text(
-                    $.t('auth.oidc.callbackTitle', {
-                      providerName: $.providerName,
-                    }),
-                  )}
-                </h1>
-              }
-              {<p className="views-auth-oauth-callback-view__description">{ui.text($.registrationHint)}</p>}
-              {
-                <div className="views-auth-oauth-callback-view__panel-6">
-                  {
-                    <div>
-                      {<label className="input-label">{ui.text($.t('auth.emailLabel'))}</label>}
-                      {
-                        <LiquidInput
-                          {...ui.dom({
-                            className: 'views-auth-oauth-callback-view__field input',
-                            type: 'email',
-                            value: $.registrationEmail,
-                            readOnly: true,
-                            disabled: true,
-                          })}
-                        />
-                      }
-                    </div>
-                  }
-                  {
-                    <div>
-                      {<label className="input-label">{ui.text($.t('auth.passwordLabel'))}</label>}
-                      {
-                        <LiquidInput passwordToggle={false}
-                          {...ui.dom(
-                            {
-                              type: 'password',
-                              className: 'views-auth-oauth-callback-view__field input',
-                              placeholder: $.t('auth.createPasswordPlaceholder'),
-                              disabled: $.isSubmitting,
-                              autoComplete: 'new-password',
-                              onKeyUp: ui.event(['enter'], $.handleSubmitRegistration),
-                            },
-                            ui.control(
-                              'input',
-                              'password',
-                              $.password,
-                              ($next: any) => {
-                                $.password = $next
-                              },
-                              [],
-                              undefined,
-                            ),
-                          )}
-                        />
-                      }
-                    </div>
-                  }
-                  {
-                    <div>
-                      {<label className="input-label">{ui.text($.t('auth.confirmPassword'))}</label>}
-                      {
-                        <LiquidInput passwordToggle={false}
-                          {...ui.dom(
-                            {
-                              type: 'password',
-                              className: 'views-auth-oauth-callback-view__field input',
-                              placeholder: $.t('auth.confirmPasswordPlaceholder'),
-                              disabled: $.isSubmitting,
-                              autoComplete: 'new-password',
-                              onKeyUp: ui.event(['enter'], $.handleSubmitRegistration),
-                            },
-                            ui.control(
-                              'input',
-                              'password',
-                              $.confirmPassword,
-                              ($next: any) => {
-                                $.confirmPassword = $next
-                              },
-                              [],
-                              undefined,
-                            ),
-                          )}
-                        />
-                      }
-                    </div>
-                  }
-                  {$.invitationRequired ? (
-                    <div>
-                      {<label className="input-label">{ui.text($.t('auth.invitationCodeLabel'))}</label>}
-                      {
-                        <LiquidInput
-                          {...ui.dom(
-                            {
-                              type: 'text',
-                              className: 'views-auth-oauth-callback-view__field input',
-                              placeholder: $.t('auth.invitationCodePlaceholder'),
-                              disabled: $.isSubmitting,
-                              onKeyUp: ui.event(['enter'], $.handleSubmitRegistration),
-                            },
-                            ui.control(
-                              'input',
-                              'text',
-                              $.invitationCode,
-                              ($next: any) => {
-                                $.invitationCode = $next
-                              },
-                              [],
-                              undefined,
-                            ),
-                          )}
-                        />
-                      }
-                    </div>
-                  ) : null}
-                  {$.registrationError ? (
-                    <p className="views-auth-oauth-callback-view__description-2">
-                      {ui.text($.registrationError)}
-                    </p>
-                  ) : null}
-                  {
-                    <LiquidButton
-                      {...ui.props({
-                        className: 'views-auth-oauth-callback-view__field',
-                        type: 'button',
-                        disabled: $.isSubmitting || !$.canSubmitRegistration,
-                        onClick: $.handleSubmitRegistration,
-                      })}
-                    >
-                      {ui.text(
-                        $.isSubmitting ? $.t('common.processing') : $.t('auth.oidc.completeRegistration'),
-                      )}
-                    </LiquidButton>
-                  }
-                </div>
-              }
+            <div className="grid gap-1.5">
+              <LiquidLabel htmlFor="registration-password">{$.t('auth.passwordLabel')}</LiquidLabel>
+              <LiquidInput id="registration-password" type="password" autoComplete="new-password" required
+                aria-describedby="registration-password-hint"
+                aria-invalid={Boolean($.password && passwordIssue($.password))}
+                placeholder={$.t('auth.createPasswordPlaceholder')} value={$.password} disabled={$.isSubmitting}
+                onChange={event => { $.password = event.currentTarget.value }} />
+              <PasswordStrength id="registration-password-hint" value={$.password} />
             </div>
-          ) : $.invalidCallback ? (
-            <div className="views-auth-oauth-callback-view__panel-3 card-body card">
-              {
-                <h1 className="views-auth-oauth-callback-view__heading-2">
-                  {ui.text($.t('auth.oauth.invalidCallbackTitle'))}
-                </h1>
-              }
-              {
-                <p className="views-auth-oauth-callback-view__description">
-                  {ui.text($.t('auth.oauth.invalidCallbackHint'))}
-                </p>
-              }
-              {
-                <LiquidButton
-                  {...ui.props({
-                    className: 'views-auth-oauth-callback-view__action',
-                    type: 'button',
-                    onClick: () => {
-                      $.router.replace('/login')
-                    },
-                  })}
-                >
-                  {ui.text($.t('auth.backToLogin'))}
-                </LiquidButton>
-              }
+            <div className="grid gap-1.5">
+              <LiquidLabel htmlFor="registration-confirm">{$.t('auth.confirmPassword')}</LiquidLabel>
+              <LiquidInput id="registration-confirm" type="password" autoComplete="new-password" required
+                placeholder={$.t('auth.confirmPasswordPlaceholder')} value={$.confirmPassword} disabled={$.isSubmitting}
+                aria-invalid={!!$.confirmPassword && $.password !== $.confirmPassword}
+                onChange={event => { $.confirmPassword = event.currentTarget.value }} />
+              {$.confirmPassword && $.password !== $.confirmPassword && (
+                <p className="text-xs text-destructive" role="status">{$.t('auth.passwordsDoNotMatch')}</p>
+              )}
             </div>
-          ) : (
-            <div className="views-auth-oauth-callback-view__panel-5 card-body card">
-              {
-                <h1 className="views-auth-oauth-callback-view__heading-2">
-                  {ui.text($.t('auth.oauth.callbackTitle'))}
-                </h1>
-              }
-              {
-                <p className="views-auth-oauth-callback-view__description">
-                  {ui.text($.t('auth.oauth.callbackHint'))}
-                </p>
-              }
-              {
-                <div className="views-auth-oauth-callback-view__panel-6">
-                  {
-                    <div>
-                      {<label className="input-label">{ui.text($.t('auth.oauth.code'))}</label>}
-                      {
-                        <div className="views-auth-oauth-callback-view__panel-7">
-                          {
-                            <LiquidInput
-                              {...ui.dom({
-                                className: 'views-auth-oauth-callback-view__field-2 input',
-                                value: $.code,
-                                readOnly: true,
-                              })}
-                            />
-                          }
-                          {
-                            <LiquidButton
-                              {...ui.props({
-                                variant: 'outline',
-                                className: '',
-                                type: 'button',
-                                disabled: !$.code,
-                                onClick: () => {
-                                  $.copy($.code)
-                                },
-                              })}
-                            >
-                              {ui.text($.t('common.copy'))}
-                            </LiquidButton>
-                          }
-                        </div>
-                      }
-                    </div>
-                  }
-                  {
-                    <div>
-                      {<label className="input-label">{ui.text($.t('auth.oauth.state'))}</label>}
-                      {
-                        <div className="views-auth-oauth-callback-view__panel-7">
-                          {
-                            <LiquidInput
-                              {...ui.dom({
-                                className: 'views-auth-oauth-callback-view__field-2 input',
-                                value: $.state,
-                                readOnly: true,
-                              })}
-                            />
-                          }
-                          {
-                            <LiquidButton
-                              {...ui.props({
-                                variant: 'outline',
-                                className: '',
-                                type: 'button',
-                                disabled: !$.state,
-                                onClick: () => {
-                                  $.copy($.state)
-                                },
-                              })}
-                            >
-                              {ui.text($.t('common.copy'))}
-                            </LiquidButton>
-                          }
-                        </div>
-                      }
-                    </div>
-                  }
-                  {
-                    <div>
-                      {<label className="input-label">{ui.text($.t('auth.oauth.fullUrl'))}</label>}
-                      {
-                        <div className="views-auth-oauth-callback-view__panel-7">
-                          {
-                            <LiquidInput
-                              {...ui.dom({
-                                className: 'views-auth-oauth-callback-view__field-3 input',
-                                value: $.fullUrl,
-                                readOnly: true,
-                              })}
-                            />
-                          }
-                          {
-                            <LiquidButton
-                              {...ui.props({
-                                variant: 'outline',
-                                className: '',
-                                type: 'button',
-                                disabled: !$.fullUrl,
-                                onClick: () => {
-                                  $.copy($.fullUrl)
-                                },
-                              })}
-                            >
-                              {ui.text($.t('common.copy'))}
-                            </LiquidButton>
-                          }
-                        </div>
-                      }
-                    </div>
-                  }
-                </div>
-              }
+            {$.invitationRequired && (
+              <div className="grid gap-1.5">
+                <LiquidLabel htmlFor="registration-invitation">{$.registrationHint}</LiquidLabel>
+                <LiquidInput id="registration-invitation" required autoComplete="off" disabled={$.isSubmitting}
+                  placeholder={$.t('auth.invitationCodePlaceholder')} value={$.invitationCode}
+                  onChange={event => { $.invitationCode = event.currentTarget.value }} />
+              </div>
+            )}
+            {$.registrationError && <p role="alert" className="text-sm text-destructive">{$.registrationError}</p>}
+            <LiquidButton type="submit" loading={$.isSubmitting} disabled={!$.canSubmitRegistration || $.isSubmitting}>
+              {$.t('auth.oauthRegistration.completeRegistration')}
+            </LiquidButton>
+          </form>
+        </AuthLayout>
+      )
+    }
+    if ($.invalidCallback) {
+      return (
+        <AuthLayout>
+          <h1 className="text-center text-xl font-semibold">{$.t('auth.oauth.invalidCallbackTitle')}</h1>
+          <p role="alert" className="text-sm text-muted-foreground">{$.t('auth.oauth.invalidCallbackHint')}</p>
+          <LiquidButton type="button" onClick={() => { void $.router.replace('/login') }}>
+            {$.t('auth.backToLogin')}
+          </LiquidButton>
+        </AuthLayout>
+      )
+    }
+    // Manual upstream authorization has a separate copy-back workflow.
+    return (
+      <AuthLayout>
+        <h1 className="text-center text-xl font-semibold">{$.t('auth.oauth.callbackTitle')}</h1>
+        <p className="text-sm text-muted-foreground">{$.t('auth.oauth.callbackHint')}</p>
+        {(['code', 'state', 'fullUrl'] as const).map(field => (
+          <div key={field} className="grid min-w-0 gap-1.5">
+            <LiquidLabel htmlFor={field}>{$.t('auth.oauth.' + field)}</LiquidLabel>
+            <div className="flex min-w-0 items-center gap-2">
+              <LiquidInput id={field} value={$[field]} autoComplete="off" readOnly />
+              <LiquidButton type="button" variant="outline" disabled={!$[field]} onClick={() => $.copy($[field])}>
+                {$.t('common.copy')}
+              </LiquidButton>
             </div>
-          )}
-        </div>
-      }
-    </div>
-  )
+          </div>
+        ))}
+      </AuthLayout>
+    )
+  }
 })

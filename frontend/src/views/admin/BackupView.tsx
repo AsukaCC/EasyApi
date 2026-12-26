@@ -1,4 +1,10 @@
-import { LiquidButton, LiquidInput, LiquidCheckboxField, buttonVariants } from '@/components/liquid'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@asukacc/liquid-sc/tooltip'
+import DataTable from '@/components/common/DataTable'
+import ListPage from '@/components/layout/ListPage'
+import Pagination from '@/components/common/Pagination'
+import { useListColumns } from '@/composables/useListColumns'
+import { useLocalPagination } from '@/composables/useLocalPagination'
+import { LiquidBadge, LiquidButton, LiquidInput, LiquidCheckboxField, buttonVariants } from '@/components/liquid'
 import { formatDateWithOptions } from '@/utils/datetime'
 import { computed, onBeforeUnmount, onMounted, ref } from '@/ui/state'
 import { useI18n } from '@/i18n'
@@ -134,10 +140,17 @@ export default ui.view('BackupView', [], [], [], (_ctx) => {
 
   // Backups
   const backups = ref<BackupRecord[]>([])
+  const backupPaging = useLocalPagination(() => backups.value)
+  const backupColumns = useListColumns('backups', () => [
+    { key: 'fileName', label: t('admin.backup.columns.fileName'), minWidth: '14rem' },
+    ...['status', 'size', 'parts', 'expiresAt', 'triggeredBy', 'startedAt', 'actions'].map(key =>
+      ({ key, label: t('admin.backup.columns.' + key) })),
+  ], ['status'])
+  type BackupCell = { row: BackupRecord }
   const loadingBackups = ref(false)
   const creatingBackup = ref(false)
   const restoringId = ref('')
-  const manualExpireDays = ref(14)
+  const manualExpireDays = ref<number | ''>(14)
   const downloadParts = ref<BackupDownloadPart[]>([])
   const downloadPartsModalOpen = ref(false)
 
@@ -409,13 +422,16 @@ export default ui.view('BackupView', [], [], [], (_ctx) => {
   }
 
   async function createBackup() {
+    const expireDays = manualExpireDays.value
+    if (expireDays === '' || !Number.isSafeInteger(expireDays) || expireDays < 0) return
     creatingBackup.value = true
     try {
       const record = await backupStepUp.run(() =>
-        adminAPI.backup.createBackup({ expire_days: manualExpireDays.value }),
+        adminAPI.backup.createBackup({ expire_days: expireDays }),
       )
       // 插入到列表顶部
       backups.value.unshift(record)
+      backupPaging.reset()
       startPolling(record.id)
     } catch (error: any) {
       if (isStepUpCancelled(error)) {
@@ -503,17 +519,16 @@ export default ui.view('BackupView', [], [], [], (_ctx) => {
     }
   }
 
-  function statusClass(status: string): string {
-    switch (status) {
-      case 'completed':
-        return 'views-admin-backup-view__state'
-      case 'running':
-        return 'views-admin-backup-view__state-2'
-      case 'failed':
-        return 'views-admin-backup-view__state-3'
-      default:
-        return 'views-admin-backup-view__state-4'
-    }
+  function backupAction(name: 'download' | 'clock' | 'trash', label: string, action: () => void, disabled = false) {
+    return (
+      <Tooltip>
+        <TooltipTrigger render={<LiquidButton type="button" variant="ghost" size="icon-sm" disabled={disabled} loading={name === 'clock' && disabled}
+          aria-label={label} onClick={action} className={name === 'trash' ? 'text-destructive' : ''} />}>
+          <Icon name={name} size="sm" />
+        </TooltipTrigger>
+        <TooltipContent>{label}</TooltipContent>
+      </Tooltip>
+    )
   }
 
   function formatSize(bytes: number): string {
@@ -575,19 +590,6 @@ export default ui.view('BackupView', [], [], [], (_ctx) => {
     retentionPreview,
     savingSchedule,
     saveSchedule,
-    manualExpireDays,
-    creatingBackup,
-    createBackup,
-    loadingBackups,
-    loadBackups,
-    backups,
-    statusClass,
-    formatSize,
-    formatDate,
-    downloadBackup,
-    restoringId,
-    restoreBackup,
-    removeBackup,
     r2ConfigRows,
     downloadPartsModalOpen,
     closeDownloadParts,
@@ -838,7 +840,7 @@ export default ui.view('BackupView', [], [], [], (_ctx) => {
               {
                 <div data-s-776baf502="" className="views-admin-backup-view__panel-5">
                   {
-                    <LiquidButton
+                    <LiquidButton loading={$.testingS3} loadingText={$.t('common.loading')}
                       {...ui.props({
                         'data-s-776baf502': '',
                         variant: 'outline',
@@ -849,11 +851,11 @@ export default ui.view('BackupView', [], [], [], (_ctx) => {
                         onClick: $.testS3,
                       })}
                     >
-                      {ui.text($.testingS3 ? $.t('common.loading') : $.t('admin.backup.s3.testConnection'))}
+                      {$.t('admin.backup.s3.testConnection')}
                     </LiquidButton>
                   }
                   {
-                    <LiquidButton
+                    <LiquidButton loading={$.savingS3} loadingText={$.t('common.loading')}
                       {...ui.props({
                         'data-s-776baf502': '',
                         size: 'sm',
@@ -863,7 +865,7 @@ export default ui.view('BackupView', [], [], [], (_ctx) => {
                         onClick: $.saveS3Config,
                       })}
                     >
-                      {ui.text($.savingS3 ? $.t('common.loading') : $.t('common.save'))}
+                      {$.t('common.save')}
                     </LiquidButton>
                   }
                 </div>
@@ -1209,7 +1211,7 @@ export default ui.view('BackupView', [], [], [], (_ctx) => {
               {
                 <div data-s-776baf502="" className="views-admin-backup-view__panel-5">
                   {
-                    <LiquidButton
+                    <LiquidButton loading={$.testingImageStorage} loadingText={$.t('common.loading')}
                       {...ui.props({
                         'data-s-776baf502': '',
                         variant: 'outline',
@@ -1220,13 +1222,11 @@ export default ui.view('BackupView', [], [], [], (_ctx) => {
                         onClick: $.testImageStorage,
                       })}
                     >
-                      {ui.text(
-                        $.testingImageStorage ? $.t('common.loading') : $.t('admin.backup.s3.testConnection'),
-                      )}
+                      {$.t('admin.backup.s3.testConnection')}
                     </LiquidButton>
                   }
                   {
-                    <LiquidButton
+                    <LiquidButton loading={$.savingImageStorage} loadingText={$.t('common.loading')}
                       {...ui.props({
                         'data-s-776baf502': '',
                         size: 'sm',
@@ -1236,7 +1236,7 @@ export default ui.view('BackupView', [], [], [], (_ctx) => {
                         onClick: $.saveImageStorageConfig,
                       })}
                     >
-                      {ui.text($.savingImageStorage ? $.t('common.loading') : $.t('common.save'))}
+                      {$.t('common.save')}
                     </LiquidButton>
                   }
                 </div>
@@ -1412,7 +1412,7 @@ export default ui.view('BackupView', [], [], [], (_ctx) => {
               {
                 <div data-s-776baf502="" className="views-admin-backup-view__panel-8">
                   {
-                    <LiquidButton
+                    <LiquidButton loading={$.savingSchedule} loadingText={$.t('common.loading')}
                       {...ui.props({
                         'data-s-776baf502': '',
                         size: 'sm',
@@ -1422,329 +1422,80 @@ export default ui.view('BackupView', [], [], [], (_ctx) => {
                         onClick: $.saveSchedule,
                       })}
                     >
-                      {ui.text($.savingSchedule ? $.t('common.loading') : $.t('common.save'))}
+                      {$.t('common.save')}
                     </LiquidButton>
                   }
                 </div>
               }
             </div>
           }
-          {
-            <div data-s-776baf502="" className="views-admin-backup-view__panel-2 card-body card">
-              {
-                <div data-s-776baf502="" className="views-admin-backup-view__panel-3">
-                  {
-                    <div data-s-776baf502="">
-                      {
-                        <h3 data-s-776baf502="" className="views-admin-backup-view__heading">
-                          {ui.text($.t('admin.backup.operations.title'))}
-                        </h3>
-                      }
-                      {
-                        <p data-s-776baf502="" className="views-admin-backup-view__description">
-                          {ui.text($.t('admin.backup.operations.description'))}
-                        </p>
-                      }
-                    </div>
-                  }
-                  {
-                    <div data-s-776baf502="" className="views-admin-backup-view__panel-9">
-                      {
-                        <div data-s-776baf502="" className="views-admin-backup-view__panel-10">
-                          {
-                            <label data-s-776baf502="" className="views-admin-backup-view__label-4">
-                              {ui.text($.t('admin.backup.operations.expireDays'))}
-                            </label>
-                          }
-                          {
-                            <LiquidInput
-                              {...ui.dom(
-                                {
-                                  'data-s-776baf502': '',
-                                  type: 'number',
-                                  min: '0',
-                                  className: 'views-admin-backup-view__field-2 input',
-                                },
-                                ui.control(
-                                  'input',
-                                  'number',
-                                  $.manualExpireDays,
-                                  ($next: any) => {
-                                    $.manualExpireDays = $next
-                                  },
-                                  ['number'],
-                                  undefined,
-                                ),
-                              )}
-                            />
-                          }
-                        </div>
-                      }
-                      {
-                        <LiquidButton
-                          {...ui.props({
-                            'data-s-776baf502': '',
-                            size: 'sm',
-                            type: 'button',
-                            className: '',
-                            disabled: $.creatingBackup,
-                            onClick: $.createBackup,
-                          })}
-                        >
-                          {ui.text(
-                            $.creatingBackup
-                              ? $.t('admin.backup.operations.backing')
-                              : $.t('admin.backup.operations.createBackup'),
-                          )}
-                        </LiquidButton>
-                      }
-                      {
-                        <LiquidButton
-                          {...ui.props({
-                            'data-s-776baf502': '',
-                            variant: 'outline',
-                            size: 'sm',
-                            type: 'button',
-                            className: '',
-                            disabled: $.loadingBackups,
-                            onClick: $.loadBackups,
-                          })}
-                        >
-                          {ui.text($.loadingBackups ? $.t('common.loading') : $.t('common.refresh'))}
-                        </LiquidButton>
-                      }
-                    </div>
-                  }
-                </div>
-              }
-              {
-                <div data-s-776baf502="" className="views-admin-backup-view__panel-11">
-                  {
-                    <table data-s-776baf502="" className="views-admin-backup-view__table">
-                      {
-                        <thead data-s-776baf502="">
-                          {
-                            <tr data-s-776baf502="" className="views-admin-backup-view__row">
-                              {
-                                <th data-s-776baf502="" className="views-admin-backup-view__heading-2">
-                                  {'ID'}
-                                </th>
-                              }
-                              {
-                                <th data-s-776baf502="" className="views-admin-backup-view__heading-2">
-                                  {ui.text($.t('admin.backup.columns.status'))}
-                                </th>
-                              }
-                              {
-                                <th data-s-776baf502="" className="views-admin-backup-view__heading-2">
-                                  {ui.text($.t('admin.backup.columns.fileName'))}
-                                </th>
-                              }
-                              {
-                                <th data-s-776baf502="" className="views-admin-backup-view__heading-2">
-                                  {ui.text($.t('admin.backup.columns.size'))}
-                                </th>
-                              }
-                              {
-                                <th data-s-776baf502="" className="views-admin-backup-view__heading-2">
-                                  {ui.text($.t('admin.backup.columns.parts'))}
-                                </th>
-                              }
-                              {
-                                <th data-s-776baf502="" className="views-admin-backup-view__heading-2">
-                                  {ui.text($.t('admin.backup.columns.expiresAt'))}
-                                </th>
-                              }
-                              {
-                                <th data-s-776baf502="" className="views-admin-backup-view__heading-2">
-                                  {ui.text($.t('admin.backup.columns.triggeredBy'))}
-                                </th>
-                              }
-                              {
-                                <th data-s-776baf502="" className="views-admin-backup-view__heading-2">
-                                  {ui.text($.t('admin.backup.columns.startedAt'))}
-                                </th>
-                              }
-                              {
-                                <th data-s-776baf502="" className="views-admin-backup-view__heading-3">
-                                  {ui.text($.t('admin.backup.columns.actions'))}
-                                </th>
-                              }
-                            </tr>
-                          }
-                        </thead>
-                      }
-                      {
-                        <tbody data-s-776baf502="">
-                          {ui.list($.backups, (record) => (
-                            <tr
-                              key={record.id}
-                              data-s-776baf502=""
-                              className="views-admin-backup-view__row-2"
-                            >
-                              {
-                                <td data-s-776baf502="" className="views-admin-backup-view__cell">
-                                  {ui.text(record.id)}
-                                </td>
-                              }
-                              {
-                                <td data-s-776baf502="" className="views-admin-backup-view__cell-2">
-                                  {
-                                    <span
-                                      {...ui.dom({
-                                        'data-s-776baf502': '',
-                                        className: [
-                                          'views-admin-backup-view__text',
-                                          $.statusClass(record.status),
-                                        ],
-                                      })}
-                                    >
-                                      {ui.text(
-                                        record.status === 'running' && record.progress
-                                          ? $.t(`admin.backup.progress.${record.progress}`)
-                                          : $.t(`admin.backup.status.${record.status}`),
-                                      )}
-                                    </span>
-                                  }
-                                </td>
-                              }
-                              {
-                                <td data-s-776baf502="" className="views-admin-backup-view__cell-3">
-                                  {ui.text(record.file_name)}
-                                  {record.monthly_archive ? (
-                                    <span data-s-776baf502="" className="badge">
-                                      {ui.text($.t('admin.backup.archive.badge'))}
-                                    </span>
-                                  ) : null}
-                                  {record.monthly_archive ? (
-                                    <div data-s-776baf502="">
-                                      {ui.text(record.monthly_archive.dates.join(' / '))}
-                                    </div>
-                                  ) : null}
-                                </td>
-                              }
-                              {
-                                <td data-s-776baf502="" className="views-admin-backup-view__cell-3">
-                                  {ui.text($.formatSize(record.size_bytes))}
-                                </td>
-                              }
-                              {
-                                <td data-s-776baf502="" className="views-admin-backup-view__cell-3">
-                                  {ui.text(record.parts?.length || (record.status === 'running' ? '-' : 1))}
-                                </td>
-                              }
-                              {
-                                <td data-s-776baf502="" className="views-admin-backup-view__cell-3">
-                                  {ui.text(
-                                    record.monthly_archive
-                                      ? record.monthly_archive.retain_count === 0
-                                        ? $.t('admin.backup.archive.forever')
-                                        : $.t('admin.backup.archive.retainLatest', {
-                                            count: record.monthly_archive.retain_count,
-                                          })
-                                      : record.expires_at
-                                        ? $.formatDate(record.expires_at)
-                                        : $.t('admin.backup.neverExpire'),
-                                  )}
-                                </td>
-                              }
-                              {
-                                <td data-s-776baf502="" className="views-admin-backup-view__cell-3">
-                                  {ui.text(
-                                    record.triggered_by === 'scheduled'
-                                      ? $.t('admin.backup.trigger.scheduled')
-                                      : $.t('admin.backup.trigger.manual'),
-                                  )}
-                                </td>
-                              }
-                              {
-                                <td data-s-776baf502="" className="views-admin-backup-view__cell-3">
-                                  {ui.text($.formatDate(record.started_at))}
-                                </td>
-                              }
-                              {
-                                <td data-s-776baf502="" className="views-admin-backup-view__cell-4">
-                                  {
-                                    <div data-s-776baf502="" className="views-admin-backup-view__panel-12">
-                                      {record.status === 'completed' ? (
-                                        <LiquidButton
-                                          {...ui.props({
-                                            'data-s-776baf502': '',
-                                            variant: 'outline',
-                                            type: 'button',
-                                            size: 'xs', className: '',
-                                            onClick: () => {
-                                              $.downloadBackup(record.id)
-                                            },
-                                          })}
-                                        >
-                                          {ui.text($.t('admin.backup.actions.download'))}
-                                        </LiquidButton>
-                                      ) : null}
-                                      {record.status === 'completed' ? (
-                                        <LiquidButton
-                                          {...ui.props({
-                                            'data-s-776baf502': '',
-                                            variant: 'outline',
-                                            type: 'button',
-                                            size: 'xs', className: '',
-                                            disabled: $.restoringId === record.id,
-                                            onClick: () => {
-                                              $.restoreBackup(record.id)
-                                            },
-                                          })}
-                                        >
-                                          {ui.text(
-                                            $.restoringId === record.id
-                                              ? $.t('common.loading')
-                                              : $.t('admin.backup.actions.restore'),
-                                          )}
-                                        </LiquidButton>
-                                      ) : null}
-                                      {record.status !== 'running' ? (
-                                        <LiquidButton
-                                          {...ui.props({
-                                            'data-s-776baf502': '',
-                                            variant: 'destructive',
-                                            type: 'button',
-                                            size: 'xs', className: '',
-                                            onClick: () => {
-                                              $.removeBackup(record.id)
-                                            },
-                                          })}
-                                        >
-                                          {ui.text($.t('common.delete'))}
-                                        </LiquidButton>
-                                      ) : null}
-                                    </div>
-                                  }
-                                </td>
-                              }
-                            </tr>
-                          ))}
-                          {$.backups.length === 0 ? (
-                            <tr data-s-776baf502="">
-                              {
-                                <td
-                                  {...ui.dom({
-                                    'data-s-776baf502': '',
-                                    colSpan: '9',
-                                    className: 'views-admin-backup-view__cell-5',
-                                  })}
-                                >
-                                  {ui.text($.t('admin.backup.empty'))}
-                                </td>
-                              }
-                            </tr>
-                          ) : null}
-                        </tbody>
-                      }
-                    </table>
-                  }
-                </div>
-              }
-            </div>
-          }
+          <ListPage
+            filters={<h3 className="text-sm font-semibold">{t('admin.backup.operations.title')}</h3>}
+            actions={<>
+              <label className="flex items-center gap-2 text-sm">
+                <span>{t('admin.backup.operations.expireDays')}</span>
+                <LiquidInput type="number" min={0} className="w-20" value={manualExpireDays.value}
+                  onChange={event => { manualExpireDays.value = event.currentTarget.value === '' ? '' : Number(event.currentTarget.value) }} />
+              </label>
+              <LiquidButton type="button" size="icon-sm" variant="outline" disabled={loadingBackups.value}
+                aria-label={t('common.refresh')} title={t('common.refresh')} onClick={loadBackups}>
+                <Icon name="refresh" size="sm" className={loadingBackups.value ? 'animate-spin' : ''} />
+              </LiquidButton>
+              {backupColumns.picker()}
+              <LiquidButton type="button" size="sm" disabled={creatingBackup.value || manualExpireDays.value === '' ||
+                !Number.isSafeInteger(manualExpireDays.value) || manualExpireDays.value < 0} onClick={createBackup}>
+                {t(creatingBackup.value ? 'admin.backup.operations.backing' : 'admin.backup.operations.createBackup')}
+              </LiquidButton>
+            </>}
+            pagination={<Pagination page={backupPaging.page.value} pageSize={backupPaging.pageSize.value}
+              total={backupPaging.total.value} onUpdatePage={backupPaging.updatePage} onUpdatePageSize={backupPaging.updateSize} />}>
+            <DataTable rowKey="id" columns={backupColumns.columns.value} data={backupPaging.rows.value}
+              loading={loadingBackups.value} slots={{
+                empty: () => t('admin.backup.empty'),
+                'cell-fileName': ({ row }: BackupCell) => (
+                  <div className="max-w-60">
+                    <div className="truncate font-semibold" title={row.file_name}>{row.file_name || row.id}</div>
+                    <div className="truncate text-xs text-muted-foreground" title={row.id}>{row.id}</div>
+                    {row.monthly_archive && <>
+                      <LiquidBadge size="sm" variant="secondary">{t('admin.backup.archive.badge')}</LiquidBadge>
+                      <div className="whitespace-normal text-xs tabular-nums">{row.monthly_archive.dates.join(' / ')}</div>
+                    </>}
+                  </div>
+                ),
+                'cell-status': ({ row }: BackupCell) => (
+                  <LiquidBadge size="sm" variant={row.status === 'failed' ? 'destructive' : 'secondary'}
+                    className={row.status === 'completed' ? 'text-success' : ''}>
+                    {row.status === 'running' && row.progress
+                      ? t('admin.backup.progress.' + row.progress)
+                      : t('admin.backup.status.' + row.status)}
+                  </LiquidBadge>
+                ),
+                'cell-size': ({ row }: BackupCell) => <span className="tabular-nums">{formatSize(row.size_bytes)}</span>,
+                'cell-parts': ({ row }: BackupCell) => <span className="tabular-nums">{row.parts?.length || (row.status === 'running' ? '-' : 1)}</span>,
+                'cell-expiresAt': ({ row }: BackupCell) => (
+                  <span className="whitespace-nowrap tabular-nums">
+                    {row.monthly_archive
+                      ? row.monthly_archive.retain_count === 0
+                        ? t('admin.backup.archive.forever')
+                        : t('admin.backup.archive.retainLatest', { count: row.monthly_archive.retain_count })
+                      : row.expires_at ? formatDate(row.expires_at) : t('admin.backup.neverExpire')}
+                  </span>
+                ),
+                'cell-triggeredBy': ({ row }: BackupCell) => t(row.triggered_by === 'scheduled'
+                  ? 'admin.backup.trigger.scheduled' : 'admin.backup.trigger.manual'),
+                'cell-startedAt': ({ row }: BackupCell) => <span className="whitespace-nowrap tabular-nums">{formatDate(row.started_at)}</span>,
+                'cell-actions': ({ row }: BackupCell) => (
+                  <div className="flex items-center gap-1">
+                    {row.status === 'completed' && <>
+                      {backupAction('download', t('admin.backup.actions.download'), () => void downloadBackup(row.id))}
+                      {backupAction('clock', t('admin.backup.actions.restore'),
+                        () => void restoreBackup(row.id), restoringId.value === row.id)}
+                    </>}
+                    {row.status !== 'running' && backupAction('trash', t('common.delete'), () => void removeBackup(row.id))}
+                  </div>
+                ),
+              }} />
+          </ListPage>
         </div>
       }
       {
@@ -1985,7 +1736,7 @@ export default ui.view('BackupView', [], [], [], (_ctx) => {
                           }
                           {
                             <span data-s-776baf502="" className="parts-dialog__size">
-                              {ui.text($.formatSize(part.size_bytes))}
+                              {ui.text(formatSize(part.size_bytes))}
                             </span>
                           }
                         </div>

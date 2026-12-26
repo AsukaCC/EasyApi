@@ -1,9 +1,0 @@
-
-.hide-spinner[data-s-e8cec68d6]::-webkit-outer-spin-button,
-.hide-spinner[data-s-e8cec68d6]::-webkit-inner-spin-button {
-  -webkit-appearance: none;
-  margin: 0;
-}
-.hide-spinner[data-s-e8cec68d6] {
-  -moz-appearance: textfield;
-}

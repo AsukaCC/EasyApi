@@ -1,29 +1,39 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { apiClient } from '../client'
+import { startOAuthBinding, unbindAuthIdentity, updateProfile } from '../user'
+import { exchangePendingOAuthCompletion } from '../auth'
 
-describe('user api oauth binding urls', () => {
-  beforeEach(() => {
-    vi.resetModules()
-    vi.stubEnv('VITE_API_BASE_URL', 'https://api.example.com/api/v1')
+vi.mock('../client', () => ({
+  apiClient: { post: vi.fn(), put: vi.fn(), delete: vi.fn() },
+}))
+
+describe('profile sign-in methods', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  it('starts a Google link via an authenticated POST with a fixed local return path', async () => {
+    const redirect = { authorize_url: 'https://accounts.google.com/o/oauth2/v2/auth' }
+    vi.mocked(apiClient.post).mockResolvedValue({ data: redirect })
+    expect(await startOAuthBinding()).toEqual(redirect)
+    expect(apiClient.post).toHaveBeenCalledWith('/user/auth-identities/bind/start', {
+      provider: 'google', redirect_to: '/profile',
+    })
   })
 
-  afterEach(() => {
-    vi.unstubAllEnvs()
+  it('unlinks only the selected Google account', async () => {
+    vi.mocked(apiClient.delete).mockResolvedValue({ data: { google_bound: false } })
+    await unbindAuthIdentity('google')
+    expect(apiClient.delete).toHaveBeenCalledWith('/user/account-bindings/google')
   })
 
-  it('builds third-party bind urls against the bind start endpoint', async () => {
-    const { buildOAuthBindingStartURL } = await import('@/api/user')
+  it('exchanges a pending login without requesting any profile image', async () => {
+    vi.mocked(apiClient.post).mockResolvedValue({ data: { provider: 'google' } })
+    await exchangePendingOAuthCompletion()
+    expect(apiClient.post).toHaveBeenCalledWith('/auth/oauth/pending/exchange', {})
+  })
 
-    expect(
-      buildOAuthBindingStartURL('wechat', {
-        redirectTo: '/settings/profile',
-        wechatOAuthSettings: {
-          wechat_oauth_open_enabled: true,
-          wechat_oauth_mp_enabled: false,
-          wechat_oauth_mobile_enabled: false
-        }
-      })
-    ).toBe(
-      'https://api.example.com/api/v1/auth/oauth/wechat/bind/start?redirect=%2Fsettings%2Fprofile&intent=bind_current_user&mode=open'
-    )
+  it('saves the username independently of sign-in credentials', async () => {
+    vi.mocked(apiClient.put).mockResolvedValue({ data: { username: 'Fixture' } })
+    await updateProfile({ username: 'Fixture' })
+    expect(apiClient.put).toHaveBeenCalledWith('/user', { username: 'Fixture' })
   })
 })

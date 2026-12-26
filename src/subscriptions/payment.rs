@@ -143,7 +143,7 @@ impl Store {
             days > 0 && (0..=1000).contains(&count) && (1..=3650).contains(&card_days),
             "invalid order entitlement snapshot"
         );
-        repo::policy(tx, true, true)
+        repo::require_payment_records(tx)
             .await
             .map_err(|_| anyhow::anyhow!("subscription records unavailable"))?;
         let now = DateTime::<Utc>::from(std::time::SystemTime::now()).timestamp_micros();

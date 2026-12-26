@@ -91,7 +91,7 @@ export default ui.view('UsageStatsCards', ['stats', 'showAverageDuration', 'admi
                 </p>
               }
               {ctx.props.adminStats ? (
-                <p data-s-95ac0940c="" className="admin-usage-hint">
+                <p className="admin-usage-hint text-muted-foreground">
                   {ui.text($.t('usage.adminUsage'))}
                   {': '}
                   {ui.text(ctx.props.adminStats.total_requests?.toLocaleString() || '0')}
@@ -141,7 +141,7 @@ export default ui.view('UsageStatsCards', ['stats', 'showAverageDuration', 'admi
                 </p>
               }
               {ctx.props.adminStats ? (
-                <p data-s-95ac0940c="" className="admin-usage-hint">
+                <p className="admin-usage-hint text-muted-foreground">
                   {ui.text($.t('usage.adminUsage'))}
                   {': '}
                   {ui.text($.formatTokens(ctx.props.adminStats.total_tokens || 0))}
@@ -299,12 +299,12 @@ export default ui.view('UsageStatsCards', ['stats', 'showAverageDuration', 'admi
                 </p>
               }
               {
-                <p data-s-95ac0940c="" className="components-admin-usage-usage-stats-cards__description-5">
+                <p className="text-xl font-bold text-success dark:text-green-500">
                   {ui.text($.formatPoints(ctx.props.stats?.total_actual_cost || 0))}
                 </p>
               }
               {ctx.props.adminStats ? (
-                <p data-s-95ac0940c="" className="admin-usage-hint">
+                <p className="admin-usage-hint text-muted-foreground">
                   {ui.text($.t('usage.adminUsage'))}
                   {': '}
                   {ui.text($.formatPoints(ctx.props.adminStats.total_actual_cost || 0))}
@@ -316,8 +316,7 @@ export default ui.view('UsageStatsCards', ['stats', 'showAverageDuration', 'admi
                     <>
                       {
                         <span
-                          data-s-95ac0940c=""
-                          className="components-admin-usage-usage-stats-cards__text-7"
+                          className="text-warning dark:text-orange-500"
                         >
                           {ui.text($.t('usage.accountCost'))}
                           {' $'}

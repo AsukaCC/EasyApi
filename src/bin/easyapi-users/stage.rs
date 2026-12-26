@@ -90,7 +90,7 @@ pub struct Stage {
     pub(super) holds: Option<[i64; 3]>,
     pub(super) orders: Option<super::payment_orders::Audit>,
     pub(super) stock: Option<super::stock_inventory::Audit>,
-    pub(super) directory_counts: Option<[i64; 6]>,
+    pub(super) directory_counts: Option<[i64; 5]>,
     pub(super) payment_config: Option<super::payment_config::Snapshot>,
     pub(super) creation_defaults: Option<super::creation_defaults::Snapshot>,
     pub(super) pending_subscriptions: Option<super::pending_subscriptions::Audit>,

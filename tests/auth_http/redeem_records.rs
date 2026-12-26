@@ -1,6 +1,96 @@
 use super::*;
 
 #[tokio::test]
+async fn personal_history_pages_only_redemptions_without_changing_the_legacy_array() {
+    let (_dir, app, db) = fixture().await;
+    let admin = login(&app, "a").await;
+    let member = login(&app, "b").await;
+    let token = member["access_token"].as_str();
+    let path = "redeem/history?page=1&page_size=10&user_id=a";
+    assert_eq!(api(&app, "GET", path, None, None).await.0, 401);
+    let empty = api(&app, "GET", path, None, token).await.1;
+    assert_eq!(
+        empty["data"],
+        json!({"items":[],"total":0,"page":1,"page_size":10,"pages":1})
+    );
+    // Equal times straddle page boundaries. The newest entries are adjustments.
+    let mut expected = Vec::new();
+    for i in 0..34 {
+        let kind = match i {
+            30..=33 | 12 => "admin_balance",
+            25 => "admin_concurrency",
+            3 => "invitation",
+            1 => "subscription",
+            8 => "concurrency",
+            _ => "balance",
+        };
+        let id = format!("voucher-{i:02}");
+        let owner = if i == 20 { "a" } else { "b" };
+        sqlx::query(
+            "INSERT INTO redeem_codes(id,code,type,status,value,created_us,used_by,used_us,notes)
+             VALUES(?1,?1,?2,'used','1',10,?3,?4,'internal')",
+        )
+        .bind(&id)
+        .bind(kind)
+        .bind(owner)
+        .bind(i / 3 + 10)
+        .execute(&db)
+        .await
+        .unwrap();
+        if owner == "b" && matches!(kind, "balance" | "concurrency" | "subscription") {
+            expected.push(id);
+        }
+    }
+    expected.reverse();
+    assert_eq!(expected.len(), 26);
+    let legacy = api(&app, "GET", "redeem/history", None, token).await.1;
+    let recent = legacy["data"].as_array().unwrap();
+    assert_eq!(recent.len(), 25);
+    assert_eq!(recent[0]["type"], "admin_balance");
+    assert_eq!(recent[0]["notes"], "internal");
+
+    let mut ids = Vec::new();
+    for page in 1..=3 {
+        let url = format!("redeem/history?page={page}&page_size=10&user_id=a");
+        let (status, result) = api(&app, "GET", &url, None, token).await;
+        assert_eq!(status, 200);
+        let data = &result["data"];
+        assert_eq!(data["page"], page);
+        assert_eq!(data["page_size"], 10);
+        assert_eq!(data["total"], 26);
+        assert_eq!(data["pages"], 3);
+        let rows = data["items"].as_array().unwrap();
+        assert_eq!(rows.len(), if page == 3 { 6 } else { 10 });
+        for row in rows {
+            assert_eq!(row["used_by"], "b");
+            assert!(row.get("notes").is_none() && row.get("user").is_none());
+            ids.push(row["id"].as_str().unwrap().to_string());
+        }
+    }
+    assert_eq!(ids, expected);
+
+    let last = api(
+        &app,
+        "GET",
+        "redeem/history?page=999&page_size=10",
+        None,
+        token,
+    )
+    .await
+    .1;
+    assert_eq!(last["data"]["page"], 3);
+    let capped = api(&app, "GET", "redeem/history?page_size=500", None, token)
+        .await
+        .1;
+    assert_eq!(capped["data"]["page_size"], 100);
+    let own = api(&app, "GET", path, None, admin["access_token"].as_str())
+        .await
+        .1;
+    assert_eq!(own["data"]["total"], 1);
+    assert_eq!(own["data"]["items"][0]["id"], "voucher-20");
+}
+
+#[tokio::test]
 async fn redeem_records_share_types_and_timestamps_with_the_wallet_and_panel() {
     let (_dir, app, db) = fixture().await;
     let admin = login(&app, "a").await;
@@ -346,7 +436,7 @@ async fn fixed_voucher_retries_preserve_the_first_terms_and_apply_one_wallet_mut
 }
 
 #[tokio::test]
-async fn redeem_serializes_concurrency_changes_and_defers_second_subscription() {
+async fn redeem_serializes_concurrency_changes_and_rejects_retired_subscriptions() {
     let (_dir, app, db) = fixture().await;
     let member = login(&app, "b").await;
     let bearer = member["access_token"].as_str();
@@ -377,28 +467,37 @@ async fn redeem_serializes_concurrency_changes_and_defers_second_subscription() 
             .unwrap(),
         0
     );
-    assert_eq!(redeem("term1").await.0, 200);
-    assert_eq!(redeem("term2").await.0, 200);
+    for code in ["term1", "term2", "term3", "refund"] {
+        let (status, result) = redeem(code).await;
+        assert_eq!(status, 400);
+        assert_eq!(result["reason"], "REDEEM_CODE_UNSUPPORTED_TYPE");
+    }
     assert_eq!(
-        redeem("term3").await.1["reason"],
-        "SUBSCRIPTION_PLATFORM_PENDING_EXISTS"
-    );
-    assert_eq!(redeem("refund").await.0, 200);
-    assert_eq!(
-        sqlx::query_scalar::<_, String>(
-            "SELECT status FROM user_subscriptions WHERE group_id=? AND user_id='b'"
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM user_subscriptions WHERE group_id=? AND user_id='b'"
         )
-        .bind(group)
+        .bind(&group)
         .fetch_one(&db)
         .await
         .unwrap(),
-        "expired"
+        0
     );
-    let status: String = sqlx::query_scalar("SELECT status FROM redeem_codes WHERE code='term3'")
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM redeem_codes WHERE group_id=? AND type='subscription'
+             AND status='unused' AND used_by IS NULL AND used_us IS NULL"
+        )
+        .bind(&group)
         .fetch_one(&db)
         .await
-        .unwrap();
-    assert_eq!(status, "unused");
+        .unwrap(),
+        4
+    );
+    let history = api(&app, "GET", "redeem/history?page=1", None, bearer)
+        .await
+        .1;
+    assert_eq!(history["data"]["total"], 1);
+    assert_eq!(history["data"]["items"][0]["code"], "cap");
     sqlx::query("DELETE FROM redeem_failures")
         .execute(&db)
         .await

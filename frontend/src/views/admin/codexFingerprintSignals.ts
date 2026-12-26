@@ -42,17 +42,3 @@ export function serializeFingerprintRowsToJSON(rows: FingerprintSignalRow[]): st
     .filter((e) => e.match.length > 0);
   return JSON.stringify(entries);
 }
-
-export function defaultFingerprintSignalRows(): FingerprintSignalRow[] {
-  return [
-    { type: "header_prefix", match: "x-codex-", required: true },
-    { type: "header_exact", match: "session-id / session_id", required: false },
-    { type: "header_exact", match: "thread-id / thread_id", required: false },
-    {
-      type: "body_path",
-      match:
-        "client_metadata.x-codex-window-id / client_metadata.x-codex-installation-id",
-      required: false,
-    },
-  ];
-}

@@ -113,7 +113,7 @@ fn completed_outputs_determine_count_and_tier_before_request_fallback() {
         {"b64_json":"second","size":"1024x1024"},{"b64_json":"second","size":"4K"},
         {"result":"partial","partial_image_index":0}
     ]}});
-    let output = ImageOutput::from_json(&reply, 3, "3840x2160", true);
+    let output = ImageOutput::from_json(&reply, 3, "3840x2160");
     assert_eq!(
         (output.count, output.tier, output.source),
         (2, Tier::Two, Source::Output)
@@ -123,12 +123,12 @@ fn completed_outputs_determine_count_and_tier_before_request_fallback() {
         output.breakdown.into_iter().collect::<Vec<_>>(),
         [(Tier::One, 1), (Tier::Two, 1)]
     );
-    let fallback = ImageOutput::from_json(&json!({}), 3, "", true);
+    let fallback = ImageOutput::from_json(&json!({}), 0, "");
     assert_eq!(
         (fallback.count, fallback.tier, fallback.source),
-        (1, Tier::Two, Source::Default)
+        (0, Tier::Two, Source::Default)
     );
-    let fallback = ImageOutput::from_json(&json!({}), 3, "4096x1024", false);
+    let fallback = ImageOutput::from_json(&json!({}), 3, "4096x1024");
     assert_eq!(
         (fallback.count, fallback.tier, fallback.source),
         (3, Tier::Four, Source::Input)

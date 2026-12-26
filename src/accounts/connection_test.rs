@@ -2,11 +2,14 @@
 pub(super) mod bedrock;
 pub(super) mod claude;
 mod compact;
+#[cfg(test)]
 mod gemini;
 mod gemini_token;
 pub(super) use gemini_token::prepare_catalog as prepare_gemini_catalog;
+#[cfg(test)]
 mod grok;
-pub(super) use grok::{
+mod grok_endpoints;
+pub(super) use grok_endpoints::{
     api_key_endpoint as grok_api_key_endpoint, media_endpoint as grok_media_endpoint,
     responses_endpoint as grok_responses_endpoint,
 };
@@ -32,16 +35,19 @@ pub(crate) use typesafe::endpoint as typesafe_endpoint;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mode {
+    #[cfg(test)]
     Grok(grok::Kind),
+    #[cfg(test)]
     Bedrock,
+    #[cfg(test)]
     Claude,
     Compact,
     Responses,
     Chat,
     Image,
     OAuthImage(oauth_image::Transport),
+    #[cfg(test)]
     Gemini,
-    TypeSafe,
 }
 
 pub(super) fn oauth_usage_payload() -> Value {
@@ -69,6 +75,7 @@ struct Input {
     reasoning_effort: Value,
 }
 
+#[cfg(test)]
 fn mapped_model(fields: &super::dto::PrivateFields, requested: &str) -> Option<String> {
     let mapping = models::model_map(fields.credentials.get("model_mapping"));
     dispatch::mapped(&mapping, requested)
@@ -323,16 +330,7 @@ async fn run(store: Store, who: ProbeActor, id: String, request: Input) -> Resul
             if mode == Mode::Image {
                 image::forward(response, limit, &output, &mut meter).await?;
             } else {
-                let line_limit = if mode == Mode::Gemini { limit } else { 2 << 20 };
-                text::forward(
-                    mode,
-                    response,
-                    &output,
-                    line_limit,
-                    &echoes_secret,
-                    &mut meter,
-                )
-                .await?;
+                text::forward(mode, response, &output, 2 << 20, &echoes_secret, &mut meter).await?;
             }
             Ok::<_, &'static str>(compact::Observation::completed())
         };
@@ -360,14 +358,7 @@ async fn run(store: Store, who: ProbeActor, id: String, request: Input) -> Resul
                         json!({"type":"content","text":"Compact probe succeeded (native remote compaction v2)"}),
                     ),
                     Mode::Chat => Some(json!({"type":"status","text":text::CHAT_DONE})),
-                    Mode::Grok(_)
-                    | Mode::Bedrock
-                    | Mode::Claude
-                    | Mode::Responses
-                    | Mode::Image
-                    | Mode::OAuthImage(_)
-                    | Mode::Gemini
-                    | Mode::TypeSafe => None,
+                    _ => None,
                 };
                 if let Some(notice) = notice {
                     let _ = output.send(notice).await;

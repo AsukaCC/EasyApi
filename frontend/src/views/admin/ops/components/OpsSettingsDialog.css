@@ -1,7 +1,0 @@
-
-.ops-policy-nav[data-s-0f2db7886] { display:flex; flex-wrap:wrap; border-bottom:1px solid var(--glass-border); gap:.25rem;
-}
-.ops-policy-nav button[data-s-0f2db7886] { padding:.65rem .8rem; font-size: var(--font-size-sm); border-bottom:2px solid transparent;
-}
-.ops-policy-nav button[aria-pressed=true][data-s-0f2db7886] { font-weight:650; border-color:currentColor;
-}

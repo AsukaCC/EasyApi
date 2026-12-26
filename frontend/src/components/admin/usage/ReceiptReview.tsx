@@ -1,3 +1,4 @@
+import LoadingState from '@/components/common/LoadingState'
 import { Fragment } from 'react'
 import { LiquidButton } from '@/components/liquid'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@asukacc/liquid-sc/input-group'
@@ -115,7 +116,7 @@ export default ui.view('ReceiptReview', ['requestId'], [], [], (ctx) => {
             <LiquidButton type="submit" disabled={loading.value}>{t('admin.receipts.query')}</LiquidButton>
           </form>
         )}
-        {loading.value ? <p role="status">{t('common.loading')}</p>
+        {loading.value ? <LoadingState variant="section" />
           : error.value ? <p role="alert" className="text-sm text-destructive">{t('admin.receipts.' + error.value)}</p>
             : !rows.value.length ? <p role="status">{t('admin.receipts.empty')}</p> : (
               <ul className="divide-y divide-border">

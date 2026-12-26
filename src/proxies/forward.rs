@@ -73,9 +73,6 @@ impl ForwardProxy {
         })
     }
 
-    pub(crate) fn longest_secret(&self) -> usize {
-        self.secrets.iter().map(String::len).max().unwrap_or(0)
-    }
     pub(crate) fn echoes_secret(&self, value: &str) -> bool {
         self.secrets.iter().any(|s| value.contains(s))
     }

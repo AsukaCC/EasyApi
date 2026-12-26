@@ -1,10 +1,11 @@
 use super::{Amount, HoldSettlement, refund_hold::money};
 use anyhow::{Context, Result, ensure};
-use futures_util::TryStreamExt;
 use sqlx::{Acquire, Sqlite, SqliteConnection, Transaction};
 mod imported;
+mod quota;
 mod wallet;
 pub use imported::settle_imported_affiliate_reversal;
+pub(crate) use quota::available_affiliate_quota;
 
 pub struct AffiliateReservation {
     pub inviter_id: String,
@@ -59,17 +60,26 @@ async fn reserve(
     if amount == Amount::default() {
         return Ok(None);
     }
-    let rows:Vec<(String,String,String,String,String)>=sqlx::query_as("SELECT id,user_id,amount,reserved_reversal_amount,reversed_amount FROM user_affiliate_ledger WHERE source_order_id=? AND action='accrue' ORDER BY created_us,id")
-        .bind(order).fetch_all(&mut *db).await?;
+    let rows = sqlx::query_as::<_, (String, String, String, String, String, bool)>(
+        "SELECT id,user_id,amount,reserved_reversal_amount,reversed_amount,frozen_until_us IS NOT NULL
+         FROM user_affiliate_ledger WHERE source_order_id=? AND action='accrue' ORDER BY created_us,id",
+    )
+    .bind(order)
+    .fetch_all(&mut *db)
+    .await?;
     let inviter = rows.first().context("missing affiliate accrual")?.1.clone();
     let mut remaining = amount.units();
     let mut allocations = Vec::new();
-    for (id, user, accrued, reserved, reversed) in rows {
+    let mut order_frozen = 0;
+    for (id, user, accrued, reserved, reversed, frozen) in rows {
         ensure!(user == inviter, "multiple inviters for order");
         let reserved = units(&reserved)?;
         let available = (units(&accrued)? - reserved - units(&reversed)?).max(0);
         let part = available.min(remaining);
         if part > 0 {
+            if frozen {
+                order_frozen += part;
+            }
             allocations.push((id, part, reserved + part));
             remaining -= part;
         }
@@ -83,16 +93,10 @@ async fn reserve(
             .bind(&inviter)
             .fetch_one(&mut *db)
             .await?;
-    let mut previous = 0_i128;
-    let mut reserves=sqlx::query_scalar::<_,String>("SELECT reserved_reversal_amount FROM user_affiliate_ledger WHERE user_id=? AND action='accrue'")
-        .bind(&inviter).fetch(&mut *db);
-    while let Some(reserved) = reserves.try_next().await? {
-        previous = previous
-            .checked_add(units(&reserved)?)
-            .context("affiliate reservations out of range")?;
-    }
-    drop(reserves);
-    let pool = (units(&available)?.max(0) + units(&frozen)?.max(0) - previous).max(0);
+    let available = available_affiliate_quota(db, &inviter, &available, None).await?;
+    // Already credited orders must not borrow a different order's seven-day
+    // freeze: that accrual will still be due in full at its own cutoff.
+    let pool = available.units() + units(&frozen)?.clamp(0, order_frozen);
     let wallet_target =
         Amount::from_units((amount.units() - pool).max(0)).context("wallet target out of range")?;
     sqlx::query("INSERT INTO affiliate_refund_reservations(refund_id,order_id,inviter_id,amount,wallet_target) VALUES(?,?,?,?,?)")
@@ -178,8 +182,16 @@ async fn settle(
         );
         return Ok(inviter);
     }
-    let rows:Vec<(String,String,String,String)>=sqlx::query_as("SELECT l.id,a.amount,l.reserved_reversal_amount,l.reversed_amount FROM affiliate_refund_allocations a JOIN user_affiliate_ledger l ON a.ledger_id=l.id WHERE a.refund_id=? AND l.source_order_id=? AND l.user_id=? AND l.action='accrue'")
-        .bind(refund).bind(order).bind(&inviter).fetch_all(&mut *db).await?;
+    let rows = sqlx::query_as::<_, (String, String, String, String)>(
+        "SELECT l.id,a.amount,l.reserved_reversal_amount,l.reversed_amount
+         FROM affiliate_refund_allocations a JOIN user_affiliate_ledger l ON a.ledger_id=l.id
+         WHERE a.refund_id=? AND l.source_order_id=? AND l.user_id=? AND l.action='accrue'",
+    )
+    .bind(refund)
+    .bind(order)
+    .bind(&inviter)
+    .fetch_all(&mut *db)
+    .await?;
     let mut remaining = units(&amount)?;
     let now =
         chrono::DateTime::<chrono::Utc>::from(std::time::SystemTime::now()).timestamp_micros();
@@ -217,7 +229,11 @@ async fn settle(
         .await?;
         let frozen = units(&frozen)?.max(0);
         let available = units(&available)?.max(0);
-        let from_frozen = pool_target.min(frozen);
+        let from_frozen = if pool_target > 0 && frozen > 0 {
+            pool_target.min(quota::unallocated_frozen(db, &inviter, frozen).await?)
+        } else {
+            0
+        };
         let from_available = (pool_target - from_frozen).min(available);
         sqlx::query("UPDATE user_affiliates SET aff_quota=?,aff_frozen_quota=?,updated_us=? WHERE user_id=?")
             .bind(money(available-from_available)?).bind(money(frozen-from_frozen)?).bind(now).bind(&inviter).execute(&mut *db).await?;

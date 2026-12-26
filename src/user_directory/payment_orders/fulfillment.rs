@@ -180,7 +180,10 @@ async fn attempt(
             _ => false,
         }
     };
-    if doc["order_type"] != "balance" || !confirmed {
+    if doc["order_type"] != "balance"
+        || !confirmed
+        || (!migrated && !crate::affiliates::rebate::source_ready(&mut tx).await?)
+    {
         tx.commit().await?;
         return Ok(false);
     }
@@ -306,7 +309,15 @@ async fn apply_credit(
     let rebate = if prior.rebate {
         points(&doc, "affiliate_rebate_points")?
     } else {
-        Amount::default()
+        // The order contract uses credited points. A reconciled order keeps its original rebate.
+        crate::affiliates::rebate::accrue(
+            &mut tx,
+            &owner,
+            crate::affiliates::rebate::Source::Order(&id),
+            credited,
+            now.timestamp_micros(),
+        )
+        .await?
     };
     doc["affiliate_rebate_points"] = rebate.number().into();
     let record = doc.as_object_mut().ok_or(Error::Data)?;

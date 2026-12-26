@@ -1,3 +1,5 @@
+import { readListPage } from '@/composables/usePageRequest'
+import { useListColumns } from '@/composables/useListColumns'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@asukacc/liquid-sc/tooltip'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@asukacc/liquid-sc/input-group'
 import { LiquidButton, LiquidInput, LiquidTextarea, LiquidBadge, LiquidSelect } from '@/components/liquid'
@@ -68,7 +70,7 @@ export default ui.view('AnnouncementsView', [], [], [], (_ctx) => {
     { value: 'banner', label: t('admin.announcements.notifyModeLabels.banner') },
   ])
 
-  const columns = computed<Column[]>(() => [
+  const allColumns = computed<Column[]>(() => [
     { key: 'title', label: t('admin.announcements.columns.title'), sortable: true },
     { key: 'status', label: t('admin.announcements.columns.status'), sortable: true },
     { key: 'notify_mode', label: t('admin.announcements.columns.notifyMode'), sortable: true },
@@ -77,6 +79,8 @@ export default ui.view('AnnouncementsView', [], [], [], (_ctx) => {
     { key: 'created_at', label: t('admin.announcements.columns.createdAt'), sortable: true },
     { key: 'actions', label: t('admin.announcements.columns.actions') },
   ])
+  const columnSettings = useListColumns('announcements', () => allColumns.value)
+  const { columns } = columnSettings
 
   const statusLabel = (status: string) => {
     if (status === 'draft') return t('admin.announcements.statusLabels.draft')
@@ -102,8 +106,8 @@ export default ui.view('AnnouncementsView', [], [], [], (_ctx) => {
 
     try {
       loading.value = true
-      const res = await adminAPI.announcements.list(
-        pagination.page,
+      const res = await readListPage(pagination.page, next => adminAPI.announcements.list(
+        next,
         pagination.page_size,
         {
           status: filters.status || undefined,
@@ -112,10 +116,11 @@ export default ui.view('AnnouncementsView', [], [], [], (_ctx) => {
           sort_order: sortState.sort_order,
         },
         { signal },
-      )
+      ), () => !signal.aborted)
 
       if (signal.aborted || currentController !== requestController) return
 
+      pagination.page = res.page
       announcements.value = res.items
       pagination.total = res.total
       pagination.pages = res.pages
@@ -428,6 +433,7 @@ export default ui.view('AnnouncementsView', [], [], [], (_ctx) => {
             slots: {
               actions: () => (
                 <>
+                  {columnSettings.picker()}
                   {
                     <LiquidButton
                       variant="outline" size="icon" disabled={$.loading} onClick={$.loadAnnouncements}

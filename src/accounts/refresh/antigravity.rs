@@ -211,67 +211,6 @@ async fn project_from(
     (None, last_plan)
 }
 
-pub(in crate::accounts) async fn validate(client: &Client, refresh: &str) -> Result<Value> {
-    let tokens = exchange(client, refresh).await?;
-    Ok(token_info(client, tokens).await)
-}
-
-pub(in crate::accounts) async fn exchange_code(
-    client: &Client,
-    form: &[(&str, &str)],
-) -> Result<Tokens> {
-    const FAILED: Error = Error::Bad("Token 交换失败: token 交换失败");
-    let response = client
-        .post(TOKEN_URL)
-        .form(form)
-        .send()
-        .await
-        .map_err(|_| FAILED)?;
-    if response.status() != StatusCode::OK {
-        return Err(FAILED);
-    }
-    let tokens: Tokens = bounded_json(response).await.map_err(|_| FAILED)?;
-    if tokens.access_token.is_empty() {
-        return Err(FAILED);
-    }
-    Ok(tokens)
-}
-
-pub(in crate::accounts) async fn token_info(client: &Client, tokens: Tokens) -> Value {
-    let now = chrono::DateTime::<chrono::Utc>::from(SystemTime::now()).timestamp();
-    let mut info = json!({
-        "access_token": tokens.access_token, "refresh_token": tokens.refresh_token,
-        "token_type": tokens.token_type, "expires_in": tokens.expires_in,
-        "expires_at": now.saturating_add(tokens.expires_in).saturating_sub(300)
-    });
-    let user = client
-        .get("https://www.googleapis.com/oauth2/v2/userinfo")
-        .bearer_auth(&tokens.access_token)
-        .send()
-        .await;
-    if let Ok(response) = user
-        && response.status() == StatusCode::OK
-        && let Ok(user) = bounded_json::<Value>(response).await
-        && let Some(email) = user["email"].as_str().filter(|s| !s.is_empty())
-    {
-        info["email"] = email.into();
-    }
-    let (id, plan) = project(client, &tokens.access_token).await;
-    crate::accounts::privacy::antigravity(
-        client,
-        &tokens.access_token,
-        id.as_deref().unwrap_or(""),
-    )
-    .await;
-    if let Some(id) = id {
-        info["project_id"] = id.into();
-    }
-    if let Some(plan) = plan {
-        info["plan_type"] = plan.into();
-    }
-    info
-}
-
 fn patch(
     tokens: Tokens,
     now: i64,

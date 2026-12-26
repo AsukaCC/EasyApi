@@ -1,12 +1,24 @@
-import { LiquidButton } from '@/components/liquid'
+import Icon from '@/components/icons/Icon'
+import { LiquidButton, LiquidInput } from '@/components/liquid'
 import { computed, ref, watch } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import BaseDialog from '@/components/common/BaseDialog'
 import { adminAPI } from '@/api/admin'
 import { useAppStore } from '@/stores/app'
-import type { AdminDataImportResult, AdminDataPayload } from '@/types'
+import type { AccountConfigFile, AdminDataImportResult, AdminDataPayload } from '@/types'
 
 import * as ui from '@/ui/view'
+
+const MAX_IMPORT_BYTES = 8 * 1024 * 1024
+
+// Server errors and proxy references can contain private data. Only render
+// known messages and numeric row positions, including for older bundles.
+function importIssue(message: string) {
+  if (message === 'Invalid portable account settings') return 'dataImportInvalidConfig'
+  if (message.startsWith('matching credentials already imported')) return 'dataImportDuplicate'
+  if (message === 'proxy_key not found or ambiguous') return 'dataImportInvalidProxy'
+  return 'dataImportInvalidEntry'
+}
 
 export default ui.view('ImportDataModal', ['show'], ['onClose', 'onImported'], ['show'], (ctx) => {
   interface Props {
@@ -25,6 +37,7 @@ export default ui.view('ImportDataModal', ['show'], ['onClose', 'onImported'], [
   const appStore = useAppStore()
 
   const importing = ref(false)
+  const legacyImport = ref(false)
   const files = ref<File[]>([])
   let selectionTime = ''
   let requiredKey: string | undefined
@@ -39,15 +52,16 @@ export default ui.view('ImportDataModal', ['show'], ['onClose', 'onImported'], [
     if (files.value.length === 1) return files.value[0]?.name || ''
     return t('admin.accounts.selectedCount', { count: files.value.length })
   })
-  const fileListTitle = computed(() => files.value.map((item) => item.name).join(', '))
 
   const errorItems = computed(() => result.value?.errors || [])
 
   watch(
     () => props.show,
     (open) => {
-      if (open) {
+      if (!open) {
         files.value = []
+        legacyImport.value = false
+        requiredKey = undefined
         dragDepth.value = 0
         hasCreatedData.value = false
         result.value = null
@@ -60,12 +74,6 @@ export default ui.view('ImportDataModal', ['show'], ['onClose', 'onImported'], [
 
   const openFilePicker = () => {
     fileInput.value?.click()
-  }
-
-  const handleFileChange = (event: Event) => {
-    const target = event.target as HTMLInputElement
-    setSelectedFiles(target.files)
-    target.value = ''
   }
 
   const handleClose = () => {
@@ -85,6 +93,10 @@ export default ui.view('ImportDataModal', ['show'], ['onClose', 'onImported'], [
   const setSelectedFiles = (sourceFiles: FileList | File[] | null | undefined) => {
     if (importing.value) return
     const incoming = Array.from(sourceFiles || [])
+    if (!incoming.length) return
+    files.value = []
+    legacyImport.value = false
+    result.value = null
     const picked = incoming.filter(isJsonFile)
     if (!picked.length) {
       appStore.showError(t('admin.accounts.dataImportSelectFile'))
@@ -95,10 +107,15 @@ export default ui.view('ImportDataModal', ['show'], ['onClose', 'onImported'], [
         t('admin.accounts.dataImportIgnoredFiles', { count: incoming.length - picked.length }),
       )
     }
+    // Exports are pretty-printed. Bound raw files before parsing, then enforce
+    // the exact API limit on the merged, compact request.
+    if (picked.reduce((total, file) => total + file.size, 0) > MAX_IMPORT_BYTES * 4) {
+      appStore.showError(t('admin.accounts.dataImportTooLarge'))
+      return
+    }
     files.value = picked
     selectionTime = new Date().toISOString()
     requiredKey = undefined
-    result.value = null
   }
 
   const handleDragEnter = () => {
@@ -108,12 +125,6 @@ export default ui.view('ImportDataModal', ['show'], ['onClose', 'onImported'], [
 
   const handleDragLeave = () => {
     dragDepth.value = Math.max(0, dragDepth.value - 1)
-  }
-
-  const handleDrop = (event: DragEvent) => {
-    dragDepth.value = 0
-    if (importing.value) return
-    setSelectedFiles(event.dataTransfer?.files)
   }
 
   const readFileAsText = async (sourceFile: File): Promise<string> => {
@@ -176,7 +187,15 @@ export default ui.view('ImportDataModal', ['show'], ['onClose', 'onImported'], [
     }
   }
 
-  const submitSelection = async (data: AdminDataPayload) => {
+  const isConfigFile = (value: unknown): value is AccountConfigFile => {
+    if (!value || typeof value !== 'object') return false
+    const file = value as Record<string, unknown>
+    return file.type === 'easyapi-account-config' && file.version === 1 &&
+      Array.isArray(file.accounts) && file.accounts.length > 0 &&
+      Object.keys(file).every((key) => ['type', 'version', 'accounts', 'skipped_shadows'].includes(key))
+  }
+
+  const submitSelection = async (data: AccountConfigFile | AdminDataPayload) => {
     const payload = { data, skip_default_group_bind: true }
     if (requiredKey) return adminAPI.accounts.importData(payload, requiredKey)
     try {
@@ -206,6 +225,7 @@ export default ui.view('ImportDataModal', ['show'], ['onClose', 'onImported'], [
 
     importing.value = true
     try {
+      const configs: AccountConfigFile[] = []
       const dataPayloads: AdminDataPayload[] = []
       for (const sourceFile of files.value) {
         let parsed: unknown
@@ -215,13 +235,32 @@ export default ui.view('ImportDataModal', ['show'], ['onClose', 'onImported'], [
           appStore.showError(t('admin.accounts.dataImportParseFailedFile', { name: sourceFile.name }))
           return
         }
+        if (isConfigFile(parsed)) {
+          configs.push(parsed)
+          continue
+        }
         if (!isValidDataPayload(parsed)) {
           appStore.showError(t('admin.accounts.dataImportInvalidFile', { name: sourceFile.name }))
           return
         }
         dataPayloads.push(parsed)
       }
-      const dataPayload = mergeDataPayloads(dataPayloads)
+      if (configs.length && dataPayloads.length) {
+        appStore.showError(t('admin.accounts.dataImportMixed'))
+        return
+      }
+      if (dataPayloads.length && !legacyImport.value) {
+        legacyImport.value = true
+        return
+      }
+      const dataPayload: AdminDataPayload | AccountConfigFile = configs.length
+        ? { type: 'easyapi-account-config', version: 1, accounts: configs.flatMap((file) => file.accounts) }
+        : mergeDataPayloads(dataPayloads)
+      const bytes = new Blob([JSON.stringify({ data: dataPayload, skip_default_group_bind: true })]).size
+      if (bytes > MAX_IMPORT_BYTES) {
+        appStore.showError(t('admin.accounts.dataImportTooLarge'))
+        return
+      }
 
       const res = await submitSelection(dataPayload)
 
@@ -239,205 +278,84 @@ export default ui.view('ImportDataModal', ['show'], ['onClose', 'onImported'], [
         if (res.account_created > 0 || res.proxy_created > 0) {
           hasCreatedData.value = true
         }
-        appStore.showError(t('admin.accounts.dataImportCompletedWithErrors', msgParams))
+        appStore.showError(t(legacyImport.value ? 'admin.accounts.dataImportCompletedWithErrors' : 'admin.accounts.dataImportAccountErrors', msgParams))
       } else {
         appStore.showSuccess(t('admin.accounts.dataImportSuccess', msgParams))
         emit('imported')
       }
-    } catch (error: any) {
-      appStore.showError(error?.message || t('admin.accounts.dataImportFailed'))
+    } catch {
+      appStore.showError(t('admin.accounts.dataImportFailed'))
     } finally {
       importing.value = false
     }
   }
 
-  const $ = ui.bindings({
-    t,
-    handleClose,
-    importing,
-    handleImport,
-    dragActive,
-    handleDragEnter,
-    handleDragLeave,
-    handleDrop,
-    fileListTitle,
-    selectedFilesLabel,
-    files,
-    openFilePicker,
-    handleFileChange,
-    result,
-    errorItems,
-  })
   return () => (
     <BaseDialog
-      {...ui.props({
-        show: ctx.props.show,
-        title: $.t('admin.accounts.dataImportTitle'),
-        width: 'normal',
-        closeOnClickOutside: true,
-        onClose: $.handleClose,
-        slots: {
-          footer: () => (
-            <div className="components-admin-account-import-data-modal__panel-14">
-              {
-                <LiquidButton
-                  {...ui.props({
-                    variant: 'outline',
-                    className: '',
-                    type: 'button',
-                    disabled: $.importing,
-                    onClick: $.handleClose,
-                  })}
-                >
-                  {ui.text($.t('common.cancel'))}
-                </LiquidButton>
-              }
-              {
-                <LiquidButton
-                  {...ui.props({
-                    className: '',
-                    type: 'submit',
-                    form: 'import-data-form',
-                    disabled: $.importing,
-                  })}
-                >
-                  {ui.text(
-                    $.importing
-                      ? $.t('admin.accounts.dataImporting')
-                      : $.t('admin.accounts.dataImportButton'),
-                  )}
-                </LiquidButton>
-              }
-            </div>
-          ),
-        },
-      })}
+      show={props.show}
+      title={t('admin.accounts.dataImportTitle')}
+      closeOnClickOutside={!importing.value}
+      showCloseButton={!importing.value}
+      onClose={handleClose}
+      slots={{
+        footer: () => (
+          <div className="flex flex-wrap justify-end gap-2">
+            <LiquidButton type="button" variant="outline" disabled={importing.value} onClick={handleClose}>
+              {t(result.value ? 'common.close' : 'common.cancel')}
+            </LiquidButton>
+            <LiquidButton type="submit" form="import-data-form" disabled={!files.value.length || importing.value || !!result.value}>
+              {t(importing.value ? 'admin.accounts.dataImporting' : legacyImport.value ? 'admin.accounts.dataImportConfirmBackup' : 'admin.accounts.dataImportButton')}
+            </LiquidButton>
+          </div>
+        ),
+      }}
     >
-      {
-        <form
-          {...ui.dom({
-            id: 'import-data-form',
-            className: 'components-admin-account-import-data-modal__form',
-            onSubmit: ui.event(['prevent'], $.handleImport),
-          })}
-        >
-          {
-            <div className="components-admin-account-import-data-modal__panel">
-              {ui.text($.t('admin.accounts.dataImportHint'))}
-            </div>
-          }
-          {
-            <div className="components-admin-account-import-data-modal__panel-2">
-              {ui.text($.t('admin.accounts.dataImportWarning'))}
-            </div>
-          }
-          {
-            <div>
-              {<label className="input-label">{ui.text($.t('admin.accounts.dataImportFile'))}</label>}
-              {
-                <div
-                  {...ui.dom({
-                    className: [
-                      'components-admin-account-import-data-modal__panel-3',
-                      $.dragActive
-                        ? 'components-admin-account-import-data-modal__panel-15'
-                        : 'components-admin-account-import-data-modal__panel-16',
-                    ],
-                    onDragEnter: ui.event(['prevent'], $.handleDragEnter),
-                    onDragOver: ui.event(['prevent'], () => {}),
-                    onDragLeave: ui.event(['prevent'], $.handleDragLeave),
-                    onDrop: ui.event(['prevent'], $.handleDrop),
-                  })}
-                >
-                  {
-                    <div className="components-admin-account-import-data-modal__panel-4">
-                      {
-                        <div
-                          {...ui.dom({
-                            className: 'components-admin-account-import-data-modal__panel-5',
-                            title: $.fileListTitle,
-                          })}
-                        >
-                          {ui.text($.selectedFilesLabel || $.t('admin.accounts.dataImportSelectFile'))}
-                        </div>
-                      }
-                      {
-                        <div className="components-admin-account-import-data-modal__panel-6">
-                          {' JSON (.json) '}
-                          {$.files.length > 1 ? (
-                            <span>
-                              {' · '}
-                              {ui.text($.fileListTitle)}
-                            </span>
-                          ) : null}
-                        </div>
-                      }
-                    </div>
-                  }
-                  {
-                    <LiquidButton
-                      {...ui.props({
-                        variant: 'outline',
-                        type: 'button',
-                        className: 'components-admin-account-import-data-modal__action',
-                        onClick: $.openFilePicker,
-                      })}
-                    >
-                      {ui.text($.t('common.chooseFile'))}
-                    </LiquidButton>
-                  }
-                </div>
-              }
-              {
-                <input
-                  {...ui.dom({
-                    ref: ctx.attach('fileInput', fileInput),
-                    type: 'file',
-                    className: 'components-admin-account-import-data-modal__field',
-                    accept: 'application/json,.json',
-                    multiple: true,
-                    onNativeChange: $.handleFileChange,
-                  })}
-                />
-              }
-            </div>
-          }
-          {$.result ? (
-            <div className="components-admin-account-import-data-modal__panel-7">
-              {
-                <div className="components-admin-account-import-data-modal__panel-8">
-                  {ui.text($.t('admin.accounts.dataImportResult'))}
-                </div>
-              }
-              {
-                <div className="components-admin-account-import-data-modal__panel-9">
-                  {ui.text($.t('admin.accounts.dataImportResultSummary', $.result))}
-                </div>
-              }
-              {$.errorItems.length ? (
-                <div className="components-admin-account-import-data-modal__panel-10">
-                  {
-                    <div className="components-admin-account-import-data-modal__panel-11">
-                      {ui.text($.t('admin.accounts.dataImportErrors'))}
-                    </div>
-                  }
-                  {
-                    <div className="components-admin-account-import-data-modal__panel-12">
-                      {ui.list($.errorItems, (item, idx) => (
-                        <div key={idx} className="components-admin-account-import-data-modal__panel-13">
-                          {ui.text(item.kind)} {ui.text(item.name || item.proxy_key || '-')}
-                          {' — '}
-                          {ui.text(item.message)}
-                        </div>
-                      ))}
-                    </div>
-                  }
-                </div>
-              ) : null}
-            </div>
-          ) : null}
-        </form>
-      }
+      <form id="import-data-form" className="grid min-w-0 gap-3 text-sm"
+        onSubmit={(event) => { event.preventDefault(); void handleImport() }}>
+        <LiquidInput type="file" accept=".json,application/json" multiple hidden className="hidden"
+          aria-label={t('admin.accounts.dataImportFile')} ref={ctx.attach('fileInput', fileInput)}
+          onChange={(event) => {
+            setSelectedFiles(event.currentTarget.files)
+            event.currentTarget.value = ''
+          }} />
+        <LiquidButton type="button" variant="outline" disabled={importing.value}
+          className={'h-auto min-h-28 w-full min-w-0 flex-col gap-2 whitespace-normal border-dashed px-4 py-5 ' +
+            (dragActive.value ? 'border-primary bg-primary/10' : '')}
+          onClick={openFilePicker}
+          onDragOver={(event) => event.preventDefault()}
+          onDragEnter={handleDragEnter}
+          onDragLeave={handleDragLeave}
+          onDrop={(event) => {
+            event.preventDefault()
+            dragDepth.value = 0
+            setSelectedFiles(event.dataTransfer.files)
+          }}>
+          <Icon name="upload" size="md" className="text-primary" />
+          <span className="max-w-full break-all">{selectedFilesLabel.value || t('admin.accounts.dataImportHint')}</span>
+        </LiquidButton>
+        {legacyImport.value
+          ? <p role="alert" className="rounded-md bg-muted p-3 text-sm font-medium">{t('admin.accounts.dataImportLegacyWarning')}</p>
+          : <p className="text-xs leading-relaxed text-muted-foreground">{t('admin.accounts.dataImportWarning')}</p>}
+        {result.value && (
+          <div role="status" className="grid gap-2 rounded-lg border bg-muted/40 p-3 text-xs">
+            <p className="font-medium">{t(legacyImport.value ? 'admin.accounts.dataImportResultSummary' : 'admin.accounts.dataImportAccountSummary', {
+              account_created: result.value.account_created, account_failed: result.value.account_failed,
+              proxy_created: result.value.proxy_created, proxy_reused: result.value.proxy_reused,
+              proxy_failed: result.value.proxy_failed,
+            })}</p>
+            {!!errorItems.value.length && (
+              <ul className="max-h-40 space-y-1 overflow-y-auto text-destructive">
+                {errorItems.value.map((item, index) => (
+                  <li key={index}>
+                    {t(item.kind === 'proxy' ? 'admin.accounts.dataImportProxy' : 'admin.accounts.dataImportAccount')}
+                    {item.name && /^#\d+$/.test(item.name) ? ' ' + item.name : ''} · {t('admin.accounts.' + importIssue(item.message))}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+      </form>
     </BaseDialog>
   )
 })

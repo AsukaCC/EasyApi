@@ -4,6 +4,8 @@ import { ref, computed, onMounted } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import { useAuthStore, useAppStore } from '@/stores'
 import LocaleSwitcher from '@/components/common/LocaleSwitcher'
+import SiteLogo from '@/components/common/SiteLogo'
+import { siteDisplayName } from '@/utils/siteName'
 import Icon from '@/components/icons/Icon'
 import { sanitizeUrl } from '@/utils/url'
 import { RouterLink } from '@/router/navigation'
@@ -21,14 +23,9 @@ export default ui.view('HomeView', [], [], [], (_ctx) => {
 
   // Site settings - directly from appStore (already initialized from injected config)
   const siteName = computed(
-    () => appStore.cachedPublicSettings?.site_name || appStore.siteName || 'EasySub2api',
+    () => siteDisplayName(appStore.cachedPublicSettings?.site_name || appStore.siteName),
   )
-  const siteLogo = computed(() =>
-    sanitizeUrl(appStore.cachedPublicSettings?.site_logo || appStore.siteLogo || '', {
-      allowRelative: true,
-      allowDataUrl: true,
-    }),
-  )
+  const siteLogo = computed(() => appStore.cachedPublicSettings?.site_logo || appStore.siteLogo)
   const siteSubtitle = computed(
     () => appStore.cachedPublicSettings?.site_subtitle || 'AI API Gateway Platform',
   )
@@ -133,16 +130,7 @@ export default ui.view('HomeView', [], [], [], (_ctx) => {
               <nav data-s-99762d844="" className="floating-nav-shell views-home-view__floating-nav">
                 {
                   <div data-s-99762d844="" className="views-home-view__panel-3">
-                    {
-                      <img
-                        {...ui.dom({
-                          'data-s-99762d844': '',
-                          src: $.siteLogo || '/logo.svg',
-                          alt: 'Logo',
-                          className: 'views-home-view__image',
-                        })}
-                      />
-                    }
+                    <SiteLogo src={$.siteLogo} className="size-9" />
                     {
                       <span data-s-99762d844="" className="views-home-view__text">
                         {ui.text($.siteName)}
@@ -205,16 +193,7 @@ export default ui.view('HomeView', [], [], [], (_ctx) => {
           <main data-s-99762d844="" className="views-home-view__main">
             {
               <div data-s-99762d844="" className="views-home-view__panel-5">
-                {
-                  <img
-                    {...ui.dom({
-                      'data-s-99762d844': '',
-                      src: $.siteLogo || '/logo.svg',
-                      alt: 'Logo',
-                      className: 'views-home-view__image-2',
-                    })}
-                  />
-                }
+                <SiteLogo src={$.siteLogo} className="mx-auto mb-6 size-20" customClassName="rounded-2xl" />
                 {
                   <h1 data-s-99762d844="" className="views-home-view__heading">
                     {ui.text($.siteName)}
@@ -264,20 +243,7 @@ export default ui.view('HomeView', [], [], [], (_ctx) => {
               <nav data-s-99762d844="" className="floating-nav-shell views-home-view__floating-nav">
                 {
                   <div data-s-99762d844="" className="views-home-view__panel-13">
-                    {
-                      <div data-s-99762d844="" className="views-home-view__panel-14">
-                        {
-                          <img
-                            {...ui.dom({
-                              'data-s-99762d844': '',
-                              src: $.siteLogo || '/logo.svg',
-                              alt: 'Logo',
-                              className: 'views-home-view__image-3',
-                            })}
-                          />
-                        }
-                      </div>
-                    }
+                    <SiteLogo src={$.siteLogo} alt={$.siteName} className="size-10" customClassName="rounded-xl shadow-md" />
                   </div>
                 }
                 {

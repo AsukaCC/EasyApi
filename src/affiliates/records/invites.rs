@@ -16,7 +16,7 @@ async fn totals(
     let mut values: HashMap<String, Amount> = HashMap::new();
     let mut rows=sqlx::query_as::<_,(String,String)>("SELECT a.user_id,l.amount FROM json_each(?) p
         JOIN user_affiliates a ON a.user_id=p.value JOIN user_affiliate_ledger l
-        ON l.source_user_id=a.user_id AND l.user_id IN (a.user_id,a.inviter_id) AND l.action='accrue'")
+        ON l.source_user_id=a.user_id AND (l.user_id=a.inviter_id OR (l.user_id=a.user_id AND coalesce(a.inviter_bound_us,0)<=l.created_us)) AND l.action='accrue'")
         .bind(selected).fetch(db);
     while let Some((id, raw)) = rows.try_next().await? {
         values
@@ -57,9 +57,9 @@ async fn by_rebate(
     asc: bool,
 ) -> Result<(i64, Vec<String>), Error> {
     // SQLite SUM coerces decimal text to floating point. Stream each invitee's entries together.
-    let sql = format!("WITH matched AS (SELECT a.user_id,a.inviter_id{MATCHES})
+    let sql = format!("WITH matched AS (SELECT a.user_id,a.inviter_id,a.inviter_bound_us{MATCHES})
         SELECT m.user_id,l.amount FROM matched m LEFT JOIN user_affiliate_ledger l
-        ON l.source_user_id=m.user_id AND l.user_id IN (m.user_id,m.inviter_id) AND l.action='accrue'
+        ON l.source_user_id=m.user_id AND (l.user_id=m.inviter_id OR (l.user_id=m.user_id AND coalesce(m.inviter_bound_us,0)<=l.created_us)) AND l.action='accrue'
         ORDER BY m.user_id");
     let mut scores: Vec<(String, Amount)> = Vec::new();
     let mut rows = sqlx::query_as::<_, (String, Option<String>)>(&sql)

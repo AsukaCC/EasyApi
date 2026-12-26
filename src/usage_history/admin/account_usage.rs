@@ -193,42 +193,6 @@ fn window_start(now: DateTime<Utc>, zone: Tz, start_us: Option<i64>, end_us: Opt
         })
 }
 
-/// Standard cost in 10-decimal units. Both the page and admission use the
-/// same window boundary, archive linkage and native receipt visibility.
-pub(crate) async fn account_window_cost(
-    db: &mut SqliteConnection,
-    id: &str,
-    zone: Tz,
-) -> Option<i128> {
-    let archive = source(db).await.ok()?;
-    let window = sqlx::query_as::<_, (Option<i64>, Option<i64>)>(
-        "SELECT start_us,end_us FROM current_account_session_windows WHERE account_id=?",
-    )
-    .bind(id)
-    .fetch_optional(&mut *db)
-    .await
-    .ok()?
-    .unwrap_or_default();
-    let since = window_start(SystemTime::now().into(), zone, window.0, window.1);
-    let ids = json!([id]).to_string();
-    let mut total = 0i128;
-    for archived in super::repo::sources(archive) {
-        let sql = format!(
-            "SELECT m.base_cost {} WHERE m.measured_us>=?",
-            today::receipts_from(archived)
-        );
-        let mut costs = sqlx::query_scalar::<_, String>(&sql)
-            .bind(&ids)
-            .bind(since)
-            .fetch(&mut *db);
-        while let Some(cost) = costs.next().await {
-            total =
-                total.checked_add(crate::usage_history::receipt_units(&cost.ok()?, archived)?)?;
-        }
-    }
-    Some(total)
-}
-
 pub(crate) async fn attach_window_costs(db: &mut SqliteConnection, items: &mut [Value], zone: Tz) {
     let mut positions: HashMap<String, usize> = items
         .iter()
@@ -261,29 +225,6 @@ pub(crate) async fn attach_window_costs(db: &mut SqliteConnection, items: &mut [
                     items[pos]["current_window_cost"] = stat["standard_cost"].take();
                 }
             }
-        }
-    }
-}
-
-pub(crate) async fn attach_grok_quota_stats(
-    db: &mut SqliteConnection,
-    id: &str,
-    receipt: &mut Value,
-    now: DateTime<Utc>,
-) {
-    let Some(billing) = receipt.get("billing") else {
-        return;
-    };
-    let windows = accounts::grok_quota::usage::quota_windows(billing, now);
-    let Ok(archive) = source(db).await else {
-        return;
-    };
-    let ids = [id.to_owned()];
-    for (field, start) in windows {
-        if let Ok(mut stats) = today::totals(db, &ids, start, archive).await
-            && let Some(stat) = stats.remove(id)
-        {
-            receipt[field.trim_start_matches("grok_")] = stat;
         }
     }
 }

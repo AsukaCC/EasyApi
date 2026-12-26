@@ -19,9 +19,11 @@ describe('resolveDocumentTitle', () => {
     expect(resolveDocumentTitle(undefined, 'My Site')).toBe('My Site')
   })
 
-  it('站点名为空时，回退默认站点名', () => {
-    expect(resolveDocumentTitle('Dashboard', '')).toBe('Dashboard - EasySub2api')
-    expect(resolveDocumentTitle(undefined, '   ')).toBe('EasySub2api')
+  it('空值和旧默认站名使用当前品牌，保留自定义名称', () => {
+    expect(resolveDocumentTitle('Dashboard', '')).toBe('Dashboard - EasyApi')
+    expect(resolveDocumentTitle(undefined, '   ')).toBe('EasyApi')
+    expect(resolveDocumentTitle('登录', ' EasySub2api ')).toBe('登录 - EasyApi')
+    expect(resolveDocumentTitle('登录', ' My EasySub2api ')).toBe('登录 - My EasySub2api')
   })
 
   it('站点名变更时仅影响后续路由标题计算', () => {

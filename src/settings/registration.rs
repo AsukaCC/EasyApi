@@ -125,30 +125,22 @@ pub(crate) struct Affiliate {
 }
 
 pub(crate) async fn affiliate(db: &mut SqliteConnection) -> Result<Affiliate, sqlx::Error> {
-    let ready: bool =
-        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM wallet_recharge_policy WHERE singleton=1)")
-            .fetch_one(&mut *db)
-            .await?;
-    let configured = ready
-        && (crate::affiliates::policy::read(db).await?.rate.units() > 0
-            || crate::affiliates::reward_config(db)
-                .await?
-                .iter()
-                .any(|(points, _)| *points > 0));
+    let rules = crate::affiliates::policy::read(db).await?;
     Ok(Affiliate {
-        affiliate_enabled: configured,
-        affiliate_user_visible: configured,
+        // Keep the existing mandatory-code and financial policy independent of sharing.
+        affiliate_enabled: rules.configured(db).await?,
+        affiliate_user_visible: rules.invitations_ready,
     })
 }
 
 pub(crate) async fn effective(db: &mut SqliteConnection) -> Result<Policy, sqlx::Error> {
-    let visible = affiliate(db).await?.affiliate_user_visible;
-    read(db, visible).await
+    let incentives = affiliate(db).await?.affiliate_enabled;
+    read(db, incentives).await
 }
 
 pub(crate) async fn read(
     db: &mut SqliteConnection,
-    affiliate_visible: bool,
+    incentives_enabled: bool,
 ) -> Result<Policy, sqlx::Error> {
     let rows: Vec<(String, String)> =
         sqlx::query_as("SELECT name,value FROM registration_settings")
@@ -169,7 +161,7 @@ pub(crate) async fn read(
             == "true",
         promo_code_enabled: get("promo_code_enabled") != "false",
         password_reset_enabled: verify && get("password_reset_enabled") == "true",
-        invitation_code_enabled: get("invitation_code_enabled") == "true" && affiliate_visible,
+        invitation_code_enabled: get("invitation_code_enabled") == "true" && incentives_enabled,
     })
 }
 

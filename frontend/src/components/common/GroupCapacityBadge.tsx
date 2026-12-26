@@ -59,7 +59,7 @@ export default ui.view(
             <span className={used > 0 ? 'text-current' : 'text-foreground'}>
               {ui.text(used)}
             </span>
-            <span className="text-muted-foreground/70">/</span>
+            <span className="text-muted-foreground dark:text-muted-foreground/70">/</span>
             <span className="text-foreground/90">{ui.text(max)}</span>
           </TooltipTrigger>
           <TooltipContent>

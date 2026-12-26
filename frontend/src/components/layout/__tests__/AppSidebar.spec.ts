@@ -4,7 +4,7 @@ import type { CustomMenuItem } from '@/types'
 import { gatewayPaths } from '@/router/gateway'
 
 const t = (name: string) => name
-const personal = { simple: false, payment: true, affiliate: true, channels: true, support: true, tickets: null, custom: [] }
+const personal = { simple: false, affiliate: true, channels: true, support: true, tickets: null, custom: [] }
 const admin = { simple: false, payment: true, affiliate: true, unread: 4 }
 const links = (sections: NavSection[]) => sections.flatMap(section =>
   section.items.flatMap(item => (item.children ?? [item]).map(leaf => leaf.path)))
@@ -12,25 +12,46 @@ const custom = (id: string, sort_order: number, visibility: 'admin' | 'user' = '
   id, label: id, url: 'https://example.test', icon_svg: '', sort_order, visibility,
 })
 
+it.each([true, false])('puts each dashboard in its own first section (simple=%s)', simple => {
+  const user = personalSections(t, { ...personal, simple })
+  const management = adminSections(t, { ...admin, simple })
+  expect(user[0]?.key).toBe('overview')
+  expect(management[0]?.key).toBe('overview')
+  expect(user[0]?.items.map(item => item.path)).toEqual(['/dashboard'])
+  expect(management[0]?.items.map(item => item.path)).toEqual(['/admin/dashboard'])
+  expect(user[1]?.key).toBe('workspace')
+  expect(links(user.slice(1))).not.toContain('/dashboard')
+  expect(links(management.slice(1))).not.toContain('/admin/dashboard')
+})
+
+it.each([true, false])('places profile in each main menu once (simple=%s)', simple => {
+  const user = personalSections(t, { ...personal, simple })
+  const management = adminSections(t, { ...admin, simple })
+  for (const [sections, group] of [[user, 'workspace'], [management, 'system']] as const) {
+    expect(links(sections).filter(path => path === '/profile')).toHaveLength(1)
+    expect(sections.find(section => section.key === group)?.items.at(-1)?.path).toBe('/profile')
+    expect(activePath(sections, '/profile')).toBe('/profile')
+  }
+})
+
 describe('personal navigation', () => {
   it('keeps a single copy of each user destination and no management or retired entries', () => {
     const paths = links(personalSections(t, personal))
-    expect(paths).toEqual(['/dashboard', '/keys', '/usage', '/purchase', '/orders', '/redeem',
+    expect(paths).toEqual(['/dashboard', '/keys', '/usage', '/profile', '/purchase', '/orders', '/redeem',
       '/tickets', '/available-channels', '/affiliate'])
     expect(paths).not.toContain('/subscriptions')
   })
 
-  it.each([false, undefined])('hides unconfigured services with availability %s', value => {
-    const sections = personalSections(t, { ...personal, payment: value, affiliate: value, channels: value, support: false })
-    expect(links(sections)).toEqual(['/dashboard', '/keys', '/usage', '/redeem'])
+  it.each([false, undefined])('keeps billing links when optional services are %s', value => {
+    const sections = personalSections(t, { ...personal, affiliate: value, channels: value, support: false })
+    expect(links(sections)).toEqual(['/dashboard', '/keys', '/usage', '/profile', '/purchase', '/orders', '/redeem'])
   })
 
-  it('keeps payment and referrals independent', () => {
-    const paths = links(personalSections(t, { ...personal, payment: false }))
-    expect(paths).toContain('/affiliate')
-    expect(paths).not.toContain('/orders')
-    expect(paths).not.toContain('/purchase')
-    expect(links(personalSections(t, { ...personal, affiliate: false }))).not.toContain('/affiliate')
+  it.each([true, false])('keeps recharge and order history together in simple mode %s', simple => {
+    const billing = personalSections(t, { ...personal, simple }).find(section => section.key === 'billing')
+    expect(billing?.items.map(item => item.path)).toEqual(
+      simple ? ['/purchase', '/orders'] : ['/purchase', '/orders', '/redeem'],
+    )
   })
 
   it.each([
@@ -47,8 +68,8 @@ describe('personal navigation', () => {
   it('filters and sorts custom entries without changing the public settings array', () => {
     const entries = [custom('b', 2), custom('hidden', 0, 'admin'), custom('a', 1)]
     const sections = personalSections(t, { ...personal, simple: true, custom: entries })
-    expect(links(sections)).toEqual(['/dashboard', '/keys', '/custom/a', '/custom/b'])
-    expect(sections.map(section => section.key)).toEqual(['workspace', 'custom'])
+    expect(links(sections)).toEqual(['/dashboard', '/keys', '/profile', '/purchase', '/orders', '/affiliate', '/custom/a', '/custom/b'])
+    expect(sections.map(section => section.key)).toEqual(['overview', 'workspace', 'billing', 'services', 'custom'])
     expect(entries.map(item => item.id)).toEqual(['b', 'hidden', 'a'])
   })
 })
@@ -78,6 +99,7 @@ describe('management navigation', () => {
       expect(paths).not.toContain(path)
     }
     expect(paths).not.toContain('/admin/orders/dashboard')
+    expect(paths).toContain('/admin/affiliates/invites')
     expect(paths).not.toContain('/admin/affiliates/rebates')
     expect(sections.flatMap(section => section.items).find(item => item.path === '/admin/tickets')?.badge).toBe(4)
   })

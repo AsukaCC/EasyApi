@@ -4,24 +4,13 @@
   min-width: 0;
 }
 
-.page-stack--medium,
-.ops-feature-settings,
-.system-updates,
-.channel-monitor-feature-settings,
-.feature-management {
+.page-stack--medium {
   width: min(100%, 64rem);
   margin-inline: auto;
 }
 
-.page-shell__content:has(> :is(.ops-feature-settings,
-  .system-updates, .channel-monitor-feature-settings, .feature-management)) {
-  max-width: 64rem;
-}
-
 .usage-page,
-.account-profit-view,
 .wallet-summary,
-.affiliate-bind,
 .ticket-workspace__toolbar {
   font-variant-numeric: tabular-nums;
 }

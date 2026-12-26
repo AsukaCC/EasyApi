@@ -5,8 +5,7 @@ use super::{
         first_bind,
     },
     pending_code,
-    pending_signup::{Adoption, ProviderOnly},
-    wechat_oauth::pending as wechat,
+    pending_signup::Adoption,
 };
 use crate::Store;
 use axum::{
@@ -23,11 +22,6 @@ use sqlx::{Sqlite, SqliteConnection, Transaction};
 pub(super) struct PendingKey {
     pub session: [u8; 32],
     pub browser: [u8; 32],
-    pub(super) wechat: bool,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub(super) oidc: bool,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    dingtalk: bool,
 }
 impl PendingKey {
     pub(super) fn from_headers(headers: &HeaderMap) -> Result<Self, Error> {
@@ -38,47 +32,19 @@ impl PendingKey {
             .filter(|s| !s.trim().is_empty())
             .ok_or(Error::PendingBrowser)?;
         Ok(Self {
-            wechat: session.starts_with("wx."),
-            oidc: session.starts_with("oidc."),
-            dingtalk: session.starts_with("dt."),
             session: Sha256::digest(session).into(),
             browser: Sha256::digest(browser).into(),
         })
     }
 
-    pub(super) fn connect_provider(&self) -> Option<&'static str> {
-        if self.wechat {
-            Some("wechat")
-        } else if self.oidc {
-            Some("oidc")
-        } else if self.dingtalk {
-            Some("dingtalk")
-        } else {
-            None
-        }
-    }
-    async fn target(
-        &self,
-        store: &Store,
-        db: &mut SqliteConnection,
-        only: Option<&str>,
-    ) -> Result<Option<String>, Error> {
-        if let Some(provider) = self.connect_provider() {
-            if only.is_some_and(|p| p != provider) {
-                return Err(Error::PendingProviderMismatch);
-            }
-            wechat::bind_target(store, db, self).await
-        } else {
-            email::pending::bind_target(db, self, only.is_some()).await
-        }
+    async fn target(&self, db: &mut SqliteConnection) -> Result<Option<String>, Error> {
+        email::pending::bind_target(db, self).await
     }
 }
 
 #[derive(Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub(super) enum FactorAction {
-    #[serde(alias = "oidc_login", alias = "dingtalk_login")]
-    WechatLogin { session: String, adoption: Adoption },
     PendingBind {
         key: PendingKey,
         adoption: Adoption,
@@ -87,19 +53,13 @@ pub(super) enum FactorAction {
 }
 
 async fn bind(
-    store: &Store,
     tx: &mut Transaction<'_, Sqlite>,
     key: &PendingKey,
     user: &Identity,
     adoption: &Adoption,
     zone: chrono_tz::Tz,
 ) -> Result<(), Error> {
-    let provider = if let Some(name) = key.connect_provider() {
-        wechat::bind_existing(store, tx, key, &user.id, adoption).await?;
-        name.into()
-    } else {
-        email::pending::bind_existing(tx, key, &user.id, adoption).await?
-    };
+    let provider = email::pending::bind_existing(tx, key, &user.id, adoption).await?;
     first_bind::apply(tx, &user.id, &provider, zone).await?;
     Ok(())
 }
@@ -107,22 +67,16 @@ async fn bind(
 impl FactorAction {
     pub(super) async fn finish(
         self,
-        store: &Store,
         tx: &mut Transaction<'_, Sqlite>,
         user: &Identity,
     ) -> Result<bool, Error> {
         match self {
-            Self::WechatLogin { session, adoption } => {
-                wechat::finish_factor(store, tx, user, &session, &adoption).await?;
-                Ok(false)
-            }
             Self::PendingBind {
                 key,
                 adoption,
                 zone,
             } => {
                 bind(
-                    store,
                     tx,
                     &key,
                     user,
@@ -146,7 +100,6 @@ pub(super) struct Input {
 pub(super) async fn handle(
     State(auth): State<Auth>,
     Extension(zone): Extension<chrono_tz::Tz>,
-    only: Option<Extension<ProviderOnly>>,
     headers: HeaderMap,
     body: Result<Json<Input>, JsonRejection>,
 ) -> Result<Response, Error> {
@@ -160,15 +113,12 @@ pub(super) async fn handle(
         Err(e) => return pending_code::failure(&headers, e),
     };
     let store = &auth.store;
-    if let Err(e) = key
-        .target(store, &mut *store.0.acquire().await?, only.map(|v| v.0.0))
-        .await
-    {
+    if let Err(e) = key.target(&mut *store.0.acquire().await?).await {
         return pending_code::failure(&headers, e);
     }
     let proof = super::verify_login_password(&auth, &address, input.password).await?;
     let mut tx = store.0.begin_with("BEGIN IMMEDIATE").await?;
-    let target = match key.target(store, &mut tx, only.map(|v| v.0.0)).await {
+    let target = match key.target(&mut tx).await {
         Ok(t) => t,
         Err(e) => return pending_code::failure(&headers, e),
     };
@@ -194,7 +144,7 @@ pub(super) async fn handle(
         tx.commit().await?;
         return Ok(super::success(data).into_response());
     }
-    bind(store, &mut tx, &key, &user, &input.adoption, zone).await?;
+    bind(&mut tx, &key, &user, &input.adoption, zone).await?;
     let pair = email::insert_session(&auth, &mut tx, &user).await?;
     tx.commit().await?;
     pending_code::clear(&headers, Json(pair).into_response())

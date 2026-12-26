@@ -3,7 +3,7 @@ use chrono::{DateTime, Utc};
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex},
-    time::{Duration, SystemTime},
+    time::SystemTime,
 };
 
 type Entries = HashMap<(String, String), i64>;
@@ -51,15 +51,5 @@ impl Store {
             }
         }
         Ok(())
-    }
-}
-pub(super) async fn run(store: &Store) {
-    let mut ticks = tokio::time::interval(Duration::from_secs(10));
-    ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-    loop {
-        ticks.tick().await;
-        if store.flush_ollama_activity().await.is_err() {
-            eprintln!("Account activity flush deferred");
-        }
     }
 }

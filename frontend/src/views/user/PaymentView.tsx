@@ -1,10 +1,10 @@
-import { LiquidButton } from '@/components/liquid'
+import { LiquidButton, LiquidCard, buttonVariants } from '@/components/liquid'
 import LoadingState from '@/components/common/LoadingState'
-import { ref, computed, onMounted, watch } from '@/ui/state'
+import { ref, computed, onMounted, onBeforeUnmount, watch } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import { marked } from 'marked'
 import DOMPurify from 'dompurify'
-import { useRoute, useRouter } from '@/router/navigation'
+import { RouterLink, useRoute, useRouter } from '@/router/navigation'
 import { useAuthStore } from '@/stores/auth'
 import { usePaymentStore } from '@/stores/payment'
 import { useAppStore } from '@/stores'
@@ -16,12 +16,7 @@ import AppLayout from '@/components/layout/AppLayout'
 import BaseDialog from '@/components/common/BaseDialog'
 import AmountInput from '@/components/payment/AmountInput'
 import PaymentMethodSelector from '@/components/payment/PaymentMethodSelector'
-import {
-  METHOD_ORDER,
-  getPaymentPopupFeatures,
-  isBuiltInAlipayMethod,
-  isBuiltInWxpayMethod,
-} from '@/components/payment/providerConfig'
+import { METHOD_ORDER, getPaymentPopupFeatures } from '@/components/payment/providerConfig'
 import {
   PAYMENT_RECOVERY_STORAGE_KEY,
   buildCreateOrderPayload,
@@ -60,7 +55,10 @@ export default ui.view(
     const appStore = useAppStore()
 
     const user = computed(() => authStore.user)
-    const loading = ref(true)
+    const checkoutStatus = ref<'loading' | 'unavailable' | 'error' | 'ready'>('loading')
+    const checkoutPending = ref(false)
+    let disposed = false
+    onBeforeUnmount(() => { disposed = true })
     const submitting = ref(false)
     const errorMessage = ref('')
     const errorHintMessage = ref('')
@@ -268,7 +266,9 @@ export default ui.view(
         ),
       ),
     )
-    const enabledMethods = computed(() => Object.keys(visibleMethods.value))
+    const enabledMethods = computed(() =>
+      Object.keys(visibleMethods.value).filter(type => visibleMethods.value[type].available !== false),
+    )
     const validAmount = computed(() => amount.value ?? 0)
     const rechargeBasePoints = computed(() => Math.max(validAmount.value, 0))
     const rechargeBonusPoints = computed(() =>
@@ -317,7 +317,7 @@ export default ui.view(
     }
 
     const methodOptions = computed<PaymentMethodOption[]>(() =>
-      enabledMethods.value.map((type) => {
+      Object.keys(visibleMethods.value).map((type) => {
         const ml = visibleMethods.value[type]
         return {
           type,
@@ -359,6 +359,7 @@ export default ui.view(
 
     const canSubmit = computed(
       () =>
+        checkoutStatus.value === 'ready' &&
         validAmount.value > 0 &&
         amountFitsMethod(validAmount.value, selectedMethod.value) &&
         selectedLimit.value?.available !== false,
@@ -374,18 +375,8 @@ export default ui.view(
       },
     )
 
-    // Payment button class: follows selected payment method color
-    const paymentButtonClass = computed(() => {
-      const m = selectedMethod.value
-      if (!m) return ''
-      if (isBuiltInAlipayMethod(m)) return 'btn-alipay'
-      if (isBuiltInWxpayMethod(m)) return 'btn-wxpay'
-      if (m === 'stripe') return 'btn-stripe'
-      if (m === 'airwallex') return 'btn-airwallex'
-      return ''
-    })
-
     function openRechargeDialog() {
+      if (checkoutStatus.value !== 'ready') return
       errorMessage.value = ''
       errorHintMessage.value = ''
       showRechargeDialog.value = true
@@ -727,11 +718,13 @@ export default ui.view(
         return
       }
 
+      await router.replace({ path: route.path, query: stripWechatResumeQuery(route.query) })
+      if (disposed || !enabledMethods.value.includes(resume.paymentType)) return
+
       if (resume.orderType === 'balance' && resume.orderAmount > 0) {
         selectedMethod.value = resume.paymentType
         amount.value = resume.orderAmount
       }
-      await router.replace({ path: route.path, query: stripWechatResumeQuery(route.query) })
 
       if (resume.wechatResumeToken) {
         await createOrder(0, {
@@ -751,19 +744,39 @@ export default ui.view(
       }
     }
 
-    onMounted(async () => {
+    function showUnavailable() {
+      checkoutStatus.value = 'unavailable'
+      // A later refresh should not submit an old payment callback.
+      if (hasWechatResumeQuery(route.query)) {
+        void router.replace({ path: route.path, query: stripWechatResumeQuery(route.query) })
+      }
+    }
+
+    async function loadCheckout(refresh = false) {
+      if (checkoutPending.value) return
+      checkoutPending.value = true
       try {
-        const res = await paymentAPI.getCheckoutInfo()
-        checkout.value = res.data
-        if (enabledMethods.value.length) {
-          const order: readonly string[] = METHOD_ORDER
-          const sorted = [...enabledMethods.value].sort((a, b) => {
-            const ai = order.indexOf(a)
-            const bi = order.indexOf(b)
-            return (ai === -1 ? 999 : ai) - (bi === -1 ? 999 : bi)
-          })
-          selectedMethod.value = sorted[0]
-        }
+        const settings = await appStore.fetchPublicSettings(refresh)
+        if (disposed) return
+        if (settings?.payment_enabled === false) return showUnavailable()
+
+        const { data } = await paymentAPI.getCheckoutInfo()
+        if (disposed) return
+        checkout.value = data
+        if (data.balance_disabled || !enabledMethods.value.length) return showUnavailable()
+      } catch (err: unknown) {
+        // The last channel may have been turned off since the public settings were loaded.
+        if (disposed) return
+        if (err && typeof err === 'object' && 'status' in err && err.status === 404) return showUnavailable()
+        checkoutStatus.value = 'error'
+        return
+      } finally {
+        checkoutPending.value = false
+      }
+
+      selectedMethod.value = METHOD_ORDER.find(type => enabledMethods.value.includes(type)) ?? enabledMethods.value[0]
+      checkoutStatus.value = 'ready'
+      try {
         if (typeof window !== 'undefined') {
           if (hasWechatResumeQuery(route.query)) {
             removeRecoverySnapshot()
@@ -794,10 +807,10 @@ export default ui.view(
         await resumeWechatPaymentFromQuery()
       } catch (err: unknown) {
         appStore.showError(extractI18nErrorMessage(err, t, 'payment.errors', t('common.error')))
-      } finally {
-        loading.value = false
       }
-    })
+    }
+
+    onMounted(() => loadCheckout())
 
     const exposedHandle = ctx.expose({
       openRechargeDialog,
@@ -806,7 +819,9 @@ export default ui.view(
 
     const $ = ui.bindings({
       AppLayout,
-      loading,
+      checkoutStatus,
+      checkoutPending,
+      loadCheckout,
       paymentPhase,
       paymentState,
       selectedCurrency,
@@ -817,14 +832,12 @@ export default ui.view(
       user,
       formatWalletAmount,
       checkout,
-      enabledMethods,
       openRechargeDialog,
       previewImage,
       renderedHelpText,
       showRechargeDialog,
       closeRechargeDialog,
       submitting,
-      paymentButtonClass,
       canSubmit,
       handleSubmitRecharge,
       formatCNY,
@@ -848,448 +861,179 @@ export default ui.view(
     })
     return Object.assign(
       () => (
-        <ui.Dynamic {...ui.props({ 'data-s-fe5199b2b': '', is: ctx.props.embedded ? 'div' : $.AppLayout })}>
-          {
-            <div
-              {...ui.dom({
-                'data-s-fe5199b2b': '',
-                className: [
-                  'page-stack',
-                  {
-                    'page-stack--narrow': !ctx.props.embedded,
-                  },
-                ],
-              })}
-            >
-              {$.loading ? (
-                <LoadingState {...ui.props({ 'data-s-fe5199b2b': '', variant: 'page' })} />
-              ) : (
-                <>
-                  {$.paymentPhase === 'paying' ? (
-                    <PaymentStatusPanel
-                      {...ui.props({
-                        'data-s-fe5199b2b': '',
-                        orderId: $.paymentState.orderId,
-                        amount: $.paymentState.amount,
-                        payAmount: $.paymentState.payAmount,
-                        qrCode: $.paymentState.qrCode,
-                        expiresAt: $.paymentState.expiresAt,
-                        paymentType: $.paymentState.paymentType,
-                        payUrl: $.paymentState.payUrl,
-                        orderType: $.paymentState.orderType,
-                        currency: $.paymentState.currency || $.selectedCurrency,
-                        outTradeNo: $.paymentState.outTradeNo,
-                        mobileAlipayDeepLink: $.paymentState.alipayMobilePrecreateDeepLink,
-                        onDone: $.onPaymentDone,
-                        onSuccess: $.onPaymentSuccess,
-                        onSettled: $.onPaymentSettled,
-                      })}
-                    />
-                  ) : $.checkout.balance_disabled ? (
-                    <div data-s-fe5199b2b="" className="card py-16 text-center">
-                      {
-                        <p data-s-fe5199b2b="" className="text-gray-500 dark:text-gray-400">
-                          {ui.text($.t('payment.billingUnavailable'))}
-                        </p>
-                      }
-                    </div>
-                  ) : (
-                    <>
-                      {
-                        <div data-s-fe5199b2b="" className="wallet-summary card">
-                          {
-                            <div data-s-fe5199b2b="" className="wallet-summary__header">
-                              {
-                                <div data-s-fe5199b2b="">
-                                  {
-                                    <p data-s-fe5199b2b="" className="wallet-summary__eyebrow">
-                                      {ui.text($.t('payment.balanceDetails'))}
-                                    </p>
-                                  }
-                                  {
-                                    <p data-s-fe5199b2b="" className="wallet-summary__account">
-                                      {ui.text($.user?.username || $.user?.email || '')}
-                                    </p>
-                                  }
-                                </div>
-                              }
-                              {
-                                <div data-s-fe5199b2b="" className="wallet-summary__available">
-                                  {
-                                    <span data-s-fe5199b2b="">
-                                      {ui.text($.t('payment.wallet.availablePoints'))}
-                                    </span>
-                                  }
-                                  {
-                                    <strong data-s-fe5199b2b="">
-                                      {ui.text(
-                                        $.formatWalletAmount(
-                                          $.checkout.wallet.available_balance -
-                                            $.checkout.wallet.overdraft_amount,
-                                        ),
-                                      )}
-                                    </strong>
-                                  }
-                                </div>
-                              }
-                            </div>
-                          }
-                          {
-                            <div data-s-fe5199b2b="" className="wallet-summary__rows">
-                              {$.checkout.wallet.overdraft_amount > 0 ? (
-                                <div
-                                  data-s-fe5199b2b=""
-                                  className="wallet-summary__row wallet-summary__row--warning"
-                                >
-                                  {<span data-s-fe5199b2b="">{ui.text($.t('payment.overdraftAmount'))}</span>}
-                                  {
-                                    <strong data-s-fe5199b2b="">
-                                      {ui.text($.formatWalletAmount($.checkout.wallet.overdraft_amount))}
-                                    </strong>
-                                  }
-                                </div>
-                              ) : null}
-                            </div>
-                          }
-                        </div>
-                      }
-                      {$.checkout.balance_disabled || $.enabledMethods.length === 0 ? (
-                        <div data-s-fe5199b2b="" className="views-user-payment-view__panel-6 card">
-                          {
-                            <p data-s-fe5199b2b="" className="views-user-payment-view__description-4">
-                              {ui.text($.t('payment.notAvailable'))}
-                            </p>
-                          }
-                        </div>
-                      ) : (
-                        <LiquidButton
-                          {...ui.props({
-                            'data-s-fe5199b2b': '',
-                            type: 'button',
-                            className: 'wallet-summary__recharge',
-                            onClick: $.openRechargeDialog,
-                          })}
-                        >
-                          {<Icon {...ui.props({ 'data-s-fe5199b2b': '', name: 'plus', size: 'sm' })} />}{' '}
-                          {ui.text($.t('payment.rechargeNow'))}
-                        </LiquidButton>
+        <ui.Dynamic {...ui.props({ is: ctx.props.embedded ? 'div' : $.AppLayout })}>
+          <div className={ctx.props.embedded ? 'page-stack' : $.checkoutStatus === 'ready'
+            ? 'page-stack page-stack--narrow' : 'page-stack page-shell--wide flex-1'}>
+            {$.checkoutStatus !== 'ready' ? (
+              <LiquidCard glass={false} aria-busy={$.checkoutPending || undefined}
+                className="page-panel flex-1 items-center justify-center gap-4 px-5 py-10 text-center">
+                {$.checkoutStatus === 'loading' ? (
+                  <LoadingState variant="section" />
+                ) : (
+                  <>
+                    <span className="flex size-12 items-center justify-center rounded-2xl bg-primary/10 text-primary">
+                      <Icon name={$.checkoutStatus === 'error' ? 'exclamationCircle' : 'creditCard'} size="lg" />
+                    </span>
+                    <div role="status" className="space-y-1.5">
+                      <h2 className="text-base font-semibold">
+                        {$.t($.checkoutStatus === 'error' ? 'payment.checkoutLoadFailed' : 'payment.notAvailable')}
+                      </h2>
+                      {$.checkoutStatus === 'unavailable' && (
+                        <p className="text-sm text-muted-foreground">{$.t('payment.rechargeContact')}</p>
                       )}
-                    </>
+                    </div>
+                    <div className="flex flex-wrap justify-center gap-2">
+                      <LiquidButton variant="outline" disabled={$.checkoutPending} onClick={() => void $.loadCheckout(true)}>
+                        <Icon name="refresh" size="sm" className={$.checkoutPending ? 'animate-spin' : ''} />
+                        {$.t($.checkoutStatus === 'error' ? 'common.retry' : 'common.refresh')}
+                      </LiquidButton>
+                      <RouterLink to="/orders" className={buttonVariants({ variant: 'default' })}>
+                        <Icon name="document" size="sm" />{$.t('nav.myOrders')}
+                      </RouterLink>
+                    </div>
+                  </>
+                )}
+              </LiquidCard>
+            ) : $.paymentPhase === 'paying' ? (
+              <PaymentStatusPanel
+                {...ui.props({
+                  orderId: $.paymentState.orderId,
+                  amount: $.paymentState.amount,
+                  payAmount: $.paymentState.payAmount,
+                  qrCode: $.paymentState.qrCode,
+                  expiresAt: $.paymentState.expiresAt,
+                  paymentType: $.paymentState.paymentType,
+                  payUrl: $.paymentState.payUrl,
+                  orderType: $.paymentState.orderType,
+                  currency: $.paymentState.currency || $.selectedCurrency,
+                  outTradeNo: $.paymentState.outTradeNo,
+                  mobileAlipayDeepLink: $.paymentState.alipayMobilePrecreateDeepLink,
+                  onDone: $.onPaymentDone,
+                  onSuccess: $.onPaymentSuccess,
+                  onSettled: $.onPaymentSettled,
+                })}
+              />
+            ) : (
+              <>
+                <LiquidCard glass={false} className="page-panel gap-4 p-4 sm:p-5">
+                  <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="min-w-0">
+                      <p className="text-sm text-muted-foreground">{$.t('payment.balanceDetails')}</p>
+                      <p className="mt-1 truncate font-semibold">{$.user?.username || $.user?.email}</p>
+                    </div>
+                    <div className="flex flex-col gap-1 sm:items-end">
+                      <span className="text-sm text-muted-foreground">{$.t('payment.wallet.availablePoints')}</span>
+                      <strong className="text-2xl tabular-nums text-primary">
+                        {$.formatWalletAmount($.checkout.wallet.available_balance - $.checkout.wallet.overdraft_amount)}
+                      </strong>
+                    </div>
+                  </div>
+                  {$.checkout.wallet.overdraft_amount > 0 && (
+                    <div className="flex flex-wrap justify-between gap-2 border-t border-border pt-4 text-sm">
+                      <span className="text-muted-foreground">{$.t('payment.overdraftAmount')}</span>
+                      <strong className="tabular-nums text-warning">
+                        {$.formatWalletAmount($.checkout.wallet.overdraft_amount)}
+                      </strong>
+                    </div>
                   )}
-                  {($.checkout.help_text || $.checkout.help_image_url) && $.paymentPhase === 'select' ? (
-                    <div data-s-fe5199b2b="" className="views-user-payment-view__panel-22 card">
-                      {
-                        <div data-s-fe5199b2b="" className="views-user-payment-view__panel-23">
-                          {$.checkout.help_image_url ? (
-                            <img
-                              {...ui.dom({
-                                'data-s-fe5199b2b': '',
-                                src: $.checkout.help_image_url,
-                                alt: '',
-                                className: 'views-user-payment-view__image',
-                                onClick: () => {
-                                  $.previewImage = $.checkout.help_image_url
-                                },
-                              })}
-                            />
-                          ) : null}
-                          {$.checkout.help_text ? (
-                            <div
-                              {...ui.dom({
-                                'data-s-fe5199b2b': '',
-                                className: 'payment-help-text markdown-body',
-                                dangerouslySetInnerHTML: { __html: $.renderedHelpText },
-                              })}
-                            />
-                          ) : null}
-                        </div>
-                      }
-                    </div>
-                  ) : null}
+                </LiquidCard>
+                <LiquidButton className="w-full" size="lg" onClick={$.openRechargeDialog}>
+                  <Icon name="plus" size="sm" />{$.t('payment.rechargeNow')}
+                </LiquidButton>
+              </>
+            )}
+            {$.checkoutStatus === 'ready' && ($.checkout.help_text || $.checkout.help_image_url) && $.paymentPhase === 'select' ? (
+              <LiquidCard glass={false} className="gap-3 p-4">
+                {$.checkout.help_image_url && (
+                  <LiquidButton variant="ghost" className="h-auto max-w-full self-start p-0"
+                    onClick={() => { $.previewImage = $.checkout.help_image_url }}>
+                    <img src={$.checkout.help_image_url} alt={$.t('payment.rechargeHelp')} className="max-h-56 max-w-full rounded-lg object-contain" />
+                  </LiquidButton>
+                )}
+                {$.checkout.help_text && (
+                  <div className="markdown-body max-w-full overflow-x-auto break-words"
+                    dangerouslySetInnerHTML={{ __html: $.renderedHelpText }} />
+                )}
+              </LiquidCard>
+            ) : null}
+          </div>
+          <BaseDialog show={$.showRechargeDialog} title={$.t('payment.rechargeDialogTitle')}
+            width="normal" closeOnClickOutside onClose={$.closeRechargeDialog}
+            slots={{
+              footer: () => (
+                <>
+                  <LiquidButton variant="outline" type="button" disabled={$.submitting} onClick={$.closeRechargeDialog}>
+                    {$.t('common.cancel')}
+                  </LiquidButton>
+                  <LiquidButton type="button" loading={$.submitting} loadingText={$.t('common.processing')} disabled={!$.canSubmit || $.submitting}
+                    onClick={$.handleSubmitRecharge}>
+                    {$.t('payment.createOrder')} {$.formatCNY($.totalAmount, $.localeCode)}
+                  </LiquidButton>
                 </>
-              )}
-            </div>
-          }
-          {
-            <BaseDialog
-              {...ui.props({
-                'data-s-fe5199b2b': '',
-                show: $.showRechargeDialog,
-                title: $.t('payment.rechargeDialogTitle'),
-                width: 'normal',
-                closeOnClickOutside: true,
-                onClose: $.closeRechargeDialog,
-                slots: {
-                  footer: () => (
-                    <>
-                      {
-                        <LiquidButton
-                          {...ui.props({
-                            'data-s-fe5199b2b': '',
-                            variant: 'outline',
-                            type: 'button',
-                            className: '',
-                            disabled: $.submitting,
-                            onClick: $.closeRechargeDialog,
-                          })}
-                        >
-                          {ui.text($.t('common.cancel'))}
-                        </LiquidButton>
-                      }
-                      {
-                        <LiquidButton
-                          {...ui.props({
-                            'data-s-fe5199b2b': '',
-                            variant: 'ghost',
-                            className: ['', $.paymentButtonClass],
-                            disabled: !$.canSubmit || $.submitting,
-                            onClick: $.handleSubmitRecharge,
-                          })}
-                        >
-                          {$.submitting ? (
-                            <span data-s-fe5199b2b="" className="views-user-payment-view__text-4">
-                              {<span data-s-fe5199b2b="" className="views-user-payment-view__text-5" />}{' '}
-                              {ui.text($.t('common.processing'))}
-                            </span>
-                          ) : (
-                            <span data-s-fe5199b2b="">
-                              {ui.text($.t('payment.createOrder'))}{' '}
-                              {ui.text($.formatCNY($.totalAmount, $.localeCode))}
-                            </span>
-                          )}
-                        </LiquidButton>
-                      }
-                    </>
-                  ),
-                },
-              })}
-            >
-              {
-                <div data-s-fe5199b2b="" className="recharge-dialog-form">
-                  {
-                    <div data-s-fe5199b2b="" className="recharge-dialog-form__account">
-                      {
-                        <span data-s-fe5199b2b="" className="recharge-dialog-form__account-label">
-                          {ui.text($.t('payment.rechargeAccount'))}
-                        </span>
-                      }
-                      {
-                        <strong data-s-fe5199b2b="" className="recharge-dialog-form__account-name">
-                          {ui.text($.user?.username || $.user?.email || '')}
-                        </strong>
-                      }
-                    </div>
-                  }
-                  {
-                    <div data-s-fe5199b2b="" className="recharge-dialog-form__section">
-                      {
-                        <p
-                          data-s-fe5199b2b=""
-                          className="recharge-rate-preview"
-                          data-testid="recharge-points-conversion"
-                        >
-                          {ui.text(
-                            $.t('payment.rechargeRatePreview', {
-                              currency: $.selectedCurrency,
-                            }),
-                          )}
-                        </p>
-                      }
-                      {
-                        <AmountInput
-                          {...ui.props({
-                            'data-s-fe5199b2b': '',
-                            amounts: [10, 20, 50, 100, 200, 500, 1000, 2000, 5000],
-                            min: $.globalMinAmount,
-                            max: $.globalMaxAmount,
-                            modelValue: $.amount,
-                            onUpdateModelValue: ($next: any) => {
-                              $.amount = $next
-                            },
-                          })}
-                        />
-                      }
-                      {$.amountError ? (
-                        <p data-s-fe5199b2b="" className="recharge-error-text">
-                          {ui.text($.amountError)}
-                        </p>
-                      ) : null}
-                    </div>
-                  }
-                  {
-                    <div data-s-fe5199b2b="" className="recharge-dialog-form__section">
-                      {
-                        <PaymentMethodSelector
-                          {...ui.props({
-                            'data-s-fe5199b2b': '',
-                            methods: $.methodOptions,
-                            selected: $.selectedMethod,
-                            onSelect: ($event: any) => {
-                              $.selectedMethod = $event
-                            },
-                          })}
-                        />
-                      }
-                    </div>
-                  }
-                  {
-                    <div data-s-fe5199b2b="" className="recharge-dialog-form__summary">
-                      {
-                        <div data-s-fe5199b2b="" className="recharge-summary-row">
-                          {
-                            <span data-s-fe5199b2b="" className="recharge-summary-label">
-                              {ui.text($.t('payment.rechargePrincipal'))}
-                            </span>
-                          }
-                          {
-                            <span data-s-fe5199b2b="" className="recharge-summary-val">
-                              {ui.text($.formatCNY($.validAmount, $.localeCode))}
-                            </span>
-                          }
-                        </div>
-                      }
-                      {
-                        <div data-s-fe5199b2b="" className="recharge-summary-row">
-                          {
-                            <span data-s-fe5199b2b="" className="recharge-summary-label">
-                              {ui.text($.t('payment.fee'))}
-                              {' ('}
-                              {ui.text($.feeRate)}
-                              {'%)'}
-                            </span>
-                          }
-                          {
-                            <span data-s-fe5199b2b="" className="recharge-summary-val">
-                              {ui.text($.formatCNY($.feeAmount, $.localeCode))}
-                            </span>
-                          }
-                        </div>
-                      }
-                      {$.feeRate > 0 ? (
-                        <div
-                          data-s-fe5199b2b=""
-                          className="recharge-summary-row recharge-summary-row--highlight"
-                        >
-                          {
-                            <span data-s-fe5199b2b="" className="recharge-summary-label">
-                              {ui.text($.t('payment.actualPay'))}
-                            </span>
-                          }
-                          {
-                            <span
-                              data-s-fe5199b2b=""
-                              className="recharge-summary-val recharge-summary-val--pay"
-                            >
-                              {ui.text($.formatCNY($.totalAmount, $.localeCode))}
-                            </span>
-                          }
-                        </div>
-                      ) : null}
-                      {
-                        <div
-                          {...ui.dom({
-                            'data-s-fe5199b2b': '',
-                            className: [
-                              'recharge-summary-row',
-                              {
-                                'recharge-summary-row--divider': $.feeRate <= 0,
-                              },
-                            ],
-                          })}
-                        >
-                          {
-                            <span data-s-fe5199b2b="" className="recharge-summary-label">
-                              {ui.text($.t('payment.basePoints'))}
-                            </span>
-                          }
-                          {
-                            <span data-s-fe5199b2b="" className="recharge-summary-val">
-                              {ui.text($.formatPoints($.rechargeBasePoints, $.localeCode))}
-                            </span>
-                          }
-                        </div>
-                      }
-                      {
-                        <div data-s-fe5199b2b="" className="recharge-summary-row">
-                          {
-                            <span data-s-fe5199b2b="" className="recharge-summary-label">
-                              {ui.text($.t('payment.bonusPoints'))}
-                            </span>
-                          }
-                          {
-                            <span
-                              data-s-fe5199b2b=""
-                              className="recharge-summary-val recharge-summary-val--bonus"
-                            >
-                              {'+'}
-                              {ui.text($.formatPoints($.rechargeBonusPoints, $.localeCode))}
-                            </span>
-                          }
-                        </div>
-                      }
-                      {
-                        <div data-s-fe5199b2b="" className="recharge-summary-row recharge-summary-row--total">
-                          {
-                            <span data-s-fe5199b2b="" className="recharge-summary-label">
-                              {ui.text($.t('payment.creditedPoints'))}
-                            </span>
-                          }
-                          {
-                            <span
-                              data-s-fe5199b2b=""
-                              className="recharge-summary-val recharge-summary-val--total"
-                            >
-                              {ui.text($.formatPoints($.rechargeCreditedPoints, $.localeCode))}
-                            </span>
-                          }
-                        </div>
-                      }
-                    </div>
-                  }
-                  {$.errorMessage ? (
-                    <p data-s-fe5199b2b="" className="recharge-error-text">
-                      {ui.text($.errorMessage)}
-                    </p>
-                  ) : null}
-                  {$.errorHintMessage ? (
-                    <p data-s-fe5199b2b="" className="recharge-hint-text">
-                      {ui.text($.errorHintMessage)}
-                    </p>
-                  ) : null}
+              ),
+            }}>
+            <div className="recharge-dialog-form">
+              <div className="recharge-dialog-form__account">
+                <span className="recharge-dialog-form__account-label">{$.t('payment.rechargeAccount')}</span>
+                <strong className="recharge-dialog-form__account-name">{$.user?.username || $.user?.email}</strong>
+              </div>
+              <div className="recharge-dialog-form__section">
+                <p className="recharge-rate-preview" data-testid="recharge-points-conversion">
+                  {$.t('payment.rechargeRatePreview', { currency: $.selectedCurrency })}
+                </p>
+                <AmountInput amounts={[10, 20, 50, 100, 200, 500, 1000, 2000, 5000]}
+                  min={$.globalMinAmount} max={$.globalMaxAmount} modelValue={$.amount}
+                  onUpdateModelValue={(value: number | null) => { $.amount = value }} />
+                {$.amountError && <p className="recharge-error-text">{$.amountError}</p>}
+              </div>
+              <div className="recharge-dialog-form__section">
+                <PaymentMethodSelector methods={$.methodOptions} selected={$.selectedMethod}
+                  onSelect={(method: string) => { $.selectedMethod = method }} />
+              </div>
+              <div className="recharge-dialog-form__summary tabular-nums">
+                <div className="recharge-summary-row">
+                  <span className="recharge-summary-label">{$.t('payment.rechargePrincipal')}</span>
+                  <span className="recharge-summary-val">{$.formatCNY($.validAmount, $.localeCode)}</span>
                 </div>
-              }
+                <div className="recharge-summary-row">
+                  <span className="recharge-summary-label">{$.t('payment.fee')} ({$.feeRate}%)</span>
+                  <span className="recharge-summary-val">{$.formatCNY($.feeAmount, $.localeCode)}</span>
+                </div>
+                {$.feeRate > 0 && (
+                  <div className="recharge-summary-row recharge-summary-row--highlight">
+                    <span className="recharge-summary-label">{$.t('payment.actualPay')}</span>
+                    <span className="recharge-summary-val recharge-summary-val--pay">
+                      {$.formatCNY($.totalAmount, $.localeCode)}
+                    </span>
+                  </div>
+                )}
+                <div className={$.feeRate > 0 ? 'recharge-summary-row' : 'recharge-summary-row recharge-summary-row--divider'}>
+                  <span className="recharge-summary-label">{$.t('payment.basePoints')}</span>
+                  <span className="recharge-summary-val">{$.formatPoints($.rechargeBasePoints, $.localeCode)}</span>
+                </div>
+                <div className="recharge-summary-row">
+                  <span className="recharge-summary-label">{$.t('payment.bonusPoints')}</span>
+                  <span className="recharge-summary-val recharge-summary-val--bonus">
+                    +{$.formatPoints($.rechargeBonusPoints, $.localeCode)}
+                  </span>
+                </div>
+                <div className="recharge-summary-row recharge-summary-row--total">
+                  <span className="recharge-summary-label">{$.t('payment.creditedPoints')}</span>
+                  <span className="recharge-summary-val recharge-summary-val--total">
+                    {$.formatPoints($.rechargeCreditedPoints, $.localeCode)}
+                  </span>
+                </div>
+              </div>
+              {$.errorMessage && <p className="recharge-error-text">{$.errorMessage}</p>}
+              {$.errorHintMessage && <p className="recharge-hint-text">{$.errorHintMessage}</p>}
+            </div>
+          </BaseDialog>
+          {$.previewImage && (
+            <BaseDialog show title={$.t('payment.rechargeHelp')} width="wide" closeOnClickOutside
+              onClose={() => { $.previewImage = '' }}>
+              <img src={$.previewImage} alt={$.t('payment.rechargeHelp')} className="mx-auto max-h-[70dvh] max-w-full object-contain" />
             </BaseDialog>
-          }
-          {
-            <ui.Portal {...ui.props({ 'data-s-fe5199b2b': '', to: 'body' })}>
-              {
-                <ui.Transition {...ui.props({ 'data-s-fe5199b2b': '', name: 'modal' })}>
-                  {$.previewImage ? (
-                    <div
-                      {...ui.dom({
-                        'data-s-fe5199b2b': '',
-                        className: 'views-user-payment-view__panel-27',
-                        onClick: () => {
-                          $.previewImage = ''
-                        },
-                      })}
-                    >
-                      {
-                        <img
-                          {...ui.dom({
-                            'data-s-fe5199b2b': '',
-                            src: $.previewImage,
-                            alt: '',
-                            className: 'views-user-payment-view__image-2',
-                          })}
-                        />
-                      }
-                    </div>
-                  ) : null}
-                </ui.Transition>
-              }
-            </ui.Portal>
-          }
+          )}
         </ui.Dynamic>
       ),
       { handle: exposedHandle },

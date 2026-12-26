@@ -166,41 +166,6 @@ impl Turn {
         }
     }
 
-    // A fresh upstream conversation can use only context supplied by this
-    // client. Every result must have its own call, regardless of input order.
-    pub(super) fn can_rebuild_first_input(&self) -> bool {
-        let items = self.input_items();
-        if !super::lite::local_references(items) {
-            return false;
-        }
-        if !items.iter().any(client_tools::is_output) {
-            return true;
-        }
-        let contexts: std::collections::HashSet<_> = items
-            .iter()
-            .filter(|item| client_tools::is_call(item) || item["type"] == "item_reference")
-            .filter_map(|item| {
-                let field = if item["type"] == "item_reference" {
-                    "id"
-                } else {
-                    "call_id"
-                };
-                item[field]
-                    .as_str()
-                    .map(str::trim)
-                    .filter(|id| !id.is_empty())
-            })
-            .collect();
-        items
-            .iter()
-            .filter(|item| client_tools::is_output(item))
-            .all(|item| {
-                item["call_id"]
-                    .as_str()
-                    .is_some_and(|id| contexts.contains(id.trim()))
-            })
-    }
-
     fn valid_turn_input(&self, session_input: bool) -> bool {
         let anchored = self.previous_response_id.is_some();
         let Some(input) = self.input.as_ref() else {
@@ -1253,7 +1218,9 @@ pub(super) async fn persist(
     }
     if m.completed {
         if account.platform == "openai" {
-            g.openai.ws.transient
+            g.openai
+                .ws
+                .transient
                 .report(&g.store, &account.id, true, first_token_ms)
                 .await;
         }

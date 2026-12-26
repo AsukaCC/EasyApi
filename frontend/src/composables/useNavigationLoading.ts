@@ -3,13 +3,14 @@
  * 管理路由切换时的加载状态，支持防闪烁逻辑
  */
 import { ref, readonly, computed } from '@/ui/state'
+import { LOADING_DELAY_MS } from './useLoadingFeedback'
 
 /**
  * 导航加载状态管理
  *
  * 功能：
  * 1. 在路由切换时显示加载状态
- * 2. 快速导航（< 100ms）不显示加载指示器（防闪烁）
+ * 2. 快速导航（< 160ms）不显示加载指示器（防闪烁）
  * 3. 导航取消时正确重置状态
  */
 export function useNavigationLoading() {
@@ -29,7 +30,7 @@ export function useNavigationLoading() {
   const shouldShowLoading = ref(false)
 
   // 防闪烁延迟时间（毫秒）
-  const ANTI_FLICKER_DELAY = 100
+  const ANTI_FLICKER_DELAY = LOADING_DELAY_MS
 
   /**
    * 清理计时器

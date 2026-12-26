@@ -1,44 +1,19 @@
-use super::{Auth, Error, Store, success};
+//! Authenticated links use a one-time browser challenge, never a bearer token in the URL.
+use super::{
+    Auth, Error, Identity, Store,
+    email_oauth::{Provider, add_cookie},
+    success,
+};
 use axum::{
     Json,
     extract::{State, rejection::JsonRejection},
-    http::{HeaderMap, HeaderValue, StatusCode, header},
+    http::HeaderMap,
     response::{IntoResponse, Response},
 };
-use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::Deserialize;
 use serde_json::{Value, json};
-
-pub(super) fn cookie(headers: &HeaderMap, token: Option<&str>) -> Result<HeaderValue, Error> {
-    let secure = headers
-        .get("x-forwarded-proto")
-        .and_then(|v| v.to_str().ok())
-        .is_some_and(|s| s.trim().eq_ignore_ascii_case("https"));
-    let age = if token.is_some() { 600 } else { 0 };
-    let value = format!(
-        "oauth_bind_access_token={}; Path=/api/v1/auth/oauth; Max-Age={age}; HttpOnly; SameSite=Lax{}",
-        token.unwrap_or_default(),
-        if secure { "; Secure" } else { "" }
-    );
-    let mut header = HeaderValue::from_str(&value).map_err(|_| Error::InvalidToken)?;
-    header.set_sensitive(true);
-    Ok(header)
-}
-
-pub(super) async fn prepare_cookie(
-    State(auth): State<Auth>,
-    headers: HeaderMap,
-) -> Result<Response, Error> {
-    let token = Store::bearer(&headers)?;
-    auth.store
-        .session_identity(&auth.store.decode_claims(token)?)
-        .await?;
-    Ok((
-        StatusCode::NO_CONTENT,
-        [(header::SET_COOKIE, cookie(&headers, Some(token))?)],
-    )
-        .into_response())
-}
+use sha2::{Digest, Sha256};
+use sqlx::SqliteConnection;
 
 #[derive(Deserialize)]
 pub(super) struct Start {
@@ -46,74 +21,106 @@ pub(super) struct Start {
     redirect_to: Option<String>,
 }
 
+pub(super) const BROWSER: &str = "google_link_browser";
+pub(super) const PREFIX: &str = "link.";
+
 pub(super) async fn start(
     State(auth): State<Auth>,
     headers: HeaderMap,
     body: Result<Json<Start>, JsonRejection>,
-) -> Result<Json<Value>, Error> {
-    auth.store
-        .session_identity(&auth.store.claims(&headers)?)
-        .await?;
+) -> Result<Response, Error> {
+    let claims = auth.store.claims(&headers)?;
     let input = body.map_err(|_| Error::BadInput)?.0;
-    if input.provider.is_empty() {
-        return Err(Error::BadInput);
-    }
-    let provider = input.provider.trim().to_ascii_lowercase();
-    if !matches!(provider.as_str(), "oidc" | "wechat" | "dingtalk") {
+    if input.provider != "google" {
         return Err(Error::IdentityProviderInvalid);
     }
-    let redirect = input
+    if input
         .redirect_to
         .as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .unwrap_or("/settings/profile");
-    if !redirect.starts_with('/') || redirect.starts_with("//") || redirect.len() > 2048 {
+        .is_some_and(|s| s != "/profile")
+    {
         return Err(Error::IdentityRedirectInvalid);
     }
-    // Go's url.QueryEscape keeps '~' literal and escapes '*'.
-    let query = form_urlencoded::Serializer::new(String::new())
-        .append_pair("intent", "bind_current_user")
-        .append_pair("redirect", redirect)
-        .finish()
-        .replace("%7E", "~")
-        .replace('*', "%2A");
-    Ok(success(
-        json!({"provider":provider,"authorize_url":format!("/api/v1/auth/oauth/{provider}/bind/start?{query}"),"method":"GET","use_browser_redirect":true}),
-    ))
+    let state = format!("{PREFIX}{}", super::random_hex::<32>()?);
+    let mut url = Provider::Google.authorize_url(&auth.store, &state).await?;
+    url.query_pairs_mut()
+        .append_pair("prompt", "select_account");
+    let verifier = super::email_oauth::add_google_pkce(&mut url)?;
+
+    auth.store
+        .begin_google_link(&claims, &state, &verifier)
+        .await?;
+    let mut reply = success(json!({"authorize_url":url.as_str()})).into_response();
+    let secure = headers
+        .get("x-forwarded-proto")
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|s| s.trim().eq_ignore_ascii_case("https"));
+    add_cookie(reply.headers_mut(), BROWSER, &verifier, secure)?;
+    Ok(reply)
 }
 
-pub(super) async fn bind_proof(
-    store: &Store,
-    headers: &HeaderMap,
-    provider: &str,
-    state: &str,
-    browser: &str,
-) -> Result<String, Error> {
-    let raw = headers
-        .get_all(header::COOKIE)
-        .iter()
-        .filter_map(|v| v.to_str().ok())
-        .flat_map(|v| v.split(';'))
-        .filter_map(|p| p.trim().split_once('='))
-        .find(|(k, _)| *k == "oauth_bind_access_token")
-        .map(|(_, v)| v)
-        .ok_or(Error::BindAuthRequired)?;
-    let claims = store
-        .decode_claims(raw)
-        .map_err(|_| Error::BindAuthRequired)?;
-    store
-        .session_identity(&claims)
-        .await
-        .map_err(|_| Error::BindAuthRequired)?;
-    let expiry = (jsonwebtoken::get_current_timestamp() + 600).min(claims.exp);
-    let data = serde_json::to_vec(&json!({
-        "user_id": claims.user_id,
-        "sid": claims.sid,
-        "token_version": claims.token_version,
-        "expires_at": expiry,
-    }))
-    .map_err(|_| Error::Unavailable)?;
-    let blob = store.archive_seal(&format!("{provider}/oauth/bind/{state}/{browser}"), &data)?;
-    Ok(URL_SAFE_NO_PAD.encode(blob))
+impl Store {
+    pub(super) async fn begin_google_link(
+        &self,
+        claims: &super::Claims,
+        state: &str,
+        verifier: &str,
+    ) -> Result<(), Error> {
+        let mut tx = self.0.begin_with("BEGIN IMMEDIATE").await?;
+        let user = Self::access_on(&mut tx, claims).await?;
+        if super::backend_restricts(&mut tx, &user.role).await? {
+            return Err(Error::BackendSelfService);
+        }
+        if google_account(&mut tx, &user.id).await?.is_some() {
+            return Err(Error::IdentityOwnerConflict);
+        }
+        sqlx::query("DELETE FROM google_link_requests WHERE expires_at<=unixepoch()")
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("INSERT INTO google_link_requests(state_hash,browser_hash,user_id,sid,token_version,expires_at)
+            VALUES(?,?,?,?,?,min(?,unixepoch()+600)) ON CONFLICT(sid) DO UPDATE SET
+            state_hash=excluded.state_hash,browser_hash=excluded.browser_hash,expires_at=excluded.expires_at,
+            user_id=excluded.user_id,token_version=excluded.token_version")
+            .bind(Sha256::digest(state).to_vec()).bind(Sha256::digest(verifier).to_vec())
+            .bind(&user.id).bind(&claims.sid).bind(user.token_version).bind(claims.exp as i64)
+            .execute(&mut *tx).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+}
+
+pub(super) async fn google_account(
+    db: &mut SqliteConnection,
+    id: &str,
+) -> Result<Option<String>, Error> {
+    Ok(sqlx::query_scalar("SELECT coalesce(json_extract(metadata,'$.email'),'') FROM email_oauth_identities
+        WHERE user_id=? AND provider_type='google' AND provider_key='google' ORDER BY identity_id LIMIT 1")
+        .bind(id).fetch_optional(db).await?)
+}
+
+pub(super) fn can_remove(user: &Identity) -> bool {
+    crate::user_directory::bindable(&crate::user_directory::normalized(&user.email))
+        && user.password_hash.parse::<bcrypt::HashParts>().is_ok()
+}
+
+pub(super) async fn add_google_summary(
+    db: &mut SqliteConnection,
+    user: &Identity,
+    profile: &mut Value,
+) -> Result<(), Error> {
+    let linked = google_account(db, &user.id).await?;
+    let available = crate::settings::google_available(db).await?;
+    if linked.is_none() && !available {
+        return Ok(());
+    }
+    let summary = json!({
+        "provider":"google", "bound":linked.is_some(), "display_name":linked,
+        "can_bind":linked.is_none() && available,
+        "can_unbind":linked.is_some() && can_remove(user)
+    });
+    profile["google_bound"] = linked.is_some().into();
+    for key in ["identities", "auth_bindings", "identity_bindings"] {
+        profile[key]["google"] = summary.clone();
+    }
+    Ok(())
 }

@@ -1,6 +1,11 @@
-import { LiquidButton, LiquidInput } from '@/components/liquid'
+import { useListColumns } from '@/composables/useListColumns'
+import DataTable from '@/components/common/DataTable'
+import Pagination from '@/components/common/Pagination'
+import TablePageLayout from '@/components/layout/TablePageLayout'
+import { getPageSizePreferences } from '@/composables/usePersistedPageSize'
+import { LiquidBadge, LiquidButton, LiquidCard, LiquidInput, LiquidLabel } from '@/components/liquid'
 import LoadingState from '@/components/common/LoadingState'
-import { computed, onMounted, ref } from '@/ui/state'
+import { computed, onMounted, ref, watch } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import AppLayout from '@/components/layout/AppLayout'
 import ConfirmDialog from '@/components/common/ConfirmDialog'
@@ -11,19 +16,18 @@ import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
 import { useClipboard } from '@/composables/useClipboard'
 import { formatDateTime, formatPoints } from '@/utils/format'
-import { extractApiErrorMessage } from '@/utils/apiError'
-import './AffiliateView.css'
+import { extractApiErrorCode, extractApiErrorMessage } from '@/utils/apiError'
 
+import './AffiliateView.css'
 import * as ui from '@/ui/view'
 
-export default ui.view('AffiliateView', [], [], [], (_ctx) => {
+export default ui.view('AffiliateView', [], [], [], () => {
   const { t } = useI18n()
   const appStore = useAppStore()
   const authStore = useAuthStore()
   const { copyToClipboard } = useClipboard()
 
   const loading = ref(true)
-  const transferring = ref(false)
   const regenerating = ref(false)
   const binding = ref(false)
   const inviteCode = ref('')
@@ -31,6 +35,13 @@ export default ui.view('AffiliateView', [], [], [], (_ctx) => {
   const showRegenerateConfirm = ref(false)
   const detail = ref<UserAffiliateDetail | null>(null)
 
+  const preferences = getPageSizePreferences(100)
+  const paging = ref(false)
+  const page = computed(() => detail.value?.invitees_pagination?.page ?? 1)
+  const pageSize = computed(() => detail.value?.invitees_pagination?.page_size ?? preferences.pageSize)
+  let requestId = 0
+
+  const busy = computed(() => regenerating.value || binding.value)
   const canSubmitInviteCode = computed(() => {
     const length = inviteCode.value.trim().length
     return length >= 4 && length <= 32
@@ -42,41 +53,33 @@ export default ui.view('AffiliateView', [], [], [], (_ctx) => {
     return `${window.location.origin}/register?aff=${encodeURIComponent(detail.value.aff_code)}`
   })
 
-  // Rebate rate is a percentage in the range [0, 100]; backend already clamps it.
-  // We trim trailing zeros (e.g. 20.00 → "20", 12.50 → "12.5") for a cleaner UI.
-  const formattedRebateRate = computed(() => {
-    const v = detail.value?.effective_rebate_rate_percent ?? 0
-    const rounded = Math.round(v * 100) / 100
-    return Number.isInteger(rounded) ? String(rounded) : rounded.toString()
-  })
-
   function formatCount(value: number): string {
     return value.toLocaleString()
   }
 
-  function normalizeInviteCode(event: Event): void {
-    inviteCode.value = (event.target as HTMLInputElement).value.toUpperCase()
-  }
-
   function openBindConfirm(): void {
-    if (!canSubmitInviteCode.value || binding.value) return
+    if (!detail.value?.can_bind_inviter || !canSubmitInviteCode.value || busy.value) return
     showBindConfirm.value = true
   }
 
   async function bindInviteCode(): Promise<void> {
-    if (!canSubmitInviteCode.value || binding.value) return
+    if (!detail.value?.can_bind_inviter || !canSubmitInviteCode.value || busy.value) return
     showBindConfirm.value = false
     binding.value = true
     try {
-      const response = await userAPI.bindAffiliateCode(inviteCode.value)
-      detail.value = response.detail
+      const response = await userAPI.bindAffiliateCode(inviteCode.value.trim())
+      // Binding changes our inviter, not the page of people we invited.
+      detail.value = {
+        ...response.detail,
+        invitees: detail.value.invitees,
+        invitees_pagination: detail.value.invitees_pagination,
+      }
       inviteCode.value = ''
       const reward = response.binding.invitee_reward
       appStore.showSuccess(
         reward.applied
           ? t('affiliate.binding.successWithReward', {
               points: formatPoints(reward.points),
-              expiresAt: reward.expires_at ? formatDateTime(reward.expires_at) : '-',
             })
           : t('affiliate.binding.success'),
       )
@@ -91,25 +94,48 @@ export default ui.view('AffiliateView', [], [], [], (_ctx) => {
           FEATURE_DISABLED: t('affiliate.binding.errors.disabled'),
         }),
       )
+      if (extractApiErrorCode(error) === 'AFFILIATE_ALREADY_BOUND') {
+        await loadAffiliateDetail(page.value, pageSize.value, true)
+      }
     } finally {
       binding.value = false
     }
   }
 
-  async function loadAffiliateDetail(silent = false): Promise<void> {
-    if (!silent) {
-      loading.value = true
-    }
+  async function loadAffiliateDetail(nextPage = page.value, size = pageSize.value, silent = false): Promise<void> {
+    const previous = detail.value
+    const id = ++requestId
+    if (!previous) loading.value = true
+    paging.value = !silent
     try {
-      detail.value = await userAPI.getAffiliateDetail()
+      const latest = await userAPI.getAffiliateDetail({ page: nextPage, page_size: size })
+      if (id !== requestId) return
+      // A rotation or binding can finish while the page request is in flight.
+      if (detail.value && detail.value !== previous) {
+        detail.value = { ...detail.value, invitees: latest.invitees, invitees_pagination: latest.invitees_pagination }
+      } else {
+        detail.value = latest
+      }
+      if (!previous && latest.aff_history_quota > 0) {
+        void authStore.refreshUser().catch(() => undefined)
+      }
     } catch (error) {
-      appStore.showError(extractApiErrorMessage(error, t('affiliate.loadFailed')))
+      if (id === requestId) appStore.showError(extractApiErrorMessage(error, t('affiliate.loadFailed')))
     } finally {
-      if (!silent) {
+      if (id === requestId) {
         loading.value = false
+        paging.value = false
       }
     }
   }
+
+  // The session already refreshes the wallet every minute. Reuse that signal
+  // while the page is open instead of adding another polling timer.
+  watch(() => authStore.user?.bonus_balance, (balance, previous) => {
+    const data = detail.value
+    if (balance == null || previous == null || !data || busy.value || loading.value || paging.value) return
+    if (data.aff_frozen_quota > 0 || data.aff_quota > 0) void loadAffiliateDetail(page.value, pageSize.value, true)
+  })
 
   async function copyCode(): Promise<void> {
     if (!detail.value?.aff_code) return
@@ -122,36 +148,25 @@ export default ui.view('AffiliateView', [], [], [], (_ctx) => {
   }
 
   async function regenerateCode(): Promise<void> {
-    if (!detail.value || regenerating.value || detail.value.code_regeneration_remaining <= 0) return
+    if (!detail.value || busy.value || detail.value.code_regeneration_remaining <= 0) return
     showRegenerateConfirm.value = false
     regenerating.value = true
     try {
       const result = await userAPI.regenerateAffiliateCode()
-      detail.value.aff_code = result.aff_code
-      detail.value.code_regeneration_limit = result.limit
-      detail.value.code_regeneration_used = result.used
-      detail.value.code_regeneration_remaining = result.remaining
-      detail.value.code_regeneration_reset_at = result.reset_at
+      detail.value = {
+        ...detail.value,
+        aff_code: result.aff_code,
+        code_regeneration_limit: result.limit,
+        code_regeneration_used: result.used,
+        code_regeneration_remaining: result.remaining,
+        code_regeneration_reset_at: result.reset_at,
+      }
       appStore.showSuccess(t('affiliate.regenerate.success'))
     } catch (error) {
       appStore.showError(extractApiErrorMessage(error, t('affiliate.regenerate.failed')))
-      await loadAffiliateDetail(true)
+      await loadAffiliateDetail(page.value, pageSize.value, true)
     } finally {
       regenerating.value = false
-    }
-  }
-
-  async function transferQuota(): Promise<void> {
-    if (!detail.value || detail.value.aff_quota <= 0 || transferring.value) return
-    transferring.value = true
-    try {
-      const resp = await userAPI.transferAffiliateQuota()
-      appStore.showSuccess(t('affiliate.transfer.success', { amount: formatPoints(resp.transferred_quota) }))
-      await Promise.all([loadAffiliateDetail(true), authStore.refreshUser().catch(() => undefined)])
-    } catch (error) {
-      appStore.showError(extractApiErrorMessage(error, t('affiliate.transferFailed')))
-    } finally {
-      transferring.value = false
     }
   }
 
@@ -159,605 +174,176 @@ export default ui.view('AffiliateView', [], [], [], (_ctx) => {
     await loadAffiliateDetail()
   })
 
-  const $ = ui.bindings({
-    loading,
-    t,
-    binding,
-    normalizeInviteCode,
-    openBindConfirm,
-    inviteCode,
-    canSubmitInviteCode,
-    detail,
-    formatPoints,
-    formattedRebateRate,
-    formatCount,
-    copyCode,
-    regenerating,
-    showRegenerateConfirm,
-    formatDateTime,
-    inviteLink,
-    copyInviteLink,
-    transferring,
-    transferQuota,
-    showBindConfirm,
-    bindInviteCode,
-    regenerateCode,
+  const showRebates = computed(() => {
+    const data = detail.value
+    return data && (data.effective_rebate_rate_percent > 0 || data.aff_quota > 0 || data.aff_frozen_quota > 0 || data.aff_history_quota > 0)
   })
-  return () => (
-    <AppLayout {...ui.props({ 'data-s-e66f84f34': '' })}>
-      {
-        <div data-s-e66f84f34="" className="page-stack">
-          {$.loading ? (
-            <LoadingState {...ui.props({ 'data-s-e66f84f34': '', variant: 'page' })} />
-          ) : $.detail ? (
+  const columnSettings = useListColumns('my-invitees', () => [
+    { key: 'email', label: t('affiliate.invitees.columns.email') },
+    { key: 'username', label: t('affiliate.invitees.columns.username') },
+    ...(showRebates.value ? [{ key: 'total_rebate', label: t('affiliate.invitees.columns.rebate') }] : []),
+    { key: 'created_at', label: t('affiliate.invitees.columns.joinedAt') },
+  ])
+
+  return () => {
+    const data = detail.value
+    const rate = data?.effective_rebate_rate_percent ?? 0
+    const total = data?.invitees_pagination?.total ?? data?.aff_count ?? 0
+    return (
+      <AppLayout>
+        <div className="invite-page flex min-w-0 flex-1 flex-col gap-3">
+          {loading.value ? (
+            <LoadingState variant="page" />
+          ) : !data ? (
+            <LiquidCard glass={false} className="items-center gap-3 p-6 text-sm">
+              {t('affiliate.loadFailed')}
+              <LiquidButton variant="outline" onClick={() => void loadAffiliateDetail()}>{t('common.retry')}</LiquidButton>
+            </LiquidCard>
+          ) : (
             <>
-              {$.detail.can_bind_inviter ? (
-                <section data-s-e66f84f34="" className="affiliate-bind card card-body">
-                  {
-                    <div data-s-e66f84f34="" className="affiliate-bind__intro">
-                      {
-                        <div data-s-e66f84f34="">
-                          {
-                            <h3 data-s-e66f84f34="" className="affiliate-bind__title">
-                              {ui.text($.t('affiliate.binding.title'))}
-                            </h3>
-                          }
-                          {
-                            <p data-s-e66f84f34="" className="affiliate-bind__description">
-                              {ui.text($.t('affiliate.binding.description'))}
-                            </p>
-                          }
-                        </div>
-                      }
-                      {
-                        <span data-s-e66f84f34="" className="affiliate-bind__status">
-                          {ui.text($.t('affiliate.binding.unbound'))}
-                        </span>
-                      }
-                    </div>
-                  }
-                  {
-                    <div data-s-e66f84f34="" className="affiliate-bind__form">
-                      {
-                        <label data-s-e66f84f34="" className="affiliate-bind__field">
-                          {
-                            <span data-s-e66f84f34="" className="input-label">
-                              {ui.text($.t('affiliate.binding.label'))}
-                            </span>
-                          }
-                          {
-                            <LiquidInput
-                              {...ui.dom(
-                                {
-                                  'data-s-e66f84f34': '',
-                                  className: 'input affiliate-bind__input',
-                                  type: 'text',
-                                  maxLength: '32',
-                                  autoComplete: 'off',
-                                  disabled: $.binding,
-                                  placeholder: $.t('affiliate.binding.placeholder'),
-                                  onInput: $.normalizeInviteCode,
-                                  onKeyUp: ui.event(['enter'], $.openBindConfirm),
-                                },
-                                ui.control(
-                                  'input',
-                                  'text',
-                                  $.inviteCode,
-                                  ($next: any) => {
-                                    $.inviteCode = $next
-                                  },
-                                  [],
-                                  undefined,
-                                ),
-                              )}
-                            />
-                          }
-                        </label>
-                      }
-                      {
-                        <LiquidButton
-                          {...ui.props({
-                            'data-s-e66f84f34': '',
-                            type: 'button',
-                            className: 'affiliate-bind__action',
-                            disabled: $.binding || !$.canSubmitInviteCode,
-                            onClick: $.openBindConfirm,
-                          })}
-                        >
-                          {
-                            <Icon
-                              {...ui.props({
-                                'data-s-e66f84f34': '',
-                                name: $.binding ? 'refresh' : 'link',
-                                size: 'sm',
-                                className: {
-                                  'affiliate-bind__spinner': $.binding,
-                                },
-                              })}
-                            />
-                          }
-                          {
-                            <span data-s-e66f84f34="">
-                              {ui.text(
-                                $.binding
-                                  ? $.t('affiliate.binding.binding')
-                                  : $.t('affiliate.binding.action'),
-                              )}
-                            </span>
-                          }
-                        </LiquidButton>
-                      }
-                    </div>
-                  }
-                  {
-                    <div data-s-e66f84f34="" className="affiliate-bind__notice">
-                      {<Icon {...ui.props({ 'data-s-e66f84f34': '', name: 'infoCircle', size: 'sm' })} />}
-                      {
-                        <p data-s-e66f84f34="">
-                          {ui.text(
-                            $.detail.invitee_binding_reward_points > 0
-                              ? $.t('affiliate.binding.reward', {
-                                  points: $.formatPoints($.detail.invitee_binding_reward_points),
-                                  days: $.detail.invitee_binding_reward_validity_days,
-                                })
-                              : $.t('affiliate.binding.noReward'),
-                          )}{' '}
-                          {ui.text($.t('affiliate.binding.locked'))}
-                        </p>
-                      }
-                    </div>
-                  }
-                </section>
-              ) : $.detail.inviter_id ? (
-                <div data-s-e66f84f34="" className="affiliate-bound card-body card">
-                  {<Icon {...ui.props({ 'data-s-e66f84f34': '', name: 'checkCircle', size: 'sm' })} />}
-                  {<span data-s-e66f84f34="">{ui.text($.t('affiliate.binding.bound'))}</span>}
+              <LiquidCard glass={false} className="page-panel grid shrink-0 gap-4 p-4 lg:grid-cols-[minmax(18rem,2fr)_minmax(0,3fr)] lg:items-center lg:gap-6">
+                <div className="min-w-0 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h2 className="flex items-center gap-2 text-sm font-semibold">
+                      <Icon name="users" size="md" className="text-primary" />{t('affiliate.yourCode')}
+                    </h2>
+                    <LiquidButton variant="ghost" size="sm" aria-label={t('affiliate.regenerate.button')}
+                      title={t('affiliate.regenerate.button')} disabled={busy.value || data.code_regeneration_remaining <= 0}
+                      onClick={() => { showRegenerateConfirm.value = true }}>
+                      <Icon name="refresh" size="sm" /><span className="hidden min-[360px]:inline">{t('affiliate.regenerate.button')}</span>
+                    </LiquidButton>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <code className="min-w-0 select-all break-all text-xl font-semibold text-primary">{data.aff_code}</code>
+                    <LiquidButton size="sm" variant="outline" aria-label={t('affiliate.copyCode')} title={t('affiliate.copyCode')}
+                      disabled={regenerating.value} onClick={copyCode}>
+                      <Icon name="copy" size="sm" /><span className="hidden min-[360px]:inline">{t('affiliate.copyCode')}</span>
+                    </LiquidButton>
+                  </div>
+                  <p className="text-xs tabular-nums text-muted-foreground">
+                    {t('affiliate.regenerate.remaining', {
+                      remaining: data.code_regeneration_remaining, limit: data.code_regeneration_limit,
+                      resetAt: formatDateTime(data.code_regeneration_reset_at),
+                    })}
+                  </p>
                 </div>
-              ) : null}
-              {
-                <div data-s-e66f84f34="" className="views-user-affiliate-view__panel-4">
-                  {
-                    <div data-s-e66f84f34="" className="views-user-affiliate-view__panel-5 card">
-                      {
-                        <p data-s-e66f84f34="" className="views-user-affiliate-view__description">
-                          {
-                            <Icon
-                              {...ui.props({
-                                'data-s-e66f84f34': '',
-                                name: 'sparkles',
-                                size: 'sm',
-                                className: 'views-user-affiliate-view__icon',
-                              })}
-                            />
-                          }{' '}
-                          {ui.text($.t('affiliate.stats.rebateRate'))}
-                        </p>
-                      }
-                      {
-                        <p data-s-e66f84f34="" className="views-user-affiliate-view__description-2">
-                          {ui.text($.formattedRebateRate)}
-                          {
-                            <span data-s-e66f84f34="" className="views-user-affiliate-view__text">
-                              {'%'}
-                            </span>
-                          }
-                        </p>
-                      }
-                      {
-                        <p data-s-e66f84f34="" className="views-user-affiliate-view__description-3">
-                          {ui.text(
-                            $.t(
-                              $.detail.rebate_recipient === 'invitee'
-                                ? 'affiliate.stats.rebateRateHintInvitee'
-                                : 'affiliate.stats.rebateRateHintInviter',
-                            ),
-                          )}
-                        </p>
-                      }
-                    </div>
-                  }
-                  {
-                    <div data-s-e66f84f34="" className="views-user-affiliate-view__panel-5 card">
-                      {
-                        <p data-s-e66f84f34="" className="views-user-affiliate-view__description-4">
-                          {ui.text($.t('affiliate.stats.invitedUsers'))}
-                        </p>
-                      }
-                      {
-                        <p data-s-e66f84f34="" className="views-user-affiliate-view__description-5">
-                          {ui.text($.formatCount($.detail.aff_count))}
-                        </p>
-                      }
-                    </div>
-                  }
-                  {
-                    <div data-s-e66f84f34="" className="views-user-affiliate-view__panel-5 card">
-                      {
-                        <p data-s-e66f84f34="" className="views-user-affiliate-view__description-4">
-                          {ui.text($.t('affiliate.stats.availableQuota'))}
-                        </p>
-                      }
-                      {
-                        <p data-s-e66f84f34="" className="views-user-affiliate-view__description-6">
-                          {ui.text($.formatPoints($.detail.aff_quota))}
-                        </p>
-                      }
-                    </div>
-                  }
-                  {
-                    <div data-s-e66f84f34="" className="views-user-affiliate-view__panel-5 card">
-                      {
-                        <p data-s-e66f84f34="" className="views-user-affiliate-view__description-4">
-                          {ui.text($.t('affiliate.stats.totalQuota'))}
-                        </p>
-                      }
-                      {
-                        <p data-s-e66f84f34="" className="views-user-affiliate-view__description-5">
-                          {ui.text($.formatPoints($.detail.aff_history_quota))}
-                        </p>
-                      }
-                      {$.detail.aff_frozen_quota > 0 ? (
-                        <p data-s-e66f84f34="" className="views-user-affiliate-view__description-7">
-                          {ui.text($.t('affiliate.stats.frozenQuota'))}
-                          {': '}
-                          {ui.text($.formatPoints($.detail.aff_frozen_quota))}
-                        </p>
-                      ) : null}
-                    </div>
-                  }
+                <div className="min-w-0 space-y-2 border-t border-border pt-3 lg:border-l lg:border-t-0 lg:pt-0 lg:pl-6">
+                  <LiquidLabel htmlFor="invite-link">{t('affiliate.inviteLink')}</LiquidLabel>
+                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                    <output id="invite-link" title={inviteLink.value} className="min-w-0 flex-1 select-all break-all sm:truncate rounded-lg bg-muted px-3 py-2 font-mono text-xs leading-5">
+                      {inviteLink.value}
+                    </output>
+                    <LiquidButton className="shrink-0" disabled={regenerating.value} onClick={copyInviteLink}>
+                      <Icon name="copy" size="sm" />{t('affiliate.copyLink')}
+                    </LiquidButton>
+                  </div>
                 </div>
-              }
-              {
-                <div data-s-e66f84f34="" className="views-user-affiliate-view__panel-6 card-body card">
-                  {
-                    <h3 data-s-e66f84f34="" className="views-user-affiliate-view__heading">
-                      {ui.text($.t('affiliate.title'))}
-                    </h3>
-                  }
-                  {
-                    <p data-s-e66f84f34="" className="views-user-affiliate-view__description-8">
-                      {ui.text($.t('affiliate.description'))}
-                    </p>
-                  }
-                  {
-                    <div data-s-e66f84f34="" className="views-user-affiliate-view__panel-7">
-                      {
-                        <div data-s-e66f84f34="" className="views-user-affiliate-view__panel-8">
-                          {
-                            <p data-s-e66f84f34="" className="views-user-affiliate-view__description-9">
-                              {ui.text($.t('affiliate.yourCode'))}
-                            </p>
-                          }
-                          {
-                            <div data-s-e66f84f34="" className="views-user-affiliate-view__panel-9">
-                              {
-                                <code data-s-e66f84f34="" className="views-user-affiliate-view__code">
-                                  {ui.text($.detail.aff_code)}
-                                </code>
-                              }
-                              {
-                                <LiquidButton
-                                  {...ui.props({
-                                    'data-s-e66f84f34': '',
-                                    variant: 'outline',
-                                    size: 'sm',
-                                    className: 'views-user-affiliate-view__action',
-                                    onClick: $.copyCode,
-                                  })}
-                                >
-                                  {
-                                    <Icon
-                                      {...ui.props({ 'data-s-e66f84f34': '', name: 'copy', size: 'sm' })}
-                                    />
-                                  }
-                                  {<span data-s-e66f84f34="">{ui.text($.t('affiliate.copyCode'))}</span>}
-                                </LiquidButton>
-                              }
-                              {
-                                <LiquidButton
-                                  {...ui.props({
-                                    'data-s-e66f84f34': '',
-                                    variant: 'outline',
-                                    size: 'sm',
-                                    className: 'views-user-affiliate-view__action',
-                                    disabled: $.regenerating || $.detail.code_regeneration_remaining <= 0,
-                                    onClick: () => {
-                                      $.showRegenerateConfirm = true
-                                    },
-                                  })}
-                                >
-                                  {
-                                    <Icon
-                                      {...ui.props({ 'data-s-e66f84f34': '', name: 'refresh', size: 'sm' })}
-                                    />
-                                  }
-                                  {
-                                    <span data-s-e66f84f34="">
-                                      {ui.text($.t('affiliate.regenerate.button'))}
-                                    </span>
-                                  }
-                                </LiquidButton>
-                              }
-                            </div>
-                          }
-                          {
-                            <p data-s-e66f84f34="" className="views-user-affiliate-view__description-3">
-                              {ui.text(
-                                $.t('affiliate.regenerate.remaining', {
-                                  remaining: $.detail.code_regeneration_remaining,
-                                  limit: $.detail.code_regeneration_limit,
-                                  resetAt: $.formatDateTime($.detail.code_regeneration_reset_at),
-                                }),
-                              )}
-                            </p>
-                          }
-                        </div>
-                      }
-                      {
-                        <div data-s-e66f84f34="" className="views-user-affiliate-view__panel-8">
-                          {
-                            <p data-s-e66f84f34="" className="views-user-affiliate-view__description-9">
-                              {ui.text($.t('affiliate.inviteLink'))}
-                            </p>
-                          }
-                          {
-                            <div data-s-e66f84f34="" className="views-user-affiliate-view__panel-9">
-                              {
-                                <code data-s-e66f84f34="" className="views-user-affiliate-view__code-2">
-                                  {ui.text($.inviteLink)}
-                                </code>
-                              }
-                              {
-                                <LiquidButton
-                                  {...ui.props({
-                                    'data-s-e66f84f34': '',
-                                    variant: 'outline',
-                                    size: 'sm',
-                                    className: 'views-user-affiliate-view__action',
-                                    onClick: $.copyInviteLink,
-                                  })}
-                                >
-                                  {
-                                    <Icon
-                                      {...ui.props({ 'data-s-e66f84f34': '', name: 'copy', size: 'sm' })}
-                                    />
-                                  }
-                                  {<span data-s-e66f84f34="">{ui.text($.t('affiliate.copyLink'))}</span>}
-                                </LiquidButton>
-                              }
-                            </div>
-                          }
-                        </div>
-                      }
-                    </div>
-                  }
-                  {
-                    <div data-s-e66f84f34="" className="views-user-affiliate-view__panel-10">
-                      {
-                        <p data-s-e66f84f34="" className="views-user-affiliate-view__description-10">
-                          {ui.text($.t('affiliate.tips.title'))}
+              </LiquidCard>
+
+              <LiquidCard glass={false} className="page-panel shrink-0 gap-3 p-4">
+                {data.can_bind_inviter ? (
+                  <form className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
+                    onSubmit={event => { event.preventDefault(); openBindConfirm() }}>
+                    <div className="space-y-1">
+                      <LiquidLabel htmlFor="inviter-code">{t('affiliate.binding.title')}</LiquidLabel>
+                      {data.invitee_binding_reward_points > 0 && (
+                        <p className="text-xs text-muted-foreground">
+                          {t('affiliate.binding.reward', { points: formatPoints(data.invitee_binding_reward_points) })}
                         </p>
-                      }
-                      {
-                        <ul data-s-e66f84f34="" className="views-user-affiliate-view__list">
-                          {
-                            <li data-s-e66f84f34="">
-                              {'1. '}
-                              {ui.text($.t('affiliate.tips.line1'))}
-                            </li>
-                          }
-                          {
-                            <li data-s-e66f84f34="">
-                              {'2. '}
-                              {ui.text(
-                                $.t(
-                                  $.detail.rebate_recipient === 'invitee'
-                                    ? 'affiliate.tips.line2Invitee'
-                                    : 'affiliate.tips.line2Inviter',
-                                  {
-                                    rate: `${$.formattedRebateRate}%`,
-                                  },
-                                ),
-                              )}
-                            </li>
-                          }
-                          {
-                            <li data-s-e66f84f34="">
-                              {'3. '}
-                              {ui.text($.t('affiliate.tips.line3'))}
-                            </li>
-                          }
-                          {$.detail.aff_frozen_quota > 0 ? (
-                            <li data-s-e66f84f34="">
-                              {'4. '}
-                              {ui.text($.t('affiliate.tips.line4'))}
-                            </li>
-                          ) : null}
-                        </ul>
-                      }
+                      )}
                     </div>
-                  }
-                </div>
-              }
-              {
-                <div data-s-e66f84f34="" className="views-user-affiliate-view__panel-6 card-body card">
-                  {
-                    <div data-s-e66f84f34="" className="views-user-affiliate-view__panel-11">
-                      {
-                        <div data-s-e66f84f34="">
-                          {
-                            <h3 data-s-e66f84f34="" className="views-user-affiliate-view__heading">
-                              {ui.text($.t('affiliate.transfer.title'))}
-                            </h3>
-                          }
-                          {
-                            <p data-s-e66f84f34="" className="views-user-affiliate-view__description-8">
-                              {ui.text($.t('affiliate.transfer.description'))}
-                            </p>
-                          }
-                        </div>
-                      }
-                      {
-                        <LiquidButton
-                          {...ui.props({
-                            'data-s-e66f84f34': '',
-                            className: '',
-                            disabled: $.transferring || $.detail.aff_quota <= 0,
-                            onClick: $.transferQuota,
-                          })}
-                        >
-                          {$.transferring ? (
-                            <Icon
-                              {...ui.props({
-                                'data-s-e66f84f34': '',
-                                name: 'refresh',
-                                size: 'sm',
-                                className: 'views-user-affiliate-view__icon-2',
-                              })}
-                            />
-                          ) : (
-                            <Icon {...ui.props({ 'data-s-e66f84f34': '', name: 'sparkles', size: 'sm' })} />
-                          )}
-                          {
-                            <span data-s-e66f84f34="">
-                              {ui.text(
-                                $.transferring
-                                  ? $.t('affiliate.transfer.transferring')
-                                  : $.t('affiliate.transfer.button'),
-                              )}
-                            </span>
-                          }
-                        </LiquidButton>
-                      }
+                    <div className="flex min-w-0 flex-col gap-2 min-[430px]:flex-row">
+                      <LiquidInput id="inviter-code" autoComplete="off" className="min-w-0 sm:w-60" maxLength={32}
+                        value={inviteCode.value} placeholder={t('affiliate.binding.placeholder')} disabled={binding.value}
+                        onChange={event => { inviteCode.value = event.currentTarget.value.toUpperCase() }} />
+                      <LiquidButton type="submit" variant="outline" className="shrink-0"
+                        disabled={busy.value || !canSubmitInviteCode.value}>
+                        {t(binding.value ? 'affiliate.binding.binding' : 'affiliate.binding.action')}
+                      </LiquidButton>
                     </div>
-                  }
-                  {$.detail.aff_quota <= 0 ? (
-                    <p data-s-e66f84f34="" className="views-user-affiliate-view__element">
-                      {ui.text($.t('affiliate.transfer.empty'))}
-                    </p>
-                  ) : null}
-                </div>
-              }
-              {
-                <div data-s-e66f84f34="" className="views-user-affiliate-view__panel-6 card-body card">
-                  {
-                    <h3 data-s-e66f84f34="" className="views-user-affiliate-view__heading">
-                      {ui.text($.t('affiliate.invitees.title'))}
-                    </h3>
-                  }
-                  {$.detail.invitees.length === 0 ? (
-                    <div data-s-e66f84f34="" className="views-user-affiliate-view__panel-12 card-body">
-                      {ui.text($.t('affiliate.invitees.empty'))}
-                    </div>
-                  ) : (
-                    <div data-s-e66f84f34="" className="views-user-affiliate-view__panel-13">
-                      {
-                        <table data-s-e66f84f34="" className="views-user-affiliate-view__table">
-                          {
-                            <thead data-s-e66f84f34="">
-                              {
-                                <tr data-s-e66f84f34="" className="views-user-affiliate-view__row">
-                                  {
-                                    <th data-s-e66f84f34="" className="views-user-affiliate-view__heading-2">
-                                      {ui.text($.t('affiliate.invitees.columns.email'))}
-                                    </th>
-                                  }
-                                  {
-                                    <th data-s-e66f84f34="" className="views-user-affiliate-view__heading-2">
-                                      {ui.text($.t('affiliate.invitees.columns.username'))}
-                                    </th>
-                                  }
-                                  {
-                                    <th data-s-e66f84f34="" className="views-user-affiliate-view__heading-3">
-                                      {ui.text($.t('affiliate.invitees.columns.rebate'))}
-                                    </th>
-                                  }
-                                  {
-                                    <th data-s-e66f84f34="" className="views-user-affiliate-view__heading-2">
-                                      {ui.text($.t('affiliate.invitees.columns.joinedAt'))}
-                                    </th>
-                                  }
-                                </tr>
-                              }
-                            </thead>
-                          }
-                          {
-                            <tbody data-s-e66f84f34="">
-                              {ui.list($.detail.invitees, (item) => (
-                                <tr
-                                  key={item.user_id}
-                                  data-s-e66f84f34=""
-                                  className="views-user-affiliate-view__row-2"
-                                >
-                                  {
-                                    <td data-s-e66f84f34="" className="views-user-affiliate-view__cell">
-                                      {ui.text(item.email || '-')}
-                                    </td>
-                                  }
-                                  {
-                                    <td data-s-e66f84f34="" className="views-user-affiliate-view__cell-2">
-                                      {ui.text(item.username || '-')}
-                                    </td>
-                                  }
-                                  {
-                                    <td data-s-e66f84f34="" className="views-user-affiliate-view__cell-3">
-                                      {ui.text($.formatPoints(item.total_rebate))}
-                                    </td>
-                                  }
-                                  {
-                                    <td data-s-e66f84f34="" className="views-user-affiliate-view__cell-2">
-                                      {ui.text($.formatDateTime(item.created_at) || '-')}
-                                    </td>
-                                  }
-                                </tr>
-                              ))}
-                            </tbody>
-                          }
-                        </table>
-                      }
-                    </div>
-                  )}
-                </div>
-              }
+                  </form>
+                ) : (
+                  <p className="flex items-center gap-2 text-sm">
+                    <Icon name="checkCircle" size="sm" className="text-primary" />{t('affiliate.binding.bound')}
+                  </p>
+                )}
+              </LiquidCard>
+
+              {showRebates.value && (
+                <LiquidCard glass={false} className="page-panel shrink-0 gap-3 p-4">
+                  <dl className="grid grid-cols-3 gap-2 sm:gap-4">
+                    {[
+                      ['rebateRate', rate.toLocaleString(undefined, { maximumFractionDigits: 8 }) + '%'],
+                      ['frozenQuota', formatPoints(data.aff_frozen_quota)],
+                      ['totalQuota', formatPoints(data.aff_history_quota)],
+                    ].map(([key, value]) => (
+                      <div className="min-w-0" key={key}>
+                        <dt className="text-xs text-muted-foreground">{t('affiliate.stats.' + key)}</dt>
+                        <dd className="mt-1 break-all text-sm sm:text-base font-semibold tabular-nums">{value}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                  <div className="space-y-1 border-t border-border pt-3 text-xs leading-5 text-muted-foreground">
+                    <p className="text-balance">{t('affiliate.autoCredit')}</p>
+                    {data.aff_quota > 0 && (
+                      <p className="tabular-nums">{t('affiliate.pendingCredit', { amount: formatPoints(data.aff_quota) })}</p>
+                    )}
+                  </div>
+                </LiquidCard>
+              )}
+
+              <TablePageLayout slots={{
+                filters: () => (
+                  <h2 className="flex items-center gap-2 text-sm font-semibold">
+                    {t('affiliate.invitees.title')}
+                    <LiquidBadge size="sm" variant="secondary" className="tabular-nums">{formatCount(total)}</LiquidBadge>
+                  </h2>
+                ),
+                actions: columnSettings.picker,
+                table: () => (
+                  <div className="invite-page__rows" key={page.value + '-' + pageSize.value}>
+                    <DataTable
+                      rowKey="user_id"
+                      columns={columnSettings.columns.value}
+                      data={data.invitees}
+                      loading={paging.value}
+                      slots={{
+                        'cell-email': ({ value }: { value: string }) => (
+                          <span className="block max-w-full truncate sm:max-w-56 font-medium" title={value}>{value || '—'}</span>
+                        ),
+                        'cell-username': ({ value }: { value: string }) => (
+                          <span className="block max-w-full truncate sm:max-w-56" title={value}>{value || '—'}</span>
+                        ),
+                        'cell-total_rebate': ({ value }: { value: number }) => (
+                          <span className="tabular-nums">{formatPoints(value)}</span>
+                        ),
+                        'cell-created_at': ({ value }: { value: string }) => (
+                          <span className="whitespace-nowrap tabular-nums">{value ? formatDateTime(value) : '—'}</span>
+                        ),
+                        empty: () => <p className="py-6 text-center text-sm text-muted-foreground">{t('affiliate.invitees.empty')}</p>,
+                      }}
+                    />
+                  </div>
+                ),
+                pagination: () => total > 0 && (
+                  <Pagination page={page.value} pageSize={pageSize.value} total={total}
+                    pageSizeOptions={preferences.pageSizes}
+                    onUpdatePage={(next: number) => void loadAffiliateDetail(next)}
+                    onUpdatePageSize={(size: number) => void loadAffiliateDetail(1, size)} />
+                ),
+              }} />
+              <ConfirmDialog show={showBindConfirm.value} title={t('affiliate.binding.confirmTitle')}
+                message={t('affiliate.binding.confirmMessage', { code: inviteCode.value.trim() })}
+                confirmText={t('affiliate.binding.confirmButton')} onConfirm={bindInviteCode}
+                onCancel={() => { showBindConfirm.value = false }} />
+              <ConfirmDialog show={showRegenerateConfirm.value} danger title={t('affiliate.regenerate.confirmTitle')}
+                message={t('affiliate.regenerate.confirmMessage', { remaining: data.code_regeneration_remaining })}
+                confirmText={t('affiliate.regenerate.confirmButton')} onConfirm={regenerateCode}
+                onCancel={() => { showRegenerateConfirm.value = false }} />
             </>
-          ) : null}
+          )}
         </div>
-      }
-      {
-        <ConfirmDialog
-          {...ui.props({
-            'data-s-e66f84f34': '',
-            show: $.showBindConfirm,
-            title: $.t('affiliate.binding.confirmTitle'),
-            message: $.t('affiliate.binding.confirmMessage', {
-              code: $.inviteCode,
-            }),
-            confirmText: $.t('affiliate.binding.confirmButton'),
-            onConfirm: $.bindInviteCode,
-            onCancel: () => {
-              $.showBindConfirm = false
-            },
-          })}
-        />
-      }
-      {
-        <ConfirmDialog
-          {...ui.props({
-            'data-s-e66f84f34': '',
-            show: $.showRegenerateConfirm,
-            title: $.t('affiliate.regenerate.confirmTitle'),
-            message: $.t('affiliate.regenerate.confirmMessage', {
-              remaining: $.detail?.code_regeneration_remaining ?? 0,
-            }),
-            confirmText: $.t('affiliate.regenerate.confirmButton'),
-            danger: true,
-            onConfirm: $.regenerateCode,
-            onCancel: () => {
-              $.showRegenerateConfirm = false
-            },
-          })}
-        />
-      }
-    </AppLayout>
-  )
+      </AppLayout>
+    )
+  }
 })

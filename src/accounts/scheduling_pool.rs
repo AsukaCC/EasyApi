@@ -19,30 +19,6 @@ impl Pool {
         }
     }
 
-    pub async fn for_token_count(
-        db: &mut SqliteConnection,
-        groups: &[String],
-        scheduling_group: Option<&str>,
-        user: &str,
-        simple: bool,
-        _now_us: i64,
-    ) -> sqlx::Result<Self> {
-        if groups.len() <= 1 {
-            return Ok(Self::for_mode(scheduling_group, simple));
-        }
-        let eligible: String = sqlx::query_scalar(
-            "SELECT json_group_array(g.id) FROM managed_groups g
-             WHERE g.id IN (SELECT value FROM json_each(?1)) AND g.status='active' AND g.deleted_at IS NULL
-             AND g.subscription_type='standard' AND (NOT g.is_exclusive OR EXISTS (
-                 SELECT 1 FROM user_allowed_groups a WHERE a.user_id=?2 AND a.group_id=g.id))")
-            .bind(serde_json::json!(groups).to_string()).bind(user)
-            .fetch_one(db).await?;
-        Ok(Self {
-            group_ids_json: Some(eligible),
-            platform_wide: false,
-        })
-    }
-
     // Refresh and entitlement probes release the admission transaction for network I/O.
     // Recheck the original Key binding and the chosen group's access before using its account.
     pub async fn for_bound_group(

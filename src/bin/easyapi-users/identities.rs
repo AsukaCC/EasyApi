@@ -98,7 +98,6 @@ pub(super) async fn copy_identity(
             "login",
             "username",
             "display_name",
-            "avatar_url",
         ] {
             if let Some(v) = r["metadata"].get(field)
                 && (v.is_string() || field == "email_verified" && v.is_boolean())
@@ -138,17 +137,15 @@ pub(super) async fn copy_identity(
             "email",
         ])
         .unwrap_or(text("provider_subject")?.trim());
-        let avatar =
-            metadata(&["avatar_url", "suggested_avatar_url", "headimgurl"]).unwrap_or_default();
         let sort_time = ["verified_at", "updated_at", "created_at"]
             .iter()
             .filter_map(|key| r[key].as_str())
             .map(chrono::DateTime::parse_from_rfc3339)
             .find(|v| !matches!(v, Ok(t) if t.timestamp_micros() == -62_135_596_800_000_000))
             .context("missing profile identity timestamp")??;
-        sqlx::query("INSERT INTO profile_identity_sources(identity_id,user_id,provider,provider_key,sort_time_us,display_name_hash,avatar_url_hash) VALUES(?,?,?,?,?,?,?)")
+        sqlx::query("INSERT INTO profile_identity_sources(identity_id,user_id,provider,provider_key,sort_time_us,display_name_hash) VALUES(?,?,?,?,?,?)")
             .bind(text("id")?).bind(text("user_id")?).bind(provider).bind(text("provider_key")?.trim())
-            .bind(sort_time.timestamp_micros()).bind(Sha256::digest(display).to_vec()).bind(Sha256::digest(avatar).to_vec())
+            .bind(sort_time.timestamp_micros()).bind(Sha256::digest(display).to_vec())
             .execute(&mut *dest).await.context("cannot project profile identity source")?;
         if kind == "oidc" {
             store.project_legacy_oidc_identity(dest, raw).await?;

@@ -1,6 +1,5 @@
 pub(super) mod codex;
 mod codex_options;
-pub(super) mod grok;
 mod oauth;
 mod privacy;
 mod scoped;

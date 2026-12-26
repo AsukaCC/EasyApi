@@ -24,12 +24,14 @@ pub(super) fn edit(platform: &str, saved: &mut Object, incoming: &mut Object) {
     }
 }
 
+#[cfg(test)]
 fn normalized_base(base: &reqwest::Url) -> reqwest::Url {
     let mut url = base.clone();
     url.set_path(super::http_destination::escaped_path(base).trim_end_matches('/'));
     url
 }
 
+#[cfg(test)]
 pub(super) fn count_tokens_url(base: &reqwest::Url) -> Result<reqwest::Url, &'static str> {
     let base = normalized_base(base);
     let raw = base.as_str().trim_end_matches('/');
@@ -37,10 +39,12 @@ pub(super) fn count_tokens_url(base: &reqwest::Url) -> Result<reqwest::Url, &'st
         .map_err(|_| "Invalid Anthropic API URL")
 }
 
+#[cfg(test)]
 pub(super) fn messages_url(base: &reqwest::Url) -> Result<reqwest::Url, &'static str> {
     messages_endpoint(base, false)
 }
 
+#[cfg(test)]
 pub(super) fn messages_endpoint(
     base: &reqwest::Url,
     relay: bool,

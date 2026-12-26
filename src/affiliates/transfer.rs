@@ -1,4 +1,4 @@
-use super::{detail, worker};
+use super::{credit, detail};
 use crate::{Store, auth::Error, proxies::success, wallet::Amount};
 use axum::{
     Json,
@@ -9,11 +9,16 @@ use axum::{
 use serde_json::json;
 use sqlx::SqliteConnection;
 
-async fn transfer(
+/// All callers hold the SQLite writer lock from before thaw through the
+/// wallet receipt and ledger snapshot. A concurrent pass sees the net remainder.
+pub(super) async fn transfer(
     db: &mut SqliteConnection,
     user: &str,
     now: i64,
 ) -> Result<Option<(Amount, Amount)>, Error> {
+    if !super::rebate::source_ready(db).await? {
+        return Ok(None);
+    }
     detail::ensure_profile(db, user, now).await?;
     detail::thaw(db, user, now).await?;
     let (quota, frozen, history): (String, String, String) = sqlx::query_as(
@@ -22,7 +27,9 @@ async fn transfer(
     .bind(user)
     .fetch_one(&mut *db)
     .await?;
-    let available = detail::available_quota(db, user, &quota).await?;
+    let available = crate::wallet::available_affiliate_quota(db, user, &quota, None)
+        .await
+        .map_err(|_| Error::Unavailable)?;
     if available == Amount::default() {
         return Ok(None);
     }
@@ -31,10 +38,10 @@ async fn transfer(
         .ok_or(Error::Unavailable)?
         .text();
     let grant_id = uuid::Uuid::now_v7().to_string();
-    let credited = worker::credit(
+    let credited = credit::credit(
         db,
         user,
-        worker::CreditSource::Transfer {
+        credit::CreditSource::Transfer {
             grant_id: &grant_id,
         },
         available,
@@ -65,7 +72,7 @@ async fn transfer(
         .execute(&mut *db)
         .await?;
     sqlx::query("UPDATE users SET updated_at=? WHERE id=?")
-        .bind(super::progress::timestamp(now)?)
+        .bind(super::timestamp(now)?)
         .bind(user)
         .execute(&mut *db)
         .await?;

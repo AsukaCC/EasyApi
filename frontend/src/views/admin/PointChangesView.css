@@ -15,6 +15,9 @@
     flex: 1 1 8rem;
     max-width: 11rem;
   }
+  .point-changes__table {
+    container-type: inline-size;
+  }
   .point-changes__detail {
     display: grid;
     gap: .125rem;
@@ -24,5 +27,16 @@
   }
   .point-changes__detail small {
     color: var(--color-text-secondary);
+  }
+}
+
+/* Let the user, source and notes cells wrap before the table needs to scroll. */
+.data-table.point-changes__table .data-table__table {
+  min-width: 100%;
+}
+@container (max-width: 64rem) {
+  .point-changes__table .data-table__table :is(.data-table__header-cell, .data-table__body-cell) {
+    --data-table-cell-padding: 0.5rem;
+    padding-inline: var(--data-table-cell-padding);
   }
 }

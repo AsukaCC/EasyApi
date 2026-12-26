@@ -1,10 +1,8 @@
-//! xAI token exchange for the account editor, browser authorization and connectivity probes.
-pub(in crate::accounts) mod browser;
+//! Credential handling for existing records and archived provider metadata.
 pub(in crate::accounts) mod reconcile;
-pub(in crate::accounts) mod sanity;
 use super::*;
-use crate::accounts::{FullAdmin, oauth_response};
-use axum::{body::Bytes, http::header};
+use crate::accounts::oauth_response;
+use axum::http::header;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use chrono::{DateTime, SecondsFormat, Utc};
 use serde::Deserialize;
@@ -102,9 +100,7 @@ fn effective_client_id(id: &str) -> String {
     }
 }
 
-const AUTHORIZE_URL: &str = "https://auth.x.ai/oauth2/authorize";
 const TOKEN_URL: &str = "https://auth.x.ai/oauth2/token";
-const REDIRECT_URI: &str = "http://127.0.0.1:56121/callback";
 
 fn env_switch(key: &str) -> bool {
     matches!(
@@ -440,19 +436,6 @@ async fn exchange_classified(
     .await
 }
 
-async fn grant(
-    client: &reqwest::Client,
-    form: &[(&str, &str)],
-    id: &str,
-    fallback_refresh: &str,
-    timeout: Duration,
-    rejected: Error,
-) -> Result<dto::Object> {
-    grant_classified(client, form, id, fallback_refresh, timeout, rejected)
-        .await
-        .map_err(|failure| failure.public)
-}
-
 async fn grant_classified(
     client: &reqwest::Client,
     form: &[(&str, &str)],
@@ -566,108 +549,6 @@ pub(in crate::accounts) fn credentials(
     Ok(info)
 }
 
-pub(super) async fn finish_manual(
-    store: &Store,
-    actor: ProbeActor,
-    id: &str,
-    mut attempt: Attempt,
-) -> Result<Value> {
-    let store = store.clone();
-    let id = id.to_owned();
-    // A disconnected client may already have consumed a rotating refresh token.
-    tokio::spawn(async move {
-        save_rotation(
-            &mut attempt,
-            &store,
-            &actor,
-            &id,
-            Duration::from_secs(30),
-            false,
-        )
-        .await?
-        .ok_or(Error::Storage)
-    })
-    .await
-    .map_err(|_| Error::Storage)?
-}
-
-pub(in crate::accounts) async fn account(
-    State(store): State<Store>,
-    admin: FullAdmin,
-    Path(raw): Path<String>,
-) -> Result<Response> {
-    let id = account_id(&raw).map_err(|_| Error::Bad("Invalid account ID"))?;
-    let actor = ProbeActor::Admin(admin);
-    let attempt = Attempt::acquire(&store, &actor, &id, Endpoint::Grok).await?;
-    Ok(proxies::success(
-        finish_manual(&store, actor, &id, attempt).await?,
-    ))
-}
-
-#[derive(Default, Deserialize)]
-#[serde(default)]
-struct Request {
-    refresh_token: Option<String>,
-    rt: Option<String>,
-    client_id: Option<String>,
-    proxy_id: Option<String>,
-}
-
-pub(in crate::accounts) async fn token(
-    State(store): State<Store>,
-    admin: FullAdmin,
-    body: Bytes,
-) -> Result<Response> {
-    let mut tx = store.0.begin().await?;
-    admin.authorize_write(&mut tx).await?;
-    let req: Request = serde_json::from_slice(&body).map_err(|_| Error::Bad("Invalid request"))?;
-    let refresh = [req.refresh_token.as_deref(), req.rt.as_deref()]
-        .into_iter()
-        .flatten()
-        .map(str::trim)
-        .find(|s| !s.is_empty())
-        .ok_or(Error::Bad("refresh_token is required"))?;
-    let proxy = if let Some(id) = &req.proxy_id {
-        Some(
-            proxies::oauth_proxy_url(&mut tx, &store.1, id)
-                .await?
-                .ok_or(Error::ProxyFailure(
-                    StatusCode::NOT_FOUND,
-                    "",
-                    "Proxy not found",
-                ))?,
-        )
-    } else {
-        None
-    };
-    tx.commit().await?;
-    let client = oauth_response::client(proxy.as_ref().map(reqwest::Url::as_str))?;
-    let info = exchange(
-        &client,
-        refresh,
-        req.client_id.as_deref().unwrap_or_default(),
-        Duration::from_secs(30),
-    )
-    .await?;
-    let mut tx = store.0.begin().await?;
-    admin.authorize_write(&mut tx).await?;
-    if let Some(id) = req.proxy_id
-        && proxies::oauth_proxy_url(&mut tx, &store.1, &id).await? != proxy
-    {
-        return Err(CHANGED);
-    }
-    Ok(private_reply(info.into()))
-}
-
-fn private_reply(value: Value) -> Response {
-    let mut response = proxies::success(value);
-    response.headers_mut().insert(
-        header::CACHE_CONTROL,
-        header::HeaderValue::from_static("no-store"),
-    );
-    response
-}
-
 async fn probe_attempt(
     store: &Store,
     db: &mut SqliteConnection,
@@ -725,44 +606,6 @@ pub(in crate::accounts) async fn for_probe(
     })
     .await
     .map_err(|_| Error::Storage)?
-}
-
-// Billing owns a shared worker, so losing the initiating HTTP request does not cancel rotation.
-pub(in crate::accounts) async fn for_usage(
-    store: &Store,
-    actor: &crate::auth::scoped::AdminCredential,
-    id: &str,
-    expected: &[u8],
-) -> Result<()> {
-    use crate::accounts::grok_quota::billing;
-    let mut tx = store.0.begin_with("BEGIN IMMEDIATE").await?;
-    billing::authorize(&mut tx, actor, id).await?;
-    let Some((mut attempt, fallback)) = probe_attempt(store, &mut tx, id, expected).await? else {
-        return Ok(());
-    };
-    tx.commit().await?;
-    let patch = match rotate(
-        &attempt.original.credentials,
-        &attempt.client,
-        Duration::from_secs(8),
-    )
-    .await
-    {
-        Ok(patch) => patch,
-        Err(e) => {
-            attempt.lease.cleanup().await?;
-            return if fallback { Ok(()) } else { Err(e) };
-        }
-    };
-    let mut tx = store.0.begin_with("BEGIN IMMEDIATE").await?;
-    billing::authorize(&mut tx, actor, id).await?;
-    if !attempt.lease.release_on(&mut tx).await? {
-        return Err(CHANGED);
-    }
-    attempt.apply_patch(&mut tx, store, id, &patch).await?;
-    tx.commit().await?;
-    attempt.lease.disarm();
-    Ok(())
 }
 
 // A usable previous token can cover a failed exchange, never a failed database commit.

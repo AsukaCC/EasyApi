@@ -163,11 +163,9 @@ fn scrub(dest: &Connection, own_backup: Option<&str>) -> Result<()> {
          DELETE FROM totp_logins;
          DELETE FROM password_reset_tokens;
          DELETE FROM pending_email_registrations;
-         DELETE FROM wechat_oauth_pending;
+         DELETE FROM google_link_requests;
          DELETE FROM signup_verification_codes;
          DELETE FROM notify_email_codes;
-         DELETE FROM passkey_registrations;
-         DELETE FROM passkey_login_challenges;
          DELETE FROM gemini_oauth_sessions;
          DELETE FROM antigravity_oauth_sessions;
          DELETE FROM grok_oauth_sessions;",

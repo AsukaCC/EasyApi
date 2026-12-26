@@ -2,7 +2,6 @@
 // entries stay hidden until a successful response confirms they are ready.
 import { useAppStore } from '@/stores/app'
 import type { PublicSettings } from '@/types'
-import { DEFAULT_INTERVAL_SECONDS } from '@/constants/channelMonitor'
 
 export type FeatureFlagMode = 'opt-in' | 'opt-out'
 
@@ -22,11 +21,6 @@ function defineFlag<K extends keyof PublicSettings>(
 }
 
 export const FeatureFlags = {
-  channelMonitor: defineFlag({
-    key: 'channel_monitor_enabled',
-    mode: 'opt-out',
-    label: 'Channel Monitor',
-  }),
   availableChannels: defineFlag({
     key: 'available_channels_enabled',
     mode: 'opt-in',
@@ -90,38 +84,4 @@ export function resolveFeatureFlag(
  */
 export function makeSidebarFlag(flag: FeatureFlagDefinition): () => boolean {
   return () => isFeatureFlagEnabled(flag)
-}
-
-/** True when channel monitor feature flag is enabled. */
-export function isChannelMonitorRouteEnabled(): boolean {
-  return isFeatureFlagEnabled(FeatureFlags.channelMonitor)
-}
-
-export function getChannelMonitorRefreshIntervalSeconds(): number {
-  const appStore = useAppStore()
-  const configured = appStore.cachedPublicSettings?.channel_monitor_default_interval_seconds
-  return configured && configured > 0 ? configured : DEFAULT_INTERVAL_SECONDS
-}
-
-/** Hide RPM/TPM on user-facing monitor (scale privacy). Admin always shows full metrics. */
-export function isChannelMonitorThroughputHidden(): boolean {
-  const appStore = useAppStore()
-  return Boolean(appStore.cachedPublicSettings?.channel_monitor_hide_throughput)
-}
-
-/**
- * Show quota/balance snapshots on the user-facing monitor page
- * (channel_monitor_show_quota, default off). The backend strips
- * latest_quota server-side when the switch is off; this flag is
- * defense-in-depth only. Admin views always show quota.
- */
-export function isChannelMonitorQuotaVisible(): boolean {
-  const appStore = useAppStore()
-  return appStore.cachedPublicSettings?.channel_monitor_show_quota === true
-}
-
-/** Hide the user ranking tab on user-facing monitor v2. Admin always keeps it. */
-export function isChannelMonitorUserRankingHidden(): boolean {
-  const appStore = useAppStore()
-  return Boolean(appStore.cachedPublicSettings?.channel_monitor_hide_user_ranking)
 }

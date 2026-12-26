@@ -56,11 +56,17 @@ export function useTableLoader<T, P extends Record<string, any>>(options: TableL
         { signal: currentController.signal }
       )
 
+      if (currentController.signal.aborted) return
+      if (!response.items?.length && pagination.page > 1 && pagination.page > response.pages) {
+        pagination.page = Math.max(1, response.pages)
+        await load()
+        return
+      }
       items.value = response.items || []
       pagination.total = response.total || 0
       pagination.pages = response.pages || 0
     } catch (error) {
-      if (!isAbortError(error)) {
+      if (!currentController.signal.aborted && !isAbortError(error)) {
         console.error('Table load error:', error)
         throw error
       }

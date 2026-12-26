@@ -1,4 +1,4 @@
-use super::{Error, FIELDS, FORCE_EMAIL, Map, Quota, VISIBLE, Value, json};
+use super::{Error, FIELDS, Map, Quota, VISIBLE, Value, json};
 use crate::{decimal::Decimal, user_directory::QUOTA_PLATFORMS, wallet::Amount};
 use sqlx::SqliteConnection;
 use std::collections::BTreeMap;
@@ -6,8 +6,7 @@ use std::collections::BTreeMap;
 pub(in crate::settings) fn take_changes(body: &mut Map<String, Value>) -> Map<String, Value> {
     let names = VISIBLE
         .into_iter()
-        .flat_map(|p| FIELDS.map(|f| format!("auth_source_default_{p}_{f}")))
-        .chain(std::iter::once(FORCE_EMAIL.to_owned()));
+        .flat_map(|p| FIELDS.map(|f| format!("auth_source_default_{p}_{f}")));
     names
         .filter_map(|name| {
             body.remove(&name)

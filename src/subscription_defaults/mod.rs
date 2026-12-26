@@ -4,7 +4,6 @@ use crate::Store;
 use chrono::{DateTime, Utc};
 use chrono_tz::Tz;
 pub use scheduled::recover_jobs;
-use serde::Deserialize;
 use sqlx::{Connection, SqliteConnection};
 use uuid::Uuid;
 
@@ -14,29 +13,6 @@ const DAY: i64 = 86_400_000_000;
 const LAST_EXPIRY: i64 = 4_102_444_799_000_000;
 type Result<T> = std::result::Result<T, sqlx::Error>;
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Item {
-    group_id: String,
-    validity_days: i64,
-}
-
-pub(crate) fn valid_count(raw: &str) -> Option<usize> {
-    let items: Vec<Item> = serde_json::from_str(raw).ok()?;
-    items
-        .iter()
-        .all(|v| Uuid::parse_str(&v.group_id).is_ok() && (1..=36500).contains(&v.validity_days))
-        .then_some(items.len())
-}
-pub(crate) async fn enqueue(
-    db: &mut SqliteConnection,
-    owner: &str,
-    raw: &str,
-    signup: bool,
-) -> Result<()> {
-    sqlx::query("INSERT INTO default_subscription_jobs(user_id,ordinal,group_id,validity_days,signup) SELECT ?1,key,value->>'group_id',value->>'validity_days',?3 FROM json_each(?2)").bind(owner).bind(raw).bind(signup).execute(db).await?;
-    Ok(())
-}
 fn now_us() -> i64 {
     DateTime::<Utc>::from(std::time::SystemTime::now()).timestamp_micros()
 }

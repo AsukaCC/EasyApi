@@ -32,6 +32,6 @@ pub fn monitor_sample(text: &str) -> String {
 pub(crate) static SQLITE_CLASSIFIER: LazyLock<String> = LazyLock::new(|| {
     let needles = Regex::new(r"diagnostic LIKE '%([^%]+)%'").unwrap();
     needles
-        .replace_all(super::aggregate::CATEGORY, "instr(diagnostic,'${1}') > 0")
+        .replace_all(super::CATEGORY, "instr(diagnostic,'${1}') > 0")
         .into_owned()
 });

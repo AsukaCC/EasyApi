@@ -1,6 +1,6 @@
+import { useListColumns } from '@/composables/useListColumns'
 import { gatewayPaths } from '@/router/gateway'
 import { LiquidBadge, LiquidButton } from '@/components/liquid'
-import LoadingSpinner from '@/components/common/LoadingSpinner'
 import DataTable from '@/components/common/DataTable'
 import type { Column } from '@/components/common/types'
 import { computed, onMounted, onBeforeUnmount, ref, watch } from '@/ui/state'
@@ -380,7 +380,7 @@ export default ui.view('OpsAlertEventsCard', [], [], [], (_ctx) => {
     return s.toUpperCase()
   }
 
-  const columns = computed<Column[]>(() => [
+  const allColumns = computed<Column[]>(() => [
     { key: 'fired_at', label: t('admin.ops.alertEvents.table.time') },
     { key: 'severity', label: t('admin.ops.alertEvents.table.severity') },
     { key: 'platform', label: t('admin.ops.alertEvents.table.platform') },
@@ -390,6 +390,8 @@ export default ui.view('OpsAlertEventsCard', [], [], [], (_ctx) => {
     { key: 'dimensions', label: t('admin.ops.alertEvents.table.dimensions') },
     { key: 'email', label: t('admin.ops.alertEvents.table.email') },
   ])
+  const columnSettings = useListColumns('alert-events', () => allColumns.value, ['title'])
+  const { columns } = columnSettings
 
   const $ = ui.bindings({
     t,
@@ -497,6 +499,7 @@ export default ui.view('OpsAlertEventsCard', [], [], [], (_ctx) => {
                   })}
                 />
               }
+              {columnSettings.picker()}
               {
                 <LiquidButton
                   {...ui.props({
@@ -578,9 +581,9 @@ export default ui.view('OpsAlertEventsCard', [], [], [], (_ctx) => {
             }} />
         </div>
         {!$.loading && $.hasMore && $.events.length > 0 && (
-          <LiquidButton variant="ghost" size="sm" className="mt-2 w-full" disabled={$.loadingMore} onClick={loadMore}>
-            {$.loadingMore && <LoadingSpinner size="sm" decorative />}
-            {t($.loadingMore ? 'admin.ops.alertEvents.loading' : 'common.more')}
+          <LiquidButton variant="ghost" size="sm" className="mt-2 w-full" onClick={loadMore}
+            loading={$.loadingMore} loadingText={t('admin.ops.alertEvents.loading')}>
+            {t('common.more')}
           </LiquidButton>
         )}
       </div>

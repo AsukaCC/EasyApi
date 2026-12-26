@@ -1,7 +1,6 @@
 mod flights;
 pub(super) mod legacy;
 mod response;
-pub(super) use response::fresh_rate;
 mod scheduler;
 use super::probe_account::{Account, load};
 use super::{

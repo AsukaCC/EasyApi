@@ -11,7 +11,8 @@ export const THEME_ACCENT_PRESETS = [
 ] as const
 
 const HEX_RE = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/
-const LIGHT_TEXT_BACKGROUND = '#f5f5f7'
+// Use the darker tinted surfaces behind active navigation and selected table rows.
+const LIGHT_TEXT_BACKGROUND = '#c7d4e4'
 const DARK_TEXT_BACKGROUND = '#191921'
 const MIN_TEXT_CONTRAST = 4.6
 

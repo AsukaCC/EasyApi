@@ -1,11 +1,10 @@
-mod active;
 pub(in crate::accounts) mod catalog;
 mod http;
 mod summary;
 use super::snapshot::{BillingSummary, snapshot};
 use crate::{
     Store,
-    accounts::{Error, Result, crypto, dto::PrivateFields, record_change, refresh, tiers, weekly},
+    accounts::{Error, Result, crypto, dto::PrivateFields, record_change, tiers, weekly},
     auth::scoped::AdminCredential,
     proxies::ForwardProxy,
 };
@@ -43,15 +42,6 @@ pub(in crate::accounts) async fn authorize(
         .map_err(|_| Error::Denied)
 }
 impl Source {
-    async fn load(
-        store: &Store,
-        db: &mut SqliteConnection,
-        actor: &AdminCredential,
-        id: &str,
-    ) -> Result<Self> {
-        authorize(db, actor, id).await?;
-        Self::read(store, db, id).await
-    }
     async fn read(store: &Store, db: &mut SqliteConnection, id: &str) -> Result<Self> {
         let (envelope,credential_tag,proxy_id):(Vec<u8>,Vec<u8>,Option<String>)=sqlx::query_as(
             "SELECT d.envelope,d.credential_tag,a.proxy_id FROM upstream_accounts a JOIN upstream_account_data d ON d.account_id=a.id WHERE a.id=? AND a.deleted_at IS NULL AND a.platform='grok' AND a.account_type='oauth' AND a.parent_account_id IS NULL"
@@ -82,127 +72,9 @@ impl Source {
             hex::encode(tag)
         )
     }
-    fn responses_url(&self, store: &Store, default: &str) -> Result<reqwest::Url> {
-        let base = self
-            .fields
-            .credentials
-            .get("base_url")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .trim();
-        crate::accounts::connection_test::grok_responses_endpoint(
-            base,
-            default,
-            &store.8.url_allowlist,
-        )
-        .ok_or(Error::ProxyFailure(
-            StatusCode::BAD_REQUEST,
-            "GROK_QUOTA_BASE_URL_INVALID",
-            "invalid Grok base URL",
-        ))
-    }
     fn current_billing(&self) -> Option<&Value> {
         self.fields.extra.as_ref()?.get(KEY)
     }
-    fn fresh(&self) -> bool {
-        let Some(b) = snapshot::<BillingSummary>(&self.fields, KEY) else {
-            return false;
-        };
-        b.partial != Some(true)
-            && b.failed_windows.as_ref().is_none_or(Vec::is_empty)
-            && b.updated_at
-                .as_deref()
-                .filter(|s| !s.trim().is_empty())
-                .or(b.fetched_at.as_deref())
-                .and_then(|s| s.trim().parse::<DateTime<Utc>>().ok())
-                .is_some_and(|t| (DateTime::<Utc>::from(SystemTime::now()) - t).num_seconds() < 600)
-    }
-    fn usable(&self) -> bool {
-        ["access_token", "refresh_token"].iter().all(|k| {
-            self.fields
-                .credentials
-                .get(*k)
-                .and_then(Value::as_str)
-                .is_some_and(|s| !s.trim().is_empty())
-        }) && refresh::grok::expiry(&self.fields.credentials)
-            .is_some_and(|t| t > DateTime::<Utc>::from(SystemTime::now()))
-    }
-}
-
-#[derive(Clone, Copy, PartialEq)]
-enum Probe {
-    Billing,
-    Active,
-}
-
-#[derive(serde::Serialize, Deserialize)]
-struct Observation {
-    version: String,
-    receipt: Value,
-}
-
-async fn run(
-    store: Store,
-    actor: AdminCredential,
-    id: String,
-    original: Source,
-    probe: Probe,
-) -> Result<Value> {
-    let _slot = tokio::time::timeout(Duration::from_secs(25), store.7.slots.acquire())
-        .await
-        .map_err(|_| {
-            Error::ProxyFailure(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "GROK_QUOTA_PROBE_BUSY",
-                "billing probe capacity unavailable",
-            )
-        })?
-        .map_err(|_| Error::Storage)?;
-    let mut tx = store.0.begin().await?;
-    if probe == Probe::Active {
-        active::authorize(&mut tx, &actor).await?;
-    }
-    let mut before = Source::load(&store, &mut tx, &actor, &id).await?;
-    tx.commit().await?;
-    if before.credential_tag != original.credential_tag
-        || before.proxy_key() != original.proxy_key()
-    {
-        return Err(CHANGED);
-    }
-    if (probe == Probe::Billing || !before.usable())
-        && refresh::grok::due(
-            &id,
-            &before.fields.credentials,
-            DateTime::<Utc>::from(SystemTime::now()).timestamp(),
-        )
-    {
-        refresh::grok::for_usage(&store, &actor, &id, &before.envelope).await?;
-        let mut tx = store.0.begin().await?;
-        before = Source::load(&store, &mut tx, &actor, &id).await?;
-        tx.commit().await?;
-    }
-    if !before.usable() {
-        return Err(TOKEN);
-    }
-    let receipt = match probe {
-        Probe::Billing => fetch_billing(&store, BillingReader::Admin(&actor), &id, &before)
-            .await
-            .map_err(|cause| {
-                if upstream_failure(&cause) {
-                    Error::GrokBillingAttempt {
-                        version: before.version(),
-                        cause: Box::new(cause),
-                    }
-                } else {
-                    cause
-                }
-            })?,
-        Probe::Active => active::fetch(&store, &actor, &id, &before).await?,
-    };
-    Ok(json!(Observation {
-        version: before.version(),
-        receipt
-    }))
 }
 
 enum BillingReader<'a> {
@@ -364,140 +236,4 @@ pub(in crate::accounts) async fn save_fields(
         .await?;
     weekly::save(db, id, fields.extra.as_ref(), &updated).await?;
     record_change(db, id).await
-}
-
-async fn flight(
-    store: &Store,
-    actor: &AdminCredential,
-    id: &str,
-    source: Source,
-    probe: Probe,
-) -> Result<Observation> {
-    let label = match probe {
-        Probe::Billing => "billing",
-        Probe::Active => "active",
-    };
-    let key = format!("grok-{label}:{id}");
-    let mut pending = store.7.subscribe(
-        &key,
-        run(store.clone(), actor.clone(), id.to_owned(), source, probe),
-    );
-    let result = pending
-        .wait_for(Option::is_some)
-        .await
-        .map_err(|_| Error::Storage)?;
-    serde_json::from_value(result.as_ref().expect("finished quota probe").clone()?)
-        .map_err(|_| Error::Storage)
-}
-
-pub(crate) async fn refresh_usage(
-    store: &Store,
-    actor: &AdminCredential,
-    id: &str,
-    force: bool,
-) -> Result<()> {
-    let mut tx = store.0.begin().await?;
-    let source = Source::load(store, &mut tx, actor, id).await?;
-    tx.commit().await?;
-    let key = format!("grok-billing:{id}");
-    if !force && (source.fresh() || !store.14.begin(&key, false, Duration::from_secs(60))) {
-        return Ok(());
-    }
-    let result = flight(store, actor, id, source, Probe::Billing).await?;
-    if result.receipt["persisted"] != true {
-        return Err(Error::Storage);
-    }
-    Ok(())
-}
-
-pub(super) async fn manual(store: &Store, actor: &AdminCredential, id: &str) -> Result<Value> {
-    async fn source(store: &Store, actor: &AdminCredential, id: &str) -> Result<Source> {
-        let mut tx = store.0.begin().await?;
-        active::authorize(&mut tx, actor).await?;
-        Source::load(store, &mut tx, actor, id).await
-    }
-    let before = source(store, actor, id).await?;
-    let original_version = before.version();
-    let (billing, version) = match flight(store, actor, id, before, Probe::Billing).await {
-        Ok(b) => {
-            let version = b.version.clone();
-            (Some(b), version)
-        }
-        Err(Error::GrokBillingAttempt { version, .. }) => (None, version),
-        Err(e) if upstream_failure(&e) => (None, original_version),
-        Err(e) => return Err(e),
-    };
-    let observation = if billing
-        .as_ref()
-        .is_some_and(|b| super::usage::authoritative(&b.receipt["billing"]))
-    {
-        billing.expect("authoritative billing")
-    } else {
-        let before = source(store, actor, id).await?;
-        if version != before.version() {
-            return Err(CHANGED);
-        }
-        match (
-            flight(store, actor, id, before, Probe::Active).await,
-            billing,
-        ) {
-            (Ok(mut active), Some(b)) => {
-                if active.version != b.version {
-                    return Err(CHANGED);
-                }
-                active.receipt["source"] = "hybrid_probe".into();
-                active.receipt["billing"] = b.receipt["billing"].clone();
-                active.receipt["persisted"] =
-                    (active.receipt["persisted"] == true || b.receipt["persisted"] == true).into();
-                active
-            }
-            (Ok(active), None) if active.version == version => active,
-            (Ok(_), None) => return Err(CHANGED),
-            (Err(Error::GrokQuotaProbeRejected(code)), Some(mut b)) => {
-                b.receipt["probe_error"] = Error::grok_probe_message(code).into();
-                b
-            }
-            (Err(ref e @ Error::ProxyFailure(_, _, msg)), Some(mut b)) if upstream_failure(e) => {
-                b.receipt["probe_error"] = msg.into();
-                b
-            }
-            (Err(e), _) => return Err(e),
-        }
-    };
-    let mut tx = store.0.begin().await?;
-    active::authorize(&mut tx, actor).await?;
-    let current = Source::load(store, &mut tx, actor, id).await?;
-    if current.version() != observation.version {
-        return Err(CHANGED);
-    }
-    let mut receipt = observation.receipt;
-    crate::usage_history::attach_grok_quota_stats(
-        &mut tx,
-        id,
-        &mut receipt,
-        SystemTime::now().into(),
-    )
-    .await;
-    tx.commit().await?;
-    if receipt.get("probe_error").is_none() {
-        catalog::schedule(store, actor, id, observation.version);
-    }
-    Ok(receipt)
-}
-
-fn upstream_failure(error: &Error) -> bool {
-    matches!(
-        error,
-        Error::GrokBillingParts(_, _)
-            | Error::ProxyFailure(
-                _,
-                "GROK_QUOTA_PROBE_UPSTREAM_ERROR"
-                    | "GROK_QUOTA_PROBE_REQUEST_FAILED"
-                    | "GROK_QUOTA_BILLING_PARSE_ERROR"
-                    | "GROK_QUOTA_BILLING_EMPTY"
-                    | "GROK_QUOTA_BASE_URL_INVALID"
-                    | "GROK_QUOTA_TOKEN_UNAVAILABLE",
-                _
-            )
-    )
 }

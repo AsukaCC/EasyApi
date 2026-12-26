@@ -1,7 +1,7 @@
 import { LiquidButton } from '@/components/liquid'
 import DateTimePicker from '@/components/common/DateTimePicker'
 import { dayjs, formatDateValue, parsePickerValue } from '@/utils/datetime'
-import { ref, computed, watch, onMounted, onUnmounted } from '@/ui/state'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import Icon from '@/components/icons/Icon'
 import { useFloatingPanel } from '@/composables/useFloatingPanel'
@@ -37,17 +37,21 @@ export default ui.view(
 
     const { t, locale } = useI18n()
 
+    const panelId = 'date-range-' + ctx.uid
     const isOpen = ref(false)
     const containerRef = ref<HTMLElement | null>(null)
     const triggerRef = ref<HTMLButtonElement | null>(null)
     const { panelRef, style: panelStyle } = useFloatingPanel(triggerRef, isOpen, {
-      maxWidth: 360,
+      maxWidth: 320,
+      viewportPadding: 12,
+      gap: 6,
       align: 'start',
-      minComfortableHeight: 280,
+      mobileBreakpoint: 0,
+      minComfortableHeight: 336,
     })
     const localStartDate = ref(props.startDate)
     const localEndDate = ref(props.endDate)
-    const activePreset = ref<string | null>('last24Hours')
+    const activePreset = ref<string | null>(null)
     const rangeValid = computed(
       () =>
         !!parsePickerValue(localStartDate.value, 'date') &&
@@ -159,28 +163,34 @@ export default ui.view(
       },
     ]
 
-    const displayValue = computed(() => {
-      if (activePreset.value) {
-        const preset = presets.find((p) => p.value === activePreset.value)
-        if (preset) return t(preset.labelKey)
-      }
-
-      if (localStartDate.value && localEndDate.value) {
-        if (localStartDate.value === localEndDate.value) {
-          return formatDate(localStartDate.value)
-        }
-        return `${formatDate(localStartDate.value)} - ${formatDate(localEndDate.value)}`
-      }
-
-      return t('dates.selectDateRange')
-    })
-
-    const formatDate = (dateStr: string): string => {
-      return formatDateValue(dateStr, 'YYYY-MM-DD', locale.value)
+    function matchingPreset(start: string, end: string) {
+      return presets.find(preset => {
+        const range = preset.getRange()
+        return range.start === start && range.end === end
+      })
     }
 
-    const isPresetActive = (preset: DatePreset): boolean => {
-      return activePreset.value === preset.value
+    // The trigger always describes the active query, even while editing a draft.
+    function displayValue() {
+      const { startDate, endDate } = props
+      if (!startDate || !endDate) return t('dates.selectDateRange')
+      const preset = matchingPreset(startDate, endDate)
+      if (preset) return t(preset.labelKey)
+      const start = formatDateValue(startDate, 'YYYY-MM-DD', locale.value)
+      if (startDate === endDate) return start
+      return (
+        <>
+          <time dateTime={startDate} className="whitespace-nowrap">{start}</time>
+          <span className="date-range-picker__dash"> – </span>
+          <time dateTime={endDate} className="whitespace-nowrap">{formatDateValue(endDate, 'YYYY-MM-DD', locale.value)}</time>
+        </>
+      )
+    }
+
+    function resetDraft() {
+      localStartDate.value = props.startDate
+      localEndDate.value = props.endDate
+      activePreset.value = matchingPreset(props.startDate, props.endDate)?.value ?? null
     }
 
     const selectPreset = (preset: DatePreset) => {
@@ -190,20 +200,29 @@ export default ui.view(
       activePreset.value = preset.value
     }
 
-    const onDateChange = () => {
-      // Check if current dates match any preset
-      activePreset.value = null
-      for (const preset of presets) {
-        const range = preset.getRange()
-        if (range.start === localStartDate.value && range.end === localEndDate.value) {
-          activePreset.value = preset.value
-          break
-        }
+    function updateDate(field: 'start' | 'end', value: string) {
+      if (field === 'start') localStartDate.value = value
+      else localEndDate.value = value
+      activePreset.value = matchingPreset(localStartDate.value, localEndDate.value)?.value ?? null
+    }
+
+    const openPanel = (focusPreset: boolean) => {
+      if (!isOpen.value) resetDraft()
+      isOpen.value = true
+      if (focusPreset) {
+        void nextTick(() => {
+          const panel = panelRef.value
+          const active = panel?.querySelector<HTMLElement>('[aria-pressed="true"]')
+          const first = panel?.querySelector<HTMLElement>('.date-range-dropdown__preset')
+          const target = active ?? first
+          target?.focus({ preventScroll: true })
+        })
       }
     }
 
-    const toggle = () => {
-      isOpen.value = !isOpen.value
+    const closePanel = () => {
+      isOpen.value = false
+      triggerRef.value?.focus({ preventScroll: true })
     }
 
     const apply = () => {
@@ -215,7 +234,7 @@ export default ui.view(
         endDate: localEndDate.value,
         preset: activePreset.value,
       })
-      isOpen.value = false
+      closePanel()
     }
 
     const handleClickOutside = (event: MouseEvent) => {
@@ -226,248 +245,122 @@ export default ui.view(
     }
 
     const handleEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && isOpen.value) {
-        isOpen.value = false
-      }
+      if (event.key !== 'Escape' || !isOpen.value || event.defaultPrevented) return
+      // Escape belongs to the nested calendar until it closes.
+      if (panelRef.value?.querySelector('[aria-haspopup="dialog"][aria-expanded="true"]')) return
+      event.preventDefault()
+      event.stopPropagation()
+      closePanel()
     }
 
-    // Restore the applied range after dismissal, including parent updates from Apply.
-    watch(
-      isOpen,
-      (open) => {
-        if (open) return
-        localStartDate.value = props.startDate
-        localEndDate.value = props.endDate
-        onDateChange()
-      },
-      { flush: 'post' },
-    )
-
-    // Sync local state with props
-    watch(
-      () => props.startDate,
-      (val) => {
-        localStartDate.value = val
-        onDateChange()
-      },
-    )
-
-    watch(
-      () => props.endDate,
-      (val) => {
-        localEndDate.value = val
-        onDateChange()
-      },
-    )
+    watch([() => props.startDate, () => props.endDate], () => {
+      if (isOpen.value) resetDraft()
+    })
 
     onMounted(() => {
       document.addEventListener('click', handleClickOutside)
-      document.addEventListener('keydown', handleEscape)
-      // Initialize active preset detection
-      onDateChange()
+      document.addEventListener('keydown', handleEscape, true)
     })
 
     onUnmounted(() => {
       document.removeEventListener('click', handleClickOutside)
-      document.removeEventListener('keydown', handleEscape)
+      document.removeEventListener('keydown', handleEscape, true)
     })
 
-    const $ = ui.bindings({
-      isOpen,
-      toggle,
-      displayValue,
-      panelStyle,
-      presets,
-      selectPreset,
-      isPresetActive,
-      t,
-      localEndDate,
-      tomorrow,
-      onDateChange,
-      localStartDate,
-      apply,
-      rangeValid,
-    })
     return () => (
-      <div
-        {...ui.dom({
-          'data-s-85598e4c3': '',
-          className: 'date-range-picker',
-          ref: ctx.attach('containerRef', containerRef),
-        })}
-      >
-        {
-          <button
-            {...ui.dom({
-              'data-s-85598e4c3': '',
-              ref: ctx.attach('triggerRef', triggerRef),
-              type: 'button',
-              'aria-expanded': $.isOpen,
-              'aria-haspopup': 'dialog',
-              onClick: $.toggle,
-              className: ['date-range-picker__trigger', $.isOpen && 'date-range-picker__trigger--open'],
-            })}
-          >
-            {
-              <span data-s-85598e4c3="" className="date-range-picker__calendar">
-                {<Icon {...ui.props({ 'data-s-85598e4c3': '', name: 'calendar', size: 'sm' })} />}
-              </span>
-            }
-            {
-              <span data-s-85598e4c3="" className="date-range-picker__value">
-                {ui.text($.displayValue)}
-              </span>
-            }
-            {
-              <span data-s-85598e4c3="" className="date-range-picker__chevron">
-                {
-                  <Icon
-                    {...ui.props({
-                      'data-s-85598e4c3': '',
-                      name: 'chevronDown',
-                      size: 'sm',
-                      className: [
-                        'date-range-picker__chevron-icon',
-                        $.isOpen && 'date-range-picker__chevron-icon--open',
-                      ],
-                    })}
-                  />
-                }
-              </span>
-            }
-          </button>
-        }
-        {
-          <ui.Portal {...ui.props({ 'data-s-85598e4c3': '', to: 'body' })}>
-            {
-              <ui.Transition {...ui.props({ 'data-s-85598e4c3': '', name: 'date-picker-dropdown' })}>
-                {$.isOpen ? (
-                  <div
-                    {...ui.dom({
-                      'data-s-85598e4c3': '',
-                      ref: ctx.attach('panelRef', panelRef),
-                      className: 'date-range-dropdown dropdown dropdown--portal',
-                      style: $.panelStyle,
-                      onClick: ui.event(['stop'], () => {}),
-                    })}
+      <div ref={ctx.attach('containerRef', containerRef)} className="date-range-picker min-w-0">
+        <LiquidButton
+          ref={ctx.attach('triggerRef', triggerRef)}
+          type="button"
+          variant="outline"
+          glass={false}
+          className={
+            'date-range-picker__trigger h-auto min-h-8 max-w-full gap-2 border-input bg-transparent px-2.5 py-1 text-foreground ' +
+            'pointer-coarse:h-auto pointer-coarse:min-h-10 pointer-coarse:px-2.5'
+          }
+          aria-expanded={isOpen.value}
+          aria-controls={isOpen.value ? panelId : undefined}
+          aria-haspopup="dialog"
+          onClick={event => isOpen.value ? closePanel() : openPanel(event.detail === 0)}
+          onKeyDown={event => {
+            if (event.key !== 'ArrowDown') return
+            event.preventDefault()
+            openPanel(true)
+          }}
+        >
+          <Icon name="calendar" size="sm" className="text-muted-foreground" />
+          <span className="date-range-picker__value min-w-0 truncate">{displayValue()}</span>
+          <Icon name="chevronDown" size="sm"
+            className="date-range-picker__chevron text-muted-foreground motion-safe:transition-transform group-aria-expanded/button:rotate-180" />
+        </LiquidButton>
+        {isOpen.value && (
+          <ui.Portal to="body">
+            <div
+              id={panelId}
+              ref={ctx.attach('panelRef', panelRef)}
+              className="date-range-dropdown"
+              lang={locale.value}
+              role="dialog"
+              aria-label={t('dates.selectDateRange')}
+              style={panelStyle.value}
+              onClick={event => event.stopPropagation()}
+            >
+              <div className="date-range-dropdown__presets">
+                {presets.map(preset => (
+                  <LiquidButton
+                    key={preset.value}
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    glass={false}
+                    className={
+                      'date-range-dropdown__preset min-w-0 rounded-md px-1 text-xs text-muted-foreground ' +
+                      'aria-pressed:bg-primary/10 aria-pressed:font-semibold aria-pressed:text-primary ' +
+                      'pointer-coarse:px-1 pointer-coarse:[@media(max-height:44rem)]:h-8'
+                    }
+                    aria-pressed={activePreset.value === preset.value}
+                    onClick={() => selectPreset(preset)}
                   >
-                    {
-                      <div data-s-85598e4c3="" className="date-range-dropdown__presets">
-                        {ui.list($.presets, (preset) => (
-                          <LiquidButton
-                            key={preset.value}
-                            {...ui.props({
-                              'data-s-85598e4c3': '',
-                              variant: 'ghost',
-                              type: 'button',
-                              onClick: () => {
-                                $.selectPreset(preset)
-                              },
-                              className: [
-                                'date-range-dropdown__preset',
-                                $.isPresetActive(preset) && 'date-range-dropdown__preset--active',
-                              ],
-                            })}
-                          >
-                            {ui.text($.t(preset.labelKey))}
-                          </LiquidButton>
-                        ))}
-                      </div>
-                    }
-                    {<div data-s-85598e4c3="" className="date-range-dropdown__divider" />}
-                    {
-                      <div data-s-85598e4c3="" className="date-range-dropdown__custom">
-                        {
-                          <div data-s-85598e4c3="" className="date-range-dropdown__field">
-                            {
-                              <label data-s-85598e4c3="" className="date-range-dropdown__label">
-                                {ui.text($.t('dates.startDate'))}
-                              </label>
-                            }
-                            {
-                              <DateTimePicker
-                                {...ui.props({
-                                  'data-s-85598e4c3': '',
-                                  type: 'date',
-                                  max: $.localEndDate || $.tomorrow(),
-                                  className: 'date-range-dropdown__input',
-                                  'aria-label': $.t('dates.startDate'),
-                                  onChange: $.onDateChange,
-                                  modelValue: $.localStartDate,
-                                  onUpdateModelValue: ($next: any) => {
-                                    $.localStartDate = $next
-                                  },
-                                })}
-                              />
-                            }
-                          </div>
-                        }
-                        {
-                          <div data-s-85598e4c3="" className="date-range-dropdown__separator">
-                            {
-                              <Icon
-                                {...ui.props({
-                                  'data-s-85598e4c3': '',
-                                  name: 'arrowRight',
-                                  size: 'sm',
-                                  className: 'date-range-dropdown__arrow',
-                                })}
-                              />
-                            }
-                          </div>
-                        }
-                        {
-                          <div data-s-85598e4c3="" className="date-range-dropdown__field">
-                            {
-                              <label data-s-85598e4c3="" className="date-range-dropdown__label">
-                                {ui.text($.t('dates.endDate'))}
-                              </label>
-                            }
-                            {
-                              <DateTimePicker
-                                {...ui.props({
-                                  'data-s-85598e4c3': '',
-                                  type: 'date',
-                                  min: $.localStartDate,
-                                  max: $.tomorrow(),
-                                  className: 'date-range-dropdown__input',
-                                  'aria-label': $.t('dates.endDate'),
-                                  onChange: $.onDateChange,
-                                  modelValue: $.localEndDate,
-                                  onUpdateModelValue: ($next: any) => {
-                                    $.localEndDate = $next
-                                  },
-                                })}
-                              />
-                            }
-                          </div>
-                        }
-                      </div>
-                    }
-                    {
-                      <div data-s-85598e4c3="" className="date-range-dropdown__actions">
-                        {
-                          <LiquidButton
-                            {...ui.props({
-                              'data-s-85598e4c3': '',
-                              variant: 'ghost',
-                              type: 'button',
-                              onClick: $.apply,
-                              disabled: !$.rangeValid,
-                              className: 'date-range-dropdown__apply',
-                            })}
-                          >
-                            {ui.text($.t('dates.apply'))}
-                          </LiquidButton>
-                        }
-                      </div>
-                    }
-                  </div>
-                ) : null}
-              </ui.Transition>
-            }
+                    {t(preset.labelKey)}
+                  </LiquidButton>
+                ))}
+              </div>
+              <div className="date-range-dropdown__custom">
+                <label htmlFor={panelId + '-start'}>{t('dates.startDate')}</label>
+                <DateTimePicker
+                  id={panelId + '-start'}
+                  type="date"
+                  max={localEndDate.value || tomorrow()}
+                  aria-label={t('dates.startDate')}
+                  modelValue={localStartDate.value}
+                  onUpdateModelValue={(value: string) => updateDate('start', value)}
+                />
+                <label htmlFor={panelId + '-end'}>{t('dates.endDate')}</label>
+                <DateTimePicker
+                  id={panelId + '-end'}
+                  type="date"
+                  min={localStartDate.value}
+                  max={tomorrow()}
+                  aria-label={t('dates.endDate')}
+                  modelValue={localEndDate.value}
+                  onUpdateModelValue={(value: string) => updateDate('end', value)}
+                />
+              </div>
+              <div className="flex justify-end">
+                <LiquidButton
+                  className="date-range-dropdown__apply min-w-16"
+                  type="button"
+                  size="sm"
+                  glass={false}
+                  disabled={!rangeValid.value}
+                  onClick={apply}
+                >
+                  {t('dates.apply')}
+                </LiquidButton>
+              </div>
+            </div>
           </ui.Portal>
-        }
+        )}
       </div>
     )
   },

@@ -1,32 +1,27 @@
-import { readFileSync } from 'node:fs'
-import { dirname, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { cleanup, render } from '@testing-library/react'
+import { createElement } from 'react'
+import { afterEach, describe, expect, it } from 'vitest'
+import SiteLogo from '@/components/common/SiteLogo'
+import { updateFavicon } from '@/utils/branding'
 
-import { describe, expect, it } from 'vitest'
-
-const dir = dirname(fileURLToPath(import.meta.url))
-const sidebarSource = readFileSync(resolve(dir, '../AppSidebar.tsx'), 'utf8')
-const homeViewSource = readFileSync(resolve(dir, '../../../views/HomeView.tsx'), 'utf8')
-const keyUsageViewSource = readFileSync(resolve(dir, '../../../views/KeyUsageView.tsx'), 'utf8')
+afterEach(() => {
+  cleanup()
+  document.head.querySelector('link[rel="icon"]')?.remove()
+})
 
 describe('site_logo sanitization', () => {
-  it('AppSidebar imports sanitizeUrl and applies it to siteLogo', () => {
-    expect(sidebarSource).toContain("import { sanitizeUrl } from '@/utils/url'")
-    expect(sidebarSource).toContain('sanitizeUrl(appStore.siteLogo')
-  })
-
-  it('HomeView applies sanitizeUrl to siteLogo', () => {
-    expect(homeViewSource).toContain('sanitizeUrl(appStore.cachedPublicSettings?.site_logo || appStore.siteLogo')
-  })
-
-  it('KeyUsageView applies sanitizeUrl to siteLogo', () => {
-    expect(keyUsageViewSource).toContain('sanitizeUrl(appStore.cachedPublicSettings?.site_logo || appStore.siteLogo')
-  })
-
-  it('all three pass allowRelative and allowDataUrl options', () => {
-    for (const src of [sidebarSource, homeViewSource, keyUsageViewSource]) {
-      expect(src).toContain('allowRelative: true')
-      expect(src).toContain('allowDataUrl: true')
-    }
+  it.each([
+    ['', '/logo.svg'],
+    ['javascript:alert(1)', '/logo.svg'],
+    ['//example.invalid/untrusted.png', '/logo.svg'],
+    ['data:text/html,wrong-type', '/logo.svg'],
+    ['/brand.svg', '/brand.svg'],
+    [' https://example.invalid/brand.webp ', 'https://example.invalid/brand.webp'],
+    ['data:image/png;base64,AA==', 'data:image/png;base64,AA=='],
+  ])('uses the same safe source for the logo and the favicon with %s', (src, expected) => {
+    const { container } = render(createElement(SiteLogo, { src, className: 'size-8' }))
+    updateFavicon(src)
+    expect(container.querySelector('img')?.getAttribute('src')).toBe(expected)
+    expect(document.head.querySelector('link[rel="icon"]')?.getAttribute('href')).toBe(expected)
   })
 })

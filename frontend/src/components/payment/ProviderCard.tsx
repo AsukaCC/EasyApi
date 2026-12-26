@@ -57,178 +57,50 @@ export default ui.view(
     const $ = ui.bindings({ t, keyLabel, modeLabel, emit, isSelected })
     return () => (
       <div
-        {...ui.dom({
-          className: [
-            'components-payment-provider-card__panel-5',
-            ctx.props.enabled
-              ? 'components-payment-provider-card__panel-6'
-              : 'components-payment-provider-card__panel-7',
-          ],
-          title: !ctx.props.enabled
-            ? $.t('admin.settings.payment.typeDisabled') +
-              ' — ' +
-              $.t('admin.settings.payment.enableTypesFirst')
-            : undefined,
-        })}
+        className={'flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-lg border border-border p-3 ' +
+          (props.enabled ? 'bg-card' : 'bg-muted/40')}
+        title={props.enabled ? undefined : $.t('admin.settings.payment.typeDisabled') + ' — ' +
+          $.t('admin.settings.payment.enableTypesFirst')}
       >
-        {
-          <div
-            {...ui.dom({
-              className: [
-                'components-payment-provider-card__panel-8',
-                !ctx.props.enabled && 'components-payment-provider-card__panel-9',
-              ],
-            })}
-          >
-            {
-              <div className="components-payment-provider-card__panel">
-                {
-                  <div
-                    {...ui.dom({
-                      className: [
-                        'components-payment-provider-card__panel-10',
-                        ctx.props.provider.enabled && ctx.props.enabled
-                          ? 'components-payment-provider-card__panel-11'
-                          : 'components-payment-provider-card__panel-12',
-                      ],
-                    })}
-                  >
-                    {
-                      <Icon
-                        {...ui.props({
-                          name: 'server',
-                          size: 'sm',
-                          className:
-                            ctx.props.provider.enabled && ctx.props.enabled
-                              ? 'components-payment-provider-card__icon'
-                              : 'components-payment-provider-card__icon-2',
-                        })}
-                      />
-                    }
-                  </div>
-                }
-                {
-                  <span className="components-payment-provider-card__text">
-                    {ui.text(ctx.props.provider.name)}
-                  </span>
-                }
-                {<span className="components-payment-provider-card__text-2">{ui.text($.keyLabel)}</span>}
-                {ctx.props.provider.payment_mode ? (
-                  <span className="components-payment-provider-card__text-2">
-                    {'· '}
-                    {ui.text($.modeLabel)}
-                  </span>
-                ) : null}
-                {ctx.props.enabled && ctx.props.availableTypes.length ? (
-                  <span className="components-payment-provider-card__text-3">{'|'}</span>
-                ) : null}
-                {ctx.props.enabled ? (
-                  <div className="components-payment-provider-card__panel-2">
-                    {ui.list(ctx.props.availableTypes, (pt) => (
-                      <LiquidButton
-                        key={pt.value}
-                        {...ui.props({
-                          variant: 'ghost',
-                          type: 'button',
-                          onClick: () => {
-                            $.emit('toggleType', pt.value)
-                          },
-                          className: [
-                            'components-payment-provider-card__action-3',
-                            $.isSelected(pt.value)
-                              ? 'components-payment-provider-card__action-4'
-                              : 'components-payment-provider-card__action-5',
-                          ],
-                        })}
-                      >
-                        {ui.text(pt.label)}
-                      </LiquidButton>
-                    ))}
-                  </div>
-                ) : null}
-              </div>
-            }
-            {
-              <div className="components-payment-provider-card__panel-3">
-                {
-                  <ToggleSwitch
-                    {...ui.props({
-                      label: $.t('common.enabled'),
-                      checked: ctx.props.provider.enabled,
-                      onToggle: () => {
-                        $.emit('toggleField', 'enabled')
-                      },
-                    })}
-                  />
-                }
-                {
-                  <ToggleSwitch
-                    {...ui.props({
-                      label: $.t('admin.settings.payment.refundEnabled'),
-                      checked: ctx.props.provider.refund_enabled,
-                      onToggle: () => {
-                        $.emit('toggleField', 'refund_enabled')
-                      },
-                    })}
-                  />
-                }
-                {ctx.props.provider.refund_enabled ? (
-                  <ToggleSwitch
-                    {...ui.props({
-                      label: $.t('admin.settings.payment.allowUserRefund'),
-                      checked: ctx.props.provider.allow_user_refund,
-                      onToggle: () => {
-                        $.emit('toggleField', 'allow_user_refund')
-                      },
-                    })}
-                  />
-                ) : null}
-                {
-                  <div className="components-payment-provider-card__panel-4">
-                    {
-                      <LiquidButton
-                        {...ui.props({
-                          variant: 'ghost',
-                          type: 'button',
-                          onClick: () => {
-                            $.emit('edit')
-                          },
-                          className: 'components-payment-provider-card__action',
-                        })}
-                      >
-                        {<Icon {...ui.props({ name: 'edit', size: 'sm' })} />}
-                        {
-                          <span className="components-payment-provider-card__text-4">
-                            {ui.text($.t('common.edit'))}
-                          </span>
-                        }
-                      </LiquidButton>
-                    }
-                    {
-                      <LiquidButton
-                        {...ui.props({
-                          variant: 'ghost',
-                          type: 'button',
-                          onClick: () => {
-                            $.emit('delete')
-                          },
-                          className: 'components-payment-provider-card__action-2',
-                        })}
-                      >
-                        {<Icon {...ui.props({ name: 'trash', size: 'sm' })} />}
-                        {
-                          <span className="components-payment-provider-card__text-4">
-                            {ui.text($.t('common.delete'))}
-                          </span>
-                        }
-                      </LiquidButton>
-                    }
-                  </div>
-                }
-              </div>
-            }
+        <div className="flex min-w-0 flex-1 basis-48 flex-wrap items-center gap-2">
+          <Icon name="server" size="sm" className={props.provider.enabled && props.enabled ? 'text-primary' : 'text-muted-foreground'} />
+          <span className="min-w-0 truncate text-sm font-medium" title={props.provider.name}>{props.provider.name}</span>
+          <span className="text-xs text-muted-foreground">
+            {$.keyLabel}{$.modeLabel ? ' · ' + $.modeLabel : ''}
+          </span>
+          {props.enabled && props.availableTypes.length > 0 && (
+            <div className="flex min-w-0 flex-wrap gap-1">
+              {ui.list(props.availableTypes, (pt) => (
+                <LiquidButton key={pt.value} type="button" size="sm"
+                  variant={$.isSelected(pt.value) ? 'default' : 'outline'}
+                  aria-pressed={$.isSelected(pt.value)} onClick={() => $.emit('toggleType', pt.value)}>
+                  {pt.label}
+                </LiquidButton>
+              ))}
+            </div>
+          )}
+        </div>
+        <div inert={!props.enabled} className={'flex min-w-0 flex-wrap items-center gap-3' +
+          (props.enabled ? '' : ' opacity-50')}>
+          <ToggleSwitch label={$.t('common.enabled')} checked={props.provider.enabled}
+            onToggle={() => $.emit('toggleField', 'enabled')} />
+          <ToggleSwitch label={$.t('admin.settings.payment.refundEnabled')} checked={props.provider.refund_enabled}
+            onToggle={() => $.emit('toggleField', 'refund_enabled')} />
+          {props.provider.refund_enabled && (
+            <ToggleSwitch label={$.t('admin.settings.payment.allowUserRefund')} checked={props.provider.allow_user_refund}
+              onToggle={() => $.emit('toggleField', 'allow_user_refund')} />
+          )}
+          <div className="flex shrink-0 items-center gap-1">
+            <LiquidButton type="button" variant="ghost" size="icon-sm" disabled={!props.enabled}
+              aria-label={$.t('common.edit')} title={$.t('common.edit')} onClick={() => $.emit('edit')}>
+              <Icon name="edit" size="sm" />
+            </LiquidButton>
+            <LiquidButton type="button" variant="ghost" size="icon-sm" disabled={!props.enabled}
+              aria-label={$.t('common.delete')} title={$.t('common.delete')} onClick={() => $.emit('delete')}>
+              <Icon name="trash" size="sm" className="text-destructive" />
+            </LiquidButton>
           </div>
-        }
+        </div>
       </div>
     )
   },

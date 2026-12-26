@@ -1,10 +1,11 @@
-//! The ops dialog reads and saves four independent upstream settings documents.
+//! Monitoring preferences are stored by purpose. Only the metric document owns display thresholds.
 mod advanced;
 mod aggregation;
 mod availability;
 mod cleanup;
 mod dashboard;
 mod drilldown;
+mod edits;
 mod email;
 mod error_detail;
 mod evaluator;
@@ -189,6 +190,20 @@ pub(super) async fn save(
         .bind(key).bind(raw).execute(db).await?;
     Ok(())
 }
+// Old clients expect thresholds in the alert document. The runtime evaluator
+// never used that copy. Keep the response shape without persisting a second value.
+async fn for_client(
+    db: &mut SqliteConnection,
+    section: Section,
+    mut cfg: Value,
+) -> Result<Value, sqlx::Error> {
+    if section == Section::Alert {
+        let raw = read_raw(db, Section::Metrics.key()).await?;
+        cfg["thresholds"] = json!(runtime::Metrics::stored(parse(raw.as_deref())));
+    }
+    Ok(cfg)
+}
+
 fn disabled() -> Response {
     (
         StatusCode::NOT_FOUND,
@@ -219,8 +234,9 @@ async fn read(
             if raw.is_none() && writable {
                 save(&mut tx, section.key(), &cfg.to_string()).await?;
             }
+            let response = for_client(&mut tx, section, cfg).await?;
             tx.commit().await?;
-            return Ok(super::ok(cfg).into_response());
+            return Ok(super::ok(response).into_response());
         }
         // Only an absent first-read default needs a writer. Recheck after obtaining the lock.
         tx.rollback().await?;
@@ -241,22 +257,48 @@ async fn update(
     let Ok(Json(input)) = body else {
         return Ok(super::cooldown::bad("Invalid request body"));
     };
+    let scoped = input.get("changes").is_some() || input.get("expected").is_some();
+    let raw = if scoped || section == Section::Email {
+        read_raw(&mut tx, section.key()).await?
+    } else {
+        None
+    };
+    let input = if scoped {
+        let current = section.stored(
+            parse(raw.as_deref()),
+            store.8.ops.cleanup.enabled.unwrap_or(true),
+        );
+        match edits::merge(section, current, input) {
+            Ok(Some(next)) => next,
+            Ok(None) => {
+                return Ok((
+                    StatusCode::CONFLICT,
+                    Json(json!({
+                        "code":409, "reason":"OPS_SETTINGS_CONFLICT",
+                        "message":"Monitoring settings changed. Reload before saving."
+                    })),
+                )
+                    .into_response());
+            }
+            Err(msg) => return Ok(super::cooldown::bad(msg)),
+        }
+    } else {
+        input
+    };
     let cfg = match section {
         Section::Advanced => advanced::Advanced::update(input),
         Section::Alert => runtime::Runtime::update(input),
         Section::Metrics => runtime::Metrics::update(input),
-        Section::Email => {
-            let raw = read_raw(&mut tx, section.key()).await?;
-            email::Email::stored(parse(raw.as_deref())).update(input)
-        }
+        Section::Email => email::Email::stored(parse(raw.as_deref())).update(input),
     };
     let cfg = match cfg {
         Ok(cfg) => cfg,
         Err(msg) => return Ok(super::cooldown::bad(msg)),
     };
     save(&mut tx, section.key(), &cfg.to_string()).await?;
+    let response = for_client(&mut tx, section, cfg).await?;
     tx.commit().await?;
-    Ok(super::ok(cfg).into_response())
+    Ok(super::ok(response).into_response())
 }
 
 pub(crate) async fn authorize(

@@ -1,29 +1,25 @@
 pub(crate) mod activity;
 pub(crate) mod admin_binding;
 mod archive_cipher;
-mod avatar;
 mod binding;
-mod email_oauth;
-pub(crate) use email_oauth::callback::json_body as oauth_json_body;
+#[cfg(feature = "legacy-postgres")]
 mod connect_identity;
-mod connect_profile;
-mod connect_start;
-pub(crate) mod dingtalk;
 mod email_binding;
+mod email_oauth;
 mod email_summary;
 mod invitation;
 pub(crate) mod keys;
+#[cfg(feature = "legacy-postgres")]
+mod legacy_security_archive;
 pub(crate) mod mcp;
 mod mfa;
 mod notify_code;
-mod oidc;
-pub(crate) mod passkeys;
 mod password;
+pub(crate) use password::validate_new_password;
 mod pending_bind;
 mod pending_code;
 mod pending_signup;
 mod profile;
-mod profile_sources;
 pub(crate) mod promo;
 mod rate;
 mod register;
@@ -67,7 +63,6 @@ struct Auth {
     store: Store,
     mail: Arc<tokio::sync::OnceCell<tokio::sync::mpsc::Sender<send_code::Job>>>,
     bcrypt_slots: Arc<Semaphore>,
-    avatar_slots: Arc<Semaphore>,
 }
 impl axum::extract::FromRef<Auth> for Store {
     fn from_ref(state: &Auth) -> Self {
@@ -89,7 +84,6 @@ fn auth_router(store: Store, login_only: bool) -> Router {
         store,
         mail: Default::default(),
         bcrypt_slots: Arc::new(Semaphore::new(4)),
-        avatar_slots: Arc::new(Semaphore::new(2)),
     };
     let limited = Router::new()
         .route("/login", post(login))
@@ -111,40 +105,6 @@ fn auth_router(store: Store, login_only: bool) -> Router {
                     .layer(axum::Extension(email_oauth::Provider::Google)),
             )
             .route(
-                "/oauth/oidc/start",
-                get(connect_start::start)
-                    .post(connect_start::start)
-                    .layer(axum::Extension(connect_identity::Provider::Oidc)),
-            )
-            .route(
-                "/oauth/oidc/bind/start",
-                get(connect_start::start).layer((
-                    axum::Extension(connect_start::BindStart),
-                    axum::Extension(connect_identity::Provider::Oidc),
-                )),
-            )
-            .route(
-                "/oauth/dingtalk/start",
-                get(connect_start::start)
-                    .post(connect_start::start)
-                    .layer(axum::Extension(connect_identity::Provider::Dingtalk)),
-            )
-            .route(
-                "/oauth/dingtalk/bind/start",
-                get(connect_start::start).layer((
-                    axum::Extension(connect_start::BindStart),
-                    axum::Extension(connect_identity::Provider::Dingtalk),
-                )),
-            )
-            .route(
-                "/oauth/wechat/start",
-                get(wechat_oauth::start).post(wechat_oauth::start),
-            )
-            .route(
-                "/oauth/wechat/bind/start",
-                get(wechat_oauth::start).layer(axum::Extension(wechat_oauth::BindStart)),
-            )
-            .route(
                 "/oauth/pending/send-verify-code",
                 post(pending_code::handle),
             )
@@ -152,49 +112,7 @@ fn auth_router(store: Store, login_only: bool) -> Router {
                 "/oauth/pending/create-account",
                 post(pending_signup::handle),
             )
-            .route(
-                "/oauth/wechat/create-account",
-                post(pending_signup::handle)
-                    .layer(axum::Extension(pending_signup::ProviderOnly("wechat"))),
-            )
             .route("/oauth/pending/bind-login", post(pending_bind::handle))
-            .route(
-                "/oauth/wechat/bind-login",
-                post(pending_bind::handle)
-                    .layer(axum::Extension(pending_signup::ProviderOnly("wechat"))),
-            )
-            .route(
-                "/oauth/wechat/complete-registration",
-                post(wechat_oauth::pending::complete::handle),
-            )
-            .route(
-                "/oauth/oidc/complete-registration",
-                post(wechat_oauth::pending::complete::handle),
-            )
-            .route(
-                "/oauth/oidc/bind-login",
-                post(pending_bind::handle)
-                    .layer(axum::Extension(pending_signup::ProviderOnly("oidc"))),
-            )
-            .route(
-                "/oauth/oidc/create-account",
-                post(pending_signup::handle)
-                    .layer(axum::Extension(pending_signup::ProviderOnly("oidc"))),
-            )
-            .route(
-                "/oauth/dingtalk/complete-registration",
-                post(wechat_oauth::pending::complete::handle),
-            )
-            .route(
-                "/oauth/dingtalk/bind-login",
-                post(pending_bind::handle)
-                    .layer(axum::Extension(pending_signup::ProviderOnly("dingtalk"))),
-            )
-            .route(
-                "/oauth/dingtalk/create-account",
-                post(pending_signup::handle)
-                    .layer(axum::Extension(pending_signup::ProviderOnly("dingtalk"))),
-            )
             .route("/send-verify-code", post(send_code::handle))
             .route(
                 "/oauth/github/complete-registration",
@@ -208,7 +126,7 @@ fn auth_router(store: Store, login_only: bool) -> Router {
             )
             .route(
                 "/oauth/pending/exchange",
-                post(wechat_oauth::pending::exchange),
+                post(email_oauth::callback::pending::exchange),
             )
             .route("/register", post(register::handle))
             .route("/forgot-password", post(send_code::forgot))
@@ -216,11 +134,6 @@ fn auth_router(store: Store, login_only: bool) -> Router {
             .route("/validate-promo-code", post(promo::validate))
             .route("/validate-invitation-code", post(invitation::validate))
             .route("/refresh", post(refresh))
-            .route("/passkey/login/begin", post(passkeys::login::begin))
-            .route(
-                "/passkey/login/finish",
-                post(passkeys::assertion::finish).layer(DefaultBodyLimit::max(64 * 1024)),
-            )
     }
     .route_layer(middleware::from_fn_with_state(
         (auth.store.clone(), rate::Limiter::default()),
@@ -244,34 +157,11 @@ fn auth_router(store: Store, login_only: bool) -> Router {
                         get(email_oauth::callback::handle)
                             .layer(axum::Extension(email_oauth::Provider::Google)),
                     )
-                    .route(
-                        "/oauth/wechat/callback",
-                        get(wechat_oauth::callback::handle),
-                    )
-                    .route("/oauth/dingtalk/callback", get(dingtalk::callback))
-                    .route("/oauth/oidc/callback", get(oidc::callback::handle))
-                    .route("/oauth/bind-token", post(binding::prepare_cookie))
                     .route("/logout", post(logout))
                     .route("/revoke-all-sessions", post(revoke_all)),
             )
             .nest("/api/v1/user/totp", mfa::routes(&auth.store))
-            .route("/api/v1/user/passkeys", get(passkeys::list))
-            .route(
-                "/api/v1/user/passkeys/register/begin",
-                post(passkeys::registration::begin),
-            )
-            .route(
-                "/api/v1/user/passkeys/register/finish",
-                post(passkeys::registration::finish).layer(DefaultBodyLimit::max(64 * 1024)),
-            )
-            .route(
-                "/api/v1/user/passkeys/{id}",
-                axum::routing::patch(passkeys::rename).delete(passkeys::remove),
-            )
-            .route(
-                "/api/v1/user",
-                axum::routing::put(profile::update).layer(DefaultBodyLimit::max(1024 * 1024)),
-            )
+            .route("/api/v1/user", axum::routing::put(profile::update))
             .route("/api/v1/user/profile", get(profile::read))
             .route(
                 "/api/v1/user/account-bindings/email/send-code",
@@ -324,28 +214,17 @@ fn auth_router(store: Store, login_only: bool) -> Router {
 pub(crate) enum Error {
     NoticeCode(notify_code::Failure),
     OAuthDisabled,
-    DingtalkDisabled,
-    WechatDisabled,
-    WechatMode,
     IdentityOwnerConflict,
     WechatChannelConflict,
-    BindAuthRequired,
     OAuthConfig(&'static str),
     OAuthState,
     PendingMissing,
     PendingInvalid,
     PendingEmailConflict,
     PendingTargetMismatch,
-    PendingProviderMismatch,
     PendingBrowser,
     PendingExpired,
     PendingConsumed,
-    PasskeyDisabled,
-    PasskeyMissing,
-    PasskeyInput(&'static str),
-    PasskeySession,
-    PasskeyVerification,
-    PasskeyExists,
     Captcha(crate::settings::captcha::action::Failure),
     RegistrationDisabled,
     ResetDisabled,
@@ -358,13 +237,9 @@ pub(crate) enum Error {
     IdentityProviderInvalid,
     IdentityRedirectInvalid,
     IdentityUnbindLastMethod,
-    OidcEmailUnverified,
-    AvatarInvalid,
-    AvatarTooLarge,
-    AvatarNotImage,
     Credentials,
     PasswordIncorrect,
-    PasswordTooShort,
+    PasswordPolicy(password::PasswordViolation),
     EmailNotFound,
     PasswordHashFailed,
     Inactive,
@@ -413,11 +288,6 @@ impl IntoResponse for Error {
                 "PENDING_AUTH_SESSION_INVALID",
                 "pending auth registration context is invalid",
             ),
-            Self::PendingProviderMismatch => (
-                StatusCode::BAD_REQUEST,
-                "",
-                "Pending oauth session provider mismatch",
-            ),
             Self::PendingTargetMismatch => (
                 StatusCode::CONFLICT,
                 "PENDING_AUTH_TARGET_USER_MISMATCH",
@@ -443,16 +313,6 @@ impl IntoResponse for Error {
                 "PENDING_AUTH_SESSION_EXPIRED",
                 "pending auth session has expired",
             ),
-            Self::DingtalkDisabled => (
-                StatusCode::NOT_FOUND,
-                "OAUTH_DISABLED",
-                "dingtalk oauth login is disabled",
-            ),
-            Self::WechatDisabled => (
-                StatusCode::NOT_FOUND,
-                "OAUTH_DISABLED",
-                "wechat oauth is disabled",
-            ),
             Self::IdentityOwnerConflict => (
                 StatusCode::CONFLICT,
                 "AUTH_IDENTITY_OWNERSHIP_CONFLICT",
@@ -462,16 +322,6 @@ impl IntoResponse for Error {
                 StatusCode::CONFLICT,
                 "AUTH_IDENTITY_CHANNEL_OWNERSHIP_CONFLICT",
                 "auth identity channel already belongs to another user",
-            ),
-            Self::WechatMode => (
-                StatusCode::BAD_REQUEST,
-                "INVALID_MODE",
-                "wechat oauth mode must be open or mp",
-            ),
-            Self::BindAuthRequired => (
-                StatusCode::UNAUTHORIZED,
-                "UNAUTHORIZED",
-                "authentication required",
             ),
             Self::OAuthDisabled => (
                 StatusCode::NOT_FOUND,
@@ -516,48 +366,11 @@ impl IntoResponse for Error {
                 "enqueue verify code: email queue is full",
             ),
             Self::Captcha(ref failure) => failure.response(),
-            Self::PasskeyDisabled => (
-                StatusCode::FORBIDDEN,
-                "PASSKEY_DISABLED",
-                "passkey authentication is not enabled",
-            ),
-            Self::PasskeyMissing => (
-                StatusCode::NOT_FOUND,
-                "PASSKEY_NOT_FOUND",
-                "passkey not found",
-            ),
-            Self::PasskeyInput(message) => {
-                return (
-                    StatusCode::BAD_REQUEST,
-                    Json(json!({"code":400,"message":message})),
-                )
-                    .into_response();
-            }
-            Self::PasskeySession => (
-                StatusCode::BAD_REQUEST,
-                "PASSKEY_SESSION_INVALID",
-                "passkey session is invalid or expired",
-            ),
-            Self::PasskeyVerification => (
-                StatusCode::UNAUTHORIZED,
-                "PASSKEY_VERIFICATION_FAILED",
-                "passkey verification failed",
-            ),
-            Self::PasskeyExists => (
-                StatusCode::CONFLICT,
-                "PASSKEY_ALREADY_EXISTS",
-                "this passkey is already registered",
-            ),
             Self::Mfa(e) => return e.into_response(),
             Self::IdentityProviderInvalid => (
                 StatusCode::BAD_REQUEST,
                 "IDENTITY_PROVIDER_INVALID",
                 "identity provider is invalid",
-            ),
-            Self::OidcEmailUnverified => (
-                StatusCode::BAD_REQUEST,
-                "EMAIL_NOT_VERIFIED",
-                "email is not verified",
             ),
             Self::IdentityUnbindLastMethod => (
                 StatusCode::CONFLICT,
@@ -626,31 +439,12 @@ impl IntoResponse for Error {
                 "INVALID_REQUEST",
                 "Invalid request",
             ),
-            Self::AvatarInvalid => (
-                StatusCode::BAD_REQUEST,
-                "AVATAR_INVALID",
-                "avatar must be a valid image data URL or http(s) URL",
-            ),
-            Self::AvatarTooLarge => (
-                StatusCode::BAD_REQUEST,
-                "AVATAR_TOO_LARGE",
-                "avatar image must be 100KB or smaller",
-            ),
-            Self::AvatarNotImage => (
-                StatusCode::BAD_REQUEST,
-                "AVATAR_NOT_IMAGE",
-                "avatar content must be an image",
-            ),
             Self::Credentials => (
                 StatusCode::UNAUTHORIZED,
                 "INVALID_CREDENTIALS",
                 "invalid email or password",
             ),
-            Self::PasswordTooShort => (
-                StatusCode::BAD_REQUEST,
-                "PASSWORD_TOO_SHORT",
-                "password must be at least 6 characters",
-            ),
+            Self::PasswordPolicy(issue) => (StatusCode::BAD_REQUEST, issue.reason, issue.message),
             Self::PasswordIncorrect => (
                 StatusCode::BAD_REQUEST,
                 "PASSWORD_INCORRECT",
@@ -744,10 +538,7 @@ impl IntoResponse for Error {
         }
         if matches!(
             self,
-            Self::BackendRefresh
-                | Self::BackendSelfService
-                | Self::BackendRegistration
-                | Self::PendingProviderMismatch
+            Self::BackendRefresh | Self::BackendSelfService | Self::BackendRegistration
         ) {
             return (
                 status,
@@ -1030,11 +821,7 @@ async fn logout(
     {
         eprintln!("Logout pending registration cleanup failed");
     }
-    let mut response = (
-        [(header::SET_COOKIE, binding::cookie(&headers, None)?)],
-        success(json!({"message":"Logged out successfully"})),
-    )
-        .into_response();
+    let mut response = success(json!({"message":"Logged out successfully"})).into_response();
     let secure = headers
         .get("x-forwarded-proto")
         .and_then(|v| v.to_str().ok())
@@ -1043,37 +830,17 @@ async fn logout(
     for (path, names) in [
         (
             "/api/v1/auth/oauth",
-            &["oauth_pending_session", "oauth_pending_browser_session"][..],
-        ),
-        (
-            "/api/v1/auth/oauth/dingtalk",
             &[
-                "dingtalk_oauth_state",
-                "dingtalk_oauth_redirect",
-                "dingtalk_oauth_intent",
-                "dingtalk_oauth_bind_user",
-            ],
-        ),
-        (
-            "/api/v1/auth/oauth/oidc",
-            &[
-                "oidc_oauth_state",
-                "oidc_oauth_verifier",
-                "oidc_oauth_redirect",
-                "oidc_oauth_nonce",
-                "oidc_oauth_intent",
-                "oidc_oauth_bind_user",
-            ],
-        ),
-        (
-            "/api/v1/auth/oauth/wechat",
-            &[
-                "wechat_oauth_state",
-                "wechat_oauth_redirect",
-                "wechat_oauth_intent",
-                "wechat_oauth_mode",
-                "wechat_oauth_bind_user",
-            ],
+                "oauth_pending_session",
+                "oauth_pending_browser_session",
+                "email_oauth_state",
+                "email_oauth_provider",
+                "google_oauth_verifier",
+                "google_link_browser",
+                "email_oauth_redirect",
+                "email_oauth_affiliate",
+                "oauth_promo_code",
+            ][..],
         ),
         (
             "/api/v1/auth/oauth/wechat/payment",

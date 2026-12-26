@@ -34,11 +34,7 @@ export default observer(function App() {
     // Watch for site settings changes and update favicon/title
     const stopLogo = reaction(
       () => appStore.siteLogo,
-      (newLogo) => {
-        if (newLogo) {
-          updateFavicon(newLogo)
-        }
-      },
+      updateFavicon,
       { fireImmediately: true },
     )
 

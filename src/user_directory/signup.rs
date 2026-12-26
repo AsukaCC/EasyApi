@@ -60,34 +60,6 @@ impl Store {
         Self::insert_signup_with_defaults(tx, email, password_hash, source).await
     }
 
-    /// Caller verified the corporate membership and current registration exception inside this write transaction.
-    pub(crate) async fn insert_verified_dingtalk_member(
-        tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
-        email: &str,
-        password_hash: &str,
-    ) -> Result<(String, EmailSignupDefaults), SignupCreationError> {
-        Store::check_signup_inbox(tx, email)
-            .await
-            .map_err(SignupCreationError::Email)?;
-        Self::insert_signup_with_defaults(tx, email, password_hash, "dingtalk").await
-    }
-
-    /// Synthetic addresses come from authenticated provider profiles.
-    pub(crate) async fn insert_synthetic_signup(
-        tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
-        email: &str,
-        password_hash: &str,
-        provider: &str,
-    ) -> Result<(String, EmailSignupDefaults), SignupCreationError> {
-        if !matches!(provider, "wechat" | "oidc" | "dingtalk")
-            || !email.ends_with(&format!("@{provider}-connect.invalid"))
-            || !email_address::EmailAddress::is_valid(email)
-        {
-            return Err(SignupCreationError::Email(SignupEmailError::Reserved));
-        }
-        Self::insert_signup_with_defaults(tx, email, password_hash, provider).await
-    }
-
     async fn insert_signup_with_defaults(
         tx: &mut sqlx::Transaction<'_, sqlx::Sqlite>,
         email: &str,

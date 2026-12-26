@@ -1,5 +1,6 @@
 //! Persist source buckets as fixed-scale decimal text. Never ask SQLite to sum or cast them.
 mod affiliate_refund;
+pub(crate) use affiliate_refund::available_affiliate_quota;
 mod amount;
 pub use affiliate_refund::{
     AffiliateReservation, capture_affiliate_reservation, release_affiliate_reservation,

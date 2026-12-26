@@ -1,3 +1,4 @@
+import LoadingState from '@/components/common/LoadingState'
 import { LiquidButton } from '@/components/liquid'
 import { computed, ref, watch } from '@/ui/state'
 import { useI18n } from '@/i18n'
@@ -480,9 +481,7 @@ export default ui.view(
                       </h3>
                     }
                     {$.correlatedUpstreamLoading ? (
-                      <div className="views-admin-ops-components-ops-error-detail-modal__panel-17">
-                        {ui.text($.t('common.loading'))}
-                      </div>
+                      <LoadingState variant="inline" />
                     ) : null}
                   </div>
                 }

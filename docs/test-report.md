@@ -1,5 +1,695 @@
 # 测试记录（阶段性，非最终验收）
 
+## 2026-12-26 仪表盘卡片边缘
+
+在 1752×1261 深色模式展开侧栏，打开 `/dashboard` 和 `/admin/dashboard`。统计卡和 Token 卡的 1 px 外描边被主内容区裁掉，预期左右描边完整，列宽、位置和滚动行为不变。仅为这两个仪表盘的滚动容器左右各留出 1 px，并用外边距保持内容对齐。
+
+- 普通用户首卡仍位于 (308, 16)，尺寸仍为 345×124。滚动区左边界由 308 移到 307，右边界由 1724 移到 1725。截图中 y=78 处的 x=307、1724 均从背景色变为描边色。个人中心[改前](screenshots/dashboard-edge-before.png) · [改后](screenshots/dashboard-edge-after.png)，管理后台[改前](screenshots/dashboard-edge-admin-before.png) · [改后](screenshots/dashboard-edge-admin-after.png)。
+- 隔离容器中对比新旧镜像。两种角色均测 1752×1261 深色侧栏展开与收起、390×844 手机，普通用户加测 1366×768 浅色展开与收起。8 组首卡和正文尺寸、位置均保持不变，无横向溢出。首次脚本误以为管理员登录直接进入后台，改为显式访问 `/admin/dashboard` 后复测通过。
+- `pnpm build`（含类型检查）、`test:ci`（162 个文件、1,230 项）、样式、图标和加载检查通过。`check-ui-scope.sh` 对固定上游 `895bbb145330` 仍返回 1，109 条均与[已退役界面清单](retired-ui.md)一致，无新增缺失。
+- 本地 Compose 重建至 `1da1d9c29b2a`，保留端口 18080、数据卷和运行时卷。容器内 258 个前端文件与本地构建逐字节一致，`/health` 返回 200。两条页面路由按[前端路由回退规则](../src/web.rs)在 `Accept: */*` 下返回 404，使用浏览器的 `Accept: text/html` 复测均为 200。刷新当前仪表盘后确认左侧描边完整。无数据库迁移，回退可用 `easyapi-easyapi:before-dashboard-edges-92bf475e91b0` 重建应用容器。
+
+## 2026-12-26 新密码强度与登录回填
+
+本地 Docker 从 `3a3f8ee4eab7` 更新至 `92bf475e91b0`。初验镜像 `b1ab282988a6` 与补充邮箱用例后的最终镜像程序摘要和前端文件一致。使用隔离网络、临时 SQLite 和合成账号验证写操作。自动填充另在当前服务的登录页直接测试，没有提交任何真实账号凭据。规则与回退说明见[页面清单](page-inventory.md#2026-12-26-设置新密码)。
+
+| 复现与预期 | 实测结果 | 界面对照 |
+| --- | --- | --- |
+| 在 Chrome 触发邮箱自动填充，移入、聚焦和移出输入框，文字区域应与图标底色连续 | 旧版中间有矩形色块。用 Chrome 的 `Autofill.trigger` 确认实际进入 `:autofill`，新版本在桌面及手机的浅色与深色模式下均通过。填充区底色与外框一致，文字与光标使用当前主题前景色，聚焦仍显示外框 | 深色 [改前](screenshots/password-login-dark-before.png) · [改后](screenshots/password-login-dark-after.png)，浅色 [改前](screenshots/password-login-light-before.png) · [改后](screenshots/password-login-light-after.png) |
+| 注册或重置时输入单类字符、两类字符、中文和超过 72 字节的密码 | 显示未满足的条件或强度。7 个中文字符加标点符合要求，24 个汉字再加一位数字超限。直接提交弱密码返回 400，注册验证码和重置令牌仍可用于后续合规提交 | [改前](screenshots/password-registration-before.png) · [改后](screenshots/password-registration-after.png) |
+| 普通用户和管理员打开个人资料，检查当前密码、输入新密码与确认密码 | 仅新密码显示强度。桌面中文和手机英文分别完成新用户注册、改密、会话退出和重新登录。首尾空格原样保留，已有 6 位密码登录通过 | [改前](screenshots/password-profile-before.png) · [改后](screenshots/password-profile-after.png) |
+| 管理员创建或编辑用户，直接提交弱密码、生成密码、编辑时留空 | 新建和改密拒绝弱密码，生成 16 位密码并默认遮挡，留空保留旧凭据。初测手机端按表格行查找编辑按钮超时，按实际卡片内的按钮重测通过 | [改前](screenshots/password-user-before.png) · [改后](screenshots/password-user-after.png) |
+| 在未安装实例设置初始管理员密码 | 两种视口均验证弱密码无法继续、超长提示和合规密码放行，桌面实际完成安装。初始化之前公开配置接口返回 404，前后版本表现相同，向导正常工作 | [改前](screenshots/password-setup-before.png) · [改后](screenshots/password-setup-after.png) |
+
+- 首次绑定邮箱的密码框显示强度并拒绝旧的弱密码，换绑邮箱的当前密码框不显示强度。桌面与手机分别验证两种模式。新增 `password::only_first_email_binding_sets_a_new_password`，使用本地签发的同一验证码在弱密码被拒后成功绑定，换绑时允许验证已有的 6 位密码。两种操作均使用新邮箱重新登录成功。
+- 前端 `pnpm test:ci` 162 个文件、1,230 项通过，`pnpm build` 含 TypeScript 检查通过。改动文件 ESLint、样式、图标、加载审计通过。Chrome 覆盖 1732 × 1261 和 390 × 844。未测（跳过）其他浏览器原生回填、真实外部邮件及第三方登录，使用本地 HTTP 测试验证发码、重置与待注册会话。
+- Rust 1.91 在 Docker 中使用 `cargo test --locked` 验证。密码规则单测 1 项、安装 2 项、认证 HTTP 定向 22 项通过（首轮 21 项，补充邮箱用例后全部复测）。首次编译新增重置测试时临时令牌类型不可序列化，改为借用字符串后通过。复现认证测试用 `cargo test --locked --test auth_http -- password:: password_login_checks forgot_password_hides reset_password_consumes signup_with_email_code weak_password_does_not_consume pending_account:: email_binding email_oauth:: disable_requires_both_current_password email_verification_for_factor_changes profile_form_edits`。改动 Rust 文件格式检查通过。
+- 扩展认证测试 43 项中 41 项通过。使用本轮修改前的源码和测试单独复跑，确认原有两项同样失败。`signup_subscriptions_keep_order_source_and_receipts` 未查到预期订阅任务，`level_rule_editor_lists_assignments_and_preserves_default_fallback` 返回 400，提示用户 ID 无效。本轮未更改这两项业务逻辑和预期结果。
+- `scripts/check-ui-scope.sh` 对固定上游 `895bbb145` 返回 1。109 个缺失路径与[已移除清单](retired-ui.md)逐项一致，与上一轮输出相同，无新增缺失。Compose 配置、端口 18080 和两个卷不变，应用容器已重建，`/health` 返回 `ok`，6 个关联页面返回 200，部署的 258 个静态文件与本地构建逐字节一致。无数据库迁移，回退可用镜像 `easyapi-easyapi:before-password-3a3f8ee4eab7`。
+
+## 2026-12-26 禁用双因素认证与重复验证
+
+在本地 Docker 中对比 `bbd39ca46f7a` 与 `3a3f8ee4eab7`，用 Chrome、隔离网络、临时数据库及合成的普通用户和管理员验证。截图仅包含空表单、脱敏账号和提示，未对真实账户执行绑定、禁用或改密。
+
+| 复现与预期 | 实际结果 | 界面对照 |
+| --- | --- | --- |
+| 全新会话直接打开 `/login`，输入刚用于绑定的验证码。应拒绝重复使用，并保留登录弹窗 | 旧版出现翻译键和英文错误。初版修订仍未加载资料词包，将登录提示移入公共词包并补充[直接访问测试](../frontend/src/i18n/__tests__/namespaceLoad.spec.ts)。复测中英文标题和提示均正确。按真实时间等待验证器刷新后，可用新码完成同一登录挑战 | 中文 [改前](screenshots/totp-check-login-before.png) · [改后](screenshots/totp-check-login-after.png)，英文 [改前](screenshots/totp-mobile-login-before.png) · [改后](screenshots/totp-mobile-login-after.png) |
+| 输入错误的 6 位码。错误通知使用当前语言，左右边框一致，长文本能换行 | 旧版把重复用码也当作普通错误。新版错误通知仅保留状态图标、文案和关闭按钮。初版在生产构建中受样式层顺序影响，改为在 Tailwind 后引入，复测左内边距 14 px、上下内边距 8 px、左右边框各 1 px，320 px 宽屏无横向溢出 | 中文 [改前](screenshots/totp-check-toast-before.png) · [改后](screenshots/totp-check-toast-after.png)，英文 [改前](screenshots/totp-mobile-toast-before.png) · [改后](screenshots/totp-mobile-toast-after.png) |
+| 个人资料中禁用 2FA。必须同时校验当前密码与新的验证器码 | 旧版仅要求单项证明。新版缺任一项不能提交，支持粘贴含空格的验证码。提交刚登录用过的码或错误密码均返回 400，弹窗保留。下一组新码与正确密码提交成功后回到登录页，重新登录显示可启用 2FA。已验证 1732、1440、390、320 px 宽度，涵盖亮暗模式和两种语言 | 中文 [改前](screenshots/totp-check-disable-before.png) · [改后](screenshots/totp-check-disable-after.png)，英文 [改前](screenshots/totp-mobile-disable-before.png) · [改后](screenshots/totp-mobile-disable-after.png) |
+
+- [HTTP 回归用例](../tests/auth_http/mfa.rs)在旧实现上首次运行 6 项失败 3 项。单独的密码或邮箱验证码均能禁用，重复验证码归为普通错误。修订后 6 项全过，覆盖开启邮箱验证、两种角色、并发禁用只成功一次、旧会话撤销、重复 5 次不增加错误计数、真正错误仍触发限制。首次绑定方式不变。
+- 项目固定 Rust 1.91 Docker 环境，设置 `RUST_MIN_STACK=33554432`。扩展筛选首次 19 项通过 18 项。额外命中的 [user_levels 用户等级用例](../tests/auth_http/user_levels.rs#L27)期望 403 实得 404，换回修改前的认证模块单独复跑仍为 404。定向执行 `cargo test --locked --test auth_http -- mfa totp step_up factor 2fa google profile_ --skip user_levels::` 通过 18 项，`cargo test --locked --lib -- auth::mfa auth::email_oauth` 通过 8 项。未测（跳过）外部 Google 授权，未使用第三方真实账号。
+- Windows Rust 1.96 原生测试在 [discovery.rs](../src/accounts/models/discovery.rs#L498) 已有的 `StatusCode` 导入处报 E0432，改用项目固定的 Docker 工具链复测如上。`cargo fmt --all -- --check` 有范围外既有差异。三个本次修改的 Rust 文件用 `rustfmt --edition 2024 --check --config skip_children=true` 检查通过。
+
+## 2026-12-26 个人资料并入主导航
+
+普通用户的个人资料应随「工作区」滚动，管理员从「系统配置」进入本人资料，折叠和手机菜单只能有一个资料入口。账户按钮仍在底部。
+
+| 场景 | 实际结果 | 界面对照 |
+| --- | --- | --- |
+| 桌面个人中心 | 位于使用记录之后，折叠后图标仍可访问，当前路由只高亮一次 | 展开 [改前](screenshots/profile-main-nav-before.png) · [改后](screenshots/profile-main-nav-after.png)，折叠 [改前](screenshots/profile-main-rail-before.png) · [改后](screenshots/profile-main-rail-after.png) |
+| 管理后台 | 系统设置之后保留入口，点击进入本人资料，账户菜单无重复项 | [改前](screenshots/profile-main-admin-before.png) · [改后](screenshots/profile-main-admin-after.png) |
+| 手机抽屉 | 点选后抽屉关闭，底部账户按钮与导航不重叠 | [改前](screenshots/profile-main-mobile-before.png) · [改后](screenshots/profile-main-mobile-after.png) |
+
+[菜单配置](../frontend/src/components/layout/__tests__/AppSidebar.spec.ts)和[侧栏交互](../frontend/src/components/layout/__tests__/UnifiedNavigation.spec.tsx)首次运行 40 项失败 9 项，调整后 40 项通过，包含简洁模式。部署后用同镜像隔离复测 1732 × 1261、1440 × 900、820 × 1180、390 × 844（两种角色）、320 × 568、844 × 390 共 7 组。桌面端逐帧检查悬停时按钮和弹窗边界，位移均为 0。
+
+### 本轮前端与部署复核
+
+- `pnpm test:ci` 通过 161 个文件、1227 项测试。类型检查、构建、修改文件 ESLint、样式、图标与加载检查通过。构建仍提示 Sass 旧接口和 Browserslist 数据更新。
+- `bash scripts/check-ui-scope.sh <固定上游仓库> v0.0.103` 返回 1。报告与上次交付一致，缺少的 109 个路径逐项对应[已登记退役项](retired-ui.md)，无新增缺失。
+- 用新镜像 `3a3f8ee4eab7` 重建 Compose 的 `easyapi` 服务。保留 `127.0.0.1:18080`、`easyapi_data`、`easyapi_runtime` 和原配置。启动时首次健康请求连接尚未就绪，自动重试及后续 `/health` 均正常。登录、资料、两端仪表盘、兑换和订单页面均返回 200。部署资源与隔离复测镜像逐文件一致，本地 Vite 复构的 257 份资源也一致。
+- 无数据库迁移。回退可将本地备份镜像 `easyapi-easyapi:before-profile-route-bbd39ca46f7a` 恢复为 Compose 应用镜像并仅重建应用容器。回退会恢复底部资料入口和旧版单项禁用条件。
+
+## 2026-12-26 侧栏个人资料与账户菜单
+
+取自本地应用镜像 `fd72c59e3679` 和 `bbd39ca46f7a` 的前端资源，在隔离容器和临时数据库中用合成账户复测。浏览器为 Chrome。截图只包含侧栏相关区域。
+
+| 复现与预期 | 实际结果 | 截图 |
+| --- | --- | --- |
+| 普通用户打开 `/profile`，在侧栏收起和展开时依次划过账户按钮两端、弹窗控件和退出按钮。菜单定位应保持稳定 | 在 1732 × 1261 下逐帧读取弹窗边界。原先按钮跟随指针，弹窗横向移动 2 像素、纵向移动 1 像素。两种宽度复测均为 0，弹窗宽度从 224 / 242 统一到 280 像素 | 收起 [改前](screenshots/account-profile-rail-before.png) · [改后](screenshots/account-profile-rail-after.png)，展开 [改前](screenshots/account-profile-sidebar-before.png) · [改后](screenshots/account-profile-sidebar-after.png) |
+| 从管理后台或个人中心打开自己的资料，收起侧栏时仍应能识别入口 | 账户按钮上方保留独立的个人资料链接，弹窗不再重复。折叠后有提示，支持 Enter 打开、当前页高亮和浏览器返回。首次按 tooltip 角色查找超时，改用组件实际渲染的 `data-slot="tooltip-content"` 和中英文标签复测通过 | [收起提示](screenshots/account-profile-rail-hint.png) |
+| 手机抽屉打开账户菜单，应同时看见资料入口。点击资料后抽屉关闭 | 在 390 × 844 下，管理员可见重播引导，用户没有管理入口。弹窗位于资料入口上方，点击可进入资料页。桌面与平板从侧栏右侧打开，桌面使用 Esc 关闭后焦点回到账户按钮 | [改前](screenshots/account-profile-mobile-before.png) · [改后](screenshots/account-profile-mobile-after.png) |
+| 管理员横屏使用折叠侧栏，应能访问最后一项和底部账户入口 | 首轮 844 × 390 时中间只剩 24 像素。高度不超过 28rem 时改为顶部控件与菜单一起滚动。844 × 390、768 × 375、854 × 360 下均能到达末项，底部入口保持可见。最初脚本假定管理员登录后位于后台，实际起点为个人中心。显式从 `/admin/dashboard` 和 `/dashboard` 打开资料后，返回各自原页 | [横屏复测](screenshots/account-profile-short-rail.png) |
+| 英文、触屏、自定义背景下展开主题色并重置背景 | 首轮重置按钮单独换行。320 × 568 和 390 × 844 下复测四个按钮同排，点击区域约 37 × 40 像素，重置前后弹窗边界不变 | [首次](screenshots/account-profile-appearance-before.png) · [复测](screenshots/account-profile-appearance-after.png) |
+
+- 普通用户和管理员覆盖中英文、明暗主题、平板侧栏及抽屉、键盘、主题色、切换语言与退出登录。账号权限、资料接口和路由未变。测试使用临时账户，没有读取或改写本机用户资料。
+- `pnpm test:ci` 通过 160 个文件的 1,219 项测试，其中统一导航 17 项。类型检查、生产构建、样式、图标、加载检查、改动文件 ESLint 和空白检查通过。固定上游 v0.0.103 的 `scripts/check-ui-scope.sh` 返回 1，列出的 109 个路径与[已退役清单](retired-ui.md)逐项相符，输出与改前一致。
+- 本地 Compose 只重建 `easyapi`，配置哈希、端口、数据卷与运行时卷未变。首次比对时，`vendor-dayjs` 输出与引用哈希有差异。同一源码按容器的 Vite 构建参数复测，257 个静态文件与运行容器逐字节一致。`/health` 正常，`/profile`、`/dashboard`、`/admin/dashboard`、`/orders`、`/redeem` 返回 200。无数据库变更，回退可使用 `easyapi-easyapi:before-account-menu-fd72c59e3679` 重建应用。
+
+## 2026-12-26 页面背景与加载反馈
+
+普通用户和管理员使用 Chrome、隔离容器、临时数据库及合成账户。修改前取自镜像 `77a0f9c5b119`，复测取自运行镜像 `fd72c59e3679` 的 `/srv/web`。未使用本机业务数据或真实支付渠道。
+
+| 复现与预期 | 实际结果 | 截图 |
+| --- | --- | --- |
+| 在兑换页展开侧栏账户菜单，缩小占用并保留原操作 | 1732 × 1261 中文桌面从 288 × 302 缩至 242 × 242。390 像素手机的管理员菜单从 288 × 358 缩至 272 × 314。320 像素英文界面展开配色仍无横向溢出，Esc 可关闭 | [改前](screenshots/page-account-menu-before.png) · [改后](screenshots/page-account-menu-after.png) |
+| 我的订单使用相同的深色测试背景，观察侧栏、表头和列表 | 侧栏和外层面板使用 Liquid 玻璃底色。默认深色自定义背景下不透明度为 62%，减少透明度时约 73%，高对比度下使用实底。数据行及账户弹层保留实底 | [改前](screenshots/page-orders-wallpaper-before.png) · [改后](screenshots/page-orders-wallpaper-after.png) |
+| 未开放充值时，面板占满内容区并居中显示提示、刷新和订单入口 | 桌面从 896 × 274 改为 1396 × 1229，手机从 366 × 250 改为 366 × 762。另在临时环境配置测试渠道，模拟首次读取返回 503，桌面和手机均能在原面板重试，恢复到充值表单 | 桌面 [改前](screenshots/page-purchase-empty-before.png) · [改后](screenshots/page-purchase-empty-after.png)，手机 [改前](screenshots/page-purchase-mobile-before.png) · [改后](screenshots/page-purchase-mobile-after.png) |
+| 使用记录展开 Token 趋势，从近 24 小时切到近 7 天，再刷新 | 明细、统计和快照按 8 毫秒延时回放，桌面与手机统计区高度变化分别从 28、110 像素降为 0，加载提示均为 0 帧。520 毫秒回放可见加载反馈，保留已有统计、趋势和空结果，两端高度变化仍为 0 | 桌面 [改前](screenshots/page-usage-refresh-before.png) · [改后](screenshots/page-usage-refresh-after.png)，手机 [改前](screenshots/page-usage-mobile-before.png) · [改后](screenshots/page-usage-mobile-after.png) |
+
+- 使用记录逐帧采样 `.usage-report` 高度、节点连接状态和加载提示可见性。用合成的非空结果，将第一次筛选延时 890 毫秒，看到加载提示后重置并用 8 毫秒返回。原统计、SVG 和记录保留到新结果到达，晚到响应未覆盖新结果。单独让明细或统计返回 503，失败区域均可重试，不再把旧记录当作新结果。
+- 1500 像素中文管理端和 390 像素英文个人中心共检查 22 次页面访问，包含两端仪表盘、账号、用户、代理、流量明细与计费、订单、个人资料、密钥、工单、兑换、邀请等。加载结束后无残留进度条或页面横向溢出。未配置可用渠道时验证了暂不可用页面。未逐一实测所有弹窗、已配置渠道的在线查询和真实付款。
+- 首轮样式复测发现图标层先于 Tailwind 基础层加载导致边距丢失，调整导入顺序后复测侧栏与上下边距通过。后台订单在无支付配置时按既有规则跳转，临时配置合成渠道后可打开订单与看板。旧渠道创建入口在当前版本不可用，验收未依赖该入口。部署后两次辅助检查未加载到静态目录，增加目录校验并重新运行，页面扫描和并发查询均通过。
+- `pnpm test:ci` 通过 160 个文件、1,217 项测试，覆盖 160 毫秒阈值、快速完成、取消、组件卸载、空结果刷新、下拉框和按钮防重。前端类型检查、构建、改动文件 ESLint、样式、图标、加载检查及改动范围空白检查通过。固定上游 v0.0.103 的 `scripts/check-ui-scope.sh` 返回 1，109 个缺失文件与[退役清单](retired-ui.md)逐项相符，无新增缺失。
+- 仅重建本地 Compose 的 `easyapi` 应用，端口、配置哈希和两个原卷保持不变。`/health` 返回正常，`/redeem`、`/orders`、`/usage`、`/purchase` 等页面返回 200。容器内 257 个静态文件与本地构建逐一比对相同。无数据库迁移，需要回退时可用 `easyapi-easyapi:before-loading-77a0f9c5b119` 重建应用。
+
+## 2026-12-26 登录验证器粘贴与自动填充
+
+- 复现使用隔离容器、临时数据库和合成账户。Chrome 在旧镜像 `5e4c910d6a96` 中通过标准剪贴板事件粘贴带分组空格的验证码可以登录。用 Playwright `keyboard.insertText` 直接向第一格插入同样的文本时，只填入一格，未发出验证请求。原有单格长度限制和自动填充长度限制会在清理空白前截断输入。
+- 预期与复测结果一致。新版在任一格接收整段输入，清理空白和不可见分隔符后整体替换，登录只提交一次。首次补充测试在旧实现上有 5 项失败，修复后 `pnpm exec vitest run src/components/auth/__tests__/TotpDialogs.spec.tsx` 全部 8 项通过。覆盖剪贴板格式、无剪贴板数据时的直接插入、全角数字、前导零、部分及超长内容、失败重试、绑定时显式确认和停用验证。
+- 使用部署镜像 `77a0f9c5b119` 和其前端资源，普通用户及管理员分别在 1280×900 亮色和 390×844 深色浏览器中完成绑定和登录。实测过期码被拒绝后清空并聚焦首格、重新插入成功、部分输入后整段粘贴、逐位输入及退格、分组自动填充。每次完整输入只发一次 `POST /api/v1/auth/login/2fa`。未使用实际用户的剪贴板、账户或验证器。外部密码管理器及用户使用的具体浏览器版本未单独联测。
+- `pnpm test:ci` 通过 160 个文件、1,213 项测试。类型检查、构建、改动文件 ESLint、样式、图标与加载检查通过。固定上游 v0.0.103 的 `scripts/check-ui-scope.sh` 返回 1，109 个缺失路径与[已退役清单](retired-ui.md)逐项一致。
+- 本地 Compose 仅重建应用容器，端口、数据卷及运行时卷保持原状。`/health` 正常，登录、个人资料和第三方回调页面均返回 200，在线验证码脚本与镜像一致。无数据库迁移，需要回退时可切回 `easyapi-easyapi:before-otp-5e4c910d6a96`。
+- [桌面弹窗](screenshots/totp-login-desktop.png)修复前后空白状态截图完全一致，[手机深色弹窗](screenshots/totp-login-mobile.png)保留六格布局。截图不包含验证码。
+
+## 2026-12-26 个人资料与登录方式
+
+个人资料只保留用户名、邮箱、已配置或已绑定的 Google 账号、验证器、密码和按站点配置显示的提醒。个人验证器默认可用，已有验证器继续生效。敏感管理操作的再次验证是独立策略。旧登录方式下线后，微信支付的公众号授权仍在支付设置中。
+
+| 核对项 | 预期与结果 |
+| --- | --- |
+| 登录和个人资料 | 普通用户、管理员均可编辑用户名，管理邮箱，进入验证器设置。未配置 Google 时隐藏绑定按钮。无头像上传、通行密钥、钉钉、通用 OIDC、微信登录入口。 |
+| Google 登录 | 隔离容器连接本地模拟提供方，使用浏览器真实跳转与 Cookie 验证授权码、PKCE、注册密码确认、绑定、登录、二次验证和解绑。取消授权、未验证邮箱、归属冲突、重复回调均未写入新绑定。解绑后同邮箱无法直接登录。 |
+| 管理设置 | 桌面英文与手机中文均验证启停、回调生成、保存后重载和不回显密钥。旧开关随保存请求提交时返回 400，未部分改写其他配置。 |
+| 界面检查 | `pnpm build`（含 TypeScript 检查）与 `pnpm test:ci` 通过，160 个测试文件共 1,209 项。改动的 39 个 TS / TSX 文件通过 ESLint，样式、图标和加载状态审计通过。 |
+| 上游差异 | `bash scripts/check-ui-scope.sh <基线仓库> v0.0.103` 返回 1。逐项对照[旧路径清单](retired-ui.md)，109 个路径全部登记。本次新增 10 个旧登录、头像及通行密钥组件或视图。 |
+
+首次验证中，旧登录测试仍预期已下线的入口可调用，升级断言仍查询管理端全局开关。更新为验证路由和字段缺失。管理员邮箱身份写入曾因 SQL 占位符数量不符返回 503，修正后重新验证权限、重复绑定、归属冲突和回滚。第三方注册设置测试也拆分为保存有效参数与拒绝旧字段两组。外部 Google 授权和真实邮件投递未测，隔离测试未使用真实账号及第三方密钥。
+
+在 Docker 的 Rust 构建阶段运行以下定向检查，合计 40 项通过。随后仅删除了未被调用的钉钉属性同步辅助方法，按最终源码重新构建发布镜像并复测浏览器流程。
+
+- `cargo test --locked --test auth_http` 筛选个人资料、登录来源配置、邮箱绑定、管理员修复、Google、2FA 和微信支付相关用例，26 项通过。
+- `cargo test --locked --lib -- auth::email_oauth auth::mfa settings::captcha::action::deployment_tests` 通过 10 项，覆盖会话失效、身份归属、已绑定用户邮箱变化、首次绑定与授权回调。管理员在隔离环境中还完成了启停验证器、修改密码及重新登录。
+- `cargo test --locked --test session_upgrade -- v76_upgrade v77_upgrade`、`cargo test --locked --test profile_upgrade` 及 `cargo test --locked --test backup -- wal_snapshot` 通过 4 项。覆盖旧头像删除、已登记验证器与身份归属保留、升级重跑、备份清理临时绑定请求。启用 `legacy-postgres` 的用户导入程序编译检查通过，未连接真实旧库。改动范围内 Rust 格式检查通过。
+- 本地应用由镜像 `a69070ab46fa` 更新为 `5e4c910d6a96`。保留 `easyapi_data`、`easyapi_runtime` 和原端口，数据库由 476 升至 477。启动初次探测连接提前关闭，重试与后续访问 `/health` 均返回正常，容器重启次数为 0。SQLite 完整性正常，外键错误、头像列、旧验证开关和旧登录运行表均为 0。用户、管理员和验证器数量与升级前相同。未授权读取资料、查看 2FA 或发起绑定返回 401，旧登录与 Passkey 入口返回 404。未配置 Google 时公共登录开关为关闭状态。
+- 需要回退时先停止写入，保全升级后的数据，再将升级前数据库备份恢复至原数据目录，沿用原签名密钥并启动旧镜像。切回旧快照会丢失快照后的写入，须提前对账。仅替换镜像无法恢复已删除的列。
+
+截图均使用隔离环境中的合成账户，不含真实用户、密钥和验证器二维码。
+
+| 场景 | 调整前 | 调整后 |
+| --- | --- | --- |
+| 普通用户桌面 | [原资料页](screenshots/profile-desktop-before.png) | [个人资料](screenshots/profile-desktop.png) |
+| 手机深色模式 | [原头像区](screenshots/profile-mobile-before.png) | [资料与 2FA](screenshots/profile-mobile.png) · [已绑定 Google](screenshots/profile-google-linked.png) |
+| 管理员与新用户 | — | [管理员资料](screenshots/profile-admin.png) · [Google 设置](screenshots/profile-google-settings.png) · [注册密码确认](screenshots/profile-google-register.png) |
+
+## 2026-12-26 注册、密钥弹窗与个人仪表盘
+
+个人仪表盘原本重复侧栏入口，注册时容易输错密码，创建密钥时开关的触控区超出正文，两条滚动条占用了表单空间。以下截图取自隔离环境的空表单和个人概览。
+
+| 场景 | 调整前 | 调整后 |
+| --- | --- | --- |
+| 个人仪表盘 | [顶部快捷操作](screenshots/personal-home-before.png) | [概览和用量筛选](screenshots/personal-home.png) |
+| 邮箱注册 | [原表单](screenshots/registration-before.png) | [确认密码](screenshots/registration.png) |
+| 手机注册，深色 | [原表单](screenshots/registration-mobile-before.png) | [确认密码](screenshots/registration-mobile.png) |
+| 创建密钥 | [原弹窗](screenshots/key-dialog-before.png) | [并排字段和可选设置](screenshots/key-dialog.png) |
+| 手机创建密钥，深色 | [原弹窗](screenshots/key-dialog-mobile-before.png) | [单列布局](screenshots/key-dialog-mobile.png) |
+
+用 Chromium 加载本地应用静态资源，把测试 API 指向同镜像的临时容器，禁用外网，使用内存数据卷和合成用户。覆盖中文亮色桌面、中文深色手机、英文桌面和窄屏。没有向正式实例提交表单、发送真实验证邮件或调用外部账号。
+
+- 普通用户进入 `/dashboard`，正文不再有跨页链接或快捷导航，刷新能重新请求统计，侧栏保留。直达 `/keys?create=1` 仍能打开表单。
+- 在 `/register` 留空确认密码、输入不同密码、重新修改第一遍密码，均阻止提交。两次一致后直接注册成功。模拟启用邮箱验证后能转到验证页，确认值不进入请求或待验证资料。
+- 在 `/keys` 创建、编辑密钥，切换自定义密钥、IP、速率和有效期，核对草稿、额度和保存结果。以正文滚动尺寸减去可见尺寸衡量溢出，1732 × 1261 下默认创建表单由横向 9、纵向 7 像素降至 0，390 × 844 下由 11、13 像素降至 0。320 × 640 下两项也均为 0。展开全部选项后窄屏允许正文纵向滚动，可直接访问底部按钮。
+- 管理员实测分组、账号、用户弹窗。320 像素宽时长表单可纵向浏览，无横向溢出。检查多分组搜索与展开、模型列表和提示层。1280 和 390 像素宽时分组、账号新增及编辑均返回 200。个人资料启用二次验证弹窗在 390 × 844 和 720 × 420 可打开并取消，无溢出。登录、设置、停用和敏感操作的验证码输入由组件测试覆盖，未绑定真实验证器。
+- 首轮调整账号表单后修正一处 JSX 条件表达式，复测类型检查通过。浏览器脚本改为等待弹窗布局稳定、悬停检查实际提示层、手机定位卡片后复测通过。隔离环境首次缺少二次验证密钥，改用临时密钥后复测通过。
+- 在 `frontend` 执行 `pnpm test:ci`，161 个文件、1,214 个用例全部通过。`pnpm build` 含类型检查，构建通过。样式、图标、加载检查及本次 TSX/TS 文件 ESLint 均通过。固定上游 `v0.0.103` 执行 `scripts/check-ui-scope.sh` 仍返回 1，报告的 99 个旧路径与[已登记清单](retired-ui.md)逐一相符，与改动前无差异。
+- 重建本地 `easyapi` 应用后运行镜像 `a69070ab46fa`，端口 `127.0.0.1:18080`、配置、数据卷和运行时卷保持不变。`/health` 返回正常，注册、仪表盘、密钥、分组及账号页面均返回 200。无数据库迁移，可用保留镜像 `easyapi-easyapi:before-dialogs-db303ebf97e2` 回退。
+
+## 2026-12-26 平台设置
+
+原页面用整张卡片重复说明一个开关，站点信息和链接分散在多行。现将品牌、联系与链接并排，窄屏自动换行，仅管理员访问保留一行开关和影响说明。两个标签共用一个表单和保存入口。
+
+| 界面 | 调整前 | 调整后 |
+| --- | --- | --- |
+| 站点与链接 | [原页面](screenshots/platform-settings-before.png) | [双栏表单](screenshots/platform-settings.png) |
+| 布局 | [原页面](screenshots/platform-layout-before.png) | [首页、列表与端点](screenshots/platform-layout.png) |
+| 手机深色主题 | [原页面](screenshots/platform-settings-mobile-before.png) | [单栏表单](screenshots/platform-settings-mobile.png) |
+
+- 浏览器加载本地 Docker 的前端资源，接口请求仅发往无外网、使用临时内存卷的同版本服务。管理员在 320、390、820、1280、1732 像素宽度下打开 `/admin/settings`，检查中英文和深浅主题。两个标签及手机新增端点均无横向溢出。初测小屏保存按钮另起一行，收紧标签和按钮后复测同排。普通用户在桌面和手机直达均被拦截。
+- 上传超过 300 KB 的图片显示错误，上传小 SVG 后可预览并恢复默认标志。切换预设与自定义颜色、修改站点信息后切到布局，编辑首页、分页和端点，切回后草稿保留。默认每页 3 条时未发送更新请求。改为 25 并填写 `20, 10, 25, 25` 后保存，`PUT /api/v1/admin/settings` 仅含平台的 14 个字段。接口回读与刷新确认分页选项为 `10, 20, 25`，自定义端点添加和移除均已保存。加载设置返回 503 时禁用提交。
+- 复查访问与用户、邮件与运维、订单设置的标签和保存入口，以及支付帮助图片上传与移除。初测把备份分页按钮计入标签，模拟故障时漏匹配时区参数，测试初始化脚本还在邮件预览沙箱访问了本地存储。限定主导航和顶层窗口、按请求路径匹配后复测通过，未改变预览沙箱。
+- [平台组件用例](../frontend/src/views/admin/settings/__tests__/PlatformSettings.spec.tsx)最初使用不同的 MobX 初始化方式，改用页面实际的 `reactive` 后复测无该警告。前端 `pnpm test:ci` 通过 158 个文件、1204 项测试。类型检查、构建、改动文件 ESLint、样式、图标和加载检查通过。构建仍提示 Sass 旧接口与 Browserslist 数据更新。固定上游 v0.0.103 范围检查返回 1，99 个差异与[退役清单](retired-ui.md)完全一致。
+- 本地应用已重建并运行镜像 `db303ebf97e2`。前端设置页脚本和样式与本地构建校验值一致，`/health` 和请求 HTML 的 `/admin/settings` 均返回 200。原端口、数据卷、运行时卷和密钥保持不变，无数据库迁移。未向本地站点提交设置，回退可使用 `easyapi-easyapi:before-settings-aa770707c478`。
+
+## 2026-12-26 EasyApi 默认标志
+
+旧版图形和图像标题仍指向 EasySub2api。新标志使用[透明 SVG](../frontend/public/logo.svg)，保留原有地址和站点自定义设置。对比[更新前](screenshots/logo-before.png)与[更新后](screenshots/logo-after.png)，另见[手机登录](screenshots/logo-mobile.png)、[侧栏](screenshots/logo-sidebar.png)和[移动抽屉](screenshots/logo-drawer.png)。
+
+- 浏览器核对桌面浅色、深色及 320 和 390 像素宽的手机登录页。默认标志无圆角裁切，导航链接及版本更新区域保持分开。首次测量侧栏图标为 30 × 32，按钮边框和内边距占用宽度。去掉多余内边距后，在隔离实例上以普通用户和管理员分别复测，展开、折叠及抽屉内均为 32 × 32，手机顶栏为 28 × 28，跳转目标正确。初次手机抽屉检查受登录校验提示和引导遮挡，复测使用已读引导的临时会话，等提示消失再操作。
+- 登录、注册、公开首页两种布局和 Key 查询页共 7 组窗口配置。浏览器对公开配置使用受控响应，分别检查自定义 PNG、清空和无效地址，页面与标签图标同步，未改本地站点配置。检查 16 像素图标以及深浅底色下的[预览](login-visuals.md#easyapi-标志)。
+- `pnpm test:ci` 通过 157 个文件、1199 项测试。类型检查、构建、修改文件 ESLint、图标与加载检查通过。样式初检发现同一行遗留两条旧选择器，移除后复查通过。构建仍有 Sass 旧接口和 Browserslist 数据更新提示。固定上游范围检查退出码为 1，99 条路径与[已登记的退役项](retired-ui.md)逐项一致，本次无新增。
+- 本地 Compose 已重建应用，运行镜像 `aa770707c478`。端口、数据卷、运行时卷与密钥保持原样，无数据库迁移。`/health`、`/logo.svg` 和带 `Accept: text/html` 的 `/login` 均返回 200。直接用未声明 HTML 的命令行请求访问登录路由按原有规则返回 404。图标为 `image/svg+xml`，内容与源文件一致。可用 `easyapi-easyapi:before-logo-4bfb0e2082b8` 回退。
+
+## 2026-12-26 登录页流线背景
+
+此前独立的插画栏占用较大，手机上会把登录表单往下推。本次用[内联流线](login-visuals.md)代替芯片插画，表单始终居中。对照图均为空表单。
+
+| 浏览器窗口 | 调整前 | 调整后 |
+| --- | --- | --- |
+| 浅色桌面 1498 × 1261 | [芯片](screenshots/login-tech-day.png) | [流线](screenshots/login-flow-day.png) |
+| 深色桌面 1440 × 900 | [芯片](screenshots/login-tech-dark.png) | [流线](screenshots/login-flow-dark.png) |
+| 竖屏 390 × 844 | [芯片](screenshots/login-tech-mobile.png) | [流线](screenshots/login-flow-mobile.png) |
+| 横屏 812 × 375 | [芯片](screenshots/login-tech-landscape.png) | [流线](screenshots/login-flow-landscape.png) |
+
+- 在本地 Docker 的 `/login` 上，Chrome 分别以 1366 × 768、390 × 844 和 320 × 568 窗口验证曲线起伏与光点移动。将动画时间设置到 0 至 71 秒内的 10 个时间点，包含 14 秒循环边界。表单、卡片、页头边界稳定，输入框点击正常。初测手机背景在两端被截断，取消 SVG 默认宽度限制并调整竖屏角度后通过。
+- 初次切换系统减少动态效果时，全局规则会触发短暂的 SVG 描边过渡。对流线禁用额外过渡后，切换当帧和重绘后均无背景动画，恢复偏好后可正常播放。构建产物和页面请求中均无旧版芯片 WebP。
+- 当前邮箱密码模式下测试 495 个窗口尺寸，表单居中，无横向溢出、页头页脚遮挡或提交按钮移出首屏。另测 27 组路由、配置、尺寸和语言组合，覆盖长站名、可选登录方式、输入提示、密码可见性、键盘顺序、主题与语言切换。多入口长表单允许纵向滚动。
+- 隔离临时实例实测管理员和普通用户的桌面、手机密码登录及跳转均通过，错误密码返回 401，重试返回 200。注册、密码找回和重置、二次验证弹窗用受控响应验证。未使用真实第三方授权、邮件、硬件通行密钥及二次验证码。
+- `pnpm build` 含类型检查，`pnpm test:ci` 共 157 个文件、1194 项测试通过。变更文件 ESLint、样式、图标和加载检查通过。构建仍有 Sass 旧接口及 Browserslist 数据更新提示。执行 `bash scripts/check-ui-scope.sh <固定上游仓库> v0.0.103` 返回 1，逐项比对 99 条均为[已登记的退役路径](retired-ui.md)，本次未新增。
+- 构建并重建本地 EasyApi 应用容器后，运行镜像为 `4bfb0e2082b8`，保留原数据卷、运行时卷及密钥。`127.0.0.1:18080` 上的 `/health` 和 `/login` 均返回 200。无数据迁移，回退镜像为 `easyapi-easyapi:before-login-flow-62ab4d6ca2ee`。
+
+## 2026-12-26 登录页视觉设计
+
+将原单卡登录页改为[响应式网关插画和登录表单](../frontend/src/components/auth/LoginLayout.tsx)。桌面浅色 1498 × 1261 [改前](screenshots/auth-login-1498-after.png) / [改后](screenshots/login-tech-day.png)，手机深色 390 × 844 [改前](screenshots/auth-login-390-after.png) / [改后](screenshots/login-tech-mobile.png)。另见[深色桌面](screenshots/login-tech-dark.png)、[手机横屏](screenshots/login-tech-landscape.png)和[插画来源](login-visuals.md)。改前截图与本轮改动前重新采集的空表单逐字节相同。
+
+| 验证范围 | 预期与实际结果 |
+| --- | --- |
+| 页面布局 | 在 Docker 提供的 `/login` 上使用 Chrome，保持实例当前邮箱密码模式，在 320 至 1920 像素宽、375 至 1261 像素高的 495 种尺寸组合中检查页面宽高、图文边界和提交按钮位置。第一次横屏 812 × 375 多出 13 像素滚动，375 × 667 多出 9 像素。改用横屏两栏、竖屏按表单剩余高度缩放插画后复测，未见意外滚动、图文重叠或按钮超出首屏。 |
+| 主题、语言与入口 | 27 组尺寸、配置及路由组合通过。实测深浅主题首屏分别只请求对应的一张 WebP，启用减少动态效果后信号动画停止。切换主题和中英文保留已填信息，页签标题同步变化，密码仍隐藏。Tab、空格、显示密码、长站名和英文输入提示通过。临时替换公开配置响应检查可选登录方式，入口多时允许纵向滚动，无横向溢出。双列按钮检查改用浏览器返回的布局小数值，避免取整产生 1 像素误差。 |
+| 隔离账号登录 | 使用本次镜像、禁用外网和内存卷启动临时实例，浏览器加载本地正式静态资源，API 转至隔离实例。管理员在 1498 和 320 像素宽、普通用户在 1280 和 390 像素宽均通过真实密码登录并跳回原请求的仪表盘。短密码被前端拦截，提交中输入与按钮锁定。手机错误密码返回 401，重试成功返回 200。临时容器及数据已移除。 |
+| 关联流程 | 320 和 1280 像素宽分别用受控响应验证注册邀请码和优惠码、注册失败保留表单、找回密码、重置密码、二次验证弹窗。第三方服务、真实邮件、硬件通行密钥和真实二次验证码未联测，未使用个人凭据。 |
+| 前端检查 | `pnpm typecheck`、`pnpm build`、变更文件 ESLint、`style:check`、`icons:check`、`loading:check` 和 `pnpm test:ci` 通过。共 157 个测试文件、1194 项测试。构建仍提示 Sass 旧接口和浏览器兼容数据更新。 |
+| 上游范围 | `bash scripts/check-ui-scope.sh <固定上游仓库> v0.0.103` 退出 1。逐路径比对，99 项均已登记在[退役清单](retired-ui.md)，本次没有新增缺失。 |
+| 本地部署 | `docker compose build easyapi` 后仅重建应用，运行镜像 `62ab4d6ca2ee`，端口仍为 `127.0.0.1:18080`，保留 `easyapi_data`、`easyapi_runtime` 和原密钥。健康检查及登录页均返回 200。没有数据库升级。回退镜像为 `easyapi-easyapi:before-login-design-04ab67ac2aef`。 |
+
+## 2026-12-26 登录与密码表单
+
+在本地 Docker 的 `/login` 复现了邮箱图标遮字、密码锁图标压到边框和显示密码按钮另起一行。旧页面用绝对定位叠放图标，未给实际输入控件预留空间。改为 [LiquidInput 的内置前缀和密码按钮](../frontend/src/components/auth/AuthForm.tsx)，同时清理 128 个仅供这些认证界面使用的样式别名。对比生成样式后，其余选择器和声明一致。
+
+| 验证 | 结果 |
+| --- | --- |
+| 登录前后截图 | 桌面 1498 × 1261 [修复前](screenshots/auth-login-1498-before.png) / [修复后](screenshots/auth-login-1498-after.png)，深色手机 390 × 844 [修复前](screenshots/auth-login-390-before.png) / [修复后](screenshots/auth-login-390-after.png)。均为空表单。 |
+| 浏览器布局 | Chrome 检查 18 组页面、尺寸、语言和配置组合，覆盖 320 至 1498 像素宽、平板和横屏。输入框与主按钮等宽、高 44 像素。登录图标居中且与文本区域无交叠。Tab、空格及点击切换密码通过。窄屏单点登录名称初测撑宽按钮，英文注册与重置提示初测被截断。修正后复测所有页面无横向溢出，输入提示文字实测可完整显示。双列第三方入口按整行总宽核对。 |
+| 密码登录 | 同镜像的断网临时容器使用两个内存卷，在临时库安装并创建合成账号。通过实际前端访问受保护页面，管理员与普通用户各跑桌面和移动两种尺寸。短密码未发起请求，错误密码返回 401，重试成功返回 200。请求期间表单锁定，成功后分别回到原管理端和个人仪表盘。 |
+| 可选流程 | 使用浏览器隔离响应验证自定义品牌、配置显隐、长名称、注册必填邀请码、优惠码校验、注册冲突后保留表单、两次密码不一致、找回与重置成功状态、二次验证弹窗。首次注册脚本在路由替换前填写了旧表单，等待注册页专属控件就绪后，320 和 1280 像素复测通过。未联测外部邮件、第三方授权、硬件通行密钥、外部验证码和真实动态口令。 |
+| 前端检查 | 在 `frontend` 运行 `pnpm build`（含类型检查）、`pnpm test:ci`（157 个测试文件，1,193 项通过）、`pnpm style:check`、`pnpm icons:check`、`pnpm loading:check` 和改动文件 ESLint，均通过。新增[登录回归用例](../frontend/src/views/auth/__tests__/LoginView.spec.tsx)。 |
+| UI 范围 | `bash scripts/check-ui-scope.sh <上游仓库> v0.0.103` 退出 1。固定提交 `895bbb145` 下列出的 99 个缺项与[退役清单](retired-ui.md)逐项一致，没有新增缺项。 |
+| 本地部署及回退 | Compose 服务 `easyapi` 已使用镜像 `04ab67ac2aef` 重建。端口 `127.0.0.1:18080`、卷 `easyapi_data` 和 `easyapi_runtime` 不变。健康检查 200。首次未声明接收 HTML 的请求按 [SPA 路由规则](../src/web.rs) 返回 404，携带 `Accept: text/html` 复测登录页 200，浏览器直达通过。无数据库迁移。回退可将 `easyapi-easyapi:before-auth-ui-8a52698f1ba9` 重新标为 `easyapi-easyapi:latest` 后仅重建该服务。 |
+
+## 2026-12-26 账号批量操作
+
+[账号列表](../frontend/src/views/admin/AccountsView.tsx)的操作范围和数据格式见[功能清单](page-inventory.md#2026-12-26-账号批量操作)。目标是仅处理本页勾选的账号，配置文件可在没有源站分组和代理的新站导入。所有写入验证使用临时 SQLite 库或断网、临时卷的同版本容器。没有使用真实凭据或请求真实上游。
+
+| 检查 | 预期及实际结果 |
+| --- | --- |
+| 桌面与手机 | 浏览器读取本机容器发布的前端资源，API 指向隔离容器。1498、1280、390、320 像素，中英文和明暗主题都只显示五项操作。空列表可导入，其他四项禁用。普通用户在桌面和手机直达均返回个人仪表盘，调用管理接口返回 403。 |
+| 导出与导入 | 同选一个 OAuth、一个 API Key，取消确认时无请求。TXT 精确匹配一行登录资料，跳过 API Key。JSON 有两个账号，未出现分组、代理、调度、倍率或本地 ID。导回原站报告重复，换用独立的合成凭据后新增一条，关闭弹窗即刷新。 |
+| 编辑与归档 | 隔离库 6 条中选 2 条，提交后仅这 2 条的优先级改变。再次选中归档后留下其余 4 条。首次脚本定位到了库组件的隐藏输入框，改用可见复选框复测通过。 |
+| 服务端 | Docker 中执行 `RUST_MIN_STACK=33554432 cargo test --locked --test auth_http -- account_export accounts::ordinary_backup_preview accounts::account_bundle accounts::login_records_ accounts::import_accepts_null_numeric`，15 项通过。覆盖普通用户、管理密钥、二次验证开启但未绑定、空选择、失效选择、影子账号、混合结果、异库还原、预检、回执重放和存储故障回滚后重试。见[新增用例](../tests/auth_http/account_export_selected.rs)。未用真实 TOTP 完成授权。 |
+| 首测与复测 | 首轮 11 项通过、3 项失败。已恢复原接口 `Cache-Control: no-store`，将两条旧用例改为检查已退役的保护与请求完整性字段不回写，14 项复测通过。新增原库回导用例曾多创建 1 条，现对同名候选补查核心凭据，去掉本地扩展后不重复创建。同名不同凭据仍能新增。加入写入中断用例后 15 项通过。 |
+| 前端 | `pnpm build`（含类型检查）、`pnpm test:ci`（156 个文件，1,188 项）、改动范围 ESLint、`style:check`、`icons:check`、`loading:check` 通过。首次 320 像素英文按钮溢出 8 像素，手机长列表滚动后批量栏不可见。缩短标签并调整卡片裁切后，四个宽度的按钮均无溢出，手机滚动后仍可用。 |
+| 固定上游 | `bash scripts/check-ui-scope.sh <固定上游仓库> v0.0.103` 返回 1。对照 [99 条已退役路径](retired-ui.md#路径清单)，集合一致，无新增差异。 |
+| 本机部署 | `docker compose build easyapi` 后以 `up -d --no-build --no-deps --force-recreate easyapi` 重建应用，镜像 `8a52698f1ba9`。`127.0.0.1:18080` 和两个命名卷保持不变，`/health` 返回 200，未认证的导入、预检与导出均返回 401。重建前后均为 1 个用户、0 个上游账号、0 个代理，无外键异常。无数据库升级，保留旧镜像 `easyapi-easyapi:before-account-portable-c70679508514`。 |
+
+合成账号截图　[调整前](screenshots/account-batch-before.png) · [调整后](screenshots/account-batch-after.png) · [移动端](screenshots/account-batch-mobile.png) · [空列表导入](screenshots/account-batch-import.png)。截图中 OAuth 用量获取失败源于测试容器断网，未进行真实上游联测。
+
+## 2026-12-26 本机运行库演示数据清理
+
+**预期**　清空本地站点的演示业务及其衍生记录，保留原管理员、登录会话、钱包、系统测试身份、真实配置和真实操作记录。
+
+- 按[前次隔离演练](#2026-12-26-项目清理)的方法核对导入前后快照、主键和关联关系。再次核实 35 个上游账号和 5 个支付渠道均使用演示配置。与前次相比，多识别出 78 条演示账号的失败或中断额度测试，以及 1 条与演示账号复制时间吻合的过期回执。
+- 本次按维护者要求对运行库执行清理。先在断网的临时副本演练，停止本机应用并取得独占锁后，重新备份最新库并逐表核对。事务内共清理 57 张表的 8,589 条记录。模拟中断回滚后原始数据一致，重复清理无新增变动，提交前双向比对 429 张表的保留数据均一致。没有使用先前的演练副本覆盖运行库。
+- 服务启动后，运行库与备份的 `PRAGMA integrity_check` 均为 `ok`，`PRAGMA foreign_key_check` 均无异常。逐表扫描已知演示名称、邮箱域名和示例地址，没有命中。恢复运行后后台任务继续写入真实日志和监控采样，清理数以事务内核对结果为准。
+- 从浏览器核对原管理员可继续访问后台。用户列表仅 1 名管理员，账号、分组、代理、积分变动和工单列表均为 0 条。导入前已软删除的默认分组保持原状态。管理仪表盘的密钥数、账号数、累计请求和 Token 均为 0。原标签页刷新并清除过期勾选后也显示 0 条。
+- 同一个 Docker 容器恢复运行，端口、镜像、原数据卷和运行时卷均不变。`/health` 正常，未登录访问用户和账号管理接口均返回 401。本次仅操作本地业务数据并更新记录，无代码、配置或数据库结构变更。备份和清理清单仅保存在本机。恢复备份会回到清理前的状态，需先保护此后新增的数据。
+
+## 2026-12-26 账号详情与加载状态
+
+**复现条件**　以本地 Docker 的新旧前端资源配合断网临时实例，使用合成的 API Key 账号、OAuth 账号和统计值。将表头列宽拉至合计 1,592 px，展开首行，横向滚至末尾。在请求返回前分别检查初次加载、保留现有行的刷新和展开区统计，在 503 响应后点击重试。截图只使用隔离样本。
+
+| 场景 | 调整前 | 调整后 |
+| --- | --- | --- |
+| 桌面展开详情 | [统计超出可见范围](screenshots/account-usage-details-before-1498.png) | [连接信息与四个周期](screenshots/account-usage-details-after-1498.png) |
+| 手机展开详情 | [需横向查看](screenshots/account-usage-details-before-390.png) | [双列用量卡](screenshots/account-usage-details-after-390.png) |
+| 桌面初次加载 | [占位行](screenshots/account-usage-loading-before-1498.png) | [居中加载](screenshots/account-usage-loading-after-1498.png) |
+| 手机初次加载 | [占位卡片](screenshots/account-usage-loading-before-390.png) | [居中加载](screenshots/account-usage-loading-after-390.png) |
+
+- [账号详情](../frontend/src/components/admin/account/AccountRowDetails.tsx)在 1498 px 宽的窗口中从 1,592 px 收至 1,133 px 可见区，原先超出视口的 10 处表头与数值消除，左右滚动时边界保持不变。390 px 窗口原先有 5 处越界。1498、[1280 英文深色](screenshots/account-usage-details-en-1280.png)、1024、768、390、320 px 复测均无裁切或整页横向溢出。第一版的 13 位 Token 数在手机换行，调整字号和单位顺序后，同一数字在桌面及[手机](screenshots/account-usage-large-390.png)均完整占一行。
+- [桌面刷新](screenshots/account-usage-refresh-1498.png)及[手机刷新](screenshots/account-usage-refresh-390.png)保留已展开的统计值，等待时旧行不可操作。API Key 编辑弹窗正常，关闭后仍可重新展开。模拟统计失败后能独立重试。OAuth 资料在 1498、390、320 px 可编辑并取消。局部窗口统计优先于 30 天汇总中的同名窗口。77 条记录触发虚拟滚动后可滚到末行并返回首行，展开区正常恢复。
+- 在桌面和手机上延迟 IP 管理、归档账号、个人密钥、邀请返利、个人仪表盘及公开查额度页的请求。每个受测等待区域有一个带本地化状态的进度圈，完成或失败后退出。手机开启减少动态效果后检测到动画为 `none`。普通用户直达账号管理被拦截。未连接真实上游，未修改实际账号与密钥。
+- [加载测试](../frontend/src/components/common/__tests__/LoadingState.spec.tsx)和[账号详情测试](../frontend/src/components/admin/account/__tests__/AccountRowDetails.spec.tsx)新增 11 项。首次 OAuth 测试遗漏已配置登录账号的标记，并使用了错误的输入事件，补全标记并触发实际的 input 事件后通过。样式检查首次指出 20 个过期例外，随旧类一起删除，后续还移除了公开查询按钮旧图标的例外。未放宽审计规则。
+- 在 `frontend` 运行 `pnpm test:ci` 通过 155 个测试文件、1,184 项测试。依赖检查、`typecheck`、`build`、`style:check`、`icons:check`、`loading:check` 和变动范围 ESLint 均通过。固定版 `bash scripts/check-ui-scope.sh <固定仓库> v0.0.103` 返回 1。原有 98 项差异之外，仅新增已删除的 `components/common/Skeleton.tsx`。核对[完整路径表](retired-ui.md)与脚本输出一致。
+- 重建 EasyApi 镜像和应用容器，核对后端程序摘要、运行环境、端口和两个原命名卷均未改变。`/health` 正常，未登录访问账号管理接口为 401。首次未指定 HTML 请求头的路径探测返回 404，按[站点路由逻辑](../src/web.rs)使用 `Accept: text/html` 重试，账号列表、IP 管理、个人密钥和公开查额度页均为 200。无数据库迁移。
+
+## 2026-12-26 IP 管理表格
+
+在相同的 1498 × 1261 窗口、8 行合成代理记录下，[IP 管理](../frontend/src/views/admin/ProxiesView.tsx)原先的勾选列实际宽度是 34 px，固定名称偏移是 52 px。表头和正文都多出 18 px 空隙，协议列也被覆盖 18 px。原列表占满可用高度，末行到分页间距达 651 px。
+
+[DataTable](../frontend/src/components/common/DataTable.tsx)为自定义选择列和内置勾选列使用同一套固定列规则。IP 管理启用 [fitRows](../frontend/src/components/layout/AdminPageLayout.tsx)，长表仍在内容区滚动。验证用断网临时实例和保留地址段内的合成代理，不访问真实代理。截图中的连接结果只属于隔离环境。
+
+| 场景 | 修改前 | 修改后 |
+| --- | --- | --- |
+| 中文亮色，1498 px | [左侧空隙及过远的分页](screenshots/ip-list-before-1498.png) | [勾选列和名称相接](screenshots/ip-list-after-1498.png) |
+| 中文深色，390 px | [手机卡片](screenshots/ip-list-before-390.png) | [手机卡片](screenshots/ip-list-after-390.png) |
+
+| 修复后，23 条记录 | 第一页，20 条 | 末页，3 条 |
+| --- | --- | --- |
+| 中文亮色，1280 px | [列表滚动](screenshots/ip-page-1280.png) | [分页随内容收起](screenshots/ip-page-last-1280.png) |
+| 英文深色，1024 px | [列表滚动](screenshots/ip-page-1024.png) | [分页随内容收起](screenshots/ip-page-last-1024.png) |
+
+- [组件测试](../frontend/src/components/common/__tests__/DataTableActions.spec.tsx)覆盖两种勾选列和操作列已保存宽度，共 3 项通过。
+- 浏览器实测初始状态的表头、正文前两道列间距均为 0 px，左右滚动时勾选与名称仍相接。中文亮色 8 行的末行到分页间距为 16 px，英文深色 1280 px 下为 15 px。
+- 每页 20 条时，第一页内部滚动，点击第二页请求 `page=2`，仅剩 3 行时分页随表格收起。返回第一页回到表格顶部。管理员空列表显示「暂无代理」，桌面和移动端可打开并关闭添加弹窗，无整页横向溢出。普通用户请求代理列表返回 403。未测试外部代理可达性。
+
+## 2026-12-26 项目清理
+
+**预期**　下线实现和本机演示记录可独立清理。现行页面、管理权限、网关注册、账务与历史导入保持原先行为。保留测试需要的合成输入和旧版导入结构，不新增数据库迁移。
+
+**范围**　按应用、动态导入和测试入口移除 117 个前端文件，包含 70 个 TSX、22 个 TS 和 25 个 CSS。同步清理废弃的样式选择器、文案、9 份旧模板说明及孤立截图。184 份未执行的文本规格已逐一核对历史对象并保留[索引与读取方式](../frontend/legacy-specs/README.md)。后端移除 52 个 Rust 文件和 5 个旧查询片段，集中在未挂载的渠道监控、订阅管理、旧平台调度和预热模拟。已发布迁移、OpenAI 调度、共享协议、自定义端点、历史对账及到期任务保留。仅用于接口契约回归的部分旧平台请求构造移入测试编译范围。
+
+| 检查 | 复现和实际结果 |
+| --- | --- |
+| 前端单测 | 清理前 7 项失败并有未捕获错误，包含已下线页面断言、过期接口和测试环境的 AbortSignal。第一次复测还暴露分页回顶选择器问题。修正后 `pnpm --dir frontend test:ci` 通过 153 个文件、1,173 项。下线模块的 5 个测试文件随原逻辑移除，两个固定列测试新增 |
+| 资源与静态检查 | `source:check` 通过 806 个应用与测试源文件，`typecheck`、`build`、`style:check`、`icons:check`、`loading:check` 通过。对变动的 TS、TSX 和新审计脚本运行 ESLint，零警告。`git diff --check` 和改动范围的 Rust 格式检查通过 |
+| Rust 编译与单测 | 宿主 Windows 工具链受 OpenSSL 环境限制，使用 Docker 的 Rust 1.91。首次检查发现旧图片与注册测试接口过时，清理中还发现容量类型、会话窗口测试引用和状态索引问题。修正后 `cargo check --locked --workspace --all-features --all-targets` 与默认库检查通过。账号连接、会话、历史回执、到期提醒、并发、网关策略和 HTTP 请求适配共 54 项，`signup_defaults`、`image_request` 共 4 项，`gateway-core` 5 项通过。默认库仍有 97 条编译告警，主要为未使用的内部定义或字段 |
+| 路由 | 按 [HTTP 范围脚本](../scripts/check-http-scope.py)提取固定 Go 基线，用 [Rust 路由探针](../examples/http_route_inventory.rs)分别运行本轮改动前的源码副本和清理后的源码。715 个样例路径包含固定上游与本项目扩展入口，默认和 `setup-diagnostics` 两种构建各检查默认及可选配置。全部输出逐字节一致。固定历史口径仍有 102 个方法与模板组合未匹配，清理前后相同。仅核对注册，未作全功能验收 |
+| 旧文件核对 | `bash scripts/check-ui-scope.sh <固定仓库> v0.0.103` 返回 1。清理前 34 项，清理后 98 项，新增的 64 条均能对应到移除清单。未改变检查规则，见[逐项清单](retired-ui.md) |
+| 页面与权限 | 使用实际构建资源和隔离实例。桌面管理员验证账号列表与编辑、自定义端点、仪表盘、运行状态、积分变动、账号收益和分组。普通用户验证仪表盘、密钥、使用记录、邀请、兑换和充值。手机复查账号、积分变动及个人端主要入口。普通用户直达管理地址被拦截，管理员接口未登录返回 401 |
+| 密钥链路 | `node scripts/check-openai-key-lifecycle.cjs <镜像>` 通过。普通用户无权编辑上游账号，旧参数不会触发部分更新。停用的密钥重启后仍被拒绝，恢复后可读模型，无额外用量及扣费。未向外部模型发送真实请求 |
+| 容器 | 同一 Compose 项目重新构建镜像并重建应用，核对镜像与运行程序摘要、端口、两个原命名卷、运行配置及 `/health`。个人端和管理端页面可访问 |
+| 文档 | 核对 590 处历史失效引用。493 处按实际 Git 对象链接到对应提交，93 处保留旧路径，4 处注明历史截图未归档。根目录和前端 README、文档目录的本地文件链接已逐项检查 |
+
+**本机数据**　逐项交叉核对演示导入前、导入后和本次清理前的快照。一次复核检测到 5 条支付配置的密文不同，保护检查停止试删。用现有凭据读取逻辑在断网、只读的环境作等值核对，确认均为演示渠道，支付配置及实际退款开关保持一致，差异为显示顺序和默认字段。35 个演示上游账号的凭据也与对应样本一致。仅记录数量和判定结果。
+
+首次尝试直接清理运行库和自动切换时，审批拦截了两项操作。保留原始库和项目自带工具生成的快照，在原卷的独立目录建立副本。副本清理 55 张表中的 8,510 条演示记录，逐表双向比对 429 张表的保留数据，模拟回滚恢复一致，重复执行无额外变更。SQLite 完整性与外键检查通过。使用匹配的原密钥在断网临时容器启动副本，健康检查和 IP 管理入口返回 200，匿名代理接口返回 401。当时未切换副本，后续结果见[运行库清理记录](#2026-12-26-本机运行库演示数据清理)。原库、备份、清理清单和密钥均不进入 Git。
+
+核对数量时使用制作副本当时的同一份只读快照。[标准备份](../src/backup.rs)会清除登录会话等临时数据，生成时间也更早，不能用它和副本的总行数差计算演示记录数。复核时原站仍有 8 条演示代理，独立副本为 0 条，保留 1 名原管理员。切换前须在暂停写入后重新取最新快照并复核，以免遗漏新写入的记录。
+
+## 2026-12-26 积分变动备注
+
+管理员调账原先将 `source_id` 画在备注上方。UUID 和带前缀的账本编号会占多行，手机卡片也有同样的问题。末列现在复用「备注」文案，仅显示备注正文。空白和只重复关联编号的备注显示「—」。保留 `source` 列设置键，账本、查询参数和返回字段不变。按用户查看时，加载和空结果均不显示用户编号。
+
+| 合成数据，隔离空库 | 调整前 | 调整后 |
+| --- | --- | --- |
+| 桌面中文 | [1498 px](screenshots/point-changes-before-1498.png) | [1498 px](screenshots/point-changes-after-1498.png) |
+| 手机中文 | [390 px](screenshots/point-changes-before-390.png) | [390 px](screenshots/point-changes-after-390.png) |
+| 桌面英文深色 | [1280 px](screenshots/point-changes-before-1280.png) | [1280 px](screenshots/point-changes-after-1280.png) |
+
+- [积分变动测试](../frontend/src/views/admin/__tests__/PointChangesView.spec.tsx)在修改前 3 项均失败，复现旧列标题和筛选回显编号。`pnpm --dir frontend test:run src/views/admin/__tests__/PointChangesView.spec.tsx` 修改后 3 项通过。含积分显示、用户管理、表格、列设置、分页、导航和多语言的定向测试共 25 个文件，169 项通过。`style:check`、`icons:check`、`loading:check`、改动范围 ESLint、`typecheck` 和 `build` 通过。
+- 用本地容器的页面资源和同镜像的隔离实例核验。通过临时管理员对测试用户写入 22 笔调账，访问 `/admin/users/point-changes`。检查前 20 条和次页 2 条，显示备注、来源、积分及前后余额，无内部编号。隐藏备注、刷新、重新显示，按用户筛选、搜索无结果、返回全部用户均通过。普通用户桌面及手机直达均受阻，直接查询接口返回 403。
+- 在相同视口比较首行，中文桌面由 80 降至 52 px，手机由 326 降至 247 px。初次改动后英文深色 1280 px 仍需横向滚动 17 px。收紧窄表间距并允许文本换行后，1100、1280 px 英文样本均无横向滚动。
+- `bash scripts/check-ui-scope.sh <固定上游目录> v0.0.103` 对照 `895bbb145`。变更前后均因 34 个历史缺失或空文件返回 1，输出一致。
+- 运行 `docker compose build easyapi` 和 `docker compose up -d --no-build --no-deps --force-recreate easyapi`。最终镜像 `8a559ee76f4b` 与应用进程校验一致，`/health` 返回 `ok`，页面入口返回 200，匿名访问积分变动接口返回 401。端口、配置及双卷不变，无数据库升级。回退可将 `easyapi-easyapi:before-point-notes-10d2522610bb` 重新标记为 `easyapi-easyapi:latest` 后按原配置重建应用。
+
+## 2026-12-26 日期筛选与侧栏选中样式
+
+流量监控日期按钮原有高亮光圈，展开后预设和日期字段留白较大。现在鼠标悬浮和展开使用浅底色，键盘操作仍有焦点提示。中文预设排成两行，英文保留两列，起止日期与标签对齐。两套侧栏去掉当前页左侧色条。截图使用隔离环境的合成账号。
+
+| 场景 | 调整前 | 调整后 |
+| --- | --- | --- |
+| 流量监控 · 日期悬浮 | [1498 px](screenshots/date-range-traffic-hover-before-1498.png) | [1498 px](screenshots/date-range-traffic-hover-after-1498.png) |
+| 流量监控 · 弹层与侧栏 | [1498 px](screenshots/date-range-traffic-open-before-1498.png) | [1498 px](screenshots/date-range-traffic-open-after-1498.png) |
+| 流量监控 · 手机 | [390 px](screenshots/date-range-traffic-open-before-390.png) | [390 px](screenshots/date-range-traffic-open-after-390.png) |
+| 流量监控 · 英文深色 | [1280 px](screenshots/date-range-traffic-open-before-1280.png) | [1280 px](screenshots/date-range-traffic-open-after-1280.png) |
+| 个人使用记录 · 手机 | [390 px](screenshots/date-range-usage-open-before-390.png) | [390 px](screenshots/date-range-usage-open-after-390.png) |
+
+- 本地 Docker 提供前端资源，浏览器请求转到同镜像的临时空库。使用管理员访问 `/admin/gateway/traffic?tab=analysis`、普通用户访问 `/usage`。在 1498 和 390 px 中文亮色、1280、820 和 320 px 英文深色视口，检查按钮、当前路由、预设和自定义日期。中文桌面触发器由 38 降至 32 px，弹层由 360 × 398 缩至 320 × 213 px，手机 390 px 下由 358 × 438 缩至 320 × 253 px。最窄视口下弹层宽 296 px，左右各留 12 px，内容未溢出。
+- 应用「近 7 天」后再选「近 14 天」按 Esc，或选「今天」点击面板外部，均保留已应用值且未发出新请求。应用预设和提交自定义日期各触发一次明细查询，日期参数正确且返回 200。日期无效时不能应用。按 Esc 先关日历，再关外层并回到触发按钮。管理仪表盘应用「近 14 天」后刷新，积分变动应用后点击「搜索」才查询。两页均在 1498、390、320 px 验证。
+- [日期组件测试](../frontend/src/components/common/__tests__/DateRangePicker.spec.tsx)首轮 6 项有 4 项失败。修正关闭后草稿残留，等待子控件完成日期同步，补充跨午夜和嵌套日历用例。`pnpm --dir frontend test:run src/components/common/__tests__/DateRangePicker.spec.tsx` 复测 8 项通过。页面、公共组件、导航等定向测试共 95 个文件、725 项通过。`style:check`、`icons:check`、`loading:check`、改动范围 ESLint、`typecheck`、`build` 通过。
+- `bash scripts/check-ui-scope.sh <固定上游目录> v0.0.103` 对照 `895bbb145`，前后均报告 34 个缺失或空文件并返回 1，两次输出一致，本次未新增差异。
+- `docker compose build easyapi` 后用 `docker compose up -d --no-build --no-deps --force-recreate easyapi` 重建。运行镜像 `10d2522610bb`，进程与镜像校验一致，端口 `127.0.0.1:18080`、配置、环境和双卷不变。`/health` 返回 `ok`，上述四个前端入口均返回 200，匿名请求 `/api/v1/admin/usage` 和 `/api/v1/usage` 均返回 401。未升级数据库。回退时将 `easyapi-easyapi:before-range-90284ecd4ec8` 重新标记为 `easyapi-easyapi:latest` 并按原配置重建应用。
+
+## 2026-12-26 仪表盘入口与管理端布局
+
+原来切换到个人中心后仍会显示管理数据，个人仪表盘还列在工作区下方。两个区域现以独立的仪表盘开头，切换时同步页面和菜单。管理端复用个人中心的概览卡和 Token 构成条，保留管理员的全站统计、成本、性能和明细入口。
+
+| 场景 | 调整前 | 调整后 |
+| --- | --- | --- |
+| 管理员点击「个人中心」 | [桌面](screenshots/dashboard-switch-before-1498.png) | [桌面](screenshots/dashboard-switch-after-1498.png) |
+| 普通用户打开抽屉 | [手机](screenshots/dashboard-personal-before-390.png) | [手机](screenshots/dashboard-personal-after-390.png) |
+| 管理端统计与趋势 | [桌面](screenshots/dashboard-admin-before-1498.png) | [桌面](screenshots/dashboard-admin-after-1498.png) |
+| 管理端筛选和概览 | [手机](screenshots/dashboard-admin-before-390.png) | [手机](screenshots/dashboard-admin-after-390.png) |
+
+Chromium 读取本地 Docker 提供的前端资源。登录与统计接口使用隔离临时库。对有数据、长名称和故障场景使用合成响应。截图仅含测试数据。
+
+| 复现与预期 | 结果 |
+| --- | --- |
+| 在管理用户列表与个人密钥页切换区域，核对侧栏首项、地址、正文、前进、后退、刷新和重复点击。普通用户尝试直达 `/admin/dashboard`。 | 1498×1261、820×1024、390×844 通过。展开侧栏、收起图标栏和抽屉均进入对应仪表盘，重复点击已打开的首页不增加历史记录。普通用户回到 `/dashboard`，没有管理菜单或管理 API 请求。普通用户个人首页正文在桌面和手机上的前后截图像素一致。 |
+| 用 8 个模型、12 位用户和剩余消费构造数据。切换模型明细、消费榜和趋势指标，进入用户请求记录。 | 1498、820、390、320 像素宽度通过，覆盖中英文和亮暗主题。首次加载管理快照从两次合为一次，趋势和模型共用同一时段。用户趋势分两图，各 6 人。消费榜带上用户和日期跳转到流量监控的普通用户请求明细。 |
+| 切换近 7 天和按小时，刷新，分别模拟快照和模型明细返回 503，再点击重试。 | 切换日期收起原模型明细，时段更新保留全局概览。快照和明细均可重试恢复。初测小时刻度重叠、图例纵向堆叠及手机刷新换行，修正后同日、跨日刻度实测无重叠。键盘切换数据点时提示保留完整日期与时间。 |
+| 前端检查 | 首轮导航测试中两例因普通对象未模拟路由响应式更新而失败。改用可观察路由后 124 项通过。最终在 `frontend` 运行 `pnpm test:run` 定向覆盖布局、仪表盘、图表、页面、路由、国际化与相关组件，94 个文件共 717 项通过。`pnpm typecheck`、`pnpm build`、`pnpm style:check`、`pnpm icons:check`、`pnpm loading:check` 和改动 TS/TSX 的 ESLint 通过。 |
+| 上游范围对照 | `bash scripts/check-ui-scope.sh <固定仓库> v0.0.103` 对照 `895bbb145`。98 个视图、248 个组件中 34 项缺失或为空，退出码 1。改动前后完整输出哈希相同，未新增缺失项。 |
+| 部署与权限 | `docker compose build easyapi` 后使用 `docker compose up -d --no-build --no-deps --force-recreate easyapi` 重建。运行镜像 `90284ecd4ec8`，二进制校验一致，`/health` 返回 `ok`，两个首页均为 200，两侧统计接口未登录均为 401。另用同一镜像在无外网、临时空库中分别登录管理员与普通用户，桌面和手机的权限跳转与实际统计接口返回均符合预期。保留 `127.0.0.1:18080`、原环境配置、数据卷和运行时卷。 |
+
+仅变更前端，无数据库迁移。需要回退时，将 `easyapi-easyapi:before-dashboard-806f9386208b` 重新标记为 `easyapi-easyapi:latest`，使用上述不构建命令重建应用容器。
+
+## 2026-12-26 亮色主题与对比度
+
+账号页原来的亮色内容区接近纯白，表头、间隔行和选中项难区分。将页面底色从 `#f5f5f7` 调至 `#dce3ec`，列表实底从白色调至 `#f0f3f7`，统一应用与 Liquid 控件的文字、交互和状态颜色。保留分组色和主题色偏好。
+
+| 截图场景 | 调整前 | 调整后 |
+| --- | --- | --- |
+| 账号列表，展开第四行 | [桌面](screenshots/light-theme-accounts-before-1498.png) | [桌面](screenshots/light-theme-accounts-after-1498.png) |
+| 勾选第一行并悬浮第三行 | [桌面](screenshots/light-theme-selection-before-1498.png) | [桌面](screenshots/light-theme-selection-after-1498.png) |
+| 账号卡片 | [手机](screenshots/light-theme-accounts-before-390.png) | [手机](screenshots/light-theme-accounts-after-390.png) |
+| 个人仪表盘 | [手机](screenshots/light-theme-dashboard-before-390.png) | [手机](screenshots/light-theme-dashboard-after-390.png) |
+| 支付概览的时间选择 | [桌面](screenshots/light-theme-orders-before-1498.png) | [桌面](screenshots/light-theme-orders-after-1498.png) |
+
+使用本地 Chromium 加载镜像静态资源，接口连接隔离临时库。只用合成管理员、普通用户和示例账号。展开行初测时测试数据缺少各时段的小计字段，按客户端结构修正样本后重跑。截图中没有真实账号、密钥或交易。按浏览器计算色值换算 sRGB 相对亮度，检查小字达到 4.5∶1、必要控件轮廓达到 3∶1。
+
+| 检查范围 | 实测结果 |
+| --- | --- |
+| 账号页 1498 × 1261 中文、820 × 1024 英文、390 × 844 中文 | 展开、勾选、取消勾选、列菜单与侧栏悬浮正常，手机卡片显示选中底色和左侧标记。固定列与滚动列在选中和悬浮时分别同色。主按钮文字 7.02∶1，当前侧栏项 5.50∶1，选中底上的正常、暂停、限流和错误文字 5.26–5.34∶1，关闭的开关与复选框轮廓均为 3.50∶1 |
+| 六种预设强调色、纯黑和纯白自定义强调色 | 初测纯黑选中行的暂停文字为 4.21∶1。加深辅助文字、状态色和边框，降低选中底色混合比例。复测八种颜色中，选中底上的状态文字及编辑、归档图标最低 4.65∶1，关闭开关及复选框轮廓最低 3.09∶1 |
+| [页面核对表](page-layout-audit.md)中后台 38 个、个人 11 个入口或子视图 | 1498 像素亮色首屏按实际路由和可见 DOM 核对，检查文字与父级背景的叠加色。修复分组零值、渠道费率、批量操作分隔符、统计与计费、支付、注册、个人资料和 MCP 的局部颜色。重测 49 个入口及子视图，抽查的文字无低于 4.5∶1 项，无整页横向溢出或未捕获脚本异常。另测手机亮色和深色下的个人页与后台页面 |
+| 支付概览切换时间 | 原选中按钮白字与浅蓝底对比度为 1.59∶1。改用 Liquid 按钮的选中样式，切换及切回时只有一个按钮处于按下状态，亮色切换前后均为 7.02∶1 |
+| 深色回看 | 账号列表展开态、手机个人仪表盘、兑换与可用渠道截图与原镜像逐像素相同。账号勾选态及列菜单仅两个批量操作分隔点颜色变化。分组和运行状态的差异集中在动态样本、时间和采集值。局部按钮、图标和文字跟随组件的深色样式，深色基础色未调整 |
+
+首屏抽查跳过隐藏、禁用及降低透明度的元素，不覆盖所有滚动位置、浮层、图表画布、背景图片或自定义配色。深色导航与个别统计按钮仍有低于 4.5∶1 的样本。用原镜像静态文件重测管理与个人仪表盘、用量与计费和支付概览，得到相同的低对比度项和数值。本轮目标仅为亮色主题。
+
+- 前端样式、图标、加载动画检查，改动 TypeScript 文件的 ESLint，`pnpm typecheck` 和 `pnpm build` 通过。主题、布局、视图、公共组件、账号、路由及多语言等相关测试共 91 个文件、699 个用例通过。构建仍有 pnpm 配置和 Sass 旧接口提示。
+- 对固定上游 `895bbb145330b837e5bee817749dda7a13326dac` 运行 `bash scripts/check-ui-scope.sh <上游目录> v0.0.103` 仍返回 1，报告 34 个缺失或空文件，改动前后输出的 SHA-256 相同。
+- 本机 Compose 应用镜像为 `806f9386208b`。核对运行二进制、配置、环境、卷及 `127.0.0.1:18080`，`/health` 返回 `ok`，`/admin/accounts` 返回 200，未登录访问 `/api/v1/admin/accounts` 返回 401。无数据库迁移。回退可将本地保留的 `easyapi-easyapi:before-light-d2adb002691a` 重新标为 `easyapi-easyapi:latest`，保持原配置和卷执行 `docker compose up -d --no-build --no-deps --force-recreate easyapi`。
+
+## 2026-12-25 页面结构、列设置与分页查询
+
+[逐页核对表与前后截图](page-layout-audit.md)覆盖 64 个页面组件路由定义。按固定上游 `895bbb145330b837e5bee817749dda7a13326dac` 核对旧客户端及服务端分页约定，再按现有 React 路由、Rust 接口上限和实际网络参数验证。此次仅调整前端及相关文档。
+
+### 布局和查询
+
+使用本地 Chromium、隔离临时库及合成身份，分别检查管理员、普通用户和未登录入口。页面静态资源来自本地镜像或本轮构建，授权接口转到隔离实例。浏览器仅在指定场景替换合成数据或总数，不使用业务数据库的账户或交易记录。
+
+| 场景及复现条件 | 预期与结果 |
+| --- | --- |
+| 访问个人 11 个入口和后台 38 个入口或子页签，使用 1498 像素中文浅色、375 和 820 像素英文深色 | 检查实际路径、页面、工具栏、列表和页脚宽度。375 像素初测支付配置存在外溢。修正后桌面和手机复测各 49 项，连同平板共 147 项，均未发现误跳转、未捕获脚本错误或上述布局容器横向溢出。未配置 MCP 的隔离实例按接口约定返回 503，页面正常渲染 |
+| 桌面与手机分别打开 29 个列表场景的 30 个列图标，逐项切换一列再恢复 | 通过。仅展示列勾选项，菜单在视口内。告警事件与规则各自选列，账号更多菜单不含列设置。桌面抽查 8 个入口刷新后保留选择。使用记录的请求、错误视图独立存储，禁用存储时仍能操作 |
+| 29 处翻页，按每页 20 条依次进入第 2、3 页，再改为每页 10 条 | 通过。28 处使用真实查询并在浏览器替换分页总数为 47，核对查询参数、末页禁用和恢复首页。可用渠道使用隔离库中 47 条合成渠道，第二页首条为第 21 条，末页搜索回首页。翻页后列表滚回顶部 |
+| 26 个服务端列表请求第 3 页时，模拟总数从 47 缩减为 11，当前页返回空记录 | 全部仅补查一次第 1 页。个人兑换、受邀人由服务端限制页码，可用渠道为本地分页，未纳入此项。单测另覆盖乱序响应和取消 |
+| 站点偏好为 1000，选项含 10、20、100、200、500、1000 | 请求、当前每页条数、可选上限一致。首次短记录的兑换与空受邀人未渲染分页，补入合成总数 505 后复查，两页均限制为每页 100 |
+| 模拟 213 把密钥、115 笔订单，检查使用记录和工单的选择器 | 读取后续页，能选中末尾密钥，订单按每页 100 继续加载。单测覆盖重复 ID 和失效查询 |
+| 排行 47 人、候选模型 47 个、备份 47 条，公开查用量 30 天及 47 个模型 | 排行可切换前 50 和前 20、按指标排序，第二页从第 21 名开始，跳转用户请求明细的查询返回 200。模型筛选、跨页调整顺序和定位、备份选列与翻页通过。公开查询只请求一次，两张表独立选列及翻页 |
+| 归档用户和公告阅读弹窗，模拟 47 条，切换每页条数并翻页 | 初测菜单被弹窗表头遮挡，修正浮层层级。复测两种宽度下可操作，隐藏、恢复、搜索和页大小变化正常 |
+| 系统和支付设置共 13 个子页签，分别用 325、375、820、1498 像素打开 | 初测支付渠道、订单取消规则和 325 像素的管理密钥操作区溢出。修正后 52 个组合均通过。启用支付方式、修改取消窗口和次数、切换单位及禁用均仅在隔离表单内验证，未保存。空配置显示滚动窗口和天 |
+| 管理密钥返回 47 条合成记录，含长名称 | 四种宽度均可翻到末页。名称、前缀、描述筛选及回车回到正确结果，清空恢复首页。仅一次列表 GET，创建表单可见，未提交创建、授权、轮换或删除 |
+| 空库及已安装环境分别访问初始化向导，访客和普通用户访问后台，访问回调、未知地址和支付入口 | 空库展示初始化，已安装实例按权限跳转。访客访问后台转登录，普通用户转个人仪表盘。认证与支付只验证缺少上下文时的界面及访问限制，没有发起外部登录、支付或实际业务写入 |
+
+首次验证还遇到浏览器复用上次页大小、移动端定位到隐藏表格、排行样本 ID 无效和错误列偏好写入抛错。隔离测试改为每项初始化页大小、按可见控件和隔离身份验证，应用为存储失败增加降级，复测通过。
+
+### 检查和部署
+
+- `pnpm --dir frontend typecheck`、`pnpm --dir frontend build`、`style:check`、`icons:check`、`loading:check` 和改动范围内 ESLint 均通过。样式审计无新增违规，仍有 5114 个存量类。构建保留 pnpm 配置与 Sass 旧接口告警。
+- 下列定向测试 86 个文件、613 项通过。初测修正当前 Vitest 不支持的断言、已迁移渠道页及 Stripe 构建分包的过时测试，备份格式化函数引用修正后重新完成类型检查和构建。
+
+```powershell
+pnpm --dir frontend test:run src/views src/components/layout src/components/common src/components/channels src/components/charts src/components/payment src/components/support src/components/admin/user src/components/admin/announcements src/components/admin/usage src/components/admin/account src/composables src/router src/i18n src/utils/__tests__/tablePreferences.spec.ts src/utils/__tests__/pageOptions.spec.ts
+```
+
+- `bash scripts/check-ui-scope.sh <固定上游目录> v0.0.103` 仍返回 1。对照 98 个 Vue 视图和 248 个组件，报告 34 个缺失或空文件。与改动前同命令输出逐字节一致，未新增差异。此检查不等同于当前 React 路由可用性。
+- `docker compose build easyapi` 后执行 `docker compose up -d --no-build --no-deps --force-recreate easyapi`。容器 `easyapi-easyapi-1` 使用镜像 `d2adb002691a`，运行二进制与镜像校验一致，`127.0.0.1:18080`、环境及挂载 `easyapi_data` 和 `easyapi_runtime` 保持不变。`/health` 返回 `ok`，`/redeem` 返回 200，未登录查询两种兑换历史接口均为 401。
+- 无数据库迁移。回退可将保留的 `easyapi-easyapi:before-pages-79d2efab6d7e` 重新标记为 `easyapi-easyapi:latest`，再按上面的无构建命令重建同一服务。新列偏好仅在本地浏览器内。此次未运行全量历史功能回归，也未对真实密钥、外部支付、第三方回调或备份恢复进行写入验证。
+
+## 2026-12-25 个人兑换与历史分页
+
+**复现与目标**　原页面重复显示兑换码标题，逐条使用独立卡片。准备 47 条记录，无参数接口仅返回最近 25 条，页面没有翻页入口。目标是让本人可以浏览全部兑换历史，少量记录保持紧凑，兑换后优先看到最新记录。见[功能与接口](page-inventory.md#2026-12-25-个人兑换与历史分页)。
+
+**验证结果**
+
+- 已核对固定上游 `v0.0.103`（`895bbb145330b837e5bee817749dda7a13326dac`）的原页面、客户端及兑换接口。`bash scripts/check-ui-scope.sh <固定仓库> v0.0.103` 返回 1。98 个视图和 248 个组件中既有 34 个缺失或为空，输出散列与前次一致。本次未调整菜单、路由或权限。
+- Docker 内 `cargo test --locked --test auth_http -- redeem_records::` 初测 5 个通过、1 个旧用例仍期待已退役的订阅码核销成功。按[现有核销逻辑](../src/user_directory/redeem/consume.rs)修正断言，验证拒绝后不消耗兑换码、不创建订阅。复测 [6 个用例](../tests/auth_http/redeem_records.rs)全部通过。覆盖未登录、本人隔离、相同时间的排序、管理调整过滤、跨页无重复、每页上限和越界页、无参数旧数组及并发核销。改动范围 `rustfmt --check` 通过。
+- `pnpm --dir frontend test:run` 定向运行[兑换组件](../frontend/src/views/user/__tests__/RedeemView.spec.tsx)、邀请页、侧栏、路由及国际化测试，共 84 个通过，其中兑换组件 8 个。`adminUIRequest.spec.ts -t redeem` 两个请求标记用例通过。此前扩大运行整个请求标记文件时，`/subscriptions` 和 `/subscriptions/active` 两条旧断言仍失败，未改动退役订阅接口。`typecheck`、`build`、改动文件 ESLint、`style:check`、`icons:check`、`loading:check` 通过。
+- Chrome 使用本地新容器的前端和隔离实例的登录会话，模拟空数据、1 条、47 条及 503 错误。普通用户与管理员个人中心均可翻页、切换每页条数和失败重试，翻页回到列表顶部。820 像素宽英文界面初测长分组名会遮住右侧变动，平板将兑换时间和码合并显示后复测通过。另用长分组名和大额积分检查 320、768、844、1100、1280 像素宽度，无横向溢出。手机横屏可纵向滚动到页脚。
+- 相同镜像另起临时容器，禁用外部网络，使用内存卷和合成账号。普通用户通过真实接口兑换 27 次，分页总数为 27，无参数请求仍为 25 条。从第 2 页提交新码，成功回到第 1 页，新记录排首位。管理员个人中心也能核销。重复兑换返回 409，输入保留、总数不变。未在原实例核销兑换码或调整积分。
+- `docker compose build easyapi` 和 `docker compose up -d --no-build --no-deps --force-recreate easyapi` 完成。运行镜像 `79d2efab6d7e`，进程与镜像校验值一致，`/health` 返回 `ok`，`/redeem` 返回 200，匿名调用两种历史请求都返回 401。端口 `127.0.0.1:18080`、配置、环境、`easyapi_data`、`easyapi_runtime` 均保留。无数据库迁移。需回退时将本机保留的 `easyapi-easyapi:before-redeem-85645fe82339` 标记为 `easyapi-easyapi:latest`，再按上述命令无构建重建服务。
+
+**隔离环境截图**　多条场景使用同一组 47 条合成记录，旧页面最多显示 25 条。另见[平板深色模式](screenshots/redeem-after-many-820.png)、[手机末页](screenshots/redeem-after-last-390.png)及[加载失败](screenshots/redeem-after-offline-390.png)。
+
+| 场景 | 桌面改前 | 桌面改后 | 手机改前 | 手机改后 |
+| --- | --- | --- | --- | --- |
+| 单条 | [查看](screenshots/redeem-before-one-1498.png) | [查看](screenshots/redeem-after-one-1498.png) | [查看](screenshots/redeem-before-one-390.png) | [查看](screenshots/redeem-after-one-390.png) |
+| 多条 | [查看](screenshots/redeem-before-many-1498.png) | [查看](screenshots/redeem-after-many-1498.png) | [查看](screenshots/redeem-before-many-390.png) | [查看](screenshots/redeem-after-many-390.png) |
+
+## 2026-12-25 个人中心充值与订单入口
+
+**复现**　未配置支付的实例原先隐藏两项菜单。普通用户在桌面和手机直接打开 `/purchase` 或 `/orders`，均跳到 `/feature-unavailable`。预期能查看未开通提示及本人订单，继续限制实际支付和退款资格。见[入口与条件](page-tree.md#显示条件)和[本次改动](page-inventory.md#2026-12-25-个人中心充值与订单入口)。
+
+**测试结果**
+
+- 使用 `v0.0.103`（`895bbb145330b837e5bee817749dda7a13326dac`）核对侧栏、支付页面、路由、结账与本人订单契约。`bash scripts/check-ui-scope.sh <固定仓库> v0.0.103` 返回 1。98 个视图和 248 个组件中既有 34 项缺失或为空，输出与前次基线一致。已人工核对本次菜单、登录及扫码支付条件。
+- `pnpm --dir frontend test:run src/components/layout/__tests__/AppSidebar.spec.ts src/router/__tests__/feature-access.spec.ts src/views/user/__tests__/payment src/components/payment/__tests__/ src/api/__tests__/settings.paymentVisibleMethods.spec.ts src/utils/__tests__/featureFlags.spec.ts src/i18n/__tests__/` 通过 23 个文件、154 项。首轮 4 个失败来自两条旧订阅下单与微信恢复预期、两条沿用 Vue 源码格式的断言。按当前仅积分充值的契约和 React 绑定调整，并验证拒绝恢复旧套餐。[新增页面用例](../frontend/src/views/user/__tests__/PaymentView.spec.tsx)覆盖空渠道、关闭余额充值、非人民币或全不可用渠道、微信回调、404、503 重试和刷新后恢复。简易模式由侧栏单测覆盖。`pnpm --dir frontend build` 包含类型检查，生产构建、样式、图标、加载、改动文件 ESLint 及 `git diff --check` 均通过。
+- Docker 内 Rust 1.91 运行 `cargo test --locked --test auth_http -- feature_availability::payment_and_refund_follow_the_last_usable_checkout_method my_orders::` 通过 4 项。覆盖[停用或移除最后一个渠道](../tests/auth_http/feature_availability.rs)、[本人订单及权限](../tests/auth_http/my_orders.rs)。后端未改动。
+- 本机 Chrome 加载部署后的前端，API 转至断网且使用内存卷的临时 Docker 实例。普通用户和管理员的个人中心均能从侧栏和直达地址进入，中英文及明暗主题下检查了 360、375、390、820、1228 和 1498 像素宽的页面。无配置时只查本人订单，跳过结账、退款渠道与下单，旧回调参数清除，扫码页仍受限。临时启用合成渠道后点击「刷新」，可选择金额并启用确认按钮。取消后关闭渠道，仍能查订单。空订单来自实际接口，非空历史列表在接口成功后注入合成记录，筛选已完成订单时从第 1 页查询。未调用真实支付服务，未执行扣款或退款。
+- `docker compose build easyapi` 后执行 `docker compose up -d --no-build --no-deps --force-recreate easyapi`。容器镜像 `85645fe82339`，运行二进制与镜像摘要一致。端口 `127.0.0.1:18080`、`easyapi_data`、`easyapi_runtime`、环境和 Compose 配置未变。`/health` 返回 `ok`。首次不带 HTML 类型请求前端路径返回 404，按[静态资源处理](../src/web.rs)使用浏览器的 `Accept` 头重测充值页和订单页均为 200。未登录访问结账和订单接口均为 401。无数据库升级，未开启本地站点支付。回退可将 `easyapi-easyapi:before-personal-pay-83579c08af2c` 重新标为 `easyapi-easyapi:latest` 并重建应用容器，使用原卷。
+
+**隔离实例前后对照**
+
+| 页面 | 桌面改前 | 桌面改后 | 手机改前 | 手机改后 |
+| --- | --- | --- | --- | --- |
+| 侧栏 | [查看](screenshots/payentry-before-nav-1498.png) | [查看](screenshots/payentry-after-nav-1498.png) | [查看](screenshots/payentry-before-nav-390.png) | [查看](screenshots/payentry-after-nav-390.png) |
+| 积分充值 | [查看](screenshots/payentry-before-purchase-1498.png) | [查看](screenshots/payentry-after-purchase-1498.png) | [查看](screenshots/payentry-before-purchase-390.png) | [查看](screenshots/payentry-after-purchase-390.png) |
+| 我的订单 | [查看](screenshots/payentry-before-orders-1498.png) | [查看](screenshots/payentry-after-orders-1498.png) | [查看](screenshots/payentry-before-orders-390.png) | [查看](screenshots/payentry-after-orders-390.png) |
+
+## 2026-12-25 配置去重与监控设置
+
+**目标与边界**　避免同一字段被多个入口改写。监控只保留一个标色阈值来源。当前网关不使用的客户端限制不参与编辑。保存系统设置后不覆盖其他分区的草稿。保留旧接口、历史值与权限。范围见[页面树](page-tree.md)和[网关入口](openai-gateway.md#2026-12-25-配置入口)。
+
+**复现与结果**
+
+- Docker 内使用 Rust 1.91，挂载 tests 构建上下文。`cargo test --locked --lib -- settings::ops::advanced settings::ops::dashboard:: settings::ops::rules::` 通过 8 项，`cargo test --locked --test auth_http -- ops_settings::` 通过 14 项。[新增用例](../tests/auth_http/ops_settings.rs)验证兼容告警接口投影、旧值不覆盖主阈值、空值清除与重设、两个同时修改只成功一次、跨字段保存、无效 Cron 和越界值拒绝、锁与邮件历史配置保持不变。修改范围的 rustfmt 检查通过。
+- 前端运行 `pnpm --dir frontend test:run src/views/admin/ops/ src/views/admin/gateway/__tests__ src/views/admin/settings/__tests__ src/router/__tests__/feature-access.spec.ts src/stores/__tests__/adminSettings.retry.spec.ts src/api/__tests__/settings. src/i18n/__tests__/ src/views/admin/__tests__/codexFingerprintSignals.spec.ts src/views/admin/affiliates/__tests__/`，27 个文件、150 项通过。`pnpm --dir frontend build` 中的类型检查与生产构建通过，样式、图标、加载、改动文件 ESLint 和 `git diff --check` 通过。
+- 首轮类型检查发现旧编译目标不支持 `Object.hasOwn`，ESLint 指出两处多余分号。统一表单回填后复测通过。扩大测试范围时，两个旧断言仍要求下发订阅数组。按[注册默认值](../src/settings/signup_defaults.rs)与现有登录来源表单改为校验旧输入不会回写，以及额度、并发、赠送积分与发放时机仍可保存，复测通过。
+- 上游固定为 `v0.0.103`（`895bbb145330b837e5bee817749dda7a13326dac`）。`bash scripts/check-ui-scope.sh <固定仓库> v0.0.103` 仍返回 1，98 个视图和 248 个组件中既有 34 项缺失或为空，输出与本轮之前的记录逐字一致。
+- 浏览器使用 Chrome 和临时 Docker 实例，网络隔离，数据和运行时使用临时内存卷。仅加载本机前端资源，所有 API 和安装请求均发往测试实例。模拟管理员及普通用户，覆盖 325、375、390、820、1498 像素宽度，中英文和明暗模式。首次跨页检查时，测试脚本向沙箱邮件预览框架写入浏览器存储，产生 SecurityError。改为仅在顶层初始化测试登录状态后复测通过，预览框架的沙箱保持原样。
+- 系统设置四个分区依次保存，返回 200。该测试实例平台、访问、支付、邮件各提交 14、120、21、11 个字段，任意两次提交的字段集合均无交集。访问分区含六种登录来源各六个字段，旧订阅、未展示的倍数及监控字段均未提交。其他分区保存后账号阈值和返利比例不变。
+- 从旧设置标签和两个旧书签进入，确认时段保留和齿轮打开对应分区。测试刷新 45 秒、SLA 98.5%、告警间隔 87 秒、按级别静默、合成收件人去重、5 小时阈值 82.5% 和 Fast/Flex 设置的保存与回读。缩短保留期至 0 后取消，原数据保留。并发修改返回 409，保留草稿并能重新加载。非默认采集配置在普通访问后不变，主动恢复只提交实时采集、查询模式和采集间隔三个字段。匿名访问 401，普通用户 403。`OPS_ENABLED=false` 的临时实例返回 404，只保留三个可访问标签，配置和额度窗口不发请求。
+- 先用 `ba7e7bd7eae6` 验证完整交互，再优化小屏按钮布局。最终 `docker compose build easyapi` 并以 `docker compose up -d --no-build --no-deps --force-recreate easyapi` 重建。运行镜像 `83579c08af2c`，二进制摘要与镜像一致。桌面和手机复查流量监控、弹窗和请求规则成功。`127.0.0.1:18080`、`easyapi_data`、`easyapi_runtime`、环境和 Compose 配置未变。`/health` 返回 ok，相关前端路由 200，未登录配置接口 401。
+- 无数据库升级或批量改写。可将本地镜像 `easyapi-easyapi:before-settings-49b210ec0f7d` 重新标记为 `easyapi-easyapi:latest` 并按上面的命令重建应用，保留原卷。回退不撤销管理员主动保存的值。未向真实邮箱投递，未使用真实上游、生产账号或业务数据执行测试。
+
+**同一组合成环境的前后截图**
+
+| 操作 | 桌面 1498 | 手机 390 |
+| --- | --- | --- |
+| 监控采集与常规设置 | [调整前](screenshots/config-collection-before-1498.png) · [调整后](screenshots/config-collection-after-1498.png) | [调整前](screenshots/config-collection-before-390.png) · [调整后](screenshots/config-collection-after-390.png) |
+| 告警评估与静默 | [调整前](screenshots/config-alerts-before-1498.png) · [调整后](screenshots/config-alerts-after-1498.png) | [调整前](screenshots/config-alerts-before-390.png) · [调整后](screenshots/config-alerts-after-390.png) |
+| 准入与额度窗口 | [调整前](screenshots/config-rules-before-1498.png) · [调整后](screenshots/config-rules-after-1498.png) | [调整前](screenshots/config-rules-before-390.png) · [调整后](screenshots/config-rules-after-390.png) |
+| 服务等级 | [调整前](screenshots/config-tiers-before-1498.png) · [调整后](screenshots/config-tiers-after-1498.png) | [调整前](screenshots/config-tiers-before-390.png) · [调整后](screenshots/config-tiers-after-390.png) |
+
+## 2026-12-24 运行状态页面重排
+
+[流量监控 → 运行状态](../frontend/src/views/admin/gateway/TrafficView.tsx) 原先需要展开统一的详情栏，指标散落且占用过多垂直空间。目标是打开页面就可以看到健康评分、实时吞吐、并发、时段指标与资源，保留明细和趋势操作。按原入口 `/admin/gateway/traffic?tab=runtime` 验证，未调整路由、权限、后端或数据库。
+
+| 同组模拟数据 | 调整前 | 调整后 |
+| --- | --- | --- |
+| 桌面 1538 × 1261，待机 | [原布局](screenshots/runtime-layout-1538-before.png) | [新布局](screenshots/runtime-layout-1538-after.png) |
+| 桌面 1538 × 1261，有流量 | [原指标](screenshots/runtime-layout-active-1538-before.png) | [新指标与两张趋势图](screenshots/runtime-layout-active-1538.png) |
+| 手机 390 × 844，待机 | [原布局](screenshots/runtime-layout-390-before.png) | [新布局](screenshots/runtime-layout-390-after.png) |
+
+- `pnpm --dir frontend test:run src/views/admin/ops/components/__tests__ src/views/admin/gateway/__tests__/traffic.spec.ts src/i18n/__tests__/namespaceLoad.spec.ts src/components/charts/d3/__tests__/D3LineChart.spec.tsx` 通过 5 个文件、47 项测试。[新增用例](../frontend/src/views/admin/ops/components/__tests__/OpsRuntime.spec.tsx) 覆盖待机、有效零值、无样本、资源异常、阈值、实时采样窗口、明细按钮、全屏与空图提示。
+- `pnpm --dir frontend build`（含类型检查）、改动文件 ESLint、`style:check`、`icons:check` 和 `loading:check` 通过。首次类型检查发现语言包的键与已有运行设置重名，改用 `runtimeView`。浏览器复查发现空图提示仍引用旧键，修正后补测两种空图，核对中英文可见文字、按钮名称与标题均无未解析的键。`bash scripts/check-ui-scope.sh <固定上游目录> v0.0.103` 仍返回 1，列出 34 个历史缺失或空文件，输出与改动前逐字节相同。
+- Playwright 使用运行中容器提供的页面，API 连接同镜像、无外网、临时卷的隔离实例。未经改写的 API 在桌面和手机均可加载，管理员读取快照为 200，普通用户为 403，未登录为 401。普通用户直达页面回到个人仪表盘。未使用现有管理员凭据或真实流量。
+- 使用合成快照分别检查 [320 px 手机](screenshots/runtime-layout-active-320.png)、390 px 手机、[820 px 英文深色](screenshots/runtime-layout-active-820.png)、1150 px 和 1538 px 桌面。待机、有流量、[诊断与性能展开](screenshots/runtime-layout-details-1538.png) 均无页面横向溢出。近 30 分钟吞吐与近 5 小时切换分别显示，缺少有效样本时比率显示破折号，实际队列零值保留。另验证定时刷新间隔提示、[全屏](screenshots/runtime-layout-fullscreen-820.png)、Esc 退出、关闭实时采集和关闭监控模块。
+- 在桌面和手机上切换 5 分钟实时窗口、用户并发、平台、分组、账号和历史时段，打开后台任务、时长、时段请求、时段错误、上游错误明细。桌面另验 SLA 错误筛选、吞吐请求明细、重置和 SVG 下载。首次分组测试使用不符合接口格式的示例标识，换用合成 UUID 后两端通过。模拟 SQLite 异常确认诊断，模拟快照 503 验证失败提示、同条件保留读数与手动刷新恢复。
+- `docker compose build easyapi` 后用 `docker compose up -d --no-build --no-deps --force-recreate easyapi` 部署镜像 `49b210ec0f7d`。容器进程校验值与镜像一致，`/health` 返回 `ok`，普通及全屏页面均为 200。环境配置、`127.0.0.1:18080`、`easyapi_data` 和 `easyapi_runtime` 均保持原状。没有数据库迁移。需回退时把 `easyapi-easyapi:before-runtime-design-cf1bce2ede8d` 重新标记为 `easyapi-easyapi:latest` 并用上述不带构建的命令重建服务。
+
+## 2026-12-24 运行状态清理旧版运维展示
+
+原资源区将 Redis 连接与 Go 协程作为当前服务的状态，旧快照可触发无关告警，排队数也放在协程卡片里。现在[资源区](../frontend/src/views/admin/ops/components/OpsSystemResources.tsx)单独显示全局排队采样，保留 CPU、内存、SQLite 连接池与任务明细。未改动菜单、路由、监控权限或数据导入。
+
+| 合成场景 | 调整前 | 调整后 |
+| --- | --- | --- |
+| 1538 px 桌面 | [旧资源区](screenshots/ops-runtime-1538-before.png) | [新资源区](screenshots/ops-runtime-1538-after.png) |
+| 390 px 手机 | [旧资源区](screenshots/ops-runtime-390-before.png) | [新资源区](screenshots/ops-runtime-390-after.png) |
+
+- 使用同一组合成指标，设置 `redis_ok=false`、协程数 17,567、队列深度 7。原页面显示 Redis 失败与协程严重，新页面无旧指标或旧故障提示。CPU 24.5%、内存 37.5%、SQLite 活跃连接 3/12（25%）、排队 7 和任务明细均保留。[英文深色全屏](screenshots/ops-runtime-820-fullscreen.png)和[窄屏](screenshots/ops-runtime-320-after.png)也通过。首次基线截图断言受 CSS 英文大写影响，改为忽略大小写后复现旧版展示。
+- [资源组件测试](../frontend/src/views/admin/ops/components/__tests__/OpsSystemResources.spec.tsx)、流量监控和语言包测试共 27 项通过，覆盖旧快照、空值与零、SQLite 故障、失败任务、全屏和中英文提示。`pnpm --dir frontend build`（含类型检查）、改动文件 ESLint、样式、图标和加载检查通过。固定上游 `v0.0.103` 的 `scripts/check-ui-scope.sh` 仍报告 34 个缺失或空文件，输出与改动前一致。
+- Rust 1.91 Docker 中运行 `cargo test --locked --lib -- settings::ops::dashboard:: settings::ops::rules::` 和 `cargo test --locked --test auth_http -- ops_settings::`，分别通过 7 和 11 项。首次新增测试使用了未启用的时钟接口，改用固定时间后通过。[评分测试](../src/settings/ops/dashboard/overview/health.rs)在空库迁移后写入旧快照，核验接口仍可读旧字段，正常数据库不会因旧缓存故障扣分，数据库异常仍扣分。单文件 rustfmt 检查通过。
+- 首次在临时实例复测时发现 SQLite 已打开 4 个连接，其中 3 个空闲，旧算法仍显示 100%。改为按活跃连接与上限计算，新增 0/4、1/4、4/4 和上限缺失用例，分别显示 0%、25%、100% 或不显示比例。只调整展示，连接池配置和告警规则未变。
+- 使用 Playwright 加载本地新容器的静态资源，接口由同镜像的无外网临时容器提供。合成历史快照验证资源区和诊断，另用未经改写的采样核验桌面、手机均显示 1 个活跃连接、3 个空闲连接、上限 4、占用率 25%。管理员可展开和收起指标、查看后台任务明细与排队提示，内容审核的「运行队列」提示不再指向旧缓存。普通用户直达时返回个人仪表盘。快照接口未登录返回 401，普通用户返回 403，管理员返回 200。
+- `docker compose build easyapi` 后执行 `docker compose up -d --no-build --no-deps --force-recreate easyapi`。最终运行镜像 `cf1bce2ede8d`，程序校验通过，`/health` 返回 `ok`，浏览器访问运行状态、全屏和内容审核均为 200。保留原环境、端口 `127.0.0.1:18080`、`easyapi_data` 和 `easyapi_runtime` 两个卷。无数据库迁移。可使用 `easyapi-easyapi:before-ops-display-6d09193e09ff` 回退。
+
+## 2026-12-24 个人仪表盘、使用记录、密钥与邀请列表
+
+### 页面验证
+
+原仪表盘右侧的快捷操作占用了一整列，趋势只能按密钥查看。使用记录的统计需要单独打开弹窗，密钥的固定操作列挡住其他内容，邀请页没有翻页入口。复测使用相同的合成账号和统计数据，截图不含真实用户或凭据。
+
+| 页面 | 桌面 1538 px | 手机 390 px | 操作复测 |
+| --- | --- | --- | --- |
+| 仪表盘 | [调整前](screenshots/personal-dashboard-1538-before.png) · [调整后](screenshots/personal-dashboard-1538-after.png) | [调整前](screenshots/personal-dashboard-390-before.png) · [调整后](screenshots/personal-dashboard-390-after.png) | [密钥与模型组合](screenshots/personal-model-filter.png) · [手机模型分布](screenshots/personal-mobile-models.png) |
+| 使用记录 | [调整前](screenshots/personal-usage-1538-before.png) · [调整后](screenshots/personal-usage-1538-after.png) | [调整前](screenshots/personal-usage-390-before.png) · [调整后](screenshots/personal-usage-390-after.png) | [页内趋势](screenshots/personal-inline-trend.png) |
+| API 密钥 | [调整前](screenshots/personal-keys-1538-before.png) · [调整后](screenshots/personal-keys-1538-after.png) | [调整前](screenshots/personal-keys-390-before.png) · [调整后](screenshots/personal-keys-390-after.png) | [更多操作](screenshots/personal-key-menu.png) |
+| 邀请返利 | [调整前](screenshots/personal-affiliate-1538-before.png) · [调整后](screenshots/personal-affiliate-1538-after.png) | [调整前](screenshots/personal-affiliate-390-before.png) · [调整后](screenshots/personal-affiliate-390-after.png) | [受邀人第二页](screenshots/personal-invite-page.png) |
+
+- [仪表盘](../frontend/src/views/user/DashboardView.tsx)应保留个人概览，按最近七个本地自然日统计。全部密钥共 3,978 次请求，选中 `gpt-5.3-codex` 后为 1,734 次，叠加第二把密钥后为 578 次、351.4K Token、21.39 积分。切换指标、点选和取消模型、刷新、失败重试及无数据状态符合预期。模型分布保留当前密钥下的所有模型，便于直接切换。
+- [使用记录](../frontend/src/views/user/UsageView.tsx)顶部汇总与明细共用条件。切换模型后请求数同步更新，重置后恢复。Token 趋势、模型、分组和端点分布均在原位展开，未生成统计弹窗。
+- [API 密钥](../frontend/src/views/user/KeysView.tsx)在桌面保留使用、编辑和更多操作。1538 px 视窗下，原 1,516 px 宽的表格已适配 1,168 px 的可用宽度。首次窄屏复查发现勾选框与名称重叠、触屏指标被裁切、图表辅助表格撑宽页面。修正后使用超长名称及百万配额在 320 和 375 px 复测通过，窄屏宽表只在表格内滚动。
+- [邀请返利](../frontend/src/views/user/AffiliateView.tsx)按用户分页，默认每页 20 人。107 人按每页 20 人可翻到第六页，最后一页 7 人。切换每页 10 人后回到第一页和列表顶部，桌面表格在卡片内滚动，手机使用卡片列表。绑定邀请人和钱包更新不重置当前页。
+
+### 检查与复现
+
+- 前端运行 `pnpm --dir frontend build`（含类型检查）、改动文件 ESLint、`style-audit`、`icon-audit`、`loading-audit`，均通过。Vitest 在 [DashboardView](../frontend/src/views/user/__tests__/DashboardView.spec.tsx)、[UsageSummary](../frontend/src/views/user/__tests__/UsageSummary.spec.tsx)、[AffiliateView](../frontend/src/views/user/__tests__/AffiliateView.spec.tsx)、DataTableActions、Pagination、D3LineChart 和 pointsDisplayBoundaries 共 7 个文件中通过 35 项测试。
+- Docker 中以 Rust 1.91 运行 `RUST_MIN_STACK=33554432 cargo test --locked --test auth_http -- affiliate_code:: mixed_history::personal_usage_pages_and_charts_include_both_ledgers_after_import`，11 项通过。首次新增分页测试缺少充值策略初始化，补齐测试夹具后复测通过。[邀请用例](../tests/auth_http/affiliate_code.rs)验证同一绑定时间下的稳定排序、按人汇总、脱敏、每页最多 100 人、旧版无参响应和用户隔离。[混合历史用例](../tests/auth_http/mixed_history.rs)验证新旧流水按密钥及模型联合筛选和空结果。改动的四个 Rust 文件通过 rustfmt 检查。
+- Playwright 使用新容器提供的前端资源，覆盖管理员和普通用户，视窗宽度 320、390、820 和 1538 px，包含深色英文模式。另用同一镜像启动无外网、临时数据库的独立容器，实际创建 21 条邀请关系，验证第二页、脱敏、鉴权和跨用户隔离。管理员桌面和普通用户手机均走通个人仪表盘、创建快捷入口、密钥菜单与编辑、用量汇总、邀请翻页。非零图表数据使用合成响应和混合流水用例核验，未发起真实计费请求。
+- 两项独立检查未通过。`bash scripts/check-ui-scope.sh <上游仓库> v0.0.103` 对固定提交 `895bbb145` 报 34 个历史缺失或空文件，输出与改动前一致。扩大测试范围时，[管理端实时容量测试](../tests/auth_http/dashboard_quotas.rs)要求 `average_response_time` 和 `error_rate` 为整数 `0`，现有接口返回 `0.0`，严格 JSON 比较失败。本轮未修改该管理端接口或断言。
+
+### 本地 Docker
+
+执行 `docker compose build easyapi` 和 `docker compose up -d --no-build --no-deps --force-recreate easyapi`。运行镜像与新镜像均为 `6d09193e09ff`，监听 `127.0.0.1:18080`，环境配置及 `easyapi_data`、`easyapi_runtime` 卷保持不变。`/health` 返回 `ok`，浏览器请求携带 `Accept: text/html` 时四个页面均返回 HTTP 200。命令行探测不带该声明时，`/dashboard` 按[前端路由规则](../src/web.rs)返回 HTTP 404。未登录访问用量汇总、仪表盘快照、个人邀请和密钥列表均返回 HTTP 401。无数据库迁移，回退可用保留镜像 `easyapi-easyapi:before-personal-pages-e2b4d865a800` 重建应用容器。
+
+## 2026-12-24 充值返利自动入账
+
+[个人邀请页](../frontend/src/views/user/AffiliateView.tsx)原先只在读取时解冻，需手动转入。现在期满自动计入永久赠送积分，打开的邀请页跟随钱包余额更新，管理员可在「入账记录」查看历史和新增流水。对照固定上游 `v0.0.103` 的 `user/aff/transfer` 路由、处理器与客户端，保留旧客户端接口及授权校验。
+
+- [后台结算](../src/affiliates/settlement/tests.rs)通过 5 项测试。冻结截止前 1 微秒保持不变，截止时入账，截止后 1 微秒只处理下一批。并发执行和重开 SQLite 不重复入账。旧余额最小精度为 0.00000001 积分。跨 64 人分页首个用户注入写入失败，其解冻、赠送批次、余额、回执和流水全部回滚，后续 69 名用户正常到账，删除用户跳过。撤销故障后仅重试未成功的余额。另覆盖全额冲回、部分退款预留跨过到期日后确认或取消、已入账退款占用钱包时另一笔正常发放。
+- 中断恢复验证使用临时卷中的 2500 名合成用户，每人一笔已到期的 0.00000001 积分。管理端读到 149 笔已提交流水时，确认容器绑定测试卷且网络隔离，向其进程发送 SIGKILL。用同一测试卷重启后，核对 2500 个不同用户各有一条转入流水、一条钱包回执和一个无到期时间的赠送批次。余额精确，待入账和冻结余额均为 0，外键检查通过。临时卷已清理。
+- 实际进程验证使用禁止外网的临时 Docker 容器与独立测试卷。按 10% 为同一受邀人追加充值 15 和 30 积分，按相同幂等键各重试一次。核对两笔原始冻结期限均为 604800 秒，提前调用转入接口返回 400。仅调整合成快照时间，第一笔已到期、第二笔 15 秒后到期，另有已解冻未转入的 0.125 积分。邀请人离线时启动服务，首笔入账 1.625，下一轮定时入账 3。普通用户访问管理流水返回 403，再次调用旧接口返回 400。重启后仍为两笔，赠送积分 4.625、充值积分 0。未等待真实 7 天或向真实支付平台下单。
+- [退款保护](../src/wallet/affiliate_refund/quota.rs)初测发现旧库有未对应到具体冻结批次的余额。首版按原订单限制扣减，导致 `imported_refund_hold` 未按预期产生 0.15 积分的补扣。改为先保护尚未解冻的净额，再使用未分配冻结余额。该用例和 `refund_wallet` 两项均复测通过。
+- [接口测试](../tests/auth_http/affiliate_code.rs)共 14 项通过，另见 [管理员充值](../tests/auth_http/balance_write.rs)、[返利设置](../tests/auth_http/registration_settings.rs) 和 [支付通知重试](../tests/auth_http/payment_config.rs)。在 Docker 的 Rust 1.91 构建阶段运行 `cargo test --locked --lib -- affiliates::`、`cargo test --locked --test refund_wallet --test imported_refund_hold` 和 `cargo test --locked --test auth_http -- affiliate_code:: balance_write::affiliate_admin_principal registration_settings::affiliate_saves registration_settings::optional_invitations registration_settings::retired_backfill payment_config::alipay_signed_notifications`。额外启用 `--features legacy-postgres` 的两项合成测试通过，覆盖归档订单与历史收款人查询、已确认充值重试只入账一次。共 24 项 Rust 定向用例通过。改动文件的 rustfmt 检查通过。
+- [浏览器场景](../frontend/src/views/user/__tests__/AffiliateView.spec.tsx)在独立容器使用合成账户，390 像素手机页面一直打开，钱包刷新后冻结中由 3.00 自动变为 0.00，未点击按钮或重载页面。普通用户与管理员在 320、375、390、820、1366、1538 像素的中英文、浅深色界面进行定向验证。首次用空流水断言手机表头超时，确认移动端空列表采用空态，加入合成流水后复测卡片字段与桌面表头均通过。前端 `AffiliateView`、`AdminAffiliateSettingsView`、`oauthAffiliate`、`AppSidebar`、`SidebarMenu`、`feature-access`、`pointsDisplayBoundaries` 共 66 项通过。类型检查、Vite 构建、ESLint 和样式、图标、加载审计通过。固定上游页面清单检查仍有 34 个既有缺失项，输出与改动前一致。
+
+- 部署前在数据卷内完成并校验 SQLite 快照，未新增数据库迁移。用镜像 `e2b4d865a800` 重建本地应用，核对进程与镜像中的二进制摘要一致，环境、端口和两个卷保持不变。`/health` 返回 `ok`，个人邀请及管理邀请记录、入账记录、返利设置页面均为 200。未登录访问个人详情、转入接口和管理员流水均为 401。回退可使用 `easyapi-easyapi:before-auto-rebate-5c834fff437b`，已入账批次及流水保留，回退后新到期的返利恢复旧版手动处理。
+
+| 个人邀请页 | 调整前 | 调整后 |
+| --- | --- | --- |
+| 桌面 | [1538](screenshots/affiliate-credit-before-1538.png) | [1538](screenshots/affiliate-credit-after-1538.png) |
+| 手机 | [390](screenshots/affiliate-credit-before-390.png) | [390](screenshots/affiliate-credit-after-390.png) |
+
+## 2026-12-24 邀请返利侧栏图标居中
+
+修正[分享图标](../frontend/src/components/icons/Icon.tsx)内部偏右的箭头。浏览器从内容审核页展开邀请返利，测得箭头横坐标由 15 改为 12，与底框中心一致。视口 1538、1280、820、390、360 像素下，图标中心与相邻菜单横向偏差为 0，桌面收起和展开均正常。中英文、浅深色、邀请记录和返利设置跳转及普通用户个人邀请入口均复测通过。
+
+侧栏和路由 38 项测试、类型检查、构建、ESLint 与样式、图标、加载审计通过。上游 v0.0.103 页面检查仍有 34 个既有缺失项，输出不变。镜像 `5c834fff437b` 重建后健康检查正常，原环境与挂载保留，无数据库迁移。回退镜像为 `easyapi-easyapi:before-sidebar-icon-82203b282ae1`。
+
+| 侧栏 | 调整前 | 调整后 |
+| --- | --- | --- |
+| 桌面 | [1538](screenshots/affiliate-icon-before-1538.png) | [1538](screenshots/affiliate-icon-after-1538.png) |
+| 手机 | [390](screenshots/affiliate-icon-before-390.png) | [390](screenshots/affiliate-icon-after-390.png) |
+
+## 2026-12-24 内容审核的解封按钮移至操作列
+
+- [审核记录](../frontend/src/views/admin/RiskControlView.tsx)的处置状态与管理操作分列。Chrome 在 1538、1280 像素下横向滚到末尾，「解封」仍固定在右侧「操作」列。390、360 像素下按钮出现在卡片底部，无可用操作时不显示空白分隔栏。中文浅色与英文深色均验证通过，输入摘要仍能打开详情。
+- 使用本地 Docker 提供的页面、同镜像隔离实例与合成审核记录。已启用、未自动封禁或缺少用户标识的记录不显示解封按钮。模拟首次请求失败，按钮可重试。再次点击向隔离实例发送一次 `POST /api/v1/admin/risk-control/users/{user_id}/unban`，请求中防止重复操作，验证用户恢复启用、同一用户的两行按钮同时消失、历史标记保留。普通用户在桌面及手机直达均返回个人仪表盘。未对本地站点用户执行解封。
+- 在 `frontend` 运行 `pnpm test:run src/views/admin/__tests__/RiskControlView.spec.tsx src/components/common/__tests__/DataTableActions.spec.tsx src/i18n/__tests__/riskControlLocales.spec.ts src/router/__tests__/feature-access.spec.ts`。首次测试替身缺少国际化导出，补充原模块及分页字段后 26 项通过。类型检查、构建、改动文件 ESLint、样式、图标和加载审计通过。`bash scripts/check-ui-scope.sh <固定上游目录> v0.0.103` 报告 34 个既有缺失项，输出与前次相同。
+- 已使用镜像 `82203b282ae1` 重建应用，原端口、环境、二进制文件、数据卷及运行时卷一致。`/health` 正常，`/admin/risk-control` 浏览器请求返回 200。无需数据库迁移。构建沿用本轮开始时工作区的网关界面，不包含旧运行镜像中的预留平台选择器。回退镜像为 `easyapi-easyapi:before-unban-436ca9ae025b`。
+
+| 审核记录 | 调整前 | 调整后 |
+| --- | --- | --- |
+| 桌面 | [处置单元格](screenshots/risk-unban-before-1538.png) | [固定操作列](screenshots/risk-unban-after-1538.png) · [横向滚动后](screenshots/risk-unban-scrolled-1538.png) |
+| 手机 | [处置字段](screenshots/risk-unban-before-390.png) | [卡片操作区](screenshots/risk-unban-after-390.png) |
+
+## 2026-12-24 用户列表只从操作菜单编辑邀请人
+
+- 按维护者要求移除[邀请人列](../frontend/src/views/admin/UsersView.tsx)重复的编辑按钮及其中英文提示，保留[操作 → 更多 → 编辑邀请人](../frontend/src/components/admin/user/UserRowActions.tsx)。原接口、权限和邀请关系规则不变。
+- 在 1450 和 390 像素宽的浏览器中使用本地部署页面及同镜像的隔离测试库。已绑定、未绑定的邀请人字段均无可点击控件。管理员从更多菜单依次换绑、确认解除、重新指定，每次保存后核对该行与接口返回，结果一致。普通用户直达用户列表时返回个人仪表盘，未请求管理列表。未改动本地用户数据。
+- 前端执行 `pnpm test:run src/components/admin/user/__tests__ src/api/__tests__/admin.users.spec.ts src/views/admin/affiliates/__tests__`，23 项通过。样式、图标、加载审计、类型检查及构建通过。`bash scripts/check-ui-scope.sh <固定上游目录> v0.0.103` 返回 1，与上轮逐项比对，仍为原有 34 项差异。
+- 本地应用容器已使用镜像 `7f39e17850c2` 重建。执行文件与镜像一致，原端口、配置、环境和挂载保持不变。`/health` 和浏览器请求 `/admin/users` 均返回 200。无需数据库迁移。回退至保留镜像 `easyapi-easyapi:before-inviter-menu-c12ef1b5e509` 即恢复列内按钮。
+
+| 合成账号截图 | 调整前 | 只读字段 | 操作菜单 |
+| --- | --- | --- | --- |
+| 桌面 | [原表格](screenshots/inviter-after-admin-1450.png) | [当前表格](screenshots/inviter-menu-list-1450.png) | [更多](screenshots/inviter-menu-more-1450.png) |
+| 手机 | [原卡片](screenshots/inviter-after-admin-390.png) | [当前卡片](screenshots/inviter-menu-list-390.png) | [更多](screenshots/inviter-menu-more-390.png) |
+
+## 2026-12-24 个人邀请入口和用户列表邀请人编辑
+
+- 问题和预期。旧镜像的零奖励安装返回 `affiliate_enabled=false`，个人菜单缺少邀请入口，桌面和手机直达 `/affiliate` 都跳到 `/feature-unavailable`。现应可分享、注册、补填和查看记录。只有完整管理员可更正关系，历史返利不改归属。
+- 对照 `v0.0.103` 的页面、注册与邀请契约。用户列表增加可选的 `inviter`，管理端写入与按邀请码查找为本站扩展。[页面功能](page-inventory.md#2026-12-24-个人邀请与后台更正邀请人)和[变更影响](rewrite-plan.md#2026-12-24-个人邀请与管理员更正邀请人)已更新。
+- Docker 中以独立构建上下文复制测试目录，执行 `RUST_MIN_STACK=33554432 cargo test --locked --features legacy-postgres --test auth_http -- affiliate_code:: balance_write:: registration_settings::optional_invitations registration_settings::affiliate registration_settings::registration_policy feature_availability:: payment_config::confirmed_local_recharge payment_config::imported_recharge registration_settings::invitation_preview registration_settings::retired_backfill admin_user_keys::user_read_keys user_directory::current_and_archived_directory user_directory::user_detail user_directory::directory_sorts`。初轮日志没有新用例。核对容器内测试源并更新测试入口时间戳后重编，最终通过 31 项。覆盖[绑定、关系变更及历史归属](../tests/auth_http/affiliate_code.rs)、[受限密钥](../tests/auth_http/admin_user_keys.rs)、[注册策略](../tests/auth_http/registration_settings.rs)、[充值和上限](../tests/auth_http/balance_write.rs)。验证了零奖励不入账、归档及停用候选、自己及循环邀请、失效原值、并发重试、写入中断回滚、解除后重新自助绑定不重复发奖。
+- 前端在 `frontend` 执行 `pnpm test:run src/components/layout/__tests__/AppSidebar.spec.ts src/router/__tests__/feature-access.spec.ts src/components/admin/user/__tests__ src/api/__tests__/admin.users.spec.ts src/views/admin/affiliates/__tests__ src/utils/__tests__/oauthAffiliate.spec.ts src/stores/__tests__/adminSettings.retry.spec.ts src/views/user/__tests__/AffiliateView.spec.tsx src/components/layout/__tests__/SidebarMenu.spec.tsx`，10 个文件 80 项通过。首次样式检查发现一个已失效的邀请页旧类名，删除该基线条目后，`pnpm style:check`、`pnpm icons:check`、`pnpm loading:check`、`pnpm typecheck`、`pnpm build` 均通过。
+- 真实浏览器加载部署的静态资源。API 指向同镜像的临时 Docker 实例，禁用外网，数据库和运行时使用独立内存卷。中文浅色 1450 和 390 像素均验证普通用户通过侧栏进入、复制邀请码和链接、自动填入注册表单、注册成功后核对邀请人及名单、补填和重新生成。剪贴板用测试替身核对写入内容。管理员个人中心也能邀请。在用户列表按邀请码或邮箱搜索，验证换绑、循环拦截、解除前未提前写入、确认后解除、重新指定，以及并发更正时返回 409 并刷新。
+- 英文深色测试覆盖 320、1150 和 1350 像素。换绑前后管理员分别充值 10、20 积分，比例 10%，受邀人累计上限 2.5。原、新邀请人分别冻结 1、1.5 积分，后台两条流水归属正确。首测把已绑定用户误作为未绑定，修正测试预期后确认显示已绑定状态且无补填框。各页面均无整页横向滚动。没有在本地业务库注册或修改真实用户，没有测试公网访问和外部邮件投递。
+- `bash scripts/check-ui-scope.sh <固定上游目录> v0.0.103` 返回 1。98 个视图、248 个组件中已有的 34 项差异与上一轮名单逐项相同。本次涉及的页面无新增缺失。改动文件 `rustfmt --check` 仅在 `src/auth/scoped.rs` 与 `src/audit/key_lifecycle.rs` 的旧账号、渠道代码报告差异。与 HEAD 比较，格式化增删行逐行一致，其余受测文件通过。`git diff --check` 通过。
+- 重建本地 `easyapi` 应用，镜像 `c12ef1b5e509`，应用执行文件与镜像匹配。原端口 `127.0.0.1:18080`、配置、环境、数据和运行时卷保持不变。`/health` 返回 200。浏览器请求带 `Accept: text/html` 时个人页、用户列表和注册页均返回 200，不声明 HTML 的普通请求按原 SPA 规则返回 404。公开设置允许邀请、注册非必填。未登录请求邀请详情、候选查询、更新邀请人均返回 401。
+- 无数据库迁移。已保留 `easyapi-easyapi:before-inviter-400f0cc3b7c1`。回退镜像会恢复原菜单和旧额度计算方式，已提交的关系与流水保留。需撤回个别换绑时先在新版本更正。分享链接使用浏览器当前站点域名，本机回环地址不能供其他设备访问。
+
+| 合成账号截图 | 调整前 | 调整后 | 编辑邀请人 |
+| --- | --- | --- | --- |
+| 个人邀请 · 桌面 | [入口不可用](screenshots/inviter-before-user-1450.png) | [分享与邀请记录](screenshots/inviter-after-user-1450.png) | — |
+| 个人邀请 · 手机 | [入口不可用](screenshots/inviter-before-user-390.png) | [分享与邀请记录](screenshots/inviter-after-user-390.png) | — |
+| 用户列表 · 桌面 | [原列表](screenshots/inviter-before-admin-1450.png) | [邀请人列](screenshots/inviter-after-admin-1450.png) | [弹窗](screenshots/inviter-edit-1450.png) |
+| 用户列表 · 手机 | [原用户卡片](screenshots/inviter-before-admin-390.png) | [邀请人字段](screenshots/inviter-after-admin-390.png) | [弹窗](screenshots/inviter-edit-390.png) |
+
+## 2026-12-24 邀请奖励与充值返利
+
+- 预期为绑定即发永久赠送积分，充值返利只冻结 168 小时。管理员追加本金和自助充值共享专属比例、累计上限和冲回后的可用额度。普通用户不能修改配置，历史补发接口不可再执行。对照固定上游 `v0.0.103` 和维护者本次要求，旧设置只供导入对账。
+- 在 Docker 的 Rust 构建阶段复制 `tests`，使用 `RUST_MIN_STACK=33554432 cargo test --locked --features legacy-postgres --test auth_http -- affiliate_code:: balance_write:: payment_config::confirmed_local_recharge payment_config::imported_recharge registration_settings::affiliate registration_settings::configured_rewards registration_settings::retired`，18 项均通过。[绑定与转入](../tests/auth_http/affiliate_code.rs)核对绑定失败整笔回滚、重试不多发、冻结不可提前转入、到期只解冻一次，以及转入批次到期时间为空。通过测试库调整冻结截止时间模拟到期，未实际等待七天。`cargo test --locked --test refund_affiliate` 的冲回预留、释放和扣回测试通过。
+- [管理员充值](../tests/auth_http/balance_write.rs)验证旧开关关闭和旧期限已过时仍按本金返利，赠送、扣减、设置余额不触发。并发重试同一回执只记一次，注入返利流水失败时余额、流水同时回滚。只存有旧专属比例而站点没有启用返利时不产生无法领取的返利。[支付履约](../tests/auth_http/payment_config.rs)初测发现迁入站点尚未核对返利来源时，本地订单提前从 PAID 变为 COMPLETED。增加来源核验后，来源缺失或不匹配时保持 PAID，核对完成才履约。混合来源净返利 2.75、上限 3 时，管理员充值 20 只增加 0.25。实付金额升降序均将无支付订单的管理员充值排到有金额记录之后。
+- [设置与已移除接口](../tests/auth_http/registration_settings.rs)验证旧客户端回传的五项字段被忽略、读取时省略，错误奖励不部分保存。历史补发预览、执行和进度三条路由均返回 404，原 pending 任务未续跑。旧数据导入脚本保留历史行核对，更新运行时断言，Python 语法检查通过。未连接外部 PostgreSQL 或实际支付渠道。
+- 在 `frontend` 运行 `pnpm style:check`、`pnpm icons:check`、`pnpm loading:check`、`pnpm typecheck`、`pnpm build` 均通过。`pnpm test:run` 定向检查[返利设置](../frontend/src/views/admin/affiliates/__tests__/AdminAffiliateSettingsView.spec.tsx)、邀请参数、路由权限、公共表格与列表等 13 个文件共 75 项通过。使用 Git Bash 运行 `bash scripts/check-ui-scope.sh <固定上游仓库> v0.0.103` 返回 1，检查 98 个视图和 248 个组件，与上次检查相比缺失项均为相同的 34 个，未新增。
+- 使用 Chrome 与隔离的同版本 Docker 服务，临时数据库和密钥仅存在于内存卷。使用合成账号在桌面和手机上验证规则保存、仅提交变更字段、错误值阻止提交、专属用户搜索、新增、重复码拦截、批量调整、重置确认和旧地址跳转。普通用户直达管理页跳转到仪表盘，读写设置与读取专属用户均为 403。另在两个视口模拟列表加载和保存各失败一次，独立重试成功，失败期间输入保留。
+- 断网测试容器使用真实应用二进制和两个临时内存卷。已提交后强制中止服务进程，在相同卷重启并重试绑定与充值，双方绑定奖励各一次，本金及返利也各一次。另两笔发送后不读响应，立即中止及延迟 50 毫秒中止时，重启后分别观察到未提交和已提交。用原幂等键各重试两次，三笔本金合计 300，返利三笔合计 45，未发现半笔入账或重复发放。
+- 部署后的静态资源分别验证中文浅色 320、390、768、1024、1538 像素和英文深色 320、1366 像素。初测平板固定操作栏遮挡比例，手机端保存按钮换行、日期占位文字截断。改用图标按钮、缩短列名和筛选提示后，768 像素下表格与可视区同宽 631 像素，390 像素下四项设置与保存按钮同屏，日期筛选显示开始和结束日期。专属比例限两位小数，避免服务端把 0.001% 舍入为零。
+- 用两个普通会员分别在桌面和手机绑定合成邀请码，双方即时奖励为 30 和 15。重复提交同一笔管理员充值 100，再追加赠送 50，按 15% 专属比例只冻结 15。按邮箱及“管理员充值”搜索正确，管理员备注未出现在明细中。[用户列表的充值按钮](../frontend/src/components/admin/user/UserBalanceModal.tsx)向每位测试会员追加 60，均只发出一个带幂等键的请求，返利记录显示 9，赠送积分余额不变。
+- `docker compose build easyapi` 后执行 `docker compose up -d --no-build --no-deps --force-recreate easyapi`。更新筛选提示前后后端二进制摘要一致，最终镜像 `400f0cc3b7c1`，容器 `easyapi-easyapi-1`。环境变量、127.0.0.1:18080、`easyapi_data` 和 `easyapi_runtime` 一致。`/health`、返利设置、返利记录和个人返利页面均为 200，未登录访问管理设置、专属用户和返利记录接口均为 401，已移除的补发预览为 404。所有业务写入验证使用独立容器，未向日常使用的实例写入测试数据。
+- 无数据库升级。原镜像保留为 `easyapi-easyapi:before-affiliate-rules-0a4d63832c38`。回退镜像不撤销已发积分及冻结流水，旧设置和补发入口会恢复，需先核查未完成的历史任务。
+
+| 返利设置 | 调整前 | 调整后 |
+| --- | --- | --- |
+| 桌面 1538 × 1261 | [旧表单](screenshots/affiliate-rules-before-1538.png) | [规则和专属用户](screenshots/affiliate-rules-after-1538.png) |
+| 手机 390 × 844 | [旧表单](screenshots/affiliate-rules-before-390.png) | [紧凑表单](screenshots/affiliate-rules-after-390.png) |
+
+## 2026-12-24 账号收益列表对齐
+
+- 在本机 18080 端口加载前端资源，用断网临时 Docker 容器的内存卷导入 33 个合成账号。操作检查使用实际收益和档位接口。截图额外模拟非零收益与额度快照，错误检查单次模拟 503，未读取或写入本地业务库，未调用上游。
+- 对照账号列表和归档账号，原收益表格有深色横线，窄屏只能左右滚动。改用相同的表格与行样式后，1538 × 1261 下九列可见，悬停时九个单元格底色一致，额度提示保留剩余比例、重置时间与采样时间。初测操作列拖动区多占 4 像素，取消该列的拖动柄后复测，可视宽度和内容宽度均为 1168 像素。768、1024 像素下在表格内部横向滚动到最右，名称与操作列位置不变。
+- 中英文、明暗主题检查覆盖 320 至 1538 像素。390 像素下首屏列表按每页 20 张卡片渲染，排序菜单可用。中文桌面及手机均验证第二页 13 条、切换每页 50 条、搜索、平台与档位联动、三种周期、五种排序、四个可选列、打开及关闭详情、空结果和失败后刷新。排序首选降序，再次操作切换升序，切换指标回到第一页且仅发一次请求。切换周期更新排序字段，显隐列不触发列表请求。英文 1366 和 320 像素下，键盘或触屏排序与列菜单均可用。
+- 普通用户在 1440 和 390 像素下直达管理页均跳回仪表盘，未发管理列表请求，直接请求该接口返回 403。匿名请求返回 401。
+- [新增页面用例](../frontend/src/views/admin/__tests__/AccountProfitView.spec.tsx)与表格、账号操作、布局等共 10 个测试文件 48 个用例通过。前端 `pnpm style:check`、`pnpm icons:check`、`pnpm loading:check`、`pnpm typecheck`、`pnpm build` 通过。对固定版本 `895bbb145` 执行 `bash scripts/check-ui-scope.sh <上游目录> v0.0.103` 仍返回 1，逐项比较与前次相同的 34 个缺项，无新增。
+- 使用 `docker compose build easyapi` 和 `docker compose up -d --no-build --no-deps --force-recreate easyapi` 更新至 `0a4d63832c38`。核对 127.0.0.1:18080、环境变量、数据卷、运行时卷保持不变，`/health` 与管理页均返回 200。无数据库迁移。回退可将本地 `easyapi-easyapi:before-profit-table-38ea193d78c7` 重新标记为 `easyapi-easyapi:latest`，按相同方式仅重建应用容器。
+
+| 界面 | 调整前 | 调整后 |
+| --- | --- | --- |
+| 桌面 1538 × 1261 | [独立表格](screenshots/account-profit-table-before-1538.png) | [共享账号表格](screenshots/account-profit-table-after-1538.png) |
+| 手机 390 × 844 | [横向表格](screenshots/account-profit-table-before-390.png) | [卡片与排序](screenshots/account-profit-table-after-390.png) |
+
+## 2026-12-24 用户充值入口与列表操作对齐
+
+对照固定上游 `895bbb145` 的用户页面、管理 API、路由与余额处理逻辑，将积分旁和菜单内重复的「充值」合并到操作列首位。保留原弹窗、余额调整接口、幂等请求头和权限限制。用本地镜像的页面资源及断网临时容器验证，账号、用户与金额均为合成数据。未写入实际用户余额，未执行真实上游授权或导入导出。
+
+- 桌面 1440 和手机 390 像素宽度下，管理员操作普通用户时，按钮顺序为充值、编辑、启停、更多。管理员行不出现启停、删除及多余分隔线。「更多」不再重复充值。充值 2 积分、退款 1 积分各发送一次 `POST /api/v1/admin/users/:id/balance`，均带幂等请求头，分别为 `add` 和 `subtract`，余额和列表刷新一致。点积分数值和菜单里的积分变动记录均跳转到对应的 `user_id`。普通用户不能进入管理页，读列表和写余额都返回 403。
+- 中文桌面用户菜单由 192 像素调整到 144 像素，图标起点差由 28 像素降至 0。用户、账号、账号监控行菜单使用实色背景，图标按钮保持正方形。英文 1366 和 320 像素宽度下可用回车打开用户菜单、Esc 返回触发按钮。「更多操作」可滚动和连续切换列，验证导入与重新授权弹窗可打开并取消，账号监控的退出会话确认可取消。初次检查误将工具栏「更多操作」当作行内按钮，改用表格行与卡片范围定位后复测通过。
+- 在临时浏览器中把 `admin-users-table-sort:column-widths` 和 `account-table-sort:compact:column-widths` 的 `actions` 设为 72，复现用户、账号操作区分别溢出 74 和 24 像素。解除操作列最大宽度限制后，768、1024 和英文 1280 像素宽度下无裁切。其余列仍按已保存宽度显示。
+- 320 像素宽度下，分组和个人密钥卡片原先分别溢出 24 和 108 像素，390 像素下密钥卡片仍溢出 38 像素。共享表格支持按钮换行后，复测这两种宽度的分组、个人密钥、用户、公告、IP 和优惠码，操作区均靠左且无横向溢出。公告、IP、优惠码与个人密钥列表使用合成响应。流量监控初次无请求样本，明细按钮按预期禁用。补充合成趋势、告警和错误请求响应后，桌面与手机的告警规则、请求详情操作按钮均与内容左边界对齐。
+- 首次单测用了本项目 Vitest 版本不支持的断言，改为直接核对调用参数和次数。前端运行 `pnpm test:run`，覆盖[用户操作](../frontend/src/components/admin/user/__tests__/UserRowActions.spec.tsx)、[账号操作](../frontend/src/components/admin/account/__tests__/AccountActionMenu.spec.tsx)、[列宽](../frontend/src/components/common/__tests__/DataTableActions.spec.tsx)、用户 API、账号选择、管理页布局、列表滚动、分组颜色与流量监控，9 个文件共 45 项通过。`pnpm typecheck`、`pnpm build`、`pnpm style:check`、`pnpm icons:check`、`pnpm loading:check` 通过。`bash scripts/check-ui-scope.sh <固定上游目录> v0.0.103` 返回 1，逐项比对与上次相同的 34 项历史缺失，无新增。
+- 本地执行 `docker compose build easyapi`、`docker compose up -d --no-build --no-deps --force-recreate easyapi`。最终运行镜像 `38ea193d78c7`，端口、配置、环境、数据卷和运行时卷不变。`/health` 和浏览器访问 `/admin/users`、`/admin/accounts`、`/admin/accounts/monitor`、`/admin/groups`、`/admin/gateway/traffic`、`/keys` 均返回 200，匿名访问用户列表接口返回 401。无数据库迁移，回退镜像为 `easyapi-easyapi:before-user-actions-ea5ef99b18ee`。
+
+| 页面与宽度（像素） | 原界面 | 新界面 |
+| --- | --- | --- |
+| 用户列表 · 1440 | [修改前](screenshots/row-actions-before-users-menu-1440.png) | [修改后](screenshots/row-actions-after-users-menu-1440.png) |
+| 用户卡片 · 390 | [修改前](screenshots/row-actions-before-users-menu-390.png) | [修改后](screenshots/row-actions-after-users-menu-390.png) |
+| 账号行内菜单 · 390 | [修改前](screenshots/row-actions-before-accounts-menu-390.png) | [修改后](screenshots/row-actions-after-accounts-menu-390.png) |
+| 账号工具栏 · 390 | [修改前](screenshots/row-actions-before-tools-390.png) | [修改后](screenshots/row-actions-after-tools-390.png) |
+| 账号监控 · 390 | [修改前](screenshots/row-actions-before-monitor-menu-390.png) | [修改后](screenshots/row-actions-after-monitor-menu-390.png) |
+| 分组管理 · 320 | [修改前](screenshots/row-actions-before-groups-320.png) | [修改后](screenshots/row-actions-after-groups-320.png) |
+| 个人密钥 · 320 | [修改前](screenshots/row-actions-before-keys-320.png) | [修改后](screenshots/row-actions-after-keys-320.png) |
+
 ## 2026-12-24 分组颜色快捷编辑
 
 管理员可在 `/admin/groups` 直接改色，减少列表中的重复信息和打开整份编辑表单的操作。对照固定上游 `895bbb145` 和本地[分组更新逻辑](../src/groups/update.rs)，复用 `PUT /api/v1/admin/groups/:id`，请求体只传 `color`。浏览器加载本地 Docker 页面资源，API 写入隔离容器的临时库。测试使用合成账号和 6 个演示分组，未改动现有分组。
@@ -254,7 +944,7 @@ Chrome 使用 1440×900 桌面和 390×844 触屏窗口。前端从本地应用�
 - Rust 扩展复测覆盖注册、OAuth、邀请、工单、运维、内容审核、支付配置、订单与钱包并发重试。75 个用例中 69 个通过，新增的 4 个自动显示用例全部通过。第一次扩展检查有 14 个失败，调整旧开关预期并补足支付和奖励样本后，其中 9 个通过，另 5 个在 `171bb0b` 也失败。最终增加钱包并发与管理员充值两项，前者通过，后者未通过。对 `git archive 171bb0b` 导出的未修改基线使用相同筛选，70 个用例中 64 个通过，6 个失败。与工作区逐项比对，失败名称一致，管理员充值返利在相同断言处失败。
 - 已有失败涉及订阅商品页、含订阅的订单校验、订阅汇率字段、积分购买订阅、注册发放订阅和管理员充值返利。无可用支付方式时订单提交会提前返回 `PAYMENT_DISABLED`，同名旧用例的失败断言可能早于基线。没有恢复旧订阅或隐藏失败。
 - 返利比例缺省为零，绑定奖励可单独启用入口。个人明细与管理员概览均验证零比例、个人比例和清除覆盖。浏览器确认仅绑定奖励时显示 0%，设置后显示 7.25%。仅有美元支付方式时不显示人民币充值。
-- [在线充值完成逻辑](../src/user_directory/payment_orders/fulfillment.rs)对新返利仍取零，[管理员充值](../src/user_directory/balance_write.rs)也没有接入[返利入账函数](../src/affiliates/rebate.rs)。本轮不新增资金发放、不补发历史返利。未连接真实支付平台，未执行全量回归。
+- 当时的[在线充值完成逻辑](../src/user_directory/payment_orders/fulfillment.rs)对新返利仍取零，[管理员充值](../src/user_directory/balance_write.rs)也没有接入[返利入账函数](../src/affiliates/rebate.rs)。该次检查未新增资金发放、未补发历史返利。2026-12-24 的新规则和实测见[邀请奖励与充值返利](#2026-12-24-邀请奖励与充值返利)。未连接真实支付平台，未执行全量回归。
 
 ### 本地部署
 
@@ -718,7 +1408,7 @@ cargo test --locked --test auth_http -- \
 | 类型、构建、上游结构 | vue-tsc 和 Docker 构建通过。98 个视图及 247 个组件文件均存在，范围脚本提示侧栏差异。人工核对为主题切换及折叠按钮组件替换 | 结构差异已复核 |
 | 全量前端 Vitest | 初版运行有失败，ReceiptReview 测试文件长期未返回，已中止该轮。最终版已完成上列定向复测 | 全量待复核 |
 
-复现用[逐页巡检](../scripts/check-page-layouts.cjs)、[设置回归](../scripts/check-settings-layout.cjs)和[指南发布](../scripts/check-usage-guide.cjs)。[逐路由结果](evidence/liquid-layout/routes.json) · [手机登录改前](evidence/liquid-layout/login-before.png) · [改后](evidence/liquid-layout/login-after.png) · [桌面设置改前](evidence/liquid-layout/settings-before.png) · [改后](evidence/liquid-layout/settings-after.png)
+复现用[逐页巡检](../scripts/check-page-layouts.cjs)、[设置回归](../scripts/check-settings-layout.cjs)和[指南发布](https://github.com/AsukaCC/EasyApi/blob/f23233d4dd4f2b13b78291207f1238072dcc041a/scripts/check-usage-guide.cjs)。[逐路由结果](evidence/liquid-layout/routes.json) · [手机登录改前](evidence/liquid-layout/login-before.png) · [改后](evidence/liquid-layout/login-after.png) · [桌面设置改前](evidence/liquid-layout/settings-before.png) · [改后](evidence/liquid-layout/settings-after.png)
 
 本轮项目交付共 8 项，完成 3，剩余 5，完成率 37.5%。已登记的范围内 Rust HTTP 路径共 731 项，完成匹配 731，剩余 0，覆盖率 100.0%。全量重构后的两项 Docker 验收完成 0，剩余 2，完成率 0.0%。下一轮包括复杂表单和弹层的操作、全量前端回归、业务功能验收与迁移恢复。数据库沿用现有版本，本地镜像回退标签为 `easyapi-local-launch-easyapi:before-liquid-layout`。
 
@@ -870,7 +1560,7 @@ Grok 账号管理的专属测试移出本轮验收；以下历史计划中涉及
 | 模块与子模块 | 场景与预期 | 实际结果 | 状态 | 复现依据 |
 | --- | --- | --- | --- | --- |
 | 账号管理 / 媒体资格权限 | 完整管理 Key 可读取和保存。账号分组、平台与类型均匹配的读取及编辑 Key 访问 GET、PUT 均返回 403。非法模式返回 400，回读仍为原模式 | 待 Docker | 未测 | [media_eligibility_requires_full_access_and_preserves_legacy_tier_observations](../tests/auth_http/grok_media.rs) |
-| 账号管理 / 自动判定 | 旧数字套餐字段配合空计划的成功快照返回 billing_inconclusive。手动启用后恢复自动，再次得到同一原因。另用原编辑流程保存带 403 的快照，恢复自动后得到 billing_forbidden | 待 Docker | 未测 | [后端 HTTP 场景](../tests/auth_http/grok_media.rs) · [原弹窗用例](../frontend/src/components/account/__tests__/EditAccountModal.grokMediaEligibility.spec.ts) |
+| 账号管理 / 自动判定 | 旧数字套餐字段配合空计划的成功快照返回 billing_inconclusive。手动启用后恢复自动，再次得到同一原因。另用原编辑流程保存带 403 的快照，恢复自动后得到 billing_forbidden | 待 Docker | 未测 | [后端 HTTP 场景](../tests/auth_http/grok_media.rs) · [原弹窗用例](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/account/__tests__/EditAccountModal.grokMediaEligibility.spec.ts) |
 
 本轮通过 Rust 格式检查、默认及全特性的工作区全目标编译。路由盘点启动后已停止，注册数沿用上次记录。上述场景排入全量重构后的 Docker 功能回归。
 
@@ -914,7 +1604,7 @@ Grok 账号管理的专属测试移出本轮验收；以下历史计划中涉及
 | 旧用户迁移 / 费用输入 | 配置纽约时区，从回拨后的同一只读快照导入，核对第 721 小时的正消费。旧用户演练、候选库及上线服务读取相同等级和额度。重跑后事件条数及金额一致 | 待 Docker | 未测 |
 | 恢复 / SQLite 0453 → 0454 | 在已核对的历史库中补入缺失的 721 小时前正消费；已有事件只留一份，零、负数和 769 小时前的事件均跳过。恢复升级前的备份后核对原行 | 待 Docker | 未测 |
 
-开发检查已通过 Rust 格式检查及默认、全特性的全目标编译。Docker 复现用例为 `calendar_spend_start_preserves_nanoseconds_in_a_gap_and_a_fold`、`batch_profiles_and_gateway_use_local_spend_windows`、`profile_batch_preserves_order_and_separates_rule_spend_from_seven_day_spend` 和 `v453_level_inputs_recover_missing_costs_from_verified_history`。迁移与恢复场景另需同一份冻结的 PostgreSQL 源数据和对应备份。[等级场景](../src/user_directory/levels/profiles.rs) · [升级场景](../tests/session_upgrade.rs)
+开发检查已通过 Rust 格式检查及默认、全特性的全目标编译。Docker 复现用例为 `calendar_spend_start_preserves_nanoseconds_in_a_gap_and_a_fold`、`batch_profiles_and_gateway_use_local_spend_windows`、`profile_batch_preserves_order_and_separates_rule_spend_from_seven_day_spend` 和 `v453_level_inputs_recover_missing_costs_from_verified_history`。迁移与恢复场景另需同一份冻结的 PostgreSQL 源数据和对应备份。[等级场景](https://github.com/AsukaCC/EasyApi/blob/f23233d4dd4f2b13b78291207f1238072dcc041a/src/user_directory/levels/profiles.rs) · [升级场景](../tests/session_upgrade.rs)
 
 **待 Docker 验收 · 分组动态折扣。** 计划 4 组，通过 0，未测 4（0.0%）。项目 3/8（37.5%，剩 5），后端方法与路径匹配 748/751（99.6%，剩 3），重构后 Docker 验收 0/2（0.0%，剩 2）。
 
@@ -995,7 +1685,7 @@ Grok 账号管理的专属测试移出本轮验收；以下历史计划中涉及
 | 账号管理 / Drive 查询失败 | 缺令牌时单账号返回 500 和 internal error，批次保留逐账号原因；Drive 返回 403 时批次展示状态码 | 待 Docker | 未测 |
 | 账号管理 / 配额写回 | 模拟取得 2 TiB 配额后写入 Pro 和已用量；同 ID 的代理地址已改则返回 409；管理员会话撤销后保留上次写入值 | 待 Docker | 未测 |
 
-开发检查已通过 `cargo fmt --all -- --check` 和默认、全特性配置的 `cargo check --workspace --all-targets --locked --offline -j 1`。复现用例为 `tier_refresh_selects_only_google_one_accounts_and_reports_individual_failures`、`drive_quota_retries_transient_failures_and_redacts_denials`、`quota_writeback_rechecks_the_original_proxy_and_operator`。Drive 通讯用例使用回环服务依次返回 503、200、403，数据库写回用例使用合成配额。原页面到 Drive 的完整流程待 Docker 验收。[HTTP 用例](../tests/auth_http/accounts.rs) · [Drive 用例](../src/accounts/gemini_oauth/discovery.rs) · [写回用例](../src/accounts/gemini_oauth/tier_refresh.rs)
+开发检查已通过 `cargo fmt --all -- --check` 和默认、全特性配置的 `cargo check --workspace --all-targets --locked --offline -j 1`。复现用例为 `tier_refresh_selects_only_google_one_accounts_and_reports_individual_failures`、`drive_quota_retries_transient_failures_and_redacts_denials`、`quota_writeback_rechecks_the_original_proxy_and_operator`。Drive 通讯用例使用回环服务依次返回 503、200、403，数据库写回用例使用合成配额。原页面到 Drive 的完整流程待 Docker 验收。[HTTP 用例](../tests/auth_http/accounts.rs) · [Drive 用例](../src/accounts/gemini_oauth/discovery.rs) · 写回用例（旧路径 `src/accounts/gemini_oauth/tier_refresh.rs`）
 
 **待 Docker 验收 · 账号批量刷新权限与部分失败。** 计划 3 组，通过 0，未测 3（0.0%）。项目交付 3/8（37.5%，剩 5），范围内后端 HTTP 路由匹配 748/751（99.6%，剩 3），全量重构后的 Docker 验收 0/2（0.0%，剩 2）。
 
@@ -1086,7 +1776,7 @@ Grok 账号管理的专属测试移出本轮验收；以下历史计划中涉及
 | 两个导入入口 / 列表为空值、重复声明、未知类型和版本、元数据类型错误 | HTTP 400，整包拒绝 | 待 Docker | 未测 |
 | 账号管理 / 原 Go 回执重放 | 大小写混合包头及非空导出元数据命中原指纹，预检成功回执与可重试回执；正式提交后重试可读取原结果 | 待 Docker | 未测 |
 
-**待 Docker 验收 · Live 压缩建会请求。** 已通过 `cargo fmt --all -- --check` 和默认、全特性两种配置的 `cargo check --workspace --all-targets --locked --offline -j 1`。按固定上游准备以下 4 组场景，通过 0，待测 4（0.0%）。项目交付共 8 项，完成 3，剩余 5（37.5%）。HTTP 方法与路径共 751 项，匹配 748，剩余 3（99.6%）。Docker 验收共 2 项，完成 0，剩余 2（0.0%）。[双入口 HTTP 场景](../tests/auth_http/embeddings.rs) · [解压边界用例](../src/personal_keys/gateway/live/encoded_offer.rs)
+**待 Docker 验收 · Live 压缩建会请求。** 已通过 `cargo fmt --all -- --check` 和默认、全特性两种配置的 `cargo check --workspace --all-targets --locked --offline -j 1`。按固定上游准备以下 4 组场景，通过 0，待测 4（0.0%）。项目交付共 8 项，完成 3，剩余 5（37.5%）。HTTP 方法与路径共 751 项，匹配 748，剩余 3（99.6%）。Docker 验收共 2 项，完成 0，剩余 2（0.0%）。[双入口 HTTP 场景](../tests/auth_http/embeddings.rs) · 解压边界用例（旧路径 `src/personal_keys/gateway/live/encoded_offer.rs`）
 
 | 模块与场景 | 预期 | 实际 | 状态 |
 | --- | --- | --- | --- |
@@ -1205,27 +1895,27 @@ Grok 账号管理的专属测试移出本轮验收；以下历史计划中涉及
 
 **未测 · 旧 Live 通话的动态价格。** 同一通话基础费用 0.25、账号用量 0.20、初始报价 0.375。冻结方案的回退倍率为 2，选中的规则打五折，个人剩余额度为 0.05。钱包可用 0.10 时，预期客户价格 0.43750000、使用个人额度 0.05000000；钱包可用 0.01 时，预期分别为 0.49000000 和 0.00800000。各重复预检两次并核对钱包与规则计数。订阅通话预期价格 0.50000000，未选中动态规则预期价格 0.37500000，两项个人额度消耗均为零。实际结果待本地 Docker 迁移演练。开发阶段已通过 Rust 格式检查、默认及全部特性的全目标离线编译检查和 Python 夹具语法检查。[候选库场景](../src/bin/easyapi-users/live_cache/identities.rs) · [配对快照入口](../scripts/legacy_candidate_fixture.py)
 
-**未测 · OpenAI 高级调度的抢槽预算和等待账号。** 66 个账号按优先级和成本排序，Top-K 设为 1。快照显示全部有空位，实际前 64 个槽已占。预期第 65 个账号成为等待目标且没有预占。将首个账号标为已知满载后，预期跳过该账号，对后续 63 个账号取槽失败，第 65 个账号取槽成功；释放后在途数归零。将 Top-K 改为 66，按加权抽样顺序占住前 65 个账号，预期可取得最后一个槽。另用 31 个订阅账号和 5 个普通账号，在订阅池连续两次各花费 31 次尝试，再由普通池花费最后 2 次，预期等待第 3 个普通账号。Docker 回归同时复用 Embeddings 成本排序、Alpha Search 单账号等待和 Responses WebSocket 首帧复核用例，检查接手名额后的扣费、等待数及取消释放。功能未测；已通过 Rust 格式检查及默认、全部特性的锁定离线全目标编译检查。[抢槽场景](../src/accounts/openai_ws/advanced.rs) · [Embeddings 成本排序](../tests/auth_http/embeddings.rs) · [HTTP 等待](../tests/auth_http/alpha_search.rs) · [WS 复核](../tests/auth_http/responses_ws.rs)
+**未测 · OpenAI 高级调度的抢槽预算和等待账号。** 66 个账号按优先级和成本排序，Top-K 设为 1。快照显示全部有空位，实际前 64 个槽已占。预期第 65 个账号成为等待目标且没有预占。将首个账号标为已知满载后，预期跳过该账号，对后续 63 个账号取槽失败，第 65 个账号取槽成功；释放后在途数归零。将 Top-K 改为 66，按加权抽样顺序占住前 65 个账号，预期可取得最后一个槽。另用 31 个订阅账号和 5 个普通账号，在订阅池连续两次各花费 31 次尝试，再由普通池花费最后 2 次，预期等待第 3 个普通账号。Docker 回归同时复用 Embeddings 成本排序、Alpha Search 单账号等待和 Responses WebSocket 首帧复核用例，检查接手名额后的扣费、等待数及取消释放。功能未测；已通过 Rust 格式检查及默认、全部特性的锁定离线全目标编译检查。[抢槽场景](https://github.com/AsukaCC/EasyApi/blob/171bb0b5bf23b28e8f85991cce2bef42f3a60e94/src/accounts/openai_ws/advanced.rs) · [Embeddings 成本排序](../tests/auth_http/embeddings.rs) · [HTTP 等待](../tests/auth_http/alpha_search.rs) · [WS 复核](../tests/auth_http/responses_ws.rs)
 
 **未测 · Grok 免费 OAuth 新选号与旧账号用量。** 用映射至免费账号的旧记录合计 475,000 Token，首次选号预期可用，后台读取后预期改选 API Key。将旧记录移出 24 小时窗口并令缓存过期，预期恢复选择免费账号。再令两份用量清单的来源不一致，预期统计读取失败且账号仍可参与新选号。实际结果待本地 Docker 功能回归。开发阶段已通过 Rust 格式检查，以及默认特性和全部特性的全目标离线编译检查。[可复现的选号场景](../src/accounts/grok_quota/free.rs) · [配置场景](../src/gemini_config/grok_free_quota.rs)
 
 **未测 · Live 每分钟客户价与每通账号价。** 两分钟的旧通话按转发模型每分钟 0.125、客户倍率 1.5 试算，预期客户金额 0.37500000。原模型的账号统计每通 0.4、账号倍率 0.5，预期账号金额 0.20000000。追加一通无匹配规则且账号倍率为负的旧通话，账号侧合计应为 0.32500000。配对快照另核对影子账号的每分钟基础价及倍率。实际结果待 Docker 演练。[候选库场景](../src/bin/easyapi-users/live_cache/identities.rs) · [配对快照夹具](../scripts/legacy_candidate_fixture.py)
 
-**未测 · OpenAI 高级调度的订阅账号释放与普通账号占用。** 两个账号的物理并发均为 1，负载因子均为 4。初选时订阅账号已满，两次采样之间释放该槽并占用普通账号。预期最终选中订阅账号，普通账号负载为 25% 且物理槽已满。同一用例核对本人持槽、持久占用和 Live 名额在负载计算中的关系。实际行为待 Docker 功能回归。[确定性调度场景](../src/accounts/openai_ws/advanced.rs)
+**未测 · OpenAI 高级调度的订阅账号释放与普通账号占用。** 两个账号的物理并发均为 1，负载因子均为 4。初选时订阅账号已满，两次采样之间释放该槽并占用普通账号。预期最终选中订阅账号，普通账号负载为 25% 且物理槽已满。同一用例核对本人持槽、持久占用和 Live 名额在负载计算中的关系。实际行为待 Docker 功能回归。[确定性调度场景](https://github.com/AsukaCC/EasyApi/blob/171bb0b5bf23b28e8f85991cce2bef42f3a60e94/src/accounts/openai_ws/advanced.rs)
 
 **未测 · OpenAI 利润控制下的会话换号与恢复。** 在已有计数、Messages、Chat 和 Responses 共用会话的场景中，追加四次 Chat，依次触发原账号超限、费率恢复、绑定到期、当前账号停用。预期实际选号为替代、原有、替代、原有账号，每次一笔相符的扣款。超限时两个绑定期限保留，原账号再次接单时续期；加上原六次付费调用，共十笔用量、四条绑定。原生 WS 的分组切换场景另核对复用空闲连接时，替代账号产生用量且保留已超限账号的绑定和原期限。实际选号、账务和连接行为待本地 Docker 验收。本轮已通过 Rust 格式检查，以及默认和全特性的离线全目标编译检查。[HTTP 场景](../tests/auth_http/chat_completions.rs) · [WS 场景](../tests/auth_http/responses_ws.rs)
 
 **未测 · Live 迁移的通话编号与零价订阅报价。** 配对快照中移除一通已入账、待补关通话的编号，预期待核对数增加 1、补关 0 通、释放 0 项。候选库用例另提供与摘要不符的编号，核对账务归档与控制映射，并覆盖事务回滚。用同一份已到期订阅试算四通一分钟的通话，均省略语音单价。客户倍率缺失和 null 时预期两笔零价，倍率 2 时预期一笔 0.10000000 归入失效订阅，格式错误时预期一笔资料不足。实际结果待本地 Docker 验收。[配对快照](../scripts/legacy_candidate_fixture.py) · [候选库用例](../src/bin/easyapi-users/live_cache/identities.rs)
 
-**未测 · Alpha Search 在两种传统调度配置下的选号与扣款。** 两个同优先级账号 A、B 中，A 的并发上限为 2，负载因子为 1。用主 Key 持续占用 A 的一个槽，再发起三个新会话。关闭批量负载时，预期主 Key 选 A，另一把 Key 选 B；开启批量负载时，预期主 Key 选 B。释放首个槽后，主 Key 应新增三笔扣款，另一把 Key 一笔。实际选号与扣款待本地 Docker 验收。开发阶段已通过 Rust 格式检查、默认及全特性的全目标离线编译检查。[HTTP 场景](../tests/auth_http/alpha_search.rs) · [排序边界用例](../src/accounts/openai_ws/legacy.rs)
+**未测 · Alpha Search 在两种传统调度配置下的选号与扣款。** 两个同优先级账号 A、B 中，A 的并发上限为 2，负载因子为 1。用主 Key 持续占用 A 的一个槽，再发起三个新会话。关闭批量负载时，预期主 Key 选 A，另一把 Key 选 B；开启批量负载时，预期主 Key 选 B。释放首个槽后，主 Key 应新增三笔扣款，另一把 Key 一笔。实际选号与扣款待本地 Docker 验收。开发阶段已通过 Rust 格式检查、默认及全特性的全目标离线编译检查。[HTTP 场景](../tests/auth_http/alpha_search.rs) · [排序边界用例](https://github.com/AsukaCC/EasyApi/blob/171bb0b5bf23b28e8f85991cce2bef42f3a60e94/src/accounts/openai_ws/legacy.rs)
 
 **未测 · Live 旧通话扣费回执与补关。** 本地 Docker 将使用普通分组、有效订阅编号、快照标志为订阅的一通已到期通话。冷热扣费指纹仅有首尾空白差异。将用量行标为订阅时，预期补关 0 通、释放 0 项；改为钱包并保留订阅编号后，预期补关 1 通，释放账号、用户和 Key 共 3 项。另核对快照省略账号倍率时对零与非零日志值的处理，以及订阅组缺少订阅编号、指纹内部字符冲突的分支。实际结果待验收。[配对快照夹具](../scripts/legacy_candidate_fixture.py) · [回执判定用例](../src/bin/easyapi-users/live_cache.rs)
 
 **未测 · OpenAI HTTP 满载与会话队列。** Docker 将复用 Alpha Search 的双账号溢出场景，再将可用账号限制为一个、并发设为 1。配置会话等待 30 秒且上限 1 人，普通等待 250 毫秒且上限 4 人。占用账号后，新会话预期超时返回 429。已绑定会话的首位等待者应出现在运维并发视图；同会话的下一位等待者预期走普通超时并返回 429。核对超时期间上游请求数与扣款数，释放占用后预期首位等待者成功、队列归零，两笔成功调用对应两笔扣款。配置夹具另核对默认值、环境覆盖和零值拒绝。实际结果待 Docker 执行。开发阶段已通过 Rust 格式检查，以及默认和全部特性的离线锁定全目标编译检查。[HTTP 场景](../tests/auth_http/alpha_search.rs) · [配置场景](../src/gemini_config/slot_wait.rs)
 
-**未测 · Responses WS 首帧跨组续接与工具上下文。** 保持较贵分组的已结算连接在线，重新开放便宜分组，再携旧响应编号、配对的工具调用和结果重连。预期新组的上游只收到本帧输入，旧编号被移除，新组有一笔扣款。合成桥接上游分别通过自动和显式桥接接收独立历史，预期成功；部分工具结果无对应调用、仅远端 item 引用，以及另一把 Key 尝试引用原工具调用时预期以 1008 关闭。调度器用例覆盖历史账号和会话账号权重互换。实际结果待本地 Docker 执行。本轮已通过 Rust 格式检查，以及默认和全特性的离线锁定全目标编译检查。[原生和桥接场景](../tests/auth_http/responses_ws.rs) · [不同 Key 的续接](../tests/auth_http/composite_ws.rs) · [权重用例](../src/accounts/openai_ws/advanced.rs)
+**未测 · Responses WS 首帧跨组续接与工具上下文。** 保持较贵分组的已结算连接在线，重新开放便宜分组，再携旧响应编号、配对的工具调用和结果重连。预期新组的上游只收到本帧输入，旧编号被移除，新组有一笔扣款。合成桥接上游分别通过自动和显式桥接接收独立历史，预期成功；部分工具结果无对应调用、仅远端 item 引用，以及另一把 Key 尝试引用原工具调用时预期以 1008 关闭。调度器用例覆盖历史账号和会话账号权重互换。实际结果待本地 Docker 执行。本轮已通过 Rust 格式检查，以及默认和全特性的离线锁定全目标编译检查。[原生和桥接场景](../tests/auth_http/responses_ws.rs) · [不同 Key 的续接](../tests/auth_http/composite_ws.rs) · [权重用例](https://github.com/AsukaCC/EasyApi/blob/171bb0b5bf23b28e8f85991cce2bef42f3a60e94/src/accounts/openai_ws/advanced.rs)
 
-**未测 · Responses 压缩及 WS 首帧选号。** Docker 回归将从管理设置开启高级调度并设 Top-K 为 1，用同组强制开启、未知和关闭的账号请求 compact，核对用量归属；全部关闭时预期返回 HTTP 503 和 `compact_not_supported`，上游请求数及扣款数均不增加。调度器场景覆盖两档繁忙、不同订阅池和首帧抽样种子。WS 用例在拨号期间调高原账号成本，换组后在新握手期间加入一个优先级更高的同组账号，预期第一条连接没有模型帧，替换连接收到首帧且只扣款一次。实际结果待本地 Docker 执行。开发阶段已通过 Rust 格式检查、默认及全特性的离线锁定全目标编译检查。[HTTP 流程](../tests/auth_http/responses_http.rs) · [WS 流程](../tests/auth_http/responses_ws.rs) · [调度器场景](../src/accounts/openai_ws/advanced.rs)
+**未测 · Responses 压缩及 WS 首帧选号。** Docker 回归将从管理设置开启高级调度并设 Top-K 为 1，用同组强制开启、未知和关闭的账号请求 compact，核对用量归属；全部关闭时预期返回 HTTP 503 和 `compact_not_supported`，上游请求数及扣款数均不增加。调度器场景覆盖两档繁忙、不同订阅池和首帧抽样种子。WS 用例在拨号期间调高原账号成本，换组后在新握手期间加入一个优先级更高的同组账号，预期第一条连接没有模型帧，替换连接收到首帧且只扣款一次。实际结果待本地 Docker 执行。开发阶段已通过 Rust 格式检查、默认及全特性的离线锁定全目标编译检查。[HTTP 流程](../tests/auth_http/responses_http.rs) · [WS 流程](../tests/auth_http/responses_ws.rs) · [调度器场景](https://github.com/AsukaCC/EasyApi/blob/171bb0b5bf23b28e8f85991cce2bef42f3a60e94/src/accounts/openai_ws/advanced.rs)
 
 **未测 · Live 迁移报价的订阅归属。** Docker 演练将用冻结订阅组的渠道报价 0.37500000 和旧普通组补全的报价 0.12500000 核对订阅与钱包分项。在源采样时刻使订阅到期，预期仅订阅报价转入失效类。将两笔共同引用的订阅改属其他用户、软删除并重复预检，预期分别列入归属冲突与缺失类，每次合计仍为 0.50000000。源库入口夹具另核对普通钱包报价、有回执和价格资料不足时的汇总。实际结果待 Docker 执行。开发阶段已通过 Rust 格式检查、默认与全特性的离线锁定全目标编译检查，以及 Python 夹具语法检查。[候选库场景](../src/bin/easyapi-users/live_cache/identities.rs) · [源库入口夹具](../scripts/legacy_candidate_fixture.py)
 
@@ -1255,7 +1945,7 @@ Grok 账号管理的专属测试移出本轮验收；以下历史计划中涉及
 
 **非流式图片保活开发检查。** 已通过 `cargo fmt --all -- --check`、`cargo check --workspace --all-targets --locked --offline` 及加 `--all-features` 的同项检查。上述回归场景已编译。Docker 验收总计 2 项，完成 0 项，剩余 2 项（0.0%）。
 
-**待测 · OpenAI Images / 生成、编辑与账号选择。** Docker 将用两个合成账号运行六次请求，覆盖指定 2K、自动尺寸、跨生成与编辑复用会话、头优先于正文、指定 4K 排除 2K 账号，以及重置窗口权重改为 4 后重新选号。预期依次选中 2K、全尺寸、2K、全尺寸、全尺寸、全尺寸账号，六笔回执实际费用均为 `0.25000000`，最终保留两条会话绑定。另验证绑定账号满载时跨档溢出、全忙等待首档，以及容量信号出现在错误类型、代码或消息时的分类。状态均为未测，实际结果待 Docker 执行。[六次 HTTP 请求](../tests/auth_http/images.rs) · [满载场景](../src/accounts/openai_ws/advanced.rs) · [错误分类](../src/personal_keys/gateway/images/bridge/failure.rs)
+**待测 · OpenAI Images / 生成、编辑与账号选择。** Docker 将用两个合成账号运行六次请求，覆盖指定 2K、自动尺寸、跨生成与编辑复用会话、头优先于正文、指定 4K 排除 2K 账号，以及重置窗口权重改为 4 后重新选号。预期依次选中 2K、全尺寸、2K、全尺寸、全尺寸、全尺寸账号，六笔回执实际费用均为 `0.25000000`，最终保留两条会话绑定。另验证绑定账号满载时跨档溢出、全忙等待首档，以及容量信号出现在错误类型、代码或消息时的分类。状态均为未测，实际结果待 Docker 执行。[六次 HTTP 请求](../tests/auth_http/images.rs) · [满载场景](https://github.com/AsukaCC/EasyApi/blob/171bb0b5bf23b28e8f85991cce2bef42f3a60e94/src/accounts/openai_ws/advanced.rs) · [错误分类](../src/personal_keys/gateway/images/bridge/failure.rs)
 
 **待测 · 图片流 / 部分输出结算。** 模拟 OAuth 图片流先给出一张成图，再给出明确的 5xx 错误。预期该次尝试不写已结算用量、不扣余额，普通传输中断或 4xx 且已有可计费成图时按实际数量结算。Docker 将核对错误帧、用量记录和钱包流水。实际结果待执行，状态为未测。[计量分支及合成用例](../src/personal_keys/gateway/images/stream.rs) · [固定版结算条件](https://github.com/AsukaCC/EasySub2api/blob/385a7400af04b522122bcf9343009d8519955719/backend/internal/handler/openai_usage_error.go#L27)
 
@@ -1267,15 +1957,15 @@ Grok 账号管理的专属测试移出本轮验收；以下历史计划中涉及
 
 **0438–0439 开发检查。** 已运行 `cargo fmt --all -- --check`、`cargo check --workspace --all-targets --locked --offline` 及带 `--all-features` 的同项检查，三项均通过。配对演练脚本通过 Python 语法解析。Docker 功能回归与迁移恢复均未执行，验收完成 0/2。
 
-**待测 · 向量选号与账号并发。** Docker 功能计划覆盖两个向量入口、成本权重 0 和 8、两个 Key 同时发起请求，以及 Top-K 满载回退。预期合成主组在两种权重下分别选择高优先级账号和低成本账号，两张回执的费用都为 `0.00014420`。同优先级下，同一 Key 的请求在仍有容量时复用账号；另一 Key 可选空闲账号。实际结果待执行。[HTTP 回执场景](../tests/auth_http/embeddings.rs) · [排序用例](../src/accounts/openai_ws/advanced.rs)
+**待测 · 向量选号与账号并发。** Docker 功能计划覆盖两个向量入口、成本权重 0 和 8、两个 Key 同时发起请求，以及 Top-K 满载回退。预期合成主组在两种权重下分别选择高优先级账号和低成本账号，两张回执的费用都为 `0.00014420`。同优先级下，同一 Key 的请求在仍有容量时复用账号；另一 Key 可选空闲账号。实际结果待执行。[HTTP 回执场景](../tests/auth_http/embeddings.rs) · [排序用例](https://github.com/AsukaCC/EasyApi/blob/171bb0b5bf23b28e8f85991cce2bef42f3a60e94/src/accounts/openai_ws/advanced.rs)
 
 **待测 · 调度状态迁移。** Docker 迁移恢复计划覆盖从 SQLite 0437、0438 升级，核对原设置保留、本地选择重启可读、源绑定匹配及缓存过期。在配对演练中，预期只归档属于源库 OpenAI 账号的一条选号记录，按 Redis 采样时刻统计最近 90 秒内的请求数；报告仅展示时间及汇总数。实际结果待执行。[升级场景](../tests/session_upgrade.rs) · [配对演练](../scripts/legacy_candidate_fixture.py)
 
-**待测 · 网关设置与搜索调度权重。** 功能回归计划覆盖原页保存与回读、空值继承、非法部分更新回滚、Top-K=1 时未来重置窗口改变选号、清空后还原；另核对错误率和首字延迟平滑、额度快照过期、粘性加权与健康阈值。预期合成账号在重置权重由空值调至 4 再清空时依次选 B、A、B，非法请求保留原权重、Top-K 和开关。迁移恢复计划覆盖 0436 升级及旧配置原文读回。实际结果待执行，状态为未测。[HTTP 场景](../tests/auth_http/alpha_search.rs) · [反馈用例](../src/accounts/openai_health/transient.rs) · [评分用例](../src/accounts/openai_ws/advanced.rs)
+**待测 · 网关设置与搜索调度权重。** 功能回归计划覆盖原页保存与回读、空值继承、非法部分更新回滚、Top-K=1 时未来重置窗口改变选号、清空后还原；另核对错误率和首字延迟平滑、额度快照过期、粘性加权与健康阈值。预期合成账号在重置权重由空值调至 4 再清空时依次选 B、A、B，非法请求保留原权重、Top-K 和开关。迁移恢复计划覆盖 0436 升级及旧配置原文读回。实际结果待执行，状态为未测。[HTTP 场景](../tests/auth_http/alpha_search.rs) · [反馈用例](../src/accounts/openai_health/transient.rs) · [评分用例](https://github.com/AsukaCC/EasyApi/blob/171bb0b5bf23b28e8f85991cce2bef42f3a60e94/src/accounts/openai_ws/advanced.rs)
 
-**待测 · 高级调度 / 搜索 Top-K。** Docker 功能回归将运行搜索 HTTP 场景和选号用例。预期 Top-K 为 1 时，新会话选最高分账号，已有近期会话可保留另一账号。指定会话种子复现固定抽取顺序；订阅池无可用账号时尝试普通池，两池均忙时按候选顺序排队。配置覆盖应支持十进制归一化、null 保留、清空继承及非法输入报错。实际结果待执行，状态为未测。[搜索 HTTP 场景](../tests/auth_http/alpha_search.rs) · [排序用例](../src/accounts/openai_ws/advanced.rs)
+**待测 · 高级调度 / 搜索 Top-K。** Docker 功能回归将运行搜索 HTTP 场景和选号用例。预期 Top-K 为 1 时，新会话选最高分账号，已有近期会话可保留另一账号。指定会话种子复现固定抽取顺序；订阅池无可用账号时尝试普通池，两池均忙时按候选顺序排队。配置覆盖应支持十进制归一化、null 保留、清空继承及非法输入报错。实际结果待执行，状态为未测。[搜索 HTTP 场景](../tests/auth_http/alpha_search.rs) · [排序用例](https://github.com/AsukaCC/EasyApi/blob/171bb0b5bf23b28e8f85991cce2bef42f3a60e94/src/accounts/openai_ws/advanced.rs)
 
-**待测 · 网关设置 / 订阅优先。** 在本地 Docker 运行原设置页网关保存场景、`oauth_reference_rate_changes_selection_without_charging` 与 `v434_preserves_scheduler_mode_without_enabling_subscription_priority`。检查普通用户无写权限、管理员保存并回读两个开关、子开关单开、订阅账号空闲与满载、负载因子达到 100% 但仍有实际并发槽、关闭总开关后的选号，以及升级与原设置文本导入。预期两个开关同开时优先选择有容量的订阅账号，满载时选普通账号。通过本地合成策略识别选中账号，回执数应为零。按页面规范在 Docker 验收时执行 `check-ui-scope.sh` 并核对原控件操作。实际结果待执行，状态为未测。[网关用例](../tests/auth_http/responses_http.rs) · [表单用例](../frontend/src/views/admin/__tests__/SettingsView.spec.ts) · [升级用例](../tests/session_upgrade.rs)
+**待测 · 网关设置 / 订阅优先。** 在本地 Docker 运行原设置页网关保存场景、`oauth_reference_rate_changes_selection_without_charging` 与 `v434_preserves_scheduler_mode_without_enabling_subscription_priority`。检查普通用户无写权限、管理员保存并回读两个开关、子开关单开、订阅账号空闲与满载、负载因子达到 100% 但仍有实际并发槽、关闭总开关后的选号，以及升级与原设置文本导入。预期两个开关同开时优先选择有容量的订阅账号，满载时选普通账号。通过本地合成策略识别选中账号，回执数应为零。按页面规范在 Docker 验收时执行 `check-ui-scope.sh` 并核对原控件操作。实际结果待执行，状态为未测。[网关用例](../tests/auth_http/responses_http.rs) · [表单用例](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/__tests__/SettingsView.spec.ts) · [升级用例](../tests/session_upgrade.rs)
 
 **待测 · 迁移恢复 / Live 动态费率。** Docker 配对快照演练覆盖静态费率胜出、已选折扣但缺回执、回执与模型冲突，以及模型修正后金额与倍率相符。55 秒 × 每分钟 1.2 得标准费用 1.10，实际费用 0.825 对应倍率 0.7500。另有合成用例覆盖倍率不符、四位小数舍入和源账面精度允许两个标准金额的情况。实际结果待执行，状态为未测。[配对演练](../scripts/legacy_candidate_fixture.py) · [费率用例](../src/bin/easyapi-users/live_cache/tariff.rs)
 
@@ -1447,15 +2137,15 @@ Grok 账号管理的专属测试移出本轮验收；以下历史计划中涉及
 
 **1185 · 套餐反馈、Spark 继承与旧记录筛选，Docker 待验收。** 复用合成上游的付费 Responses 和 Compact 探测，核对收到 429 后的套餐详情、列表过滤。OAuth 场景核对同名套餐修复旧校验值、Spark 继承、子账号凭据不变和过时响应丢弃。迁移场景核对候选库缺少子账号套餐行时的首次绑定，以及预检和重跑。原列表场景加入 NULL 套餐筛选。实际功能状态均为未测。[网关路径](../tests/auth_http/responses_account_state.rs) · [Compact](../tests/auth_http/account_connection.rs) · [OAuth 与 Spark](../src/accounts/openai_ws/shadow_tests.rs) · [首次绑定与重跑](../src/accounts/import/linked_shadow/tests.rs)
 
-**1184 · 连续 INTERNAL 500 与恢复，Docker 待验收。** 用可控上游分别返回指定 INTERNAL 错误、混合错误及成功回复，核对手动、定时和 Gemini 原生请求是否按整轮计数。检查第二轮沿用首次到期时间、图片模型不增加账号轮数、成功清零，核对第三轮禁用开关及自定义暂停时长。迁移轮用配套快照核对有效计数、过期跳过、重复导入和恢复。已加入固定窗口的合成场景。实际功能结果为未测。[计数与图片场景](../src/accounts/connection_test/antigravity/tests.rs) · [迁移采集](../src/bin/easyapi-users/antigravity_internal_errors.rs)
+**1184 · 连续 INTERNAL 500 与恢复，Docker 待验收。** 用可控上游分别返回指定 INTERNAL 错误、混合错误及成功回复，核对手动、定时和 Gemini 原生请求是否按整轮计数。检查第二轮沿用首次到期时间、图片模型不增加账号轮数、成功清零，核对第三轮禁用开关及自定义暂停时长。迁移轮用配套快照核对有效计数、过期跳过、重复导入和恢复。已加入固定窗口的合成场景。实际功能结果为未测。计数与图片场景（旧路径 `src/accounts/connection_test/antigravity/tests.rs`） · [迁移采集](../src/bin/easyapi-users/antigravity_internal_errors.rs)
 
-**1183 · 模型限流和额外积分，Docker 待验收。** 场景覆盖短等待后成功、长等待后再次探测、临时容量不足、默认关闭积分、免费额度耗尽后按开关使用积分、已限流模型首发积分及积分耗尽写回。预期核对上游收到的请求次数、积分字段和账号保存的冷却期限。实际仅完成格式、默认配置及全特性编译检查。功能状态为未测。[合成上游场景](../src/accounts/connection_test/antigravity/tests.rs)
+**1183 · 模型限流和额外积分，Docker 待验收。** 场景覆盖短等待后成功、长等待后再次探测、临时容量不足、默认关闭积分、免费额度耗尽后按开关使用积分、已限流模型首发积分及积分耗尽写回。预期核对上游收到的请求次数、积分字段和账号保存的冷却期限。实际仅完成格式、默认配置及全特性编译检查。功能状态为未测。合成上游场景（旧路径 `src/accounts/connection_test/antigravity/tests.rs`）
 
-**1182 · 连接探测的首帧、取消和重试，Docker 待验收。** 复用缺少刷新令牌的账号，先读取开始事件并断开，核对暂停状态和租约。再次探测并读取终止事件，核对失败原因和暂停时间。合成上游按顺序返回 502、成功以及命中临时暂停规则的 502，核对重试发送相同请求、命中规则后结束并保存暂停状态。已编译用例，尚未执行。[首帧与取消](../tests/auth_http/accounts.rs) · [重试与暂停规则](../src/accounts/connection_test/antigravity.rs)
+**1182 · 连接探测的首帧、取消和重试，Docker 待验收。** 复用缺少刷新令牌的账号，先读取开始事件并断开，核对暂停状态和租约。再次探测并读取终止事件，核对失败原因和暂停时间。合成上游按顺序返回 502、成功以及命中临时暂停规则的 502，核对重试发送相同请求、命中规则后结束并保存暂停状态。已编译用例，尚未执行。[首帧与取消](../tests/auth_http/accounts.rs) · 重试与暂停规则（旧路径 `src/accounts/connection_test/antigravity.rs`）
 
 **1181 · 账号探测与迁入项目，Docker 待验收。** 合成上游场景检查默认套餐选择与嵌套项目 ID 提取。旧账号场景需核对项目写回、查找失败后继续使用备用项目、五分钟内重复探测以及回填期间换凭据。复用缺少刷新令牌的 HTTP 场景核对弹窗事件、暂停十分钟及租约释放。本阶段仅编译用例，实际功能结果待记录。[上游场景](../src/accounts/refresh/antigravity.rs) · [账号场景](../tests/auth_http/accounts.rs)
 
-**1180 · 账号连接探测，Docker 待验收。** 计划在同一合成账号执行手动与定时探测，核对请求模型、映射、项目、单条文本回显、定时历史。复用凭据变化、刷新失败和代理异常场景，核对失败时的账号状态。模型映射及合并回执用例仅编译，功能测试未执行。[用例](../src/accounts/connection_test/antigravity.rs)
+**1180 · 账号连接探测，Docker 待验收。** 计划在同一合成账号执行手动与定时探测，核对请求模型、映射、项目、单条文本回显、定时历史。复用凭据变化、刷新失败和代理异常场景，核对失败时的账号状态。模型映射及合并回执用例仅编译，功能测试未执行。用例（旧路径 `src/accounts/connection_test/antigravity.rs`）
 
 **1179 · Antigravity 账号用量，Docker 待验收。** 合成上游场景覆盖 62.5% 的五小时用量、模型整数百分比、分组窗口顺序与积分精度，套餐服务失败时保留其他额度。普通读取应命中缓存，强制刷新遇到 403 验证要求时应返回验证状态和链接。复用缺少令牌的 HTTP 场景核对单查与批查，以及批量中不存在的账号单独报错。上述场景与原页面均未执行。[合成上游场景](../src/accounts/antigravity_usage/mod.rs) · [HTTP 用例](../tests/auth_http/accounts.rs)
 
@@ -1471,25 +2161,25 @@ Grok 账号管理的专属测试移出本轮验收；以下历史计划中涉及
 
 **1173 · Live 扣费关联，待 Docker 迁移验收。** 在同一批历史用量中准备只命中当前表、只命中归档表、同时命中、没有幂等键和会话标识异常的样本。保持汇总笔数，调换两条记录的当前与归档归属，预期候选校验能定位为 Live 关联差异。用相同请求 ID 配不同 Key，预期按各自 Key 查询。省略 Redis 再执行，持久记录对账应可用；提供 Redis 时，另核对已到期和仍有效的未关闭通话中已有扣费键的笔数。本轮功能及恢复场景均未执行。[候选库用例](../src/bin/easyapi-users/billing_dedup/live.rs) · [切换核对](../src/bin/easyapi-users/live_cache.rs)
 
-**1172 · Vertex 消息计数，功能未测。** 在已有 Claude 计数功能轮用同一绑定账号请求两个路径，核对映射型号、地区、Google Bearer、请求体版本和实际返回的 input_tokens。重复请求和上游 429 后核对余额与付费回执数。使用无效签名密钥时预期 502，响应中不包含原凭据；仅允许 OAuth 的分组不应选中服务账号。开发期仅做格式和编译检查。[地区与端点场景](../src/accounts/dispatch/vertex_messages.rs) · [已有计数用例](../tests/auth_http/count_tokens.rs)
+**1172 · Vertex 消息计数，功能未测。** 在已有 Claude 计数功能轮用同一绑定账号请求两个路径，核对映射型号、地区、Google Bearer、请求体版本和实际返回的 input_tokens。重复请求和上游 429 后核对余额与付费回执数。使用无效签名密钥时预期 502，响应中不包含原凭据；仅允许 OAuth 的分组不应选中服务账号。开发期仅做格式和编译检查。[地区与端点场景](https://github.com/AsukaCC/EasyApi/blob/dfda81d802774b467f03f3d402cc61a3173fa5ae/src/accounts/dispatch/vertex_messages.rs) · [已有计数用例](../tests/auth_http/count_tokens.rs)
 
-**1171 · Bedrock 应用配置，待 Docker 功能回归。** 在既有 Bedrock 同步和流式 Messages 场景中加入不透明 ARN 和短 ID。使用合成 AWS 控制面响应覆盖单地区、多地区同型号、型号冲突、标识不匹配和拒绝读取。成功时核对配置查询的 GET 签名、InvokeModel 的 POST 路径、显式价格与目录回退、模型上限、上游标识和单次扣费。失败时核对无推理请求、无预留。缓存有效期内修改同一代理端点或轮换凭据后，应重新查询。替代 1169 中不透明 ID 一律拒绝的预期。以上场景均未执行。[解析场景](../src/personal_keys/gateway/count/bedrock_profile.rs) · [AWS 签名](../src/accounts/connection_test/bedrock.rs)
+**1171 · Bedrock 应用配置，待 Docker 功能回归。** 在既有 Bedrock 同步和流式 Messages 场景中加入不透明 ARN 和短 ID。使用合成 AWS 控制面响应覆盖单地区、多地区同型号、型号冲突、标识不匹配和拒绝读取。成功时核对配置查询的 GET 签名、InvokeModel 的 POST 路径、显式价格与目录回退、模型上限、上游标识和单次扣费。失败时核对无推理请求、无预留。缓存有效期内修改同一代理端点或轮换凭据后，应重新查询。替代 1169 中不透明 ID 一律拒绝的预期。以上场景均未执行。[解析场景](https://github.com/AsukaCC/EasyApi/blob/171bb0b5bf23b28e8f85991cce2bef42f3a60e94/src/personal_keys/gateway/count/bedrock_profile.rs) · [AWS 签名](../src/accounts/connection_test/bedrock.rs)
 
 **1170 · 账号自动探测，待 Docker 功能回归。** 复用创建、编辑普通 OpenAI API Key 的场景，用合成上游分别返回带工具调用的成功响应、404 和无法判定的响应。核对账号能力值和系统日志的级别与字段。在延迟响应期间分别修改备注、同一 ID 的代理端点和强制模式，核对有效结果只更新能力字段，过期结果不写回。上述场景均未执行。[探测与判定](../src/accounts/responses_probe.rs) · [账号场景](../tests/auth_http/accounts.rs)
 
 **1169 · Bedrock ARN 与 Live 旧用量，功能未测。** 功能轮将复用同一账号，分别用基础模型 ARN 和系统推理配置 ARN 发起 Messages，核对签名路径的单段编码、价格优先级、实际模型回执和缓存上限。应用推理配置只有不透明 ID 时，检查准入在上游调用前拒绝。迁移轮在候选库对调两条等额 Live 记录的时间或请求型号，预期逐行对账失败，恢复原值后应通过。开发阶段仅进行 Rust 格式和编译检查。[计量场景](../src/personal_keys/gateway/messages/models.rs) · [目录价格](../src/model_channels/catalog.rs) · [路径场景](../src/accounts/connection_test/bedrock/tests.rs) · [Live 对账场景](../src/bin/easyapi-users/archive/live.rs)
 
-**1168 · Bedrock 消息，功能未测。** Docker 验收计划复用同一组合成账号和 Key，分别用 API Key 与带临时令牌的 SigV4 调用同步和流式入口。核对地区映射、模型回显、缓存及 token 计量、分片 CRC 错误、客户端断开和重复请求的扣费结果。模拟指定 5xx 内容过滤应返回 400，模型级 429 应只影响该型号。实际仅检查 Rust 格式、默认和全特性全目标编译，以及回执 INSERT 的字段与参数个数。尚无功能轮次、AWS 调用或迁移演练结果。[解码用例](../src/personal_keys/gateway/messages/bedrock.rs) · [转发与结算](../src/personal_keys/gateway/messages.rs) · [模型冷却](../src/accounts/cooldown.rs)
+**1168 · Bedrock 消息，功能未测。** Docker 验收计划复用同一组合成账号和 Key，分别用 API Key 与带临时令牌的 SigV4 调用同步和流式入口。核对地区映射、模型回显、缓存及 token 计量、分片 CRC 错误、客户端断开和重复请求的扣费结果。模拟指定 5xx 内容过滤应返回 400，模型级 429 应只影响该型号。实际仅检查 Rust 格式、默认和全特性全目标编译，以及回执 INSERT 的字段与参数个数。尚无功能轮次、AWS 调用或迁移演练结果。[解码用例](https://github.com/AsukaCC/EasyApi/blob/171bb0b5bf23b28e8f85991cce2bef42f3a60e94/src/personal_keys/gateway/messages/bedrock.rs) · [转发与结算](../src/personal_keys/gateway/messages.rs) · [模型冷却](../src/accounts/cooldown.rs)
 
-**1167 · Bedrock 计数，功能未测。** Docker 功能轮从原备份导入 Bedrock 账号，分别在未绑定、绑定可用和冷却状态请求计数。预期未绑定或冷却时返回容量错误；可用时两个计数路径均返回 404、`not_found_error` 和固定 Bedrock 提示，即使模型未命中账号的可选显式映射。核对付费回执为零，混合账号池按实际选中的账号返回结果。开发阶段仅进行 Rust 格式和编译检查。[验收用例](../tests/auth_http/count_tokens.rs) · [计数调度](../src/personal_keys/gateway/count/native.rs)
+**1167 · Bedrock 计数，功能未测。** Docker 功能轮从原备份导入 Bedrock 账号，分别在未绑定、绑定可用和冷却状态请求计数。预期未绑定或冷却时返回容量错误；可用时两个计数路径均返回 404、`not_found_error` 和固定 Bedrock 提示，即使模型未命中账号的可选显式映射。核对付费回执为零，混合账号池按实际选中的账号返回结果。开发阶段仅进行 Rust 格式和编译检查。[验收用例](../tests/auth_http/count_tokens.rs) · [计数调度](https://github.com/AsukaCC/EasyApi/blob/171bb0b5bf23b28e8f85991cce2bef42f3a60e94/src/personal_keys/gateway/count/native.rs)
 
 **1166 · Vertex 日期模型，功能未测。** Docker 功能轮复用上阶段的同步和 SSE 场景，分别核对 Sonnet 4.5 日期模型、百万输入上限模型，以及未知日期在派发前被拒绝。预期检查账号模型地区覆盖、目录价和显式渠道价、缓存超过 20 万 token 的有效回执、重复请求和进程恢复后只结算一次。迁移轮核对旧记录和新记录的请求模型、上游版本及管理员筛选。本轮仅做格式与编译检查。[修订版用例](../src/personal_keys/gateway/messages/models.rs) · [历史查询](../migrations/0418_vertex_messages_revision.sql)
 
-**1165 · Anthropic Vertex 付费消息，功能未测。** 后端完整后，在本地 Docker 从原账号页面配置服务账号，通过个人 Key 分别发起同步消息和 SSE。预期选用对应项目和地区的预测方法，请求体携带 Vertex 版本且移除 model，仅保留许可的 beta，正常返回后按实际用量结算一次。再覆盖仅允许 OAuth 的分组、代理、授权失败的预留释放，以及响应头和 SSE 中的凭据回显。当前仅做 Rust 格式与编译检查，尚无功能验收结果。[请求头约束与编译用例](../src/accounts/dispatch/vertex_messages.rs) · [转发和结算](../src/personal_keys/gateway/messages.rs)
+**1165 · Anthropic Vertex 付费消息，功能未测。** 后端完整后，在本地 Docker 从原账号页面配置服务账号，通过个人 Key 分别发起同步消息和 SSE。预期选用对应项目和地区的预测方法，请求体携带 Vertex 版本且移除 model，仅保留许可的 beta，正常返回后按实际用量结算一次。再覆盖仅允许 OAuth 的分组、代理、授权失败的预留释放，以及响应头和 SSE 中的凭据回显。当前仅做 Rust 格式与编译检查，尚无功能验收结果。[请求头约束与编译用例](https://github.com/AsukaCC/EasyApi/blob/dfda81d802774b467f03f3d402cc61a3173fa5ae/src/accounts/dispatch/vertex_messages.rs) · [转发和结算](../src/personal_keys/gateway/messages.rs)
 
 **1164 · 账号容量随数据迁移，功能未测。** Docker 迁移轮复用配套数据库与 Redis 场景，核对跨页会话成员、已分组与未分组绑定、当前分钟计数及报告脱敏。账号导入场景先预检并确认回滚，再正式绑定，检查原到期时间、已过期绑定、已有目标绑定及跨分钟行为。清除目标会话后重跑原备份，预期保留首次回执且不恢复已清除状态。开发阶段已通过 Rust 格式检查、默认及全部特性的离线编译检查，以及两个 Python 脚本的语法检查。SQLite 升级、接口行为与页面结果待实际执行。[配套快照](../scripts/legacy_candidate_fixture.py) · [绑定与重跑](../tests/auth_http/accounts.rs)
 
-**1163 · 消息队列，功能未测。** Docker 功能轮用同一合成中继并发发送两条用户消息，在上游响应头与最后一帧之间观察第二条开始时间；核对不同账号、两种账号类型、旧开关和全局模式。随后覆盖工具结果与计数跳过、锁到期、软等待超时、断连释放、换账号重试及分钟负载边界。断连时比对已发送请求的计费与排队期间取消的回执。合成中继场景加入同一会话先成功再失败的操作，预期详情仍计一个活跃会话，新会话仍受上限约束。实际运行了 cargo fmt 的全工作区格式检查，以及默认和全部特性的离线 cargo check，均通过；功能结果待 Docker 执行后登记。[中继场景](../tests/auth_http/messages.rs) · [租约场景](../src/load/message_queue.rs) · [请求分类](../src/personal_keys/gateway/count/queue.rs) · [节流边界](../src/gemini_config/user_message_queue.rs)
+**1163 · 消息队列，功能未测。** Docker 功能轮用同一合成中继并发发送两条用户消息，在上游响应头与最后一帧之间观察第二条开始时间；核对不同账号、两种账号类型、旧开关和全局模式。随后覆盖工具结果与计数跳过、锁到期、软等待超时、断连释放、换账号重试及分钟负载边界。断连时比对已发送请求的计费与排队期间取消的回执。合成中继场景加入同一会话先成功再失败的操作，预期详情仍计一个活跃会话，新会话仍受上限约束。实际运行了 cargo fmt 的全工作区格式检查，以及默认和全部特性的离线 cargo check，均通过；功能结果待 Docker 执行后登记。[中继场景](../tests/auth_http/messages.rs) · [租约场景](../src/load/message_queue.rs) · [请求分类](https://github.com/AsukaCC/EasyApi/blob/171bb0b5bf23b28e8f85991cce2bef42f3a60e94/src/personal_keys/gateway/count/queue.rs) · [节流边界](../src/gemini_config/user_message_queue.rs)
 
 **1162 · 账号会话容量与窗口费用，功能未测。** Docker 功能轮复用合成中继账号：检查仅计数、付费占位、同会话续用、满额拒绝新会话、恰好到期、未获上游服务的请求释放占位，并比对账号详情与分组容量。费用场景把上限设为页面返回的实际标准费用，分别请求新会话和已绑定会话；补充十进制预留上界场景。并发同会话中的单次失败、部分流中断后的计量和重启恢复纳入验收。实际结果待 Docker 执行后填写。[串联场景](../tests/auth_http/messages.rs) · [费用边界](../src/accounts/dispatch/capacity.rs)
 
@@ -1497,7 +2187,7 @@ Grok 账号管理的专属测试移出本轮验收；以下历史计划中涉及
 
 **1160 · 账号编辑、计数和付费消息共用中继，功能未测。** Docker 功能轮计划以合成账号导入绑定代理，检查两条路径、中继收到的代理参数、1h 缓存和结算回执，再检查空地址及未获准地址的拒绝行为。编辑场景覆盖两种授权账号的地址回显、修改、移除和 API Key 对照。运行时结果待验收时填写。[网关场景](../tests/auth_http/messages.rs) · [编辑场景](../tests/auth_http/accounts.rs)
 
-**1159 · 普通 Anthropic 网关与缓存归类，功能未测。** Docker 功能轮合并核对 OAuth 与 Setup Token 的计数、同步和 SSE、仅 OAuth 分组、模型映射和 beta 策略。合成选择场景涵盖固定地址、授权头、访问令牌到期与 401 冷却。缓存验收时对比原请求断点、客户端收到的 5m/1h 明细、实际扣款及用量页标记，同时检查 API Key 对照、续签时权限撤销和重试只扣一次。真实上游接受情况和全部金额待实际执行。[选择场景](../src/accounts/dispatch/anthropic_oauth.rs) · [缓存场景](../src/personal_keys/gateway/messages/cache_ttl.rs) · [同步与流式场景](../tests/auth_http/messages.rs)
+**1159 · 普通 Anthropic 网关与缓存归类，功能未测。** Docker 功能轮合并核对 OAuth 与 Setup Token 的计数、同步和 SSE、仅 OAuth 分组、模型映射和 beta 策略。合成选择场景涵盖固定地址、授权头、访问令牌到期与 401 冷却。缓存验收时对比原请求断点、客户端收到的 5m/1h 明细、实际扣款及用量页标记，同时检查 API Key 对照、续签时权限撤销和重试只扣一次。真实上游接受情况和全部金额待实际执行。[选择场景](../src/accounts/dispatch/anthropic_oauth.rs) · [缓存场景](https://github.com/AsukaCC/EasyApi/blob/dfda81d802774b467f03f3d402cc61a3173fa5ae/src/personal_keys/gateway/messages/cache_ttl.rs) · [同步与流式场景](../tests/auth_http/messages.rs)
 
 **1158 · 旧账号备份与当前模型指纹任务，功能未测。** Docker 迁移轮复用账号首次绑定场景。预期源缺键时拒绝备份注入，显式任务 ID、Key 或状态不同均返回 409，预检不落库。省略任务的备份在首次绑定后应能回读源任务；取消后清除幂等收据、重放原备份，预期仍显示已取消。实际功能结果待 Docker 执行。开发阶段仅进行 Rust 格式与编译检查。[合并场景](../tests/auth_http/accounts.rs) · [冲突诊断](../scripts/import-account-backup.py)
 
@@ -1527,7 +2217,7 @@ Grok 账号管理的专属测试移出本轮验收；以下历史计划中涉及
 
 **1145 · 渠道设置 / 旧桥接开关与账号图片工具策略，未测。** Docker 功能回归沿用渠道更新与 Responses 实际出站场景。保存活动渠道的 OpenAI 桥接与搜索模拟维度，预期回读一致；通过管理接口将账号策略改为 strip，随后发送携带客户端图片命名空间的 Codex 文本请求，预期模拟上游收到文本且没有该命名空间。另核对继承、其他函数和命名空间、托管工具的权限拒绝、WebSocket 重新选中不同策略账号和完整性拦截。本批次 cargo fmt 检查、默认及全特性的全目标离线 cargo check 均通过。功能结果待全量后端重构后在 Docker 记录。[渠道场景](../tests/auth_http/channels.rs) · [HTTP 场景](../tests/auth_http/responses_http.rs) · [WebSocket 场景](../tests/auth_http/composite_ws.rs) · [过滤边界](../src/personal_keys/gateway/responses_ws/image_intent.rs)
 
-**1144 · 渠道管理 / Bedrock CC 与分组模型转发，未测。** Docker 功能回归将复用原 Messages 模拟上游场景，先发送普通渠道请求，再用管理 API 建立绑定分组并启用兼容开关的活动渠道。预期保存成功，下一次 Messages 调用补齐版本和输出上限、清除不兼容字段、分别过滤请求体和请求头的 beta，并使工具结果引用与修正后的调用 ID 一致。分组规则场景覆盖空串、全空白、精确匹配、重叠前缀和目标同名；另核对关闭开关、CountTokens 及切换账号后实际出站内容。本批 cargo fmt 检查、默认及全特性 cargo check 全目标离线编译已通过。场景结果待全量重构后的本地 Docker 功能回归。[Messages 场景](../tests/auth_http/messages.rs) · [分组规则](../src/groups/mod.rs) · [账号重选](../src/personal_keys/gateway/count/switch.rs)
+**1144 · 渠道管理 / Bedrock CC 与分组模型转发，未测。** Docker 功能回归将复用原 Messages 模拟上游场景，先发送普通渠道请求，再用管理 API 建立绑定分组并启用兼容开关的活动渠道。预期保存成功，下一次 Messages 调用补齐版本和输出上限、清除不兼容字段、分别过滤请求体和请求头的 beta，并使工具结果引用与修正后的调用 ID 一致。分组规则场景覆盖空串、全空白、精确匹配、重叠前缀和目标同名；另核对关闭开关、CountTokens 及切换账号后实际出站内容。本批 cargo fmt 检查、默认及全特性 cargo check 全目标离线编译已通过。场景结果待全量重构后的本地 Docker 功能回归。[Messages 场景](../tests/auth_http/messages.rs) · [分组规则](../src/groups/mod.rs) · [账号重选](https://github.com/AsukaCC/EasyApi/blob/171bb0b5bf23b28e8f85991cce2bef42f3a60e94/src/personal_keys/gateway/count/switch.rs)
 
 **1143 · 平台用户和账号备份迁移，未测。** Docker 迁移轮复用旧用户夹具：在合成哈希的盐或校验值末位写入不合法的填充位，预期报告两条编码问题、零写入；有效用户沿用原登录及二次认证场景。候选预检、发布及独立重建需比对 verified_totp_bindings 和源绑定数。ZIP 复用两份账号文件，第二份的账号字段类型损坏时，预期目标服务收到零个请求，当时按最后值解码重复账号字段。当前验收按本页 ZIP 预检记录，已知账号字段重复时整包拒绝。Rust 格式、默认及全特性全目标离线编译和四个 Python 文件语法检查通过。功能、重跑与恢复结果待 Docker 执行。[用户场景](../scripts/smoke-legacy-users.py) · [候选库场景](../scripts/legacy_candidate_fixture.py) · [ZIP 场景](../tests/test_account_backup_preflight.py)
 
@@ -1565,7 +2255,7 @@ Grok 账号管理的专属测试移出本轮验收；以下历史计划中涉及
 
 **1126 · 渠道管理 / Antigravity 模型映射，待 Docker。** 扩充已有订阅分组场景。账号对已发布别名配置通配支持，透传消息体预期使用渠道目标。渠道单价 0.04 美元，订阅分组倍率 0.5，预期回执费用 0.02 美元。核对请求名、渠道名、出站名，以及同一幂等键重试返回 409。未列入账号支持范围的原名，以及切换为上游价格限制后无对应价格的调度模型，预期返回 404。原生生成和两种协议的计数在 Docker 功能回归时一并核对。本轮只做格式与编译检查，功能场景均未测。[订阅回归场景](../tests/auth_http/messages.rs) · [原计数场景](../tests/auth_http/count_tokens.rs)
 
-**1125 · 渠道管理 / Gemini 原生映射，待 Docker。** 复用原渠道表单往返场景，增加 Gemini 通配映射；报价场景覆盖首选名有价、回退到出站名、回退到适配器输入名和全部无价。功能验收将用合成账号分别调用计数、同步与流式生成，核对允许名单、实际出站模型、费用和用量记录；切换账号时核对同一请求仍使用首次解析的渠道目标。另核对普通 Gemini 的渠道目标是生图模型、账号出站名为自定义别名且响应没有图片部分时，按一张计。本轮仅做格式和编译检查，以上场景均未执行。[表单场景](../tests/auth_http/channels.rs) · [报价场景](../src/personal_keys/gateway/gemini_models/billing.rs)
+**1125 · 渠道管理 / Gemini 原生映射，待 Docker。** 复用原渠道表单往返场景，增加 Gemini 通配映射；报价场景覆盖首选名有价、回退到出站名、回退到适配器输入名和全部无价。功能验收将用合成账号分别调用计数、同步与流式生成，核对允许名单、实际出站模型、费用和用量记录；切换账号时核对同一请求仍使用首次解析的渠道目标。另核对普通 Gemini 的渠道目标是生图模型、账号出站名为自定义别名且响应没有图片部分时，按一张计。本轮仅做格式和编译检查，以上场景均未执行。[表单场景](../tests/auth_http/channels.rs) · 报价场景（旧路径 `src/personal_keys/gateway/gemini_models/billing.rs`）
 
 **1124 · 渠道管理 / Grok 文本映射，待 Docker。** 在现有 Grok API Key 场景中配置两个平台的同名入口，给 Grok 渠道目标设每次 0.031 美元。同步和流式 Messages 含两次搜索，预期各扣 0.041 美元，响应显示渠道目标，历史可还原请求、渠道及出站模型，重复请求返回 409。同步和流式 Responses 预期各扣 0.031 美元，历史保留供应商返回的模型版本。清空允许的价格后预期返回 503。上述场景均未执行。开发检查通过 Rust 格式、默认及全特性全目标离线编译。[合成功能场景](../tests/auth_http/responses_http.rs)
 
@@ -1573,7 +2263,7 @@ Grok 账号管理的专属测试移出本轮验收；以下历史计划中涉及
 
 **1122 · Grok API Key / Messages，待 Docker。** 已将同步与流式请求并入现有合成上游场景。两种模式均核对上游账号和模型、原生搜索声明、客户端模型及搜索结果、回执端点和扣费。相同搜索先出现在事件中再出现在终止结果中时只计一次，重复提交同一请求键预期返回 409。另有 0404 简易模式旧回执升级场景，核对入站、出站、缓存计量、请求摘要及计费模式。三项均未执行。本轮开发检查通过 Rust 格式、默认和全特性配置的全目标离线编译。Docker 功能回归时还需验证强制 Chat、跨组重选和授权撤销；迁移恢复时核对升级及从备份还原。[功能场景](../tests/auth_http/responses_http.rs) · [升级场景](../tests/session_upgrade.rs)
 
-**1121 · Antigravity Messages / 多分组调度，待 Docker。** 已准备一个本地合成上游场景，依次检查四次请求。① 通用入口将组合别名转给 0.5 倍订阅组。② 订阅组配置备用组后，普通客户端命中备用账号，订阅扣费仍归原组。③ 相同配置下，专用入口命中订阅组自己的账号。④ 订阅组只允许 OAuth 且仅有自定义上游账号时，改用 1.0 倍钱包组。每次核对上游凭据、模型、用量记录、两类扣费流水以及重复提交返回 409。四项均未执行。Docker 阶段另需核对排队期间撤销订阅、免费 OAuth 返回 5xx 后换组、积分重试时订阅已更换以及积分结果不确定时的恢复。开发检查已通过 Rust 格式和默认、全特性配置的全目标离线编译。[合成场景](../tests/auth_http/messages.rs) · [积分重试](../src/personal_keys/gateway/count/switch.rs)
+**1121 · Antigravity Messages / 多分组调度，待 Docker。** 已准备一个本地合成上游场景，依次检查四次请求。① 通用入口将组合别名转给 0.5 倍订阅组。② 订阅组配置备用组后，普通客户端命中备用账号，订阅扣费仍归原组。③ 相同配置下，专用入口命中订阅组自己的账号。④ 订阅组只允许 OAuth 且仅有自定义上游账号时，改用 1.0 倍钱包组。每次核对上游凭据、模型、用量记录、两类扣费流水以及重复提交返回 409。四项均未执行。Docker 阶段另需核对排队期间撤销订阅、免费 OAuth 返回 5xx 后换组、积分重试时订阅已更换以及积分结果不确定时的恢复。开发检查已通过 Rust 格式和默认、全特性配置的全目标离线编译。[合成场景](../tests/auth_http/messages.rs) · [积分重试](https://github.com/AsukaCC/EasyApi/blob/171bb0b5bf23b28e8f85991cce2bef42f3a60e94/src/personal_keys/gateway/count/switch.rs)
 
 **1120 · 多分组 Key / 原生 token 计数，待 Docker。** 复用计数透传场景。主组将模型别名转为 Claude 模型，另一个绑定组提供唯一可用的 Anthropic 账号。通过原计数入口请求，预期返回原样的 7 个输入 token、请求 ID 和内容类型。场景未执行。1119–1120 的开发检查已通过，包括 Rust 格式检查、默认及全特性配置的全工作区全目标离线编译。[合成场景](../tests/auth_http/count_tokens.rs)
 
@@ -1661,7 +2351,7 @@ Grok 账号管理的专属测试移出本轮验收；以下历史计划中涉及
 
 **1078 · 账号管理 / 管理 Key 建号，待 Docker 验收。** 已编写合成 HTTP 场景，预期有权建号仅回传 ID 和状态，省略分组返回 400，越权分组、平台、类型和字段返回 403，各拒绝项均无写入。分别核对受限重复提交、显式未分组、完整权限的默认绑定及单个／批量回执。实际功能结果均为未测。Rust 格式、全特性全目标离线编译和默认服务离线编译检查通过。[待执行场景](../tests/auth_http/accounts.rs) · [受限账号创建](../src/accounts/create/scoped.rs)
 
-**1077 · 账号管理 / 完整性字段，待 Docker 验收。** 在原账号保护场景中，检查无效新建与编辑返回 400 和 REQUEST_INTEGRITY_INVALID，同次改名回滚；保存 observe 后只改备注保留该值，显式 null 或空 extra 后回到默认值。混合导入场景增加一条布尔值错误，核对失败行号、成功行以及重跑结果。原生 Responses 检查补充仅观察及严格模式对无效出站 JSON 的差别。实际功能结果均为未测。Rust 格式检查、全特性全目标离线编译检查及默认服务离线编译检查通过。[HTTP 场景](../tests/auth_http/accounts.rs) · [出站检查](../src/personal_keys/gateway/responses_ws/integrity.rs)
+**1077 · 账号管理 / 完整性字段，待 Docker 验收。** 在原账号保护场景中，检查无效新建与编辑返回 400 和 REQUEST_INTEGRITY_INVALID，同次改名回滚；保存 observe 后只改备注保留该值，显式 null 或空 extra 后回到默认值。混合导入场景增加一条布尔值错误，核对失败行号、成功行以及重跑结果。原生 Responses 检查补充仅观察及严格模式对无效出站 JSON 的差别。实际功能结果均为未测。Rust 格式检查、全特性全目标离线编译检查及默认服务离线编译检查通过。[HTTP 场景](../tests/auth_http/accounts.rs) · [出站检查](https://github.com/AsukaCC/EasyApi/blob/f23233d4dd4f2b13b78291207f1238072dcc041a/src/personal_keys/gateway/responses_ws/integrity.rs)
 
 **1076 · 迁移恢复 / Live 计费归属，待 Docker 验收。** 沿用 PostgreSQL／Redis 配对快照场景，六条合成会话的计费归属字段预期四条可解析、一条缺失、一条损坏。三条唯一身份匹配用量预期一条归属一致，两条分别发现计费分组或订阅归属差异。身份不匹配和无用量的会话仍分别计数，且输出只含汇总。实际功能结果未测。Rust 格式、全特性全目标及默认服务离线编译检查通过，Python 合成场景语法检查通过。[Docker 场景](../scripts/legacy_candidate_fixture.py) · [Rust 对账](../src/bin/easyapi-users/live_cache.rs)
 
@@ -1677,11 +2367,11 @@ Grok 账号管理的专属测试移出本轮验收；以下历史计划中涉及
 
 **1070 · 账号管理密钥与调度，待 Docker 验收。** 沿用原管理员批量和调度场景，另覆盖完整权限 Key 批量设置并发 9 并绑定分组，只有状态权限的 Key 调用批量接口返回 403、在目标账号暂停调度后只得到 ID 和状态，解绑后再启用返回 404。最后读库预期并发仍为 9 且调度为关闭。功能场景未测。已通过 Rust 格式、全特性全目标和默认服务离线编译检查。[验收场景](../tests/auth_http/account_schedulable.rs)
 
-**1069 · 新建、复制与保护预览，待 Docker 验收。** 合并到账号管理回归。新建普通 API Key 时提交旧策略标记并省略并发，预期返回通用模式和上限 16。关闭源账号保护后，以同一幂等键复制两次，预期只产生一个启用通用保护且暂停调度的副本。另从原面板查看缺失还原快照的 v2 账号，预期提示修复快照。实际状态均为未测。开发阶段已通过 Rust 格式检查、全特性全目标及默认服务的离线编译检查。[账号 HTTP 场景](../tests/auth_http/accounts.rs) · [预览条件](../src/accounts/protection/preview.rs)
+**1069 · 新建、复制与保护预览，待 Docker 验收。** 合并到账号管理回归。新建普通 API Key 时提交旧策略标记并省略并发，预期返回通用模式和上限 16。关闭源账号保护后，以同一幂等键复制两次，预期只产生一个启用通用保护且暂停调度的副本。另从原面板查看缺失还原快照的 v2 账号，预期提示修复快照。实际状态均为未测。开发阶段已通过 Rust 格式检查、全特性全目标及默认服务的离线编译检查。[账号 HTTP 场景](../tests/auth_http/accounts.rs) · [预览条件](https://github.com/AsukaCC/EasyApi/blob/f23233d4dd4f2b13b78291207f1238072dcc041a/src/accounts/protection/preview.rs)
 
 **1068 · 分组平台变更和历史 Live 时长，待 Docker 验收。** 分组场景检查未知平台返回 400、现存回退目标不适用时回滚，以及 OpenAI 切至 Gemini 后 Live 与专用模型清单关闭、成员绑定仍在。迁移场景中，身份匹配的会话窗口为 1000 毫秒，用量为 1200 毫秒，预期越界计数为 1，其余未匹配用量不计入时长。两组均未测。[分组 HTTP 场景](../tests/auth_http/group_update.rs) · [迁移场景](../scripts/legacy_candidate_fixture.py)
 
-**1067 · 账号编辑与旧模板引用清点，待 Docker 验收。** 账号场景并入原保护回归。预期旧表单带回关闭标志仍能保存并发 23，保护继续生效，确认回退后并发仍为 23。另验迁入低并发策略的非正值回落到 4，显式关闭优先于旧标记。迁移场景在同一旧库快照准备匹配、不存在、随机、空及错误类型的模板引用，核对五类之和等于含该字段的未删除账号数，缺失引用不改写账号。两组实际结果均为未测。[账号场景](../tests/auth_http/accounts.rs) · [并发规则场景](../src/accounts/protection.rs) · [来源清点](../src/bin/easyapi-users/tls_profiles.rs)
+**1067 · 账号编辑与旧模板引用清点，待 Docker 验收。** 账号场景并入原保护回归。预期旧表单带回关闭标志仍能保存并发 23，保护继续生效，确认回退后并发仍为 23。另验迁入低并发策略的非正值回落到 4，显式关闭优先于旧标记。迁移场景在同一旧库快照准备匹配、不存在、随机、空及错误类型的模板引用，核对五类之和等于含该字段的未删除账号数，缺失引用不改写账号。两组实际结果均为未测。[账号场景](../tests/auth_http/accounts.rs) · [并发规则场景](https://github.com/AsukaCC/EasyApi/blob/f23233d4dd4f2b13b78291207f1238072dcc041a/src/accounts/protection.rs) · [来源清点](../src/bin/easyapi-users/tls_profiles.rs)
 
 **1066 · 面板预览，待 Docker 验收。** 合并到 1065 的账号保护场景。预期普通用户收到 403，未知策略收到 400，缺失账号收到 404；普通 API Key 返回不适用原因，多次读取保持加密记录与修订时间一致，启用通用并发后可预览基线差异及独立的完整性配置。实际结果待 Docker 运行，状态为未测。本次开发检查已通过 Rust 格式检查、全特性全目标离线编译、默认服务离线编译和新增文档链接检查。全量验收仍为 0/2。[复现场景](../tests/auth_http/accounts.rs)
 
@@ -1689,8 +2379,8 @@ Grok 账号管理的专属测试移出本轮验收；以下历史计划中涉及
 
 | 模块与子模块 | 场景与预期 | 实际结果 | 状态 | 复现依据 |
 | --- | --- | --- | --- | --- |
-| 账号管理 / 策略目录、开关和回退 | 普通用户拒绝；管理员读取八项策略；单账号及批量启用；重复 ID 去重、无效账号单列失败；拒绝未确认的关闭；回退和重跑均保留后来修改的并发及独立的完整性设置 | 待本地 Docker 运行 | 未测 | [HTTP 场景](../tests/auth_http/accounts.rs) · [历史快照场景](../src/accounts/protection.rs) |
-| 原生 OpenAI Responses / API Key 完整性 | 同一请求分别走 HTTP、WebSocket；保留输入、工具、模型、推理等字段，观察模式记录差异字段，严格模式在发送和扣费前阻止有损转换 | 待本地 Docker 运行 | 未测 | [比较场景](../src/personal_keys/gateway/responses_ws/integrity.rs) · [HTTP 发送前检查](../src/personal_keys/gateway/responses_ws/http/dispatch.rs) · [WebSocket 发送前检查](../src/personal_keys/gateway/responses_ws/wire.rs) |
+| 账号管理 / 策略目录、开关和回退 | 普通用户拒绝；管理员读取八项策略；单账号及批量启用；重复 ID 去重、无效账号单列失败；拒绝未确认的关闭；回退和重跑均保留后来修改的并发及独立的完整性设置 | 待本地 Docker 运行 | 未测 | [HTTP 场景](../tests/auth_http/accounts.rs) · [历史快照场景](https://github.com/AsukaCC/EasyApi/blob/f23233d4dd4f2b13b78291207f1238072dcc041a/src/accounts/protection.rs) |
+| 原生 OpenAI Responses / API Key 完整性 | 同一请求分别走 HTTP、WebSocket；保留输入、工具、模型、推理等字段，观察模式记录差异字段，严格模式在发送和扣费前阻止有损转换 | 待本地 Docker 运行 | 未测 | [比较场景](https://github.com/AsukaCC/EasyApi/blob/f23233d4dd4f2b13b78291207f1238072dcc041a/src/personal_keys/gateway/responses_ws/integrity.rs) · [HTTP 发送前检查](../src/personal_keys/gateway/responses_ws/http/dispatch.rs) · [WebSocket 发送前检查](../src/personal_keys/gateway/responses_ws/wire.rs) |
 
 OAuth 专用传输、聊天协议转换、完整保护面板联动及重启恢复另待实现或验收。
 
@@ -1700,7 +2390,7 @@ OAuth 专用传输、聊天协议转换、完整保护面板联动及重启恢�
 
 | 模块与子模块 | 场景与预期 | 实际结果 | 状态 | 复现依据 |
 | --- | --- | --- | --- | --- |
-| 管理 / TLS 模板 | 普通用户被拒绝；管理员增删改查保留数组顺序、重复项和空值语义；迁入旧模板后仍可按原 UUID 查询 | 尚未运行 Docker | 未测 | [HTTP 场景](../tests/auth_http/tls_profiles.rs) · [迁移样本](../scripts/legacy_candidate_fixture.py) |
+| 管理 / TLS 模板 | 普通用户被拒绝；管理员增删改查保留数组顺序、重复项和空值语义；迁入旧模板后仍可按原 UUID 查询 | 尚未运行 Docker | 未测 | [HTTP 场景](https://github.com/AsukaCC/EasyApi/blob/f23233d4dd4f2b13b78291207f1238072dcc041a/tests/auth_http/tls_profiles.rs) · [迁移样本](../scripts/legacy_candidate_fixture.py) |
 
 1063–1064 开发检查已通过 Rust 格式检查、离线锁定依赖的全特性全目标编译和默认 `easyapi` 编译，Python 脚本语法及新增文档引用已核对。本轮未启动 Docker，正式验收仍为 0/2。
 
@@ -1727,7 +2417,7 @@ OAuth 专用传输、聊天协议转换、完整保护面板联动及重启恢�
 | 模块与子模块 | 场景与预期 | 实际结果 | 状态 | 复现依据 |
 | --- | --- | --- | --- | --- |
 | 账号管理 / 数据提交 | 严格模式缺键返回 400，合法键允许导入，带首尾空格与规范拼写重跑只产生一个账号和一条回执；自定义到期时间生效；超长键与内部空格返回 400 | 待运行 | 未测 | [HTTP 场景](../tests/auth_http/accounts.rs) |
-| 账号管理 / 多文件导入及来源绑定 | 同一选择在严格模式下遇到连接中断，重新提交保持同一键与合并时间；已恢复的候选库使用相同 ZIP 预检并重跑，绑定账号 ID 与数量一致 | 待运行 | 未测 | [原窗口用例](../frontend/src/__tests__/integration/data-import.spec.ts) · [来源绑定演练](../scripts/check-account-origin.cjs) |
+| 账号管理 / 多文件导入及来源绑定 | 同一选择在严格模式下遇到连接中断，重新提交保持同一键与合并时间；已恢复的候选库使用相同 ZIP 预检并重跑，绑定账号 ID 与数量一致 | 待运行 | 未测 | [原窗口用例](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/__tests__/integration/data-import.spec.ts) · [来源绑定演练](../scripts/check-account-origin.cjs) |
 
 **1059 · 待 Docker 验收的迁移恢复场景。** 复用 WAL 备份到新目录的既有用例，共 1 个场景，完成 0，剩余 1，完成率 0.0%。
 
@@ -1870,7 +2560,7 @@ OAuth 专用传输、聊天协议转换、完整保护面板联动及重启恢�
 
 开发检查已通过 `cargo fmt --all -- --check`、全特性全目标的离线锁定依赖 `cargo check` 和默认服务 `cargo check --bin easyapi`。上述四项均待 Docker 执行。
 
-复现入口见[转换代码](../src/personal_keys/gateway/messages/antigravity/request.rs)、[接收及结算](../src/personal_keys/gateway/messages.rs)和[刷新租约](../src/accounts/refresh.rs)。
+复现入口见[转换代码](https://github.com/AsukaCC/EasyApi/blob/171bb0b5bf23b28e8f85991cce2bef42f3a60e94/src/personal_keys/gateway/messages/antigravity/request.rs)、[接收及结算](../src/personal_keys/gateway/messages.rs)和[刷新租约](../src/accounts/refresh.rs)。
 
 **1028 · 合并到 Docker 验收的场景**
 
@@ -1883,7 +2573,7 @@ OAuth 专用传输、聊天协议转换、完整保护面板联动及重启恢�
 
 开发检查已通过 `cargo fmt --all -- --check`、离线锁定依赖的全工作区全特性全目标 `cargo check`，以及默认特性的 `cargo check --bin easyapi`。本批未启动 Docker 或执行功能用例。
 
-复现入口见[Messages 转换](../src/personal_keys/gateway/messages/antigravity.rs)及[0385 迁移](../migrations/0385_antigravity_oauth_messages.sql)。
+复现入口见[Messages 转换](https://github.com/AsukaCC/EasyApi/blob/171bb0b5bf23b28e8f85991cce2bef42f3a60e94/src/personal_keys/gateway/messages/antigravity.rs)及[0385 迁移](../migrations/0385_antigravity_oauth_messages.sql)。
 
 **1026–1027 · Docker 待测场景**
 
@@ -1995,7 +2685,7 @@ OAuth 专用传输、聊天协议转换、完整保护面板联动及重启恢�
 
 开发阶段已通过 `cargo fmt --all -- --check`、`cargo check --offline --locked --workspace --all-features --all-targets` 和 `cargo check --offline --locked --bin easyapi`。
 
-复现依据见[单账号重试](../src/accounts/dispatch/gemini/quota_limits.rs)、[积分派发](../src/accounts/dispatch/gemini/credits.rs)和[编辑语义](../src/accounts/overages.rs)。
+复现依据见[单账号重试](https://github.com/AsukaCC/EasyApi/blob/dfda81d802774b467f03f3d402cc61a3173fa5ae/src/accounts/dispatch/gemini/quota_limits.rs)、[积分派发](https://github.com/AsukaCC/EasyApi/blob/dfda81d802774b467f03f3d402cc61a3173fa5ae/src/accounts/dispatch/gemini/credits.rs)和[编辑语义](../src/accounts/overages.rs)。
 
 **1010–1011 · 并入 Gemini 网关和账号恢复的 Docker 验收。** 开发阶段通过 `cargo fmt --all -- --check`、`cargo check --offline --locked --workspace --all-features --all-targets` 和 `cargo check --offline --locked --bin easyapi`。以下功能场景待后端全量完成后执行。
 
@@ -2006,7 +2696,7 @@ OAuth 专用传输、聊天协议转换、完整保护面板联动及重启恢�
 | 网关 / 共享容量与取消 | 模拟多次容量不足后恢复、耗尽、十秒内再次拒绝、等待时断连；核对调用次数、无账号级停调、清理已拒绝调用的预留 | 待 Docker | 未测 |
 | 迁移恢复 / 调度 | 恢复含有效与过期模型冷却的合成账号，复核共享范围、短期容量状态、最新会话及最终账务 | 待 Docker | 未测 |
 
-复现依据见[模型限流](../src/accounts/dispatch/gemini/quota_limits.rs)、[重试](../src/accounts/dispatch/gemini/retry.rs)及[计费回执处理](../src/personal_keys/gateway/gemini_models/call.rs)。
+复现依据见[模型限流](https://github.com/AsukaCC/EasyApi/blob/dfda81d802774b467f03f3d402cc61a3173fa5ae/src/accounts/dispatch/gemini/quota_limits.rs)、[重试](https://github.com/AsukaCC/EasyApi/blob/dfda81d802774b467f03f3d402cc61a3173fa5ae/src/accounts/dispatch/gemini/retry.rs)及计费回执处理（旧路径 `src/personal_keys/gateway/gemini_models/call.rs`）。
 
 **1008–1009 · 并入 Gemini 功能与迁移恢复两个 Docker 验收任务。** 后端尚在重构，以下场景均未执行。
 
@@ -2019,7 +2709,7 @@ OAuth 专用传输、聊天协议转换、完整保护面板联动及重启恢�
 
 开发检查已通过 `cargo fmt --all -- --check`、`cargo check --offline --locked --workspace --all-features --all-targets` 和 `cargo check --offline --locked --bin easyapi`。全目标检查编译测试目标，功能执行留到 Docker。
 
-复现依据见[派发](../src/accounts/dispatch/gemini/antigravity.rs)、[聚合](../src/accounts/dispatch/gemini/collect.rs)、[回执计费](../src/personal_keys/gateway/gemini_models/billing.rs)及[错误处理](../src/accounts/dispatch/gemini/public_error.rs)。
+复现依据见[派发](https://github.com/AsukaCC/EasyApi/blob/dfda81d802774b467f03f3d402cc61a3173fa5ae/src/accounts/dispatch/gemini/antigravity.rs)、[聚合](https://github.com/AsukaCC/EasyApi/blob/dfda81d802774b467f03f3d402cc61a3173fa5ae/src/accounts/dispatch/gemini/collect.rs)、回执计费（旧路径 `src/personal_keys/gateway/gemini_models/billing.rs`）及[错误处理](https://github.com/AsukaCC/EasyApi/blob/dfda81d802774b467f03f3d402cc61a3173fa5ae/src/accounts/dispatch/gemini/public_error.rs)。
 
 **1007 · 并入 Gemini SDK 的 Docker 功能回归和迁移恢复。** 开发检查已通过 `cargo fmt --all -- --check`、`cargo check --offline --locked --workspace --all-features --all-targets` 及默认 `cargo check --offline --locked --bin easyapi`。 以下场景实际结果均待执行，状态为未测。
 
@@ -2029,7 +2719,7 @@ OAuth 专用传输、聊天协议转换、完整保护面板联动及重启恢�
 | 用量 / 流式计费 | 在连续帧中重复图片并更新模型与用量，核对首帧耗时、流式筛选、单帧最大图数、最后用量、一次扣费及相同幂等键的三种动作 | 待 Docker | 未测 |
 | 网关 / 断连与恢复 | 客户端断开后分别让供应商正常结束及中途断流；前者按完整计量对账，后者保留不确定回执；升级和恢复后复核旧同步分类与新流式分类 | 待 Docker | 未测 |
 
-复现依据见[原生流处理](../src/personal_keys/gateway/gemini_models/stream.rs)、[计量写入](../src/personal_keys/gateway/gemini_models/billing.rs)与[历史视图](../migrations/0380_gemini_stream.sql)。
+复现依据见原生流处理（旧路径 `src/personal_keys/gateway/gemini_models/stream.rs`）、计量写入（旧路径 `src/personal_keys/gateway/gemini_models/billing.rs`）与[历史视图](../migrations/0380_gemini_stream.sql)。
 
 **1005–1006 · Gemini 同步生成的 Docker 验收计划。** 后端全量完成后将下列检查合入现有 Gemini SDK 与迁移恢复流程。本批实际功能结果均待执行，状态为未测。开发阶段已执行 `cargo fmt --all -- --check`、`cargo check --offline --locked --workspace --all-features --all-targets` 与默认 `cargo check --offline --locked --bin easyapi`，均通过。SQLite 0379 尚待实际升级和恢复验证。
 
@@ -2040,15 +2730,15 @@ OAuth 专用传输、聊天协议转换、完整保护面板联动及重启恢�
 | 个人与管理员用量 / 图片 | 别名模型返回多候选图片，单个 part 最多计一张，空数据与非图片不计；显式 token 与按张报价分别核对分项、图数、尺寸及总额 | 待 Docker | 未测 |
 | 计费 / 区域与恢复 | 对照 Vertex 缓存区域、多区域及全局路径，检查目录与显式报价；恢复已计量回执并重试，核对钱包、订阅、简易模式窗口与统计 | 待 Docker | 未测 |
 
-复现依据见[同步入口](../src/personal_keys/gateway/gemini_models/call.rs)、[聚合](../src/accounts/dispatch/gemini/collect.rs)、[图数识别](../src/image_request/gemini.rs)及[冻结报价](../src/personal_keys/gateway/images/price.rs)。
+复现依据见同步入口（旧路径 `src/personal_keys/gateway/gemini_models/call.rs`）、[聚合](https://github.com/AsukaCC/EasyApi/blob/dfda81d802774b467f03f3d402cc61a3173fa5ae/src/accounts/dispatch/gemini/collect.rs)、[图数识别](../src/image_request/gemini.rs)及[冻结报价](../src/personal_keys/gateway/images/price.rs)。
 
 1002–1004 开发检查已通过 `cargo fmt --all -- --check`、`cargo check --offline --locked --workspace --all-features --all-targets` 和默认配置的 `cargo check --offline --locked --bin easyapi`。SQLite 0377、0378 的实际升级、服务启动与功能场景均留到 Docker 验收。
 
-**1004 · 多轮会话并入同一 Docker 功能用例。** 在 1003 的合成场景中追加一轮用户消息，核对完整消息前缀、不同 Key 与模型的隔离、超过五分钟及重启后的选号。预期在有效期内优先使用最长匹配的合格账号，重启后重新建立摘要索引。实际结果待执行，状态为未测。[匹配逻辑](../src/personal_keys/gateway/gemini_models/digest.rs)
+**1004 · 多轮会话并入同一 Docker 功能用例。** 在 1003 的合成场景中追加一轮用户消息，核对完整消息前缀、不同 Key 与模型的隔离、超过五分钟及重启后的选号。预期在有效期内优先使用最长匹配的合格账号，重启后重新建立摘要索引。实际结果待执行，状态为未测。匹配逻辑（旧路径 `src/personal_keys/gateway/gemini_models/digest.rs`）
 
-**1003 · 将 CLI 会话并入 1002 的调度场景。** 使用两个合成账号及相同 CLI 会话连续计数，比较首次、同号重试、绑定后故障切换和超过一小时后的用量。预期仅绑定后的故障切换把普通输入计入缓存读取。同组重试、不同分组隔离、恢复后过期检查一起执行。普通 SDK 增加 metadata、缓存文本和同上下文复用场景，并核对仅改变 User-Agent 产品版本的请求。实际结果待 Docker 验收，状态为未测。[会话绑定](../src/personal_keys/gateway/gemini_models/session.rs) · [用量处理](../src/personal_keys/gateway/gemini_models/billing.rs)
+**1003 · 将 CLI 会话并入 1002 的调度场景。** 使用两个合成账号及相同 CLI 会话连续计数，比较首次、同号重试、绑定后故障切换和超过一小时后的用量。预期仅绑定后的故障切换把普通输入计入缓存读取。同组重试、不同分组隔离、恢复后过期检查一起执行。普通 SDK 增加 metadata、缓存文本和同上下文复用场景，并核对仅改变 User-Agent 产品版本的请求。实际结果待 Docker 验收，状态为未测。会话绑定（旧路径 `src/personal_keys/gateway/gemini_models/session.rs`） · 用量处理（旧路径 `src/personal_keys/gateway/gemini_models/billing.rs`）
 
-**1002 · Gemini 计数验收补充。** 与 1001 合并为同一组 Docker 功能用例，均未执行。项目交付 3/8，剩 5（37.5%）；HTTP 静态匹配 727/759，剩 32（95.8%）；Docker 验收 0/2，剩 2（0.0%）。[入口](../src/personal_keys/gateway/gemini_models/call.rs) · [回执](../src/personal_keys/gateway/gemini_models/billing.rs)
+**1002 · Gemini 计数验收补充。** 与 1001 合并为同一组 Docker 功能用例，均未执行。项目交付 3/8，剩 5（37.5%）；HTTP 静态匹配 727/759，剩 32（95.8%）；Docker 验收 0/2，剩 2（0.0%）。入口（旧路径 `src/personal_keys/gateway/gemini_models/call.rs`） · 回执（旧路径 `src/personal_keys/gateway/gemini_models/billing.rs`）
 
 | 模块与子模块 | 场景及预期 | 实际结果 | 状态 |
 | --- | --- | --- | --- |
@@ -2058,7 +2748,7 @@ OAuth 专用传输、聊天协议转换、完整保护面板联动及重启恢�
 
 后续先补齐同步生成、流式生成、粘性会话和跨账号计费，待全量后端完成后执行上述场景。
 
-**1001 · Gemini SDK / 账号选择与计数回退。** 合并到后端完成后的 Gemini 功能回归，当前均未测。[调度](../src/personal_keys/gateway/gemini_models/schedule.rs) · [计数](../src/accounts/dispatch/gemini/count.rs)
+**1001 · Gemini SDK / 账号选择与计数回退。** 合并到后端完成后的 Gemini 功能回归，当前均未测。调度（旧路径 `src/personal_keys/gateway/gemini_models/schedule.rs`） · [计数](https://github.com/AsukaCC/EasyApi/blob/dfda81d802774b467f03f3d402cc61a3173fa5ae/src/accounts/dispatch/gemini/count.rs)
 
 开发检查已通过 `cargo fmt --all -- --check`、全工作区全特性全目标 `cargo check` 和默认 `easyapi` 二进制编译检查。编译器仍提示公开 POST 待接入的代码未使用。本批计入实现记录，Docker 验收保持 0/2。
 
@@ -2079,7 +2769,7 @@ OAuth 专用传输、聊天协议转换、完整保护面板联动及重启恢�
 | 风控 / 提示词审计 | 分类只取末条用户内容。用带系统指令、模型回复、内嵌图片和嵌套子请求的合成输入，对照全文及最近一轮审计内容。审计节点拒绝或不可用时核对 Google 错误详情及请求 ID。 | 待执行 | 未测 |
 | Key 限额 / 简易模式 | 用同一已达到金额窗口上限的 Key 分别在开关关闭与开启时计数；开启时应被拒绝并且没有上游调用。 | 待执行 | 未测 |
 
-[入站代码](../src/personal_keys/gateway/gemini_models/inbound.rs) · [审计场景](../src/settings/prompt_audit/transcript.rs) · [分类场景](../src/settings/risk_control/contracts.rs)
+入站代码（旧路径 `src/personal_keys/gateway/gemini_models/inbound.rs`） · [审计场景](https://github.com/AsukaCC/EasyApi/blob/f23233d4dd4f2b13b78291207f1238072dcc041a/src/settings/prompt_audit/transcript.rs) · [分类场景](../src/settings/risk_control/contracts.rs)
 
 **0999 · Gemini 原生请求构造，功能测试留到本地 Docker。** Rust 格式检查、全工作区全特性全目标编译和默认服务编译均通过。动作名称、Code Assist 请求头和 Vertex 缓存资源格式已与固定提交核对。
 
@@ -2102,7 +2792,7 @@ OAuth 专用传输、聊天协议转换、完整保护面板联动及重启恢�
 | 目录元数据 | 过滤后保留分页令牌与任意可见元数据，移除失效的 ETag 和 Content-MD5；无变更时保留正文 | 待执行 | 未测 |
 | 旧数据恢复 | 原非 Gemini 分组的个人 Key 访问两个普通入口均返回 Google 400，Antigravity 专用目录仍按原转发规则处理 | 待执行 | 未测 |
 
-[候选库场景](../scripts/legacy_candidate_fixture.py) · [目录处理](../src/personal_keys/gateway/gemini_models/studio.rs)
+[候选库场景](../scripts/legacy_candidate_fixture.py) · 目录处理（旧路径 `src/personal_keys/gateway/gemini_models/studio.rs`）
 
 **0997 · Antigravity 专用地址的 Gemini 模型发现，待 Docker 验收。** 固定提交的 20 个 Gemini 模型标识、顺序、展示名和日期已与本地目录数据逐项核对。Rust 格式、全特性全目标编译、默认服务编译和候选库脚本 Python 语法检查通过。以下场景合并到功能回归与候选库恢复。
 
@@ -2124,7 +2814,7 @@ OAuth 专用传输、聊天协议转换、完整保护面板联动及重启恢�
 | 权限与过期 | 受限 Key、非发起人、错误 state、过期及重启前的会话无法换取令牌，错误不回显凭据 | 待执行 | 未测 |
 | 并发与失败 | 同一会话只允许一次在途兑换；失败可在有效期内重试，成功后重放失败；现有 OpenAI 兑换流程仍可用 | 待执行 | 未测 |
 
-[页面发起与兑换](../frontend/src/composables/useAccountOAuth.ts) · [回执处理](../src/accounts/anthropic_oauth.rs) · [共用存储的已有用例](../src/accounts/openai_oauth/sessions.rs)
+[页面发起与兑换](../frontend/src/composables/useAccountOAuth.ts) · 回执处理（旧路径 `src/accounts/anthropic_oauth.rs`） · [共用存储的已有用例](../src/accounts/openai_oauth/sessions.rs)
 
 **0994 · Claude Code 版本自动同步，Docker 待验收。** 本轮场景并入设置页功能回归与迁移恢复。 Rust 格式检查、全工作区全特性全目标编译、默认服务编译和候选库样本 Python 语法检查均已通过。开关、实际调度和升级恢复待统一功能测试。
 
@@ -2134,7 +2824,7 @@ OAuth 专用传输、聊天协议转换、完整保护面板联动及重启恢�
 | 系统设置 / 发布信息与并发 | 最新发布无效时回退最近 30 条，忽略草稿和预发布，按版本号选择最大值。查询失败、遇到旧版或请求期间关闭开关时保留现值 | 待执行 | 未测 |
 | 迁移 / 设置 | 从 0375 升级并从旧站重建候选库，读回显式关闭值及原同步时间；验证旧备份与密钥恢复 | 待执行 | 未测 |
 
-[设置页](../frontend/src/views/admin/SettingsView.vue) · [同步逻辑](../src/settings/claude_versions/sync.rs) · [候选库场景](../scripts/legacy_candidate_fixture.py)
+[设置页](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/SettingsView.vue) · [同步逻辑](https://github.com/AsukaCC/EasyApi/blob/171bb0b5bf23b28e8f85991cce2bef42f3a60e94/src/settings/claude_versions/sync.rs) · [候选库场景](../scripts/legacy_candidate_fixture.py)
 
 **0992–0993 · OpenAI 邀请，功能场景待本地 Docker 验收。** 使用模拟上游和合成邮箱，记录上游收到的请求次数及快照读回值。计划验证以下三组场景。
 
@@ -2146,9 +2836,9 @@ OAuth 专用传输、聊天协议转换、完整保护面板联动及重启恢�
 
 开发检查已通过 Rust 格式检查、全工作区全特性全目标编译和默认服务编译。本轮未执行功能测试，也未向上游发送邀请。
 
-[原组件额度缓存用例](../frontend/src/components/account/__tests__/OpenAIReferralCell.spec.ts) · [上游响应处理](../src/accounts/openai_quota/referrals/upstream.rs) · [缓存与权限](../src/accounts/openai_quota/referrals/mod.rs)
+[原组件额度缓存用例](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/account/__tests__/OpenAIReferralCell.spec.ts) · [上游响应处理](../src/accounts/openai_quota/referrals/upstream.rs) · [缓存与权限](../src/accounts/openai_quota/referrals/mod.rs)
 
-**0989–0991 · 管理账号的 Claude 重置额度，Docker 待验收。** 下表并入全量重构后的功能回归与迁移恢复，覆盖原组件中的查询、取消和确认。资格投影与回执恢复用例已写入源码。[原组件用例](../frontend/src/components/account/__tests__/ClaudeResetCreditsCell.spec.ts) · [资格用例](../src/accounts/claude_reset/credits.rs) · [重复确认用例](../src/accounts/claude_reset/redeem.rs) · [候选库样本](../scripts/legacy_candidate_fixture.py)
+**0989–0991 · 管理账号的 Claude 重置额度，Docker 待验收。** 下表并入全量重构后的功能回归与迁移恢复，覆盖原组件中的查询、取消和确认。资格投影与回执恢复用例已写入源码。[原组件用例](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/account/__tests__/ClaudeResetCreditsCell.spec.ts) · 资格用例（旧路径 `src/accounts/claude_reset/credits.rs`） · 重复确认用例（旧路径 `src/accounts/claude_reset/redeem.rs`） · [候选库样本](../scripts/legacy_candidate_fixture.py)
 
 开发检查已通过 Rust 格式检查、全工作区全特性全目标编译、默认服务编译，以及迁移演练脚本的 Python 语法检查。以下场景均待执行。
 
@@ -2175,7 +2865,7 @@ OAuth 专用传输、聊天协议转换、完整保护面板联动及重启恢�
 | MCP／令牌与撤销 | 用 PKCE 换码、刷新及撤销，核对失效用户和角色变化。并发重复兑换至多签发一次，提交重放后新旧令牌均失效 | 待 Docker 执行 | 未测 |
 | 迁移／MCP 恢复 | 用原快照重建候选库，逐项核对签名验证、授权归属、摘要、过期及消费状态，恢复后确认已使用的授权码和刷新凭证仍然失效 | 待 Docker 执行 | 未测 |
 
-**0979–0983 · 第三方登录与个人资料，Docker 待验收。** 下表并入已有功能回归及迁移恢复。钉钉服务端 API 的失败响应仅保留可识别的错误类别、数字错误码和固定提示，避免将包含凭据或个人信息的原始错误正文带到浏览器。无需企业邮箱时保留固定上游的合成邮箱待办，首次回跳的页面结果仍需实测。[模拟钉钉回调](../src/auth/dingtalk/tests.rs) · [原绑定卡](../frontend/src/components/user/profile/ProfileIdentityBindingsSection.vue) · [主邮箱 API 客户端](../frontend/src/api/user.ts)
+**0979–0983 · 第三方登录与个人资料，Docker 待验收。** 下表并入已有功能回归及迁移恢复。钉钉服务端 API 的失败响应仅保留可识别的错误类别、数字错误码和固定提示，避免将包含凭据或个人信息的原始错误正文带到浏览器。无需企业邮箱时保留固定上游的合成邮箱待办，首次回跳的页面结果仍需实测。[模拟钉钉回调](../src/auth/dingtalk/tests.rs) · [原绑定卡](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/user/profile/ProfileIdentityBindingsSection.vue) · [主邮箱 API 客户端](../frontend/src/api/user.ts)
 
 开发检查已通过 `cargo fmt --all -- --check`、`cargo check --offline --locked --workspace --all-features --all-targets` 和 `cargo check --offline --locked --bin easyapi`。钉钉模拟服务用例随全目标编译，尚待执行。调用钉钉 API 失败时向页面返回分类、可识别的数字错误码及固定说明，以免把服务方原始错误正文带入跳转地址。[模拟用例](../src/auth/dingtalk/tests.rs) · [提供方适配](../src/auth/dingtalk/provider.rs)
 
@@ -2367,7 +3057,7 @@ OAuth 专用传输、聊天协议转换、完整保护面板联动及重启恢�
 | 供应商额度与代理 | 最后一个名额只预留一次，失败或取消释放；重置后旧请求不能增加新窗口计数；订阅按月末日期截断并保留缓冲日；供应商代理失败可切供应商，账号代理失败换账号 | 已编写并发、重置和月底窗口用例，代理切换待联测 | 未测 |
 | 钱包与订阅 | 零模型 Token，按次定价照常结算；回执与供应商额度同时记账，重复请求和计量后重启不重复扣费 | 待 Docker 核对回执、供应商计数及余额或订阅流水 | 未测 |
 
-[响应与工具用例](../src/personal_keys/gateway/messages/web_search.rs) · [额度用例](../src/settings/web_search/runtime.rs) · [渠道用例](../tests/auth_http/channels.rs)
+[响应与工具用例](https://github.com/AsukaCC/EasyApi/blob/171bb0b5bf23b28e8f85991cce2bef42f3a60e94/src/personal_keys/gateway/messages/web_search.rs) · [额度用例](https://github.com/AsukaCC/EasyApi/blob/171bb0b5bf23b28e8f85991cce2bef42f3a60e94/src/settings/web_search/runtime.rs) · [渠道用例](../tests/auth_http/channels.rs)
 
 **0942–0944 · 网页搜索模拟管理，Docker 待测。**
 
@@ -2377,7 +3067,7 @@ OAuth 专用传输、聊天协议转换、完整保护面板联动及重启恢�
 | 搜索测试与重置 | 用本地模拟服务核对 Brave 请求头与 Tavily 请求体、结果字段；过期供应商跳过，测试不扣额度，重置只清除指定类型 | 已准备两种请求的模拟服务和管理接口用例 | 未测 |
 | 迁移与恢复 | 停用的功能保留原开关，密钥加密保存；旧代理在匹配后显示本地 ID，无绑定时跳过；重跑时报告冲突；恢复后再读回设置 | 已准备候选库及 HTTP 样本 | 未测 |
 
-开发检查已通过：`cargo fmt --all -- --check`、`cargo check --offline --locked --workspace --all-targets --all-features` 和默认配置的 `cargo check --offline --locked --bin easyapi`。迁入样本脚本已通过 Python 语法检查。本轮功能测试执行 0 次。Messages 网关搜索流程仍待接入。[HTTP 与迁入用例](../tests/auth_http/web_search.rs) · [供应商请求用例](../src/settings/web_search/provider.rs) · [Docker 迁入恢复样本](../scripts/legacy_candidate_fixture.py)
+开发检查已通过：`cargo fmt --all -- --check`、`cargo check --offline --locked --workspace --all-targets --all-features` 和默认配置的 `cargo check --offline --locked --bin easyapi`。迁入样本脚本已通过 Python 语法检查。本轮功能测试执行 0 次。Messages 网关搜索流程仍待接入。[HTTP 与迁入用例](../tests/auth_http/web_search.rs) · [供应商请求用例](https://github.com/AsukaCC/EasyApi/blob/171bb0b5bf23b28e8f85991cce2bef42f3a60e94/src/settings/web_search/provider.rs) · [Docker 迁入恢复样本](../scripts/legacy_candidate_fixture.py)
 
 **0939–0941 · 管理员跨来源用量与清理，Docker 待测。**
 
@@ -2601,7 +3291,7 @@ Rust 格式、默认服务编译、全工作区全特性全目标离线编译及
 | 账号绑定与历史 | 用原账号数据包及来源信息导入并重放一次。用管理员查询同一条历史的正文、错误、耗时与微秒时间，保持计划停用、下次执行时间为空；普通用户读取被拒绝。 | 待执行 | 未测 |
 | 冲突与恢复 | 制造原计划 ID 冲突，预期 HTTP 409，核对账号数、来源绑定和待绑定计划。清理冲突后重试，核对一次绑定和一条计划。恢复候选库并携带配套密钥复查。 | 待执行 | 未测 |
 
-Rust 格式检查、默认服务离线编译、全工作区全特性全目标离线编译及迁移样本 Python 语法检查均通过。本轮未启动 Docker。复现依据为[迁移 Docker 样本](../scripts/legacy_candidate_fixture.py)和[冲突回滚契约](../tests/auth_http/account_scheduled_tests.rs)。
+Rust 格式检查、默认服务离线编译、全工作区全特性全目标离线编译及迁移样本 Python 语法检查均通过。本轮未启动 Docker。复现依据为[迁移 Docker 样本](../scripts/legacy_candidate_fixture.py)和[冲突回滚契约](https://github.com/AsukaCC/EasyApi/blob/f23233d4dd4f2b13b78291207f1238072dcc041a/tests/auth_http/account_scheduled_tests.rs)。
 
 **0887–0889 · 账号管理 / 定时连接测试的 Docker 验收计划**
 
@@ -2611,7 +3301,7 @@ Rust 格式检查、默认服务离线编译、全工作区全特性全目标离
 | 到期探测 | 用合成账号分别触发成功与失败，核对回复、耗时、最近与下次时间及历史裁剪。切换恢复开关并核对账号状态；跨夏令时检查跳过与重复小时。 | 待执行 | 未测 |
 | 调度与恢复 | 两个扫描者领取同一计划只写一条结果。执行中编辑、停用、删除；探测后变更账号状态，确认旧结果不会恢复新状态。中断后重启及备份恢复，核对过期令牌、未完成时段与历史。 | 待执行 | 未测 |
 
-复现依据为[面板契约](../tests/auth_http/account_scheduled_tests.rs)、[调度契约](../src/accounts/scheduled_tests/worker/tests.rs)及[时区用例](../src/cron.rs)。已通过 Rust 格式检查、默认服务编译和全工作区全特性全目标离线编译。已按固定上游核对 98 个视图、247 个组件文件，缺失或空文件为 0。功能用例留待本地 Docker 统一执行。
+复现依据为[面板契约](https://github.com/AsukaCC/EasyApi/blob/f23233d4dd4f2b13b78291207f1238072dcc041a/tests/auth_http/account_scheduled_tests.rs)、[调度契约](https://github.com/AsukaCC/EasyApi/blob/f23233d4dd4f2b13b78291207f1238072dcc041a/src/accounts/scheduled_tests/worker/tests.rs)及[时区用例](../src/cron.rs)。已通过 Rust 格式检查、默认服务编译和全工作区全特性全目标离线编译。已按固定上游核对 98 个视图、247 个组件文件，缺失或空文件为 0。功能用例留待本地 Docker 统一执行。
 
 **0885–0886 · 兑换与代兑的 Docker 验收计划**
 
@@ -2782,7 +3472,7 @@ Rust 格式检查、默认服务离线编译、全特性全目标离线编译均
 
 本轮 Rust 格式检查、默认服务离线编译、锁定依赖的全工作区全目标全特性离线编译通过。上游范围脚本核对 98 个视图和 247 个组件，均在。默认特性的严格 Clippy 未通过，按主源码位置去重有 177 项诊断（166 项为共享错误类型过大）；本轮引入的一处多余借用已修复。Docker 功能及迁移验收仍为 0/2。
 
-**0831–0832 · 审计历史、队列正文及风控哈希，Docker 未测。** 在迁移恢复轮次中准备一个关联两条事件的任务、旧命名空间正文、已过期正文和风控哈希集合。先核对源与候选的数量、配置版本、列表筛选、详情和脱敏预览，再删除单条事件并验证剩余事件可查；删完后检查孤立任务回收。按旧剩余 TTL 核对两种命名空间、缺失和过期计数，检查在途租约、重试和切换后首次命中；再核对缺少必要 Redis 副本、冲突回滚和备份恢复。已补 0314 升级后事件序号延续、同任务多事件、正文加密和到期处理合成用例，功能结果留待 Docker。[合成用例](../src/settings/prompt_audit/import.rs) · [迁移操作说明](migration-report.md)
+**0831–0832 · 审计历史、队列正文及风控哈希，Docker 未测。** 在迁移恢复轮次中准备一个关联两条事件的任务、旧命名空间正文、已过期正文和风控哈希集合。先核对源与候选的数量、配置版本、列表筛选、详情和脱敏预览，再删除单条事件并验证剩余事件可查；删完后检查孤立任务回收。按旧剩余 TTL 核对两种命名空间、缺失和过期计数，检查在途租约、重试和切换后首次命中；再核对缺少必要 Redis 副本、冲突回滚和备份恢复。已补 0314 升级后事件序号延续、同任务多事件、正文加密和到期处理合成用例，功能结果留待 Docker。[合成用例](https://github.com/AsukaCC/EasyApi/blob/f23233d4dd4f2b13b78291207f1238072dcc041a/src/settings/prompt_audit/import.rs) · [迁移操作说明](migration-report.md)
 
 本轮通过 Rust 格式、默认服务入口和全工作区全目标全特性离线锁定编译，含新增合成用例。固定上游快照和事件的 JSON 字段名已静态核对，Redis 客户端仅出现在启用旧库迁移特性时的依赖树。界面范围检查确认 98 个视图和 247 个组件均在。未执行本轮功能测试，历史严格 Clippy 诊断仍待处理。
 
@@ -2790,15 +3480,15 @@ Rust 格式检查、默认服务离线编译、全特性全目标离线编译均
 
 本轮静态核对完成。Rust 格式检查、Dockerfile 使用的默认服务入口离线编译、含迁移工具的锁定依赖全工作区全目标全特性离线编译均通过。上游界面范围脚本确认 98 个视图、247 个组件均在。四份文档本轮新增的源码链接已核对。严格 Clippy 既有诊断仍待处理。
 
-**0827–0828 · 异步审核、重试恢复与运行状态，Docker 未测。** 合成流程切换到异步模式，预期原关键词仍返回 422；后台审核完整会话并留存一条事件，临时正文清除，运行页可读队列和故障切换计数。租约用例关闭后重开同一数据库，预期超时任务能重新领取，原领取人不能删掉替代任务的密文，最终一次重试失败后清除密文。Docker 另需核对队列满、过期内容、并发领取、损坏配置、工作线程数变更及服务重启。上述场景仅列入待测计划。[网关合成流程](../tests/auth_http/prompt_audit.rs) · [队列与租约用例](../src/settings/prompt_audit/queue.rs)
+**0827–0828 · 异步审核、重试恢复与运行状态，Docker 未测。** 合成流程切换到异步模式，预期原关键词仍返回 422；后台审核完整会话并留存一条事件，临时正文清除，运行页可读队列和故障切换计数。租约用例关闭后重开同一数据库，预期超时任务能重新领取，原领取人不能删掉替代任务的密文，最终一次重试失败后清除密文。Docker 另需核对队列满、过期内容、并发领取、损坏配置、工作线程数变更及服务重启。上述场景仅列入待测计划。[网关合成流程](https://github.com/AsukaCC/EasyApi/blob/f23233d4dd4f2b13b78291207f1238072dcc041a/tests/auth_http/prompt_audit.rs) · [队列与租约用例](https://github.com/AsukaCC/EasyApi/blob/f23233d4dd4f2b13b78291207f1238072dcc041a/src/settings/prompt_audit/queue.rs)
 
 本轮 Rust 格式检查和锁定依赖的离线全工作区、全目标、全特性编译通过。按固定提交逐对比对提示词审计模块的 HTTP 方法与路径，10/10 匹配。界面范围检查通过，98 个视图与 247 个组件均在。本轮没有执行功能用例；既有严格 Clippy 诊断仍待处理。
 
-**0825–0826 · 同步审计的事件查询与删除，Docker 未测。** 本轮扩展已有网关合成流程。Docker 计划按“产生风险事件 → 管理员筛选及查看 → 预览后新增事件 → 确认删除 → 勾选删除”执行。预期列表隐藏正文、普通用户详情拒绝、节点无效答复不生成完成任务、未确认删除返回 400、预览后产生的事件仍在、重复删除返回零。另核对通过事件开关、令牌过期、跨管理员复用、存储失败时的阻断及配对密钥恢复。以上场景尚无本轮运行结果。[合成流程](../tests/auth_http/prompt_audit.rs) · [页面清单](page-inventory.md)
+**0825–0826 · 同步审计的事件查询与删除，Docker 未测。** 本轮扩展已有网关合成流程。Docker 计划按“产生风险事件 → 管理员筛选及查看 → 预览后新增事件 → 确认删除 → 勾选删除”执行。预期列表隐藏正文、普通用户详情拒绝、节点无效答复不生成完成任务、未确认删除返回 400、预览后产生的事件仍在、重复删除返回零。另核对通过事件开关、令牌过期、跨管理员复用、存储失败时的阻断及配对密钥恢复。以上场景尚无本轮运行结果。[合成流程](https://github.com/AsukaCC/EasyApi/blob/f23233d4dd4f2b13b78291207f1238072dcc041a/tests/auth_http/prompt_audit.rs) · [页面清单](page-inventory.md)
 
 本批 Rust 格式检查、锁定依赖的离线全工作区全目标全特性编译通过。上游界面范围检查通过，98 个视图和 247 个组件均在。合成流程仅编译，先前严格 Clippy 的诊断仍待处理。
 
-**0822–0824 · 策略保存、节点探测与网关同步阻断，Docker 未测。** 已编写三条合成流程。第一条核对角色、版本冲突、全站开关、保留与清除令牌、损坏密文后修复及管理日志不记录请求正文。第二条通过回环节点验证模型不在列表时发送 Hello，使用已保存令牌，在同 ID 改变节点地址后验证请求不携带原令牌。第三条在复合审核链上模拟首个节点失败，核对备节点依次扫描当前用户输入和最近一次模型输出，分别返回阻断与无效答复；两个引擎同时拒绝时核对客户端错误与无计费回执。重构后在 Docker 另核对 WebSocket 4403/1013、失效令牌、并发上限、分组与异步观测。任务、事件和运行面板的功能结果留给对应轮次。[HTTP 合成流程](../tests/auth_http/prompt_audit.rs) · [文本选择](../src/settings/prompt_audit/transcript.rs) · [模型响应处理](../src/settings/prompt_audit/scanner.rs)
+**0822–0824 · 策略保存、节点探测与网关同步阻断，Docker 未测。** 已编写三条合成流程。第一条核对角色、版本冲突、全站开关、保留与清除令牌、损坏密文后修复及管理日志不记录请求正文。第二条通过回环节点验证模型不在列表时发送 Hello，使用已保存令牌，在同 ID 改变节点地址后验证请求不携带原令牌。第三条在复合审核链上模拟首个节点失败，核对备节点依次扫描当前用户输入和最近一次模型输出，分别返回阻断与无效答复；两个引擎同时拒绝时核对客户端错误与无计费回执。重构后在 Docker 另核对 WebSocket 4403/1013、失效令牌、并发上限、分组与异步观测。任务、事件和运行面板的功能结果留给对应轮次。[HTTP 合成流程](https://github.com/AsukaCC/EasyApi/blob/f23233d4dd4f2b13b78291207f1238072dcc041a/tests/auth_http/prompt_audit.rs) · [文本选择](https://github.com/AsukaCC/EasyApi/blob/f23233d4dd4f2b13b78291207f1238072dcc041a/src/settings/prompt_audit/transcript.rs) · [模型响应处理](https://github.com/AsukaCC/EasyApi/blob/f23233d4dd4f2b13b78291207f1238072dcc041a/src/settings/prompt_audit/scanner.rs)
 
 本轮 Rust 格式检查与锁定依赖的离线全工作区、全目标、全特性编译通过，三条合成流程均仅编译。范围脚本核对 98 个视图、247 个组件及导航文件通过。上一轮全工作区严格 Clippy 的诊断仍待处理。
 
@@ -2942,7 +3632,7 @@ Rust 格式检查、默认服务离线编译、全特性全目标离线编译均
 
 **0734 · 运维错误处理状态（未测）。** Docker 轮从三个入口交替标记与撤销，核对时间、操作人、同一原记录的状态，检查无权限、监控关闭、非法 ID、未知 ID 及清理后重新访问。迁移轮将对账已处理及重新打开记录。实际状态待验收。[HTTP 契约](../tests/auth_http/ops_settings.rs)
 
-**0732–0733 · 运维历史保留、旧探测日报及迁移（未测）。** Docker 功能轮检查部署与表单开关、时区和夏令时、双实例同一分钟竞争、保留期边界、零天清理、八项去重计数、旧探测水位与重启续跑。迁移轮核对四类补充记录、原错误 ID 总数、含日期的型号、不同隐私标识、可空配额、多币种及脱敏诊断，并演练冲突回滚和从备份恢复。预期为边界记录保留、同源错误只计一次、日报样本数与旧库一致；实际结果待验收。[保留边界契约](../src/settings/ops/cleanup/tests.rs) · [调度契约](../src/settings/ops/cleanup/schedule.rs) · [配额迁移](../src/bin/easyapi-users/ops_alert_history/probe_quota.rs)
+**0732–0733 · 运维历史保留、旧探测日报及迁移（未测）。** Docker 功能轮检查部署与表单开关、时区和夏令时、双实例同一分钟竞争、保留期边界、零天清理、八项去重计数、旧探测水位与重启续跑。迁移轮核对四类补充记录、原错误 ID 总数、含日期的型号、不同隐私标识、可空配额、多币种及脱敏诊断，并演练冲突回滚和从备份恢复。预期为边界记录保留、同源错误只计一次、日报样本数与旧库一致；实际结果待验收。[保留边界契约](../src/settings/ops/cleanup/tests.rs) · 调度契约（旧路径 `src/settings/ops/cleanup/schedule.rs`） · [配额迁移](../src/bin/easyapi-users/ops_alert_history/probe_quota.rs)
 
 0732–0734 已通过 `cargo fmt --all -- --check` 与 `cargo check --workspace --all-targets --all-features --locked -j 2`，包含迁移工具和待运行的契约用例。本轮未启动 Docker 或执行功能测试。
 
@@ -2958,7 +3648,7 @@ Rust 格式检查、默认服务离线编译、全特性全目标离线编译均
 | --- | --- | --- | --- |
 | 运维总览 / 统计与健康分 | 选含两段零散时间、多个稳定小时的窗口；比较 raw、auto、preagg 与配置默认值。缺少小时汇总时验证自动回退及强制模式 409；核对真实首 Token 样本权重、无流量健康分、过期心跳及大窗口查询超时降级 | [窗口用例](../src/settings/ops/dashboard/overview/segments.rs) 与原总览 | 未测 |
 | 运维面板 / 快照及缓存 | 同一显式时间范围请求两次，核对 miss、hit、弱 ETag 命中 304、过期重取；更改筛选与模式、撤销管理员权限、关闭监控后重访；核对三项数据与独立接口 | [缓存契约用例](../src/settings/ops/dashboard/tests.rs) 与原面板 | 未测 |
-| 运维面板 / GPT 型号 | 打开原卡片，验证前 N 项、翻页、空页仍有总型号数、无有效耗时返回空均值、平台与组筛选、非法或互斥参数；用迁移记录的原始型号与 SQL 统计核对 | [原卡片](../frontend/src/views/admin/ops/components/OpsOpenAITokenStatsCard.vue) 与[服务端](../src/settings/ops/dashboard/token_stats.rs) | 未测 |
+| 运维面板 / GPT 型号 | 打开原卡片，验证前 N 项、翻页、空页仍有总型号数、无有效耗时返回空均值、平台与组筛选、非法或互斥参数；用迁移记录的原始型号与 SQL 统计核对 | [原卡片](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/ops/components/OpsOpenAITokenStatsCard.vue) 与[服务端](../src/settings/ops/dashboard/token_stats.rs) | 未测 |
 
 **0722–0723 · 已排入 Docker 验收，尚未执行。**
 
@@ -3186,8 +3876,8 @@ Rust 格式检查、默认服务离线编译、全特性全目标离线编译均
 | --- | --- | --- | --- |
 | Rust / 格式与静态分析 | 全部目标默认、全特性编译与 Clippy 均无警告 | 三项退出 0，新增 HTTP 和解析用例已编译 | 通过。执行 `cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets --locked -j 4 -- -D warnings` 及其 `--all-features` 版本 |
 | 账号 / 配额刷新 | 管理员可以刷新，普通用户被拒；两个窗口换为月窗，之后的错误保留月窗 | 已编写合成 OpenCode HTTP 契约，包含账号创建、刷新、读取详情 | 未测。[入口用例](../tests/auth_http/account_connection.rs) |
-| 账号 / 供应商窗口 | Kimi 同时保留最高月使用率与最晚重置时间，智谱按 unit 区分窗口，MiniMax 跳过未启用周限额 | 已编写窗口和智谱项目请求头用例 | 未测。[解析用例](../src/accounts/cn_balance/quota/tests.rs) |
-| 后台 / 巡检 | 原开关控制刷新，每轮最多四个并发，活动套餐账号暂停调度后仍可更新快照 | 已接入任务和预算计算，尚无运行数据 | 未测。[任务](../src/accounts/cn_balance/scheduler.rs) |
+| 账号 / 供应商窗口 | Kimi 同时保留最高月使用率与最晚重置时间，智谱按 unit 区分窗口，MiniMax 跳过未启用周限额 | 已编写窗口和智谱项目请求头用例 | 未测。解析用例（旧路径 `src/accounts/cn_balance/quota/tests.rs`） |
+| 后台 / 巡检 | 原开关控制刷新，每轮最多四个并发，活动套餐账号暂停调度后仍可更新快照 | 已接入任务和预算计算，尚无运行数据 | 未测。任务（旧路径 `src/accounts/cn_balance/scheduler.rs`） |
 | 迁移 / 旧窗口 | 导入后按原字段显示，失败保留有效值 | 尚未运行旧库或旧账号包演练 | 未测。[迁移记录](migration-report.md) |
 | UI / 页面文件 | 核对固定提交 | 98 个视图、247 个组件，缺失或空文件 0 | 通过。bash scripts/check-ui-scope.sh ../EasySub2api |
 
@@ -3200,8 +3890,8 @@ Rust 格式检查、默认服务离线编译、全特性全目标离线编译均
 | Rust / 全目标 | 格式及默认、全特性静态检查通过 | 三项退出 0 | 通过。cargo fmt --all -- --check，cargo clippy --workspace --all-targets --locked -j 4 -- -D warnings 及其 --all-features 版本 |
 | UI / 范围 | 固定上游页面、组件齐全 | 98 个视图、247 个组件，缺失或空文件 0 | 通过。bash scripts/check-ui-scope.sh ../EasySub2api |
 | 账号 / 手动刷新与权限 | 普通用户被拒，管理员读取多币种，失败保留快照，编辑时旧值不能覆盖 | 已编译合成 HTTP 契约 | 未测。[入口用例](../tests/auth_http/account_connection.rs) |
-| 账号 / 周期巡检 | 所有币种均低或上游不可用触发停调，任一币种达到阈值后恢复本任务的停调 | 已编译周期和精度契约 | 未测。[周期实现](../src/accounts/cn_balance/scheduler.rs) · [阈值契约](../src/accounts/cn_balance/snapshot.rs) |
-| 迁移 / 账号旧快照 | 可读旧币种，剔除混入其中的账号凭据 | 已编译脱敏投影用例，未导入旧包 | 未测。[快照契约](../src/accounts/cn_balance/snapshot.rs) |
+| 账号 / 周期巡检 | 所有币种均低或上游不可用触发停调，任一币种达到阈值后恢复本任务的停调 | 已编译周期和精度契约 | 未测。周期实现（旧路径 `src/accounts/cn_balance/scheduler.rs`） · 阈值契约（旧路径 `src/accounts/cn_balance/snapshot.rs`） |
+| 迁移 / 账号旧快照 | 可读旧币种，剔除混入其中的账号凭据 | 已编译脱敏投影用例，未导入旧包 | 未测。快照契约（旧路径 `src/accounts/cn_balance/snapshot.rs`） |
 
 下一步接入套餐账号的配额窗口。完整重构后在 Docker 复核真实页面、受限管理 Key、凭据轮换及其他原因停调时的竞态，分别演练旧库和账号包。
 
@@ -3310,7 +4000,7 @@ Rust 格式检查、默认服务离线编译、全特性全目标离线编译均
 | 模块与子模块 | 本轮场景与预期 | 实际结果 | 状态与复现依据 |
 | --- | --- | --- | --- |
 | Rust / 编译与格式 | 默认与全特性均编译所有目标，严格检查警告 | fmt 与两次 Clippy 均退出 0，包含本轮的接口及升级用例 | 通过。cargo fmt --all -- --check；cargo clippy --workspace --all-targets --locked -j 4 -- -D warnings；全特性另加 --all-features |
-| 用户 Key / 型号限制 | 两款出站型号的上下文与输出限额对应原 Key 使用说明 | 静态对照固定提交，均为 1,048,576 和 128,000 | 通过（源码核对）。[原控件](../frontend/src/components/keys/UseKeyModal.vue) |
+| 用户 Key / 型号限制 | 两款出站型号的上下文与输出限额对应原 Key 使用说明 | 静态对照固定提交，均为 1,048,576 和 128,000 | 通过（源码核对）。[原控件](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/keys/UseKeyModal.vue) |
 | 数据库 / 0261 | 保留四项历史缓存值及 0260 用量视图 | 已静态核对四项复制表达式，视图定义与 0260 一致 | 通过（源码核对）。[迁移](../migrations/0261_native_messages_cache_limits.sql) |
 | 用户 Key / PDF 与同步、流式转发 | 128,001 输出拒绝；128,000 输出受理。实报 210,000 缓存读，按样本价 Fable 5.1 max 扣 0.063009，Fable 5 扣 0.021003 | 已加入接口契约，等待本地 Docker 执行 | 未测。[HTTP](../tests/auth_http/messages.rs) |
 | 网关 / 上下文边界 | 输入、输出及缓存合计等于上限时可计费，超一 Token 时拒绝；与回包型号选价共用相同计量上限 | 已加入普通回包及流式计量断言 | 未测。[计量契约](../src/personal_keys/gateway/messages.rs) |
@@ -3390,7 +4080,7 @@ Rust 格式检查、默认服务离线编译、全特性全目标离线编译均
 | --- | --- | --- | --- | --- |
 | Rust / 格式与静态检查 | 所有目标在默认配置和全特性下通过严格警告检查 | fmt 与两种 Clippy 检查均退出 0，包含下列测试目标的编译 | 通过 | cargo fmt --all -- --check；cargo clippy --workspace --all-targets --locked -j 4 -- -D warnings；全特性另加 --all-features |
 | 前端 / 页面与组件范围 | 核对固定版本的 Vue 视图和组件均在 | 98 个视图文件、247 个组件文件，缺失或空文件 0 | 通过 | bash scripts/check-ui-scope.sh ../EasySub2api |
-| 渠道管理 / 上游来源 | 原编辑器保存 upstream，活动渠道向调度器提供所选来源 | 静态核对原控件值、配置校验与 SQLite 读取，页面尚未运行 | 未测 | [原渠道表单](../frontend/src/views/admin/ChannelsView.vue) · [渠道读取](../src/model_channels/repo.rs) |
+| 渠道管理 / 上游来源 | 原编辑器保存 upstream，活动渠道向调度器提供所选来源 | 静态核对原控件值、配置校验与 SQLite 读取，页面尚未运行 | 未测 | [原渠道表单](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/ChannelsView.vue) · [渠道读取](../src/model_channels/repo.rs) |
 | 用户 Key / Token 计数 | 账号映射目标不在允许列表时零转发；有两个候选时跳过被限制的高优先级账号 | 契约已编译，尚未执行 | 未测 | [计数契约](../tests/auth_http/count_tokens.rs) |
 | 用户 Key / Messages | 只配置请求别名时拒绝；允许实际出站型号后成功，按转发前请求价 0.003 扣款 | 契约已编译，尚未执行 | 未测 | [Messages 契约](../tests/auth_http/messages.rs) |
 | 用户 Key / Responses HTTP 压缩 | 只放行 Mini 时拒绝且上游调用数不变；放行压缩映射后按原计费型号 Mini 的 0.001 扣款 | 契约已编译，尚未执行 | 未测 | [HTTP 压缩契约](../tests/auth_http/responses_http.rs) |
@@ -3541,7 +4231,7 @@ Rust 格式检查、默认服务离线编译、全特性全目标离线编译均
 
 | 模块与子模块 | 场景及预期 | 实际结果 | 状态 | 复现依据 |
 | --- | --- | --- | --- | --- |
-| Rust / 首次严格 Clippy | 全部目标可编译 | Ollama 调度契约使用旧字段 exact_owner，编译报 E0560 | 失败 | [调度契约](../src/accounts/ollama/scheduler/tests.rs) |
+| Rust / 首次严格 Clippy | 全部目标可编译 | Ollama 调度契约使用旧字段 exact_owner，编译报 E0560 | 失败 | 调度契约（旧路径 `src/accounts/ollama/scheduler/tests.rs`） |
 | Rust / 修正后复查 | 格式、默认及全特性严格 Clippy 通过 | 更新契约调用，三项退出 0 | 通过 | `cargo fmt --all -- --check`、`CARGO_TARGET_DIR=.cache/rust-check cargo clippy --workspace --all-targets --locked -j 4 -- -D warnings`，同命令加 `--all-features` |
 | 原 UI / 文件范围 | 固定版文件齐全 | 98 个视图、247 个组件，缺失或空文件 0 | 通过 | `bash scripts/check-ui-scope.sh ../EasySub2api` |
 | Responses HTTP / 选号、换号 | 原请求型号无人支持时返回 404，首个账号等待期间删除渠道后换号仍使用受理时的目标 | 已编译 | 未测 | [HTTP 契约](../tests/auth_http/responses_http.rs) |
@@ -4949,7 +5639,7 @@ Docker 阶段还需覆盖禁用、删除及优先级相同的规则、原库迁�
 | 账号文件导入 / OpenAI OAuth 资料 | 已过期合成令牌填充套餐、账号及用户标识与默认组织，显式邮箱保留，再次补全无变化 | Rust 格式和全目标全特性严格 Clippy 通过，合成契约已编译 | 阶段 0280，功能未测。Docker 需验证原页面导入、损坏令牌、首组织回退、非 OAuth 行、订阅档位筛选、重新导出、旧摘要重复检测和回滚 | [合成契约](../src/accounts/import/openai.rs) |
 | 退出 / 第三方登录状态 | 空请求体及无 Cookie、浏览器错配、匹配、重复退出；核对 18 个清除头，以及数据库只消费匹配的有效会话 | 修正嵌套条件后，Rust 格式和全目标全特性严格 Clippy 通过；前端类型检查及生产构建通过，仍有依赖弃用、浏览器数据和分包提示；98 个视图与 247 个组件在位 | 阶段 0279，功能未测。Docker 需执行 HTTP 契约并验证浏览器路径匹配、仅访问令牌退出、切换账号、刷新撤销及离线退出 | [HTTP 契约](../tests/auth_http/email_oauth.rs) |
 | GitHub、Google 待注册 / 邀请码 | 同一待注册会话依次切换推广关闭、入口隐藏、邀请码必填，核对字段；缺码和无效码均返回 400，再提交有效码可建立邀请关系 | Rust 格式检查和全目标全特性严格 Clippy 通过，包含新增 HTTP 契约；上游 98 个视图与 247 个组件均在位 | 阶段 0278，功能未测。Docker 中运行契约并在两个服务商的原页面核对开关、提交期间策略变化、错误重试及邀请关系 | [HTTP 契约](../tests/auth_http/email_oauth.rs) |
-| GitHub、Google 登录 / TOTP | 首次匹配只产生短期挑战；原登录弹窗取得临时令牌后清除 URL 片段；正确码完成绑定和登录，错误、过期、重放和归属变化均不得签发会话 | 格式、全目标全特性严格 Clippy、前端类型检查及生产构建通过。UI 范围为 98 个视图、247 个组件。构建有弃用、浏览器数据和分包大小提示 | 阶段 0277，功能未测。Docker 中执行服务商回调、验证重试、权益去重、登录后跳转、取消及恢复，补桌面和移动端前后截图 | [后端契约](../src/auth/email_oauth/callback.rs) · [前端契约](../frontend/src/views/auth/__tests__/OAuthCallbackView.spec.ts) |
+| GitHub、Google 登录 / TOTP | 首次匹配只产生短期挑战；原登录弹窗取得临时令牌后清除 URL 片段；正确码完成绑定和登录，错误、过期、重放和归属变化均不得签发会话 | 格式、全目标全特性严格 Clippy、前端类型检查及生产构建通过。UI 范围为 98 个视图、247 个组件。构建有弃用、浏览器数据和分包大小提示 | 阶段 0277，功能未测。Docker 中执行服务商回调、验证重试、权益去重、登录后跳转、取消及恢复，补桌面和移动端前后截图 | [后端契约](../src/auth/email_oauth/callback.rs) · [前端契约](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/auth/__tests__/OAuthCallbackView.spec.ts) |
 | 第三方登录 / 提交注册 | 服务商不匹配返回 400；登录会话写入失败时回滚建号；同一会话并发两次只允许一次成功，另一请求返回 401；核对顶层令牌、清 Cookie 和服务商验证邮箱 | 格式检查与全目标全特性严格 Clippy 通过，包含候选库迁入及新增契约。UI 范围检查 98 个视图、247 个组件完整 | 阶段 0276，功能未测。Docker 核验两种服务商、并发及失败重试、独立限流、注册开关、邀请码、来源权益、原页面登录及恢复 | [HTTP 契约](../tests/auth_http/email_oauth.rs) |
 | 第三方登录 / 待注册选择页 | 原浏览器重复读取均返回注册选项；错配与过期各返回 401 并清 Cookie；检查未签发会话及快照清除临时记录 | 修正 SQLite JSON 解码和契约断言后，格式检查、全目标全特性严格 Clippy 通过。上游 98 个视图、247 个组件全部在位 | 阶段 0275，功能未测。Docker 计划覆盖两个服务商、空及非法请求体、浏览器刷新、错配、到期、服务重启、0135 升级和恢复 | [浏览器契约](../tests/auth_http/email_oauth.rs) · [回调契约](../src/auth/email_oauth/callback/pending.rs) · [备份契约](../tests/backup.rs) |
 | GitHub 和 Google 登录 / 首次绑定权益 | 注入缺失订阅组，检查余额及记录回滚；补齐组后重试两次，核对一笔赠送流水、一次并发增量、一项订阅和一条发放记录 | Rust 格式及全目标全特性严格 Clippy 通过，事务契约已编译 | 阶段 0274，功能未测。Docker 需验证原页面、同平台订阅排队、迁入记录去重、余额到期、恢复后重试及并发回调 | [事务契约](../src/auth/email_oauth/first_bind/tests.rs) |
@@ -5166,7 +5856,7 @@ Rust 格式检查和严格 Clippy 通过，默认工作区 435 项测试通过�
 
 修复前，原用户管理页收到 403 后无法打开验证码弹窗。修复后，在新建的本地 Docker 库勾选普通用户和当前管理员，1280px 视口取消验证后两项仍被选中，普通用户原会话可用。390px 视口完成验证后，普通用户的三次删除响应依次为 403、403、200；管理员为 403、403、400，仍保留勾选。重启后已删用户的旧会话失效。普通单删、批删及单删二次认证的 Docker 回归均通过。[修复前](screenshots/bulk-purge-step-up-before.png) · [修复后](screenshots/bulk-purge-step-up-after.png) · [浏览器断言](../scripts/check-user-purge-step-up.cjs)
 
-类型检查、生产构建及 UI 范围检查通过。全量 Vitest 在增加两个混合结果用例前运行，2189/2265 通过，76 项失败，分布在 38 个文件。随后定向执行用户管理页全部六个用例，6/6 通过，覆盖同批出现已成功、普通失败和需验证结果时的取消和选择性重试。本阶段未修改 Rust，未重跑 Rust 工作区测试。[页面用例](../frontend/src/views/admin/__tests__/UsersView.spec.ts)
+类型检查、生产构建及 UI 范围检查通过。全量 Vitest 在增加两个混合结果用例前运行，2189/2265 通过，76 项失败，分布在 38 个文件。随后定向执行用户管理页全部六个用例，6/6 通过，覆盖同批出现已成功、普通失败和需验证结果时的取消和选择性重试。本阶段未修改 Rust，未重跑 Rust 工作区测试。[页面用例](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/__tests__/UsersView.spec.ts)
 
 ### 单条永久删除的 TOTP 挑战（阶段 0166）
 
@@ -5367,7 +6057,7 @@ Docker 镜像 `easyapi-shadow137:local` 使用原格式导入合成账号，在�
 
 新契约用例在修改前因管理详情缺少 `base_url` 失败。修改后，本地 Docker 镜像 `easyapi-account136:local` 导入一个带自定义上游路径的合成账号。普通用户读取账号列表返回 403；管理员列表返回完整地址且未回显 API Key。1280px 和 390px 的原页面都将账号名称链接到站点首页，并带有 `noopener noreferrer`。[Docker 浏览器脚本](../scripts/check-account-homepage.cjs) · [详情契约](../tests/auth_http/accounts.rs)
 
-Rust 格式检查、Clippy 和默认工作区 413 项测试通过。前端类型检查、生产构建通过。账号行用例由 5/10 提升到 10/10，已覆盖平台与类型分列、影子账号的父级信息、Grok 方案和自动刷新。首次全量命令的 Vitest 并发参数冲突，改用 `pnpm test:run --minWorkers=1 --maxWorkers=3` 后执行完 2264 项，2180 项通过、84 项失败。本阶段没有重跑旧 PostgreSQL 迁移演练。[账号行测试](../frontend/src/views/admin/__tests__/AccountsView.sparkShadow.spec.ts)
+Rust 格式检查、Clippy 和默认工作区 413 项测试通过。前端类型检查、生产构建通过。账号行用例由 5/10 提升到 10/10，已覆盖平台与类型分列、影子账号的父级信息、Grok 方案和自动刷新。首次全量命令的 Vitest 并发参数冲突，改用 `pnpm test:run --minWorkers=1 --maxWorkers=3` 后执行完 2264 项，2180 项通过、84 项失败。本阶段没有重跑旧 PostgreSQL 迁移演练。[账号行测试](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/__tests__/AccountsView.sparkShadow.spec.ts)
 
 ### 个人 Key 历史逐日用量对账（阶段 0135）
 
@@ -5397,7 +6087,7 @@ Rust 格式检查、默认全目标 Clippy 和默认工作区 412 项测试通�
 
 修复两组日期组件测试对旧按钮和原生日期输入框的定位。日期组件的 10 个用例全部通过，覆盖三种取消操作、应用后父组件回填、跨午夜重开时的三个快捷范围和最大日期。Docker 使用 `easyapi-panel130:local`，在真实 `/usage` 页面以 1280px 和 390px 分别选择最近七天，Escape 后重开读回原值，应用后请求的起止日期与表单一致且返回 200。[Docker 验收](../scripts/check-usage-date-range.cjs)
 
-前端类型检查、生产构建通过。全量 Vitest 共 319 个文件，277 个通过，42 个失败；2264 项用例中 2175 项通过、89 项失败。此次只修改测试，没有重跑 Rust 或旧库迁移。[取消用例](../frontend/src/components/common/__tests__/DateRangePicker.dismiss.spec.ts) · [跨午夜用例](../frontend/src/components/common/__tests__/DateRangePicker.midnight.spec.ts)
+前端类型检查、生产构建通过。全量 Vitest 共 319 个文件，277 个通过，42 个失败；2264 项用例中 2175 项通过、89 项失败。此次只修改测试，没有重跑 Rust 或旧库迁移。[取消用例](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/common/__tests__/DateRangePicker.dismiss.spec.ts) · [跨午夜用例](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/common/__tests__/DateRangePicker.midnight.spec.ts)
 
 ### 用户与重查询配额（阶段 0130）
 
@@ -5449,7 +6139,7 @@ HTTP 测试覆盖未登录拒绝、用户和余额联合定向、不可见或已
 
 ### 公告弹窗与订阅进度测试收集（阶段 0122）
 
-修复前，公告弹窗测试因引用已迁移的 CSS 文件而加载失败，订阅进度测试因模拟模块缺少 `createI18n` 而加载失败，两个文件共执行 0 项。公告测试现在从生产样式入口编译 Sass，检查 Markdown 选择器，并覆盖混合正文、预览关闭及用户已读动作调用。订阅测试保留 i18n 初始化，点击进度按钮后在实际挂载到 body 的弹层内核对到期标签。两个文件共 16 项通过。[公告测试](../frontend/src/components/common/__tests__/AnnouncementPopup.spec.ts) · [订阅测试](../frontend/src/components/common/__tests__/SubscriptionProgressMini.spec.ts)
+修复前，公告弹窗测试因引用已迁移的 CSS 文件而加载失败，订阅进度测试因模拟模块缺少 `createI18n` 而加载失败，两个文件共执行 0 项。公告测试现在从生产样式入口编译 Sass，检查 Markdown 选择器，并覆盖混合正文、预览关闭及用户已读动作调用。订阅测试保留 i18n 初始化，点击进度按钮后在实际挂载到 body 的弹层内核对到期标签。两个文件共 16 项通过。[公告测试](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/common/__tests__/AnnouncementPopup.spec.ts) · [订阅测试](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/common/__tests__/SubscriptionProgressMini.spec.ts)
 
 前端类型检查及生产构建通过。全量 Vitest 共 319 个文件，275 个通过、44 个失败；2264 项用例中 2167 项通过、97 项失败。本阶段仅调整测试及报告，未重跑 Docker、Rust 或数据库迁移。
 
@@ -5485,7 +6175,7 @@ Docker 同时编译前后端时 Vite 因内存不足终止。先构建 Rust 阶�
 
 ### 风控页面与用户属性表单的测试环境（阶段 0116）
 
-前次全量的 7 个未处理异常分别来自风控页测试（5 个）和用户属性表单测试（2 个）。在测试中安装 Pinia 和 i18n，模拟管理设置及审核引擎的配置读取，并在卸载时清理页面轮询。风控运行指标断言现在读取当前组件样式，验证手机单列、桌面双列及列表滚动高度。用户属性用例继续验证切换用户后不会写入前一次请求的值。两个专项合计 7/7 通过。[风控专项](../frontend/src/views/admin/__tests__/RiskControlView.spec.ts) · [用户属性专项](../frontend/src/components/user/__tests__/UserAttributeForm.race.spec.ts)
+前次全量的 7 个未处理异常分别来自风控页测试（5 个）和用户属性表单测试（2 个）。在测试中安装 Pinia 和 i18n，模拟管理设置及审核引擎的配置读取，并在卸载时清理页面轮询。风控运行指标断言现在读取当前组件样式，验证手机单列、桌面双列及列表滚动高度。用户属性用例继续验证切换用户后不会写入前一次请求的值。两个专项合计 7/7 通过。[风控专项](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/__tests__/RiskControlView.spec.ts) · [用户属性专项](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/user/__tests__/UserAttributeForm.race.spec.ts)
 
 前端类型检查与构建通过。全量 Vitest 共 319 个文件，273 个通过、46 个失败；2248 项用例中 2151 项通过、97 项失败，未处理异常 0 个。本轮使用模拟 API 验证前端行为，未重新进行 Docker 或数据库迁移演练。
 
@@ -5493,7 +6183,7 @@ Docker 同时编译前后端时 Vite 因内存不足终止。先构建 Rust 阶�
 
 本地镜像 `easyapi-oidc114:local` 在目录加载中和加载失败后均显示可用的保存按钮。修正后，`easyapi-group115:local` 在 1280px 和 390px 均禁用保存；重新打开并成功加载后，原按钮只提交 `allowed_groups`，实际管理接口返回 200。普通用户向同一接口提交返回 403。测试中仅暂停目录读取并模拟一次 503。原页面布局和菜单沿用固定版，98 个视图和 247 个组件均存在。[桌面修改前](evidence/group-load-before-1280.png) · [桌面修改后](evidence/group-load-after-1280.png) · [手机修改前](evidence/group-load-before-390.png) · [手机修改后](evidence/group-load-after-390.png)
 
-组件专项 5/5 通过，包含上一次查询迟到且本次打开加载失败的情况。Rust 分组授权读回专项通过，确认旧个人倍率保留。前端类型检查和构建通过。全量 Vitest 共 319 个文件，271 个通过、48 个失败；2248 项中 2146 项通过、102 项失败，另有 7 个运行错误。[页面验收](../scripts/check-group-dialog-readiness.cjs) · [前端用例](../frontend/src/components/admin/user/__tests__/UserAllowedGroupsModal.spec.ts) · [后端用例](../tests/auth_http/user_grants.rs)
+组件专项 5/5 通过，包含上一次查询迟到且本次打开加载失败的情况。Rust 分组授权读回专项通过，确认旧个人倍率保留。前端类型检查和构建通过。全量 Vitest 共 319 个文件，271 个通过、48 个失败；2248 项中 2146 项通过、102 项失败，另有 7 个运行错误。[页面验收](../scripts/check-group-dialog-readiness.cjs) · [前端用例](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/admin/user/__tests__/UserAllowedGroupsModal.spec.ts) · [后端用例](../tests/auth_http/user_grants.rs)
 
 ### OIDC 公开开关和名称（阶段 0114）
 
@@ -5517,7 +6207,7 @@ Docker 同时编译前后端时 Vite 因内存不足终止。先构建 Rust 阶�
 
 ### 普通用户登录回归（阶段 0111）
 
-固定上游的登录 store 从 `@/api/auth` 导入登录接口。修正测试模拟路径并复用真实二次验证响应判定后，登录专项 5/5 通过，覆盖成功跳转、凭据错误、空表单、二次验证分支和提交中禁用。前端类型检查和构建通过。全量 Vitest 共 319 个文件，270 个通过、49 个失败。2247 项测试中 2141 项通过、106 项失败，另有 7 个运行错误。相比阶段 0107，本次修复了 4 项失败。[登录用例](../frontend/src/components/__tests__/LoginForm.spec.ts)
+固定上游的登录 store 从 `@/api/auth` 导入登录接口。修正测试模拟路径并复用真实二次验证响应判定后，登录专项 5/5 通过，覆盖成功跳转、凭据错误、空表单、二次验证分支和提交中禁用。前端类型检查和构建通过。全量 Vitest 共 319 个文件，270 个通过、49 个失败。2247 项测试中 2141 项通过、106 项失败，另有 7 个运行错误。相比阶段 0107，本次修复了 4 项失败。[登录用例](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/__tests__/LoginForm.spec.ts)
 
 复用本地镜像 `easyapi-identity110:local`，在独立容器创建合成普通用户。Chromium 在原登录页提交凭据，核对登录响应中的用户 ID、仪表盘跳转，以及刷新后本人资料的 ID 和角色。此次浏览器演练只覆盖普通用户成功登录。二次验证分支本轮仅在组件专项中验证。[浏览器验收](../scripts/check-legacy-login.cjs)
 
@@ -5591,7 +6281,7 @@ Docker 镜像 `easyapi-password100:local` 中，390px 普通用户与 1280px 管
 
 旧 CLI 在源正文超限时仍发布候选库，新增断言复现了缺口。修复后，合成 PostgreSQL 的关闭开关和显式空正文、1 MiB 边界、超限时无输出目录、两次独立构建、另目录恢复和普通用户读取均通过。本阶段 CLI 配合既有面板镜像 `easyapi-panel98:local` 运行迁移演练，退出码 0。[迁移演练](../scripts/legacy_candidate_fixture.py)
 
-Docker 中分别以 1280px、390px 验证管理员原编辑器预览与发布、独立普通用户读取渲染标题及更新时间。Rust 格式检查、全目标全特性 Clippy、全特性工作区 407 项测试通过。此阶段未重跑 Vue 全量套件，上次有 110 项失败和 7 个运行错误。[浏览器验收](../scripts/check-usage-guide.cjs)
+Docker 中分别以 1280px、390px 验证管理员原编辑器预览与发布、独立普通用户读取渲染标题及更新时间。Rust 格式检查、全目标全特性 Clippy、全特性工作区 407 项测试通过。此阶段未重跑 Vue 全量套件，上次有 110 项失败和 7 个运行错误。[浏览器验收](https://github.com/AsukaCC/EasyApi/blob/f23233d4dd4f2b13b78291207f1238072dcc041a/scripts/check-usage-guide.cjs)
 
 ### 管理员设置前端地址（阶段 0098）
 
@@ -5639,9 +6329,9 @@ Rust 格式检查、全目标全特性 Clippy 和工作区全特性测试通过�
 
 ### 管理员查看指定用户的个人 API Key（阶段 0091）
 
-本地 Compose 镜像 `easyapi-keys91:local` 已启动，`http://127.0.0.1:56758/health` 返回 200。授权测试覆盖未登录 401、普通用户 403、待合规确认 423、跨用户隔离、软删除、分页和排序。合法但不存在的用户 UUID 返回空页，非法 UUID 返回 400。旧镜像 `easyapi-rate90:local` 的原菜单在桌面和手机上均返回 404，新镜像均返回 200，显示指定用户的合成 Key。截图已遮盖凭据缩略值。[浏览器复现](../scripts/check-admin-user-keys.cjs) · [桌面前](../.cache/0091-user-keys/before-1280.png) · [桌面后](../.cache/0091-user-keys/after-1280.png) · [手机前](../.cache/0091-user-keys/before-390.png) · [手机后](../.cache/0091-user-keys/after-390.png)
+本地 Compose 镜像 `easyapi-keys91:local` 已启动，`http://127.0.0.1:56758/health` 返回 200。授权测试覆盖未登录 401、普通用户 403、待合规确认 423、跨用户隔离、软删除、分页和排序。合法但不存在的用户 UUID 返回空页，非法 UUID 返回 400。旧镜像 `easyapi-rate90:local` 的原菜单在桌面和手机上均返回 404，新镜像均返回 200，显示指定用户的合成 Key。截图已遮盖凭据缩略值。[浏览器复现](../scripts/check-admin-user-keys.cjs) · 桌面前（历史截图未归档） · 桌面后（历史截图未归档） · 手机前（历史截图未归档） · 手机后（历史截图未归档）
 
-Rust 全特性工作区测试 398 项通过，Clippy 通过。前端类型检查与生产构建通过，原弹窗专项 4 项通过。完整 Vue 测试为 2,137 通过、110 失败，另有 7 个运行错误。上一阶段为 2,133 通过、114 失败、7 个运行错误。固定版 98 个视图和 247 个组件文件均在。路由核对为默认 170、各配置合计 174、上游 759。管理员修改 Key 分组、含多分组的旧 Key、最近使用 IP 与实际并发尚待验收。[Vue 专项](../frontend/src/components/admin/user/__tests__/UserApiKeysModal.spec.ts) · [HTTP 契约](../tests/auth_http/admin_user_keys.rs)
+Rust 全特性工作区测试 398 项通过，Clippy 通过。前端类型检查与生产构建通过，原弹窗专项 4 项通过。完整 Vue 测试为 2,137 通过、110 失败，另有 7 个运行错误。上一阶段为 2,133 通过、114 失败、7 个运行错误。固定版 98 个视图和 247 个组件文件均在。路由核对为默认 170、各配置合计 174、上游 759。管理员修改 Key 分组、含多分组的旧 Key、最近使用 IP 与实际并发尚待验收。[Vue 专项](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/admin/user/__tests__/UserApiKeysModal.spec.ts) · [HTTP 契约](../tests/auth_http/admin_user_keys.rs)
 
 ### 批量编辑账号计费倍率（阶段 0090）
 
@@ -5693,7 +6383,7 @@ Rust 的首个契约测试在未接入接口时收到 405。接入后验证管�
 
 本地 Docker 的 1280px 桌面和 390px 手机均通过原页面完成单删与批删。取消不发出写请求；两项中一项失败时，账号列表刷新，只剩失败账号被勾选，消除故障后再次确认即可成功。普通用户的两种入口均被拒绝。使用一个真实本地 HTTP 上游和普通用户个人 Key，先完成一次收费调用，再在第二次调用等待响应时从原页面删除账号。第二笔完成后产生单独一条用量和扣款，新请求返回 503，原有流水和未选账号的代理绑定、凭据、计划及结果均经过核对。[Docker 验收脚本](../scripts/check-account-delete.cjs)
 
-范围脚本核对了上游 98 个视图和 247 个组件，缺失或空文件为零。本次沿用现有 Vue 产物。选中筛选结果和批量编辑两份 Vue 测试合计 13 项通过。账号行展示套件 10 项中 5 项通过，5 项失败，与阶段 0085 全站记录的失败名称逐项相符。另从固定提交解出原前端，在相同锁文件及依赖下直接运行原展示套件，得到相同的 5 个失败名称。它们涉及影子账号父级字段、账号名称链接和 Grok 方案展示，继续留在前端验收范围。[原展示用例](../frontend/src/views/admin/__tests__/AccountsView.sparkShadow.spec.ts) · [迁移报告](migration-report.md)
+范围脚本核对了上游 98 个视图和 247 个组件，缺失或空文件为零。本次沿用现有 Vue 产物。选中筛选结果和批量编辑两份 Vue 测试合计 13 项通过。账号行展示套件 10 项中 5 项通过，5 项失败，与阶段 0085 全站记录的失败名称逐项相符。另从固定提交解出原前端，在相同锁文件及依赖下直接运行原展示套件，得到相同的 5 个失败名称。它们涉及影子账号父级字段、账号名称链接和 Grok 方案展示，继续留在前端验收范围。[原展示用例](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/__tests__/AccountsView.sparkShadow.spec.ts) · [迁移报告](migration-report.md)
 
 前端类型检查通过。全站 Vitest 实测 2,247 项中 2,133 项通过、114 项失败，另有 7 个运行错误，失败名称与阶段 0085 一致。将固定提交的完整源码解到临时目录，使用相同依赖和同一组 worker 参数运行原项目全站套件，2,243 项中 2,121 项通过、122 项失败，另有 7 个运行错误。按文件与用例名比较，EasyApi 本轮的全部失败条目都能在固定上游输出中找到。专项测试首次只限制了最大 worker 数，Vitest 因并发参数冲突未收集用例；改为同时指定 `--minWorkers=1 --maxWorkers=1` 后得到上述实际计数。
 
@@ -5721,7 +6411,7 @@ Rust 默认配置通过 355 项，启用全部特性通过 383 项。已运行 `
 
 本地 `linux/arm64` 镜像 `easyapi-recovery84:verified` 的 ID 为 `sha256:36729d103409ef42aa2c91bdd53174afd0e105928f1971e3705de525ecdc7785`，镜像内 280 个静态文件与前端构建产物逐文件 SHA-256 相符。通过普通用户个人 Key 调用计数接口触发账号禁调，原页面在 1280px、390px 均能打开详情、关闭后重看、恢复后刷新，并保持手动停调设置。桌面写入故障返回真实 503，解除故障可重试；请求在途按钮禁用。两个尺寸均验证普通用户直达管理页被拦截。[本地浏览器和网关演练](../scripts/check-account-recovery.cjs)
 
-回环上游另覆盖同一模型的两个别名共同冷却、其他模型仍可调用、明确模型缺失的 404、官方 429 窗口优先于自定义规则、529 过载和 401/402/403 凭据或账单错误。验证从行菜单解除官方限流、单独清限流保留错误状态、阶段 0084 的清错误测试当时可直接再调用。阶段 0085 按固定 Go 仓储修正永久错误的停调写入，清错后需重新启用。规则匹配最多读取 64 KiB 上游错误体、最多等待 250 毫秒；官方响应头足以确认的限流会先落库。管理员可以看见规则关键词、序号及 HTTP 状态，测试使用了上游私密标记，检查网关响应、账号详情、模型规则导出和服务日志均未回显该标记。范围检查保留上游 98 个视图、247 个组件，缺失或空文件零项。三个相关 Vue 测试文件共 16/16 通过。临时禁调弹窗原测试曾因检查旧 CSS 类失败，现检查原页面实际使用的加载组件，并验证过期请求不会结束当前加载。[弹窗测试](../frontend/src/components/account/__tests__/TempUnschedStatusModal.spec.ts) · [范围检查](../scripts/check-ui-scope.sh)
+回环上游另覆盖同一模型的两个别名共同冷却、其他模型仍可调用、明确模型缺失的 404、官方 429 窗口优先于自定义规则、529 过载和 401/402/403 凭据或账单错误。验证从行菜单解除官方限流、单独清限流保留错误状态、阶段 0084 的清错误测试当时可直接再调用。阶段 0085 按固定 Go 仓储修正永久错误的停调写入，清错后需重新启用。规则匹配最多读取 64 KiB 上游错误体、最多等待 250 毫秒；官方响应头足以确认的限流会先落库。管理员可以看见规则关键词、序号及 HTTP 状态，测试使用了上游私密标记，检查网关响应、账号详情、模型规则导出和服务日志均未回显该标记。范围检查保留上游 98 个视图、247 个组件，缺失或空文件零项。三个相关 Vue 测试文件共 16/16 通过。临时禁调弹窗原测试曾因检查旧 CSS 类失败，现检查原页面实际使用的加载组件，并验证过期请求不会结束当前加载。[弹窗测试](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/account/__tests__/TempUnschedStatusModal.spec.ts) · [范围检查](../scripts/check-ui-scope.sh)
 
 在同一独立卷开启非流式 Messages，使用相同账号和普通用户的个人 Key 调用已配置价格的 Haiku 模型。上游拒绝的 429 触发了同一条账号规则，钱包扣款行数为零。恢复后，一次成功响应返回 70 个输出 token，重复使用同一幂等键返回 409，扣款行数保持为一。另核对明确模型 404 的两个时间戳相差 1,800 秒，并检查应用标准输出、标准错误和备份文件均无上游私密标记。[Docker 演练脚本](../scripts/check-account-recovery.cjs)
 
@@ -5737,7 +6427,7 @@ Rust 默认工作区 352/352，全特性工作区 380/380。`cargo fmt --all -- 
 
 本地 Docker 镜像 `easyapi-schedule83:verified`，ID 为 `sha256:efb35810dd8b94107cc5ccecf072f0c323a7b1d1d33ebdda824d588b29e914e8`。镜像内 280 个静态文件均与本次 `pnpm build` 产物逐文件 SHA-256 相符。1280px 桌面行和 390px 手机卡片使用原按钮，验证请求在途时锁定、服务端真实回滚后的错误提示、成功后刷新，以及普通用户直达管理员页面的权限限制。用普通用户个人 Key 实际调用 `/v1/messages/count_tokens`，本地模拟上游只收到 A、B、A 三次请求，两者都关闭时返回 503。[Docker 浏览器与网关演练](../scripts/check-account-schedulable.cjs)
 
-账号页面专项 3 个文件共 18 项通过。原调度评分测试将旧列版本当作已迁移配置，曾错误地期望请求启用评分。夹具改为原页面当前的 `platform-type-split-v1` 后通过。Vue 类型检查、构建通过，范围检查为上游 98 个视图、247 个组件，缺失或空文件为 0。此次全站 Vitest 运行 2,247 项，其中 2,132 项通过、115 项失败，另有 7 个运行错误。与阶段 0082 日志逐条对比失败的文件和用例名称，本次少了上述一个列设置用例，没有新增失败名称。调度评分计算和批量启停仍在验收范围内。[列设置测试](../frontend/src/views/admin/__tests__/AccountsView.schedulerScore.spec.ts) · [页面范围检查](../scripts/check-ui-scope.sh)
+账号页面专项 3 个文件共 18 项通过。原调度评分测试将旧列版本当作已迁移配置，曾错误地期望请求启用评分。夹具改为原页面当前的 `platform-type-split-v1` 后通过。Vue 类型检查、构建通过，范围检查为上游 98 个视图、247 个组件，缺失或空文件为 0。此次全站 Vitest 运行 2,247 项，其中 2,132 项通过、115 项失败，另有 7 个运行错误。与阶段 0082 日志逐条对比失败的文件和用例名称，本次少了上述一个列设置用例，没有新增失败名称。调度评分计算和批量启停仍在验收范围内。[列设置测试](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/__tests__/AccountsView.schedulerScore.spec.ts) · [页面范围检查](../scripts/check-ui-scope.sh)
 
 Rust 默认工作区 348/348，全特性工作区 376/376。`cargo fmt --all -- --check` 和默认／全特性两次全目标 Clippy（`-D warnings`）通过。新接口在用户与账号管理文件的联合迁移中还分别核对了首次导入和恢复前后的开关值，详见[迁移记录](migration-report.md)。复测浏览器和网关可运行 `node scripts/check-account-schedulable.cjs easyapi-schedule83:verified easyapi-proxy82:local`，需本机 Playwright 和 Chrome。联合演练入口为 `python3 scripts/check-proxy-wire.py <固定上游目录> --migrated-candidate easyapi-schedule83:verified`。
 
@@ -5785,7 +6475,7 @@ Rust 默认配置 337/337、全特性配置 365/365 通过，两种配置的全�
 
 在本地 Docker 的 1280px 和 390px 原页面，分别上传代理文件和账号文件并读取逐行错误。回环测试代理暂缓应答时，页面已取得导入结果，新增项可以与复用项并行探测。复用项按序读取各自的当前地址，等待期间编辑端口后，下一项使用新端口。代理引用写入失败和账号写事务提交失败时，数据库无半成品，回环服务的请求数也未增加。两次解除故障后都能重提。账号文件重放回执、普通用户访问两个管理入口、强停后重启和三次独立目录恢复均已演练。镜像为 `easyapi-proxy80:local`，本地 ID 为 `sha256:5382ee3c00e27a173b286b3ceda015caafb760875f2483e401e71e9f33f1c54d`。[浏览器验收](../scripts/check-import-probes.cjs) · [迁移记录](migration-report.md)
 
-原前端的类型检查和生产构建通过。代理及账号客户端的 4 个测试文件共 33 项通过。页面范围检查核对 98 个视图、247 个组件，缺失或空文件为零，路由表、侧栏、开关文件与固定版本一致。整站 Vitest 第一次运行共 2,247 项，2,129 通过、118 失败，另有 7 个运行错误。与 0078 对照，多出设置页配额空值测试的 10 秒超时。该测试文件与上游 Git 对象一致，原配置下单独重跑该文件 43/43 通过。第二次整站运行 2,130 通过、117 失败，另有 7 个运行错误。逐条对照，第二次的失败标题与阶段 0078 一致，整站前端验收仍有待修复项。[设置页测试](../frontend/src/views/admin/__tests__/SettingsView.spec.ts) · [页面范围检查](../scripts/check-ui-scope.sh)
+原前端的类型检查和生产构建通过。代理及账号客户端的 4 个测试文件共 33 项通过。页面范围检查核对 98 个视图、247 个组件，缺失或空文件为零，路由表、侧栏、开关文件与固定版本一致。整站 Vitest 第一次运行共 2,247 项，2,129 通过、118 失败，另有 7 个运行错误。与 0078 对照，多出设置页配额空值测试的 10 秒超时。该测试文件与上游 Git 对象一致，原配置下单独重跑该文件 43/43 通过。第二次整站运行 2,130 通过、117 失败，另有 7 个运行错误。逐条对照，第二次的失败标题与阶段 0078 一致，整站前端验收仍有待修复项。[设置页测试](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/views/admin/__tests__/SettingsView.spec.ts) · [页面范围检查](../scripts/check-ui-scope.sh)
 
 Rust 默认配置通过 336/336，全特性配置通过 364/364。两套 `cargo test --workspace`、两套全目标 Clippy（警告视为错误）及 `cargo fmt --all -- --check` 均通过。最终镜像另复测了快捷添加和手动测试的桌面、手机流程。固定版 PG16 用户迁移、原 Go 文件互读和恢复实例的联合演练已通过。生产规模批次与真实网络的性能仍待验证。[快捷添加演练](../scripts/check-proxy-batch.cjs) · [手动测试演练](../scripts/check-proxy-test.cjs) · [迁移对账结果](migration-report.md)
 
@@ -6152,7 +6842,7 @@ Rust workspace 默认 **306/306**、全特性 **334/334**（含默认）通过�
 ### 管理员归档已取消订单（`0047`）
 
 - [HTTP 契约](../tests/auth_http/payment_orders.rs)：先复现路由缺失（合规后 DELETE 得到 405，而非非法 ID 应得的 400）。现已验证匿名 401、非管理员 403、未确认合规 423、非取消状态 400、不可见订单 404；库存预留、冻结不存在／未释放／归属不符返回 409，迁入依据缺失或不可信时不放行。拒绝后原单仍可读。注入归档审计写失败后，订单没有隐藏；两个真实会话并发时恰一成功且只有一条事件，后续重试 404。搜索、分页与详情一致。[升级用例](../tests/session_upgrade.rs)从 v46 验证旧密文字节不变、无自动归档。
-- [原页面分页专项](../frontend/src/views/admin/orders/__tests__/AdminOrdersArchive.spec.ts) **1/1 通过**：末页仅一单时，归档拒绝后留在本页并保留弹窗；成功才回上一页。此用例使用模拟 HTTP，不代替真实浏览器验证。未修改产品 Vue 源码。
+- 原页面分页专项（旧路径 `frontend/src/views/admin/orders/__tests__/AdminOrdersArchive.spec.ts`） **1/1 通过**：末页仅一单时，归档拒绝后留在本页并保留弹窗；成功才回上一页。此用例使用模拟 HTTP，不代替真实浏览器验证。未修改产品 Vue 源码。
 - SQLite 查询计划抽查（本机 `sqlite3` 3.54.0，2000 条合成订单，运行 `ANALYZE`）：详情按 `(kind,id)` 查找，状态分页使用 `payment_history_status`；两者均用归档表的唯一索引排除隐藏订单。无筛选的时间倒序分页在该数据分布下需要临时排序；对照 `0044` 原查询亦如此。这不是生产负载基准，分页 p95／p99 尚待独立验收。
 - Rust 默认 **201/201**、全特性 **217/217**；格式、两套 Clippy（所有目标、警告视为错误）、带 `legacy-postgres` 的二进制构建均通过。前端类型检查、构建通过，范围检查原 98 个视图和 247 个组件缺失 0。
 - **前端全量未通过**：`pnpm test:run --minWorkers=1 --maxWorkers=4` 共 319 个文件，265 通过、54 失败；2247 个用例中 2130 通过、117 失败，另有 7 个运行错误。失败涉及重复操作的幂等键、设置默认值、组件装载及登录等。与先前 `.cache/bulk-limits-vue-all-final.log` 逐项比较，Vitest 列出的 `FAIL` 名称相同；新增归档用例通过。这不代表既有故障已解决。见 `.cache/order-archive-vitest-final.log`。第一次仅指定最大 worker 数的运行因参数冲突没有执行测试，不计入这些数字。
@@ -6243,7 +6933,7 @@ Rust workspace 默认 **306/306**、全特性 **334/334**（含默认）通过�
 
 - [HTTP 契约](../tests/auth_http/balance_history.rs)先出现 404 而非期望的 401，接入后通过。覆盖普通用户 403、无效 UUID 400、缺失／归档用户 404、来源缺失或不匹配 503、空页、按 UUID 隔离同邮箱用户、并列时间顺序、八位金额、`capture` 仅展示为零，以及累计充值不取流水和。请求每页 150 条时按旧站回显 150，底层只取 100 条；旧版 `type` 参数不实际筛选。
 - 原生钱包的同一扣费重试后只存在一个公开 UUID 和一条负金额，读接口不改余额。[升级测试](../tests/session_upgrade.rs)用 v37 扣费行升到 v38，两次打开 SQLite 后 UUID 相同；不填造旧库清单、会话或新扣费。默认 Rust **171/171**、全功能 **182/182**，两套全目标 Clippy、格式检查和离线迁移 CLI 构建通过（日志 `.cache/balance-history-*.log`）。
-- [弹窗专项](../frontend/src/components/admin/user/__tests__/UserBalanceHistoryModal.spec.ts) **5/5**；`pnpm typecheck` 和 `pnpm build` 均通过。前端全量 Vitest **未通过**：318 个文件，264 个通过、54 个失败；2246 项中 2129 通过、117 失败，另报 7 个运行错误。未逐项归因，不将这些失败豁免或计入本项通过。充值、手动扣款和旧站收费切换均不在此项验收内。
+- [弹窗专项](https://github.com/AsukaCC/EasySub2api/blob/895bbb145330b837e5bee817749dda7a13326dac/frontend/src/components/admin/user/__tests__/UserBalanceHistoryModal.spec.ts) **5/5**；`pnpm typecheck` 和 `pnpm build` 均通过。前端全量 Vitest **未通过**：318 个文件，264 个通过、54 个失败；2246 项中 2129 通过、117 失败，另报 7 个运行错误。未逐项归因，不将这些失败豁免或计入本项通过。充值、手动扣款和旧站收费切换均不在此项验收内。
 
 ### 2026-11-21：管理员用户等级规则（`0037`）
 

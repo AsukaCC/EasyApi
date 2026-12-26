@@ -1,4 +1,5 @@
-import { createElement, type ReactNode } from 'react'
+import { useLoadingFeedback } from '@/composables/useLoadingFeedback'
+import { createElement, type ComponentProps, type ReactNode } from 'react'
 import { Badge } from '@asukacc/liquid-sc/badge'
 import { Button, buttonVariants } from '@asukacc/liquid-sc/button'
 import { Card } from '@asukacc/liquid-sc/card'
@@ -29,7 +30,6 @@ export {
   Card as LiquidCard,
   Checkbox as LiquidCheckbox,
   Empty as LiquidEmpty,
-  Button as LiquidButton,
   buttonVariants,
   Label as LiquidLabel,
   NativeSelect as LiquidNativeSelect,
@@ -40,6 +40,15 @@ export {
   Switch as LiquidSwitch,
   Input as LiquidInput,
   Textarea as LiquidTextarea,
+}
+
+function PendingButton({ loading, disabled, ...props }: ComponentProps<typeof Button>) {
+  const visible = useLoadingFeedback(Boolean(loading))
+  return <Button {...props} loading={visible} disabled={disabled || loading} aria-busy={loading || props['aria-busy']} />
+}
+
+export function LiquidButton(props: ComponentProps<typeof Button>) {
+  return 'loading' in props ? <PendingButton {...props} /> : <Button {...props} />
 }
 
 export function LiquidRadioField({

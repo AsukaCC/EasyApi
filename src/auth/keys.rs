@@ -15,10 +15,13 @@ pub(crate) struct Keys {
     pub(super) email_verification: [u8; 32],
     pub(crate) captcha: chacha20poly1305::XChaCha20Poly1305,
     pub(super) legacy_archive: chacha20poly1305::XChaCha20Poly1305,
+    #[cfg(feature = "legacy-postgres")]
     pub(super) dingtalk_index: [u8; 32],
     pub(super) mcp_client: [u8; 32],
+    #[cfg(feature = "legacy-postgres")]
     pub(super) oidc_index: [u8; 32],
     pub(super) wechat_index: [u8; 32],
+    #[cfg(feature = "legacy-postgres")]
     pub(super) passkey_index: [u8; 32],
     pub encode: EncodingKey,
     pub decode: DecodingKey,
@@ -35,12 +38,6 @@ pub(crate) struct Keys {
 }
 
 impl Keys {
-    pub(crate) fn totp_encryption_key_configured(&self) -> bool {
-        // This cipher is initialized only after the operator's TOTP_ENCRYPTION_KEY is decoded.
-        // Native authenticator records retain their separate, root-derived encryption key.
-        self.ollama_session.is_some()
-    }
-
     pub fn open(path: &Path, create: bool) -> anyhow::Result<Self> {
         let file = match fs::File::open(path) {
             Ok(f) => f,
@@ -158,6 +155,7 @@ impl Keys {
                     .expect("32-byte HKDF output");
                 XChaCha20Poly1305::new(&key)
             },
+            #[cfg(feature = "legacy-postgres")]
             dingtalk_index: {
                 let mut key = [0; 32];
                 derive
@@ -165,6 +163,7 @@ impl Keys {
                     .expect("32-byte HKDF output");
                 key
             },
+            #[cfg(feature = "legacy-postgres")]
             oidc_index: {
                 let mut key = [0; 32];
                 derive
@@ -179,6 +178,7 @@ impl Keys {
                     .expect("32-byte HKDF output");
                 key
             },
+            #[cfg(feature = "legacy-postgres")]
             passkey_index: {
                 let mut key = [0; 32];
                 derive

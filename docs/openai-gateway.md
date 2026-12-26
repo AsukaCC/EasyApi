@@ -2,6 +2,16 @@
 
 [查看系统架构、HTTP 请求流程、响应时序、重试与结算恢复图](request-architecture.md)
 
+## 2026-12-25 配置入口
+
+| 操作 | 入口与生效范围 |
+| --- | --- |
+| 限制客户端最低版本 | [上游配置](../frontend/src/views/admin/gateway/UpstreamView.tsx) 分开保存桌面端和 CLI 的最低版本。当前 [HTTP 检查](../src/settings/platform_gateway.rs) 按客户端标识判断。 |
+| 调整请求版本 | 上游配置的自定义身份控制出站 Version 请求头。[请求规则](../frontend/src/views/admin/gateway/RulesView.tsx) 的模型目录版本用于[目录请求](../src/accounts/codex_catalog/request.rs)，可手动指定或自动同步。 |
+| 设置调度阈值 | 请求规则的准入与探测分别设置账号用量阈值和 5 小时、7 天窗口默认值。窗口默认值 0 表示关闭该窗口的默认限制，账号覆盖仍生效。 |
+| 设置服务等级 | 服务等级中编辑 Fast/Flex 规则。旧客户端通用版本区间、名单和指纹字段保留原始接口及导入能力，不再作为当前网关生效选项。 |
+| 调整可观测性 | 流量监控右上角齿轮打开设置。运行状态标色读取指标设置，告警条件仍由告警中心的规则决定。 |
+
 ## 2026-12-23 Codex 请求适配
 
 OpenAI OAuth 以及使用官方 `api.openai.com/v1/responses` 的 API Key 请求在选定账号后进入[共享适配器](../src/personal_keys/gateway/responses_ws/codex_adapter.rs)。实现按 [Codex Proxy RS 固定提交](https://github.com/zyycn/codex-proxy-rs/tree/63955e6d0a7fa2a8338129ca1200618ff9acf50c/backend/crates) 移植。每次尝试从客户端原文生成单独的上游报文，重选账号时重新生成。原文、计费凭据和模型别名仍由 EasyApi 管理。
@@ -89,6 +99,8 @@ shifts:
 ```
 
 ## 2026-12-17 全流程逻辑推演
+
+本节为当日实现记录。当前入口见[请求架构](request-architecture.md)和[页面功能树](page-tree.md)。2026-12-26 已清理旧平台独立调度、未接入的连接测试与模拟预热逻辑。OpenAI OAuth 定时预热、共用协议和自定义端点继续保留。
 
 以下 18 项均为源码逐分支检查。当时仅核对源码。后续运行记录见[测试记录](test-report.md)。路径以 `src` 为根，表内 `G` 表示 `personal_keys/gateway`，`W` 表示 `G/responses_ws`。
 

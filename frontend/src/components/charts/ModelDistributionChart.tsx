@@ -1,6 +1,7 @@
+import { useInitialLoading } from '@/composables/usePageLoading'
 import { LiquidButton } from '@/components/liquid'
 import LoadingState from '@/components/common/LoadingState'
-import { computed, ref } from '@/ui/state'
+import { computed, onUnmounted, ref, watch } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@asukacc/liquid-sc/table'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@asukacc/liquid-sc/tooltip'
@@ -10,6 +11,7 @@ import Icon from '@/components/icons/Icon'
 import UserBreakdownSubTable from './UserBreakdownSubTable'
 import type { ModelStat, UserSpendingRankingItem, UserBreakdownItem } from '@/types'
 import { getUserBreakdown } from '@/api/admin/dashboard'
+import { formatDashboardCost as formatCost } from '@/components/dashboard/format'
 import { formatUsagePoints } from '@/utils/format'
 import './ModelDistributionChart.css'
 
@@ -20,6 +22,7 @@ export default ui.view(
   [
     'modelStats',
     'enableRankingView',
+    'embedded',
     'showAccountCost',
     'upstreamModelStats',
     'mappingModelStats',
@@ -53,6 +56,7 @@ export default ui.view(
       mappingModelStats?: ModelStat[]
       source?: ModelSource
       enableRankingView?: boolean
+      embedded?: boolean
       rankingItems?: UserSpendingRankingItem[]
       rankingTotalActualCost?: number
       rankingTotalRequests?: number
@@ -73,6 +77,7 @@ export default ui.view(
       mappingModelStats: () => [],
       source: 'requested',
       enableRankingView: false,
+      embedded: false,
       rankingItems: () => [],
       rankingTotalActualCost: 0,
       rankingTotalRequests: 0,
@@ -91,13 +96,29 @@ export default ui.view(
     const breakdownItems = ref<UserBreakdownItem[]>([])
     const breakdownLoading = ref(false)
 
-    const toggleBreakdown = async (type: string, id: string) => {
-      const key = `${type}-${id}`
-      if (expandedKey.value === key) {
-        expandedKey.value = null
-        return
-      }
-      expandedKey.value = key
+    const breakdownError = ref(false)
+    let breakdownSequence = 0
+
+    function closeBreakdown() {
+      breakdownSequence++
+      expandedKey.value = null
+      breakdownItems.value = []
+      breakdownError.value = false
+      breakdownLoading.value = false
+    }
+
+    watch(() => [props.startDate, props.endDate, props.source, props.embedded && props.loading], closeBreakdown)
+    onUnmounted(() => { breakdownSequence++ })
+
+    const toggleBreakdown = (id: string) => {
+      if (expandedKey.value === id) closeBreakdown()
+      else void loadBreakdown(id)
+    }
+
+    async function loadBreakdown(id: string) {
+      const seq = ++breakdownSequence
+      expandedKey.value = id
+      breakdownError.value = false
       breakdownLoading.value = true
       breakdownItems.value = []
       try {
@@ -108,11 +129,11 @@ export default ui.view(
           model: id,
           model_source: props.source,
         })
-        breakdownItems.value = res.users || []
+        if (seq === breakdownSequence) breakdownItems.value = res.users || []
       } catch {
-        breakdownItems.value = []
+        if (seq === breakdownSequence) breakdownError.value = true
       } finally {
-        breakdownLoading.value = false
+        if (seq === breakdownSequence) breakdownLoading.value = false
       }
     }
 
@@ -125,6 +146,8 @@ export default ui.view(
     const enableRankingView = computed(() => props.enableRankingView)
     const showAccountCost = computed(() => props.showAccountCost)
     const distributionColspan = computed(() => (showAccountCost.value ? 6 : 5))
+    const initialLoading = useInitialLoading(() => props.loading)
+    const rankingInitialLoading = useInitialLoading(() => props.rankingLoading)
     const activeView = ref<'model_distribution' | 'spending_ranking'>('model_distribution')
 
     const theme = useThemeColors()
@@ -208,18 +231,6 @@ export default ui.view(
       return Number.isFinite(numberValue) ? numberValue : 0
     }
 
-    const formatCost = (value: number | null | undefined): string => {
-      const safeValue = toFiniteNumber(value)
-      if (safeValue >= 1000) {
-        return (safeValue / 1000).toFixed(2) + 'K'
-      } else if (safeValue >= 1) {
-        return safeValue.toFixed(2)
-      } else if (safeValue >= 0.01) {
-        return safeValue.toFixed(3)
-      }
-      return safeValue.toFixed(4)
-    }
-
     const modelValue = (model: ModelStat) => toFiniteNumber(props.metric === 'actual_cost' ? model.actual_cost : model.total_tokens)
     const modelTotal = computed(() => displayModelStats.value.reduce((sum, model) => sum + modelValue(model), 0))
     const rankingTotal = computed(() => rankingDisplayItems.value.reduce((sum, item) => sum + toFiniteNumber(item.actual_cost), 0))
@@ -241,179 +252,152 @@ export default ui.view(
       )
     }
 
-    const $ = ui.bindings({ enableRankingView, activeView, t, emit })
-    return () => (
-      <div data-s-3f54e5f47="" className="components-charts-model-distribution-chart__panel card">
-        {
-          <div data-s-3f54e5f47="" className="components-charts-model-distribution-chart__panel-2">
-            {
-              <h3 data-s-3f54e5f47="" className="components-charts-model-distribution-chart__heading">
-                {ui.text(
-                  !$.enableRankingView || $.activeView === 'model_distribution'
-                    ? $.t('admin.dashboard.modelDistribution')
-                    : $.t('admin.dashboard.spendingRankingTitle'),
-                )}
-              </h3>
-            }
-            {
-              <div data-s-3f54e5f47="" className="components-charts-model-distribution-chart__panel-3">
-                {ctx.props.showSourceToggle ? (
-                  <div data-s-3f54e5f47="" className="components-charts-model-distribution-chart__panel-4">
-                    {
-                      <LiquidButton
-                        {...ui.props({
-                          'data-s-3f54e5f47': '',
-                          variant: 'ghost',
-                          type: 'button',
-                          className: [
-                            'components-charts-model-distribution-chart__action',
-                            ctx.props.source === 'requested'
-                              ? 'components-charts-model-distribution-chart__action-2'
-                              : 'components-charts-model-distribution-chart__action-3',
-                          ],
-                          onClick: () => {
-                            $.emit('update:source', 'requested')
-                          },
-                        })}
-                      >
-                        {ui.text($.t('usage.requestedModel'))}
-                      </LiquidButton>
-                    }
-                    {
-                      <LiquidButton
-                        {...ui.props({
-                          'data-s-3f54e5f47': '',
-                          variant: 'ghost',
-                          type: 'button',
-                          className: [
-                            'components-charts-model-distribution-chart__action',
-                            ctx.props.source === 'upstream'
-                              ? 'components-charts-model-distribution-chart__action-2'
-                              : 'components-charts-model-distribution-chart__action-3',
-                          ],
-                          onClick: () => {
-                            $.emit('update:source', 'upstream')
-                          },
-                        })}
-                      >
-                        {ui.text($.t('usage.upstreamModel'))}
-                      </LiquidButton>
-                    }
-                    {
-                      <LiquidButton
-                        {...ui.props({
-                          'data-s-3f54e5f47': '',
-                          variant: 'ghost',
-                          type: 'button',
-                          className: [
-                            'components-charts-model-distribution-chart__action',
-                            ctx.props.source === 'mapping'
-                              ? 'components-charts-model-distribution-chart__action-2'
-                              : 'components-charts-model-distribution-chart__action-3',
-                          ],
-                          onClick: () => {
-                            $.emit('update:source', 'mapping')
-                          },
-                        })}
-                      >
-                        {ui.text($.t('usage.mapping'))}
-                      </LiquidButton>
-                    }
+    function choices<K extends string>(options: readonly (readonly [K, string])[], current: K | undefined, select: (key: K) => void) {
+      return (
+        <div className="flex min-w-0 max-w-full flex-wrap gap-1 rounded-lg bg-muted p-1">
+          {options.map(([key, label]) => (
+            <LiquidButton key={key} type="button" variant="ghost" size="sm" aria-pressed={current === key}
+              className={'h-auto min-w-0 max-w-full flex-1 whitespace-normal px-2 py-1.5 text-xs ' +
+                (current === key ? 'bg-card text-primary shadow-xs' : 'text-muted-foreground')}
+              onClick={() => select(key)}>
+              {label}
+            </LiquidButton>
+          ))}
+        </div>
+      )
+    }
+
+    function costs(item: ModelStat | UserBreakdownItem) {
+      return (
+        <div className="flex flex-wrap justify-between gap-x-2 gap-y-1 text-xs text-muted-foreground">
+          {showAccountCost.value && <span>{t('admin.dashboard.accountCost')} ${formatCost(item.account_cost)}</span>}
+          <span>{t('admin.dashboard.standard')} ${formatCost(item.cost)}</span>
+        </div>
+      )
+    }
+
+    function compactBreakdown(model: ModelStat) {
+      return (
+        <div className="space-y-2 px-2.5 py-2 text-xs">
+          {costs(model)}
+          {breakdownLoading.value ? <LoadingState variant="section" /> : breakdownError.value ? (
+            <div role="alert" className="flex flex-wrap items-center justify-between gap-1 text-destructive">
+              {t('admin.dashboard.failedToLoad')}
+              <LiquidButton type="button" variant="outline" size="sm" onClick={() => loadBreakdown(model.model)}>
+                {t('common.retry')}
+              </LiquidButton>
+            </div>
+          ) : !breakdownItems.value.length ? (
+            <p className="text-center text-muted-foreground">{t('admin.dashboard.noDataAvailable')}</p>
+          ) : (
+            <ul>
+              {breakdownItems.value.map(user => (
+                <li key={user.user_id} className="space-y-1 border-t border-border py-2">
+                  <div className="flex items-center justify-between gap-2 font-medium">
+                    <span className="truncate" title={user.email}>{user.email || t('admin.redeem.userPrefix', { id: user.user_id })}</span>
+                    <span className="shrink-0">{formatUsagePoints(user.actual_cost)}</span>
                   </div>
-                ) : null}
-                {ctx.props.showMetricToggle ? (
-                  <div data-s-3f54e5f47="" className="components-charts-model-distribution-chart__panel-4">
-                    {
-                      <LiquidButton
-                        {...ui.props({
-                          'data-s-3f54e5f47': '',
-                          variant: 'ghost',
-                          type: 'button',
-                          className: [
-                            'components-charts-model-distribution-chart__action',
-                            ctx.props.metric === 'tokens'
-                              ? 'components-charts-model-distribution-chart__action-2'
-                              : 'components-charts-model-distribution-chart__action-3',
-                          ],
-                          onClick: () => {
-                            $.emit('update:metric', 'tokens')
-                          },
-                        })}
-                      >
-                        {ui.text($.t('admin.dashboard.metricTokens'))}
-                      </LiquidButton>
-                    }
-                    {
-                      <LiquidButton
-                        {...ui.props({
-                          'data-s-3f54e5f47': '',
-                          variant: 'ghost',
-                          type: 'button',
-                          className: [
-                            'components-charts-model-distribution-chart__action',
-                            ctx.props.metric === 'actual_cost'
-                              ? 'components-charts-model-distribution-chart__action-2'
-                              : 'components-charts-model-distribution-chart__action-3',
-                          ],
-                          onClick: () => {
-                            $.emit('update:metric', 'actual_cost')
-                          },
-                        })}
-                      >
-                        {ui.text($.t('admin.dashboard.metricActualCost'))}
-                      </LiquidButton>
-                    }
+                  <div className="flex flex-wrap justify-between gap-x-2 text-muted-foreground">
+                    <span>{t('admin.dashboard.requests')} {formatNumber(user.requests)}</span>
+                    <span>{formatTokens(user.total_tokens)} Token</span>
                   </div>
-                ) : null}
-                {$.enableRankingView ? (
-                  <div data-s-3f54e5f47="" className="components-charts-model-distribution-chart__panel-5">
-                    {
-                      <LiquidButton
-                        {...ui.props({
-                          'data-s-3f54e5f47': '',
-                          variant: 'ghost',
-                          type: 'button',
-                          className: [
-                            'components-charts-model-distribution-chart__action',
-                            $.activeView === 'model_distribution'
-                              ? 'components-charts-model-distribution-chart__action-2'
-                              : 'components-charts-model-distribution-chart__action-3',
-                          ],
-                          onClick: () => {
-                            $.activeView = 'model_distribution'
-                          },
-                        })}
-                      >
-                        {ui.text($.t('admin.dashboard.viewModelDistribution'))}
-                      </LiquidButton>
-                    }
-                    {
-                      <LiquidButton
-                        {...ui.props({
-                          'data-s-3f54e5f47': '',
-                          variant: 'ghost',
-                          type: 'button',
-                          className: [
-                            'components-charts-model-distribution-chart__action',
-                            $.activeView === 'spending_ranking'
-                              ? 'components-charts-model-distribution-chart__action-2'
-                              : 'components-charts-model-distribution-chart__action-3',
-                          ],
-                          onClick: () => {
-                            $.activeView = 'spending_ranking'
-                          },
-                        })}
-                      >
-                        {ui.text($.t('admin.dashboard.viewSpendingRanking'))}
-                      </LiquidButton>
-                    }
-                  </div>
-                ) : null}
-              </div>
-            }
+                  {costs(user)}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )
+    }
+
+    function summaryRow(label: string, item: ModelStat | RankingDisplayItem, rank?: number) {
+      const model = 'model' in item
+      const primaryTokens = model && props.metric !== 'actual_cost'
+      const tokens = formatTokens(model ? item.total_tokens : item.tokens) + ' Token'
+      const points = formatUsagePoints(item.actual_cost)
+      const value = model ? modelValue(item) : toFiniteNumber(item.actual_cost)
+      const total = model ? modelTotal.value : rankingTotal.value
+      const percent = total ? 100 * value / total : 0
+      const expandable = model && props.enableBreakdown
+      const expanded = expandable && expandedKey.value === item.model
+      return (
+        <LiquidButton type="button" variant="ghost" title={label} disabled={model ? !expandable : item.isOther}
+          className="h-auto w-full min-w-0 flex-col items-stretch gap-1.5 rounded-lg p-2.5 text-left pointer-coarse:h-auto pointer-coarse:px-2.5 aria-expanded:bg-primary/10 disabled:opacity-100"
+          aria-expanded={expandable ? expanded : undefined}
+          onClick={() => model ? toggleBreakdown(item.model) : emit('ranking-click', item)}>
+          <span className="flex min-w-0 items-center gap-1.5 text-xs">
+            {expandable && <Icon name={expanded ? 'chevronDown' : 'chevronRight'} size="xs" />}
+            <span className="truncate font-semibold">{rank && '#' + rank + ' '}{label}</span>
+            <span className="ms-auto shrink-0">{primaryTokens ? tokens : points}</span>
+          </span>
+          <span className="h-1.5 overflow-hidden rounded-full bg-muted">
+            <span className="block h-full rounded-full bg-primary" style={{ width: percent + '%' }} />
+          </span>
+          <span className="flex flex-wrap justify-between gap-x-2 text-xs text-muted-foreground">
+            <span>{t('admin.dashboard.requests')} {formatNumber(item.requests)}</span>
+            <span>{primaryTokens ? points : tokens}</span>
+            <span>{percent.toFixed(1)}%</span>
+          </span>
+        </LiquidButton>
+      )
+    }
+
+    function embeddedList() {
+      const models = activeView.value === 'model_distribution'
+      const empty = models ? !displayModelStats.value.length : !rankingDisplayItems.value.length
+      const loading = models ? initialLoading.value : rankingInitialLoading.value
+
+      return (
+        <section className="admin-report__distribution">
+          {choices([
+            ['model_distribution', t('admin.dashboard.viewModelDistribution')],
+            ['spending_ranking', t('admin.dashboard.viewSpendingRanking')],
+          ] as const, activeView.value, key => { activeView.value = key })}
+          {loading ? <LoadingState variant="section" /> : !models && props.rankingError ? (
+            <p role="alert" className="py-8 text-center text-sm text-destructive">{t('admin.dashboard.failedToLoad')}</p>
+          ) : empty ? (
+            <div className="dashboard-empty">
+              <Icon name={models ? 'cube' : 'users'} size="lg" />
+              {t('admin.dashboard.noDataAvailable')}
+            </div>
+          ) : (
+            <div className="admin-report__list tabular-nums" key={activeView.value}>
+              {models ? displayModelStats.value.map(model => (
+                <div key={model.model}>
+                  {summaryRow(model.model || '—', model)}
+                  {expandedKey.value === model.model && compactBreakdown(model)}
+                </div>
+              )) : rankingDisplayItems.value.map((item, index) => (
+                <div key={item.isOther ? 'others' : item.user_id}>
+                  {summaryRow(getRankingRowLabel(item), item, item.isOther ? undefined : index + 1)}
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )
+    }
+
+    return () => props.embedded ? embeddedList() : (
+      <div className="card min-w-0 p-4 sm:p-5">
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
+          <h3 className="text-sm font-semibold">
+            {t(!enableRankingView.value || activeView.value === 'model_distribution'
+              ? 'admin.dashboard.modelDistribution' : 'admin.dashboard.spendingRankingTitle')}
+          </h3>
+          <div className="flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2">
+            {props.showSourceToggle && choices([
+              ['requested', t('usage.requestedModel')], ['upstream', t('usage.upstreamModel')], ['mapping', t('usage.mapping')],
+            ] as const, props.source, key => emit('update:source', key))}
+            {props.showMetricToggle && choices([
+              ['tokens', t('admin.dashboard.metricTokens')], ['actual_cost', t('admin.dashboard.metricActualCost')],
+            ] as const, props.metric, key => emit('update:metric', key))}
+            {enableRankingView.value && choices([
+              ['model_distribution', t('admin.dashboard.viewModelDistribution')], ['spending_ranking', t('admin.dashboard.viewSpendingRanking')],
+            ] as const, activeView.value, key => { activeView.value = key })}
           </div>
-        }
-        {(activeView.value === 'model_distribution' ? props.loading : props.rankingLoading) ? (
+        </div>
+        {(activeView.value === 'model_distribution' ? initialLoading.value : rankingInitialLoading.value) ? (
           <LoadingState variant="section" />
         ) : activeView.value === 'spending_ranking' && props.rankingError ? (
           <p role="alert" className="py-8 text-center text-sm text-destructive">{t('admin.dashboard.failedToLoad')}</p>
@@ -431,11 +415,11 @@ export default ui.view(
             </TableHeader>
             <TableBody>
               {displayModelStats.value.map(model => {
-                const expanded = expandedKey.value === 'model-' + model.model
+                const expanded = expandedKey.value === model.model
                 return (
                   <ui.Fragment key={model.model}>
                     <TableRow className={props.enableBreakdown ? 'cursor-pointer' : ''}
-                      onClick={() => props.enableBreakdown && toggleBreakdown('model', model.model)}>
+                      onClick={() => props.enableBreakdown && toggleBreakdown(model.model)}>
                       <TableCell className="text-start">
                         {props.enableBreakdown ? (
                           <LiquidButton type="button" variant="link" size="sm" aria-expanded={expanded}

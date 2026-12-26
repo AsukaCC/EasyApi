@@ -1,7 +1,10 @@
-import { LiquidButton, LiquidInput } from '@/components/liquid'
-import { Dialog, DialogContent } from '@asukacc/liquid-sc/dialog'
-import { ref, onMounted, onUnmounted, nextTick, watch, computed } from '@/ui/state'
+import { LiquidButton } from '@/components/liquid'
+import BaseDialog from '@/components/common/BaseDialog'
+import LoadingSpinner from '@/components/common/LoadingSpinner'
+import { TotpCodeFields, TotpVerificationField } from '@/components/auth/TotpFields'
+import { ref, onMounted, onUnmounted, watch, computed } from '@/ui/state'
 import { useI18n } from '@/i18n'
+import { totpErrorKey } from '@/utils/totpError'
 import { useAppStore } from '@/stores/app'
 import { totpAPI } from '@/api'
 import type { TotpSetupResponse } from '@/types'
@@ -31,8 +34,7 @@ export default ui.view('TotpSetupModal', [], ['onClose', 'onSuccess'], [], (ctx)
   const setupLoading = ref(false)
   const setupData = ref<TotpSetupResponse | null>(null)
   const verifying = ref(false)
-  const code = ref<string[]>(['', '', '', '', '', ''])
-  const inputRefs = ref<(HTMLInputElement | null)[]>([])
+  const code = ref<string[]>([])
   const qrCodeDataUrl = ref('')
 
   const stepDescription = computed(() => {
@@ -79,65 +81,6 @@ export default ui.view('TotpSetupModal', [], ['onClose', 'onSuccess'], [], (ctx)
     { immediate: true },
   )
 
-  const setInputRef = (el: any, index: number) => {
-    inputRefs.value[index] = el as HTMLInputElement | null
-  }
-
-  const handleCodeInput = (event: Event, index: number) => {
-    const input = event.target as HTMLInputElement
-    const value = input.value.replace(/[^0-9]/g, '')
-    code.value[index] = value
-
-    if (value && index < 5) {
-      nextTick(() => {
-        inputRefs.value[index + 1]?.focus()
-      })
-    }
-  }
-
-  const handleKeydown = (event: KeyboardEvent, index: number) => {
-    if (event.key === 'Backspace') {
-      const input = event.target as HTMLInputElement
-      // If current cell is empty and not the first, move to previous cell
-      if (!input.value && index > 0) {
-        event.preventDefault()
-        inputRefs.value[index - 1]?.focus()
-      }
-      // Otherwise, let the browser handle the backspace naturally
-      // The input event will sync code.value via handleCodeInput
-    }
-  }
-
-  const handlePaste = (event: ClipboardEvent) => {
-    event.preventDefault()
-    const pastedData = event.clipboardData?.getData('text') || ''
-    const digits = pastedData
-      .replace(/[^0-9]/g, '')
-      .slice(0, 6)
-      .split('')
-
-    // Update both the ref and the input elements
-    digits.forEach((digit, index) => {
-      code.value[index] = digit
-      if (inputRefs.value[index]) {
-        inputRefs.value[index]!.value = digit
-      }
-    })
-
-    // Clear remaining inputs if pasted less than 6 digits
-    for (let i = digits.length; i < 6; i++) {
-      code.value[i] = ''
-      if (inputRefs.value[i]) {
-        inputRefs.value[i]!.value = ''
-      }
-    }
-
-    const focusIndex = Math.min(digits.length, 5)
-    nextTick(() => {
-      inputRefs.value[focusIndex]?.focus()
-    })
-  }
-
   const copySecret = async () => {
     if (setupData.value) {
       try {
@@ -154,8 +97,8 @@ export default ui.view('TotpSetupModal', [], ['onClose', 'onSuccess'], [], (ctx)
     try {
       const method = await totpAPI.getVerificationMethod()
       verificationMethod.value = method.method
-    } catch (err: any) {
-      appStore.showError(err.response?.data?.message || t('common.error'))
+    } catch (err) {
+      appStore.showError(t(totpErrorKey(err, 'common.error')))
       emit('close')
     } finally {
       methodLoading.value = false
@@ -183,8 +126,8 @@ export default ui.view('TotpSetupModal', [], ['onClose', 'onSuccess'], [], (ctx)
           }
         }
       }, 1000)
-    } catch (err: any) {
-      appStore.showError(err.response?.data?.message || t('profile.totp.sendCodeFailed'))
+    } catch (err) {
+      appStore.showError(t(totpErrorKey(err, 'profile.totp.sendCodeFailed')))
     } finally {
       sendingCode.value = false
     }
@@ -201,8 +144,8 @@ export default ui.view('TotpSetupModal', [], ['onClose', 'onSuccess'], [], (ctx)
 
       setupData.value = await totpAPI.initiateSetup(request)
       step.value = 1
-    } catch (err: any) {
-      appStore.showError(err.response?.data?.message || t('profile.totp.setupFailed'))
+    } catch (err) {
+      appStore.showError(t(totpErrorKey(err, 'profile.totp.setupFailed')))
     } finally {
       setupLoading.value = false
     }
@@ -221,12 +164,9 @@ export default ui.view('TotpSetupModal', [], ['onClose', 'onSuccess'], [], (ctx)
       })
       appStore.showSuccess(t('profile.totp.enableSuccess'))
       emit('success')
-    } catch (err: any) {
-      appStore.showError(err.response?.data?.message || t('profile.totp.verifyFailed'))
-      code.value = ['', '', '', '', '', '']
-      nextTick(() => {
-        inputRefs.value[0]?.focus()
-      })
+    } catch (err) {
+      appStore.showError(t(totpErrorKey(err, 'auth.totp.verifyFailed')))
+      code.value = []
     } finally {
       verifying.value = false
     }
@@ -244,371 +184,66 @@ export default ui.view('TotpSetupModal', [], ['onClose', 'onSuccess'], [], (ctx)
     }
   })
 
-  const $ = ui.bindings({
-    t,
-    stepDescription,
-    methodLoading,
-    verifyForm,
-    sendingCode,
-    codeCooldown,
-    handleSendCode,
-    verificationMethod,
-    canProceedFromVerify,
-    setupLoading,
-    handleVerifyAndSetup,
-    step,
-    qrCodeDataUrl,
-    setupData,
-    copySecret,
-    handleVerify,
-    setInputRef,
-    handleCodeInput,
-    handleKeydown,
-    handlePaste,
-    verifying,
-    code,
-  })
   return () => (
-    <Dialog
-      open={true}
-      onOpenChange={(open) => {
-        if (!open) ctx.emit('close')
-      }}
-    >
-      <DialogContent
-        showCloseButton={false}
-        className="components-user-profile-totp-setup-modal__panel-2 max-w-md p-0 overflow-hidden"
-      >
-        {
-          <div className="components-user-profile-totp-setup-modal__panel-4 card-body">
-              {
-                <div className="components-user-profile-totp-setup-modal__panel-5">
-                  {
-                    <h3 className="components-user-profile-totp-setup-modal__heading">
-                      {ui.text($.t('profile.totp.setupTitle'))}
-                    </h3>
-                  }
-                  {
-                    <p className="components-user-profile-totp-setup-modal__description">
-                      {ui.text($.stepDescription)}
-                    </p>
-                  }
-                </div>
-              }
-              {$.step === 0 ? (
-                <div className="components-user-profile-totp-setup-modal__panel-6">
-                  {$.methodLoading ? (
-                    <div className="components-user-profile-totp-setup-modal__panel-7">
-                      {<div className="components-user-profile-totp-setup-modal__panel-8" />}
-                    </div>
-                  ) : (
-                    <>
-                      {$.verificationMethod === 'email' ? (
-                        <div className="components-user-profile-totp-setup-modal__panel-9">
-                          {
-                            <div>
-                              {
-                                <label className="input-label">
-                                  {ui.text($.t('profile.totp.emailCode'))}
-                                </label>
-                              }
-                              {
-                                <div className="components-user-profile-totp-setup-modal__panel-10">
-                                  {
-                                    <LiquidInput
-                                      {...ui.dom(
-                                        {
-                                          type: 'text',
-                                          maxLength: '6',
-                                          inputMode: 'numeric',
-                                          className: 'components-user-profile-totp-setup-modal__field input',
-                                          placeholder: $.t('profile.totp.enterEmailCode'),
-                                        },
-                                        ui.control(
-                                          'input',
-                                          'text',
-                                          $.verifyForm.emailCode,
-                                          ($next: any) => {
-                                            $.verifyForm.emailCode = $next
-                                          },
-                                          [],
-                                          undefined,
-                                        ),
-                                      )}
-                                    />
-                                  }
-                                  {
-                                    <LiquidButton
-                                      {...ui.props({
-                                        variant: 'outline',
-                                        type: 'button',
-                                        className:
-                                          'components-user-profile-totp-setup-modal__action',
-                                        disabled: $.sendingCode || $.codeCooldown > 0,
-                                        onClick: $.handleSendCode,
-                                      })}
-                                    >
-                                      {ui.text(
-                                        $.codeCooldown > 0
-                                          ? `${$.codeCooldown}s`
-                                          : $.sendingCode
-                                            ? $.t('common.sending')
-                                            : $.t('profile.totp.sendCode'),
-                                      )}
-                                    </LiquidButton>
-                                  }
-                                </div>
-                              }
-                            </div>
-                          }
-                        </div>
-                      ) : (
-                        <div className="components-user-profile-totp-setup-modal__panel-9">
-                          {
-                            <div>
-                              {
-                                <label className="input-label">
-                                  {ui.text($.t('profile.currentPassword'))}
-                                </label>
-                              }
-                              {
-                                <LiquidInput passwordToggle={false}
-                                  {...ui.dom(
-                                    {
-                                      type: 'password',
-                                      autoComplete: 'current-password',
-                                      className: 'input',
-                                      placeholder: $.t('profile.totp.enterPassword'),
-                                    },
-                                    ui.control(
-                                      'input',
-                                      'password',
-                                      $.verifyForm.password,
-                                      ($next: any) => {
-                                        $.verifyForm.password = $next
-                                      },
-                                      [],
-                                      undefined,
-                                    ),
-                                  )}
-                                />
-                              }
-                            </div>
-                          }
-                        </div>
-                      )}
-                      {
-                        <div className="components-user-profile-totp-setup-modal__panel-11">
-                          {
-                            <LiquidButton
-                              {...ui.props({
-                                variant: 'outline',
-                                type: 'button',
-                                className: '',
-                                onClick: () => {
-                                  ctx.emit('close')
-                                },
-                              })}
-                            >
-                              {ui.text($.t('common.cancel'))}
-                            </LiquidButton>
-                          }
-                          {
-                            <LiquidButton
-                              {...ui.props({
-                                type: 'button',
-                                className: '',
-                                disabled: !$.canProceedFromVerify || $.setupLoading,
-                                onClick: $.handleVerifyAndSetup,
-                              })}
-                            >
-                              {ui.text($.setupLoading ? $.t('common.loading') : $.t('common.next'))}
-                            </LiquidButton>
-                          }
-                        </div>
-                      }
-                    </>
-                  )}
-                </div>
-              ) : null}
-              {$.step === 1 ? (
-                <div className="components-user-profile-totp-setup-modal__panel-6">
-                  {$.setupData ? (
-                    <>
-                      {
-                        <div className="components-user-profile-totp-setup-modal__panel-12">
-                          {
-                            <div className="components-user-profile-totp-setup-modal__panel-13">
-                              {
-                                <img
-                                  {...ui.dom({
-                                    src: $.qrCodeDataUrl,
-                                    alt: $.t('common.qrCode'),
-                                    className: 'components-user-profile-totp-setup-modal__image',
-                                  })}
-                                />
-                              }
-                            </div>
-                          }
-                        </div>
-                      }
-                      {
-                        <div className="components-user-profile-totp-setup-modal__panel-14">
-                          {
-                            <p className="components-user-profile-totp-setup-modal__description-2">
-                              {ui.text($.t('profile.totp.manualEntry'))}
-                            </p>
-                          }
-                          {
-                            <div className="components-user-profile-totp-setup-modal__panel-15">
-                              {
-                                <code className="components-user-profile-totp-setup-modal__code">
-                                  {ui.text($.setupData.secret)}
-                                </code>
-                              }
-                              {
-                                <LiquidButton
-                                  {...ui.props({
-                                    variant: 'ghost',
-                                    type: 'button',
-                                    className: 'components-user-profile-totp-setup-modal__action-2',
-                                    onClick: $.copySecret,
-                                  })}
-                                >
-                                  {
-                                    <svg
-                                      {...ui.dom({
-                                        className: 'components-user-profile-totp-setup-modal__icon',
-                                        fill: 'none',
-                                        viewBox: '0 0 24 24',
-                                        stroke: 'currentColor',
-                                        strokeWidth: '1.5',
-                                      })}
-                                    >
-                                      {
-                                        <path
-                                          strokeLinecap="round"
-                                          strokeLinejoin="round"
-                                          d="M15.666 3.888A2.25 2.25 0 0013.5 2.25h-3c-1.03 0-1.9.693-2.166 1.638m7.332 0c.055.194.084.4.084.612v0a.75.75 0 01-.75.75H9a.75.75 0 01-.75-.75v0c0-.212.03-.418.084-.612m7.332 0c.646.049 1.288.11 1.927.184 1.1.128 1.907 1.077 1.907 2.185V19.5a2.25 2.25 0 01-2.25 2.25H6.75A2.25 2.25 0 014.5 19.5V6.257c0-1.108.806-2.057 1.907-2.185a48.208 48.208 0 011.927-.184"
-                                        />
-                                      }
-                                    </svg>
-                                  }
-                                </LiquidButton>
-                              }
-                            </div>
-                          }
-                        </div>
-                      }
-                    </>
-                  ) : null}
-                  {
-                    <div className="components-user-profile-totp-setup-modal__panel-11">
-                      {
-                        <LiquidButton
-                          {...ui.props({
-                            variant: 'outline',
-                            type: 'button',
-                            className: '',
-                            onClick: () => {
-                              ctx.emit('close')
-                            },
-                          })}
-                        >
-                          {ui.text($.t('common.cancel'))}
-                        </LiquidButton>
-                      }
-                      {
-                        <LiquidButton
-                          {...ui.props({
-                            type: 'button',
-                            className: '',
-                            disabled: !$.setupData,
-                            onClick: () => {
-                              $.step = 2
-                            },
-                          })}
-                        >
-                          {ui.text($.t('common.next'))}
-                        </LiquidButton>
-                      }
-                    </div>
-                  }
-                </div>
-              ) : null}
-              {$.step === 2 ? (
-                <div className="components-user-profile-totp-setup-modal__panel-6">
-                  {
-                    <form {...ui.dom({ onSubmit: ui.event(['prevent'], $.handleVerify) })}>
-                      {
-                        <div className="components-user-profile-totp-setup-modal__panel-16">
-                          {
-                            <label className="components-user-profile-totp-setup-modal__label input-label">
-                              {ui.text($.t('profile.totp.enterCode'))}
-                            </label>
-                          }
-                          {
-                            <div className="components-user-profile-totp-setup-modal__panel-17">
-                              {ui.list(6, (_, index) => (
-                                <LiquidInput
-                                  key={index}
-                                  {...ui.dom({
-                                    ref: (el: HTMLInputElement | null) => $.setInputRef(el, index),
-                                    type: 'text',
-                                    maxLength: '1',
-                                    inputMode: 'numeric',
-                                    pattern: '[0-9]',
-                                    className: 'components-user-profile-totp-setup-modal__field-2',
-                                    onInput: ($event: any) => {
-                                      $.handleCodeInput($event, index)
-                                    },
-                                    onKeyDown: ($event: any) => {
-                                      $.handleKeydown($event, index)
-                                    },
-                                    onPaste: $.handlePaste,
-                                  })}
-                                />
-                              ))}
-                            </div>
-                          }
-                        </div>
-                      }
-                      {
-                        <div className="components-user-profile-totp-setup-modal__panel-18">
-                          {
-                            <LiquidButton
-                              {...ui.props({
-                                variant: 'outline',
-                                type: 'button',
-                                className: '',
-                                onClick: () => {
-                                  $.step = 1
-                                },
-                              })}
-                            >
-                              {ui.text($.t('common.back'))}
-                            </LiquidButton>
-                          }
-                          {
-                            <LiquidButton
-                              {...ui.props({
-                                type: 'submit',
-                                className: '',
-                                disabled: $.verifying || $.code.join('').length !== 6,
-                              })}
-                            >
-                              {ui.text($.verifying ? $.t('common.verifying') : $.t('profile.totp.verify'))}
-                            </LiquidButton>
-                          }
-                        </div>
-                      }
-                    </form>
-                  }
-                </div>
-              ) : null}
+    <BaseDialog show width="narrow" title={t('profile.totp.setupTitle')} showCloseButton={false}
+      closeOnClickOutside onClose={() => emit('close')} slots={{ footer: () => (
+        <div className="flex flex-wrap justify-end gap-2">
+          {step.value === 2 ? (
+            <>
+              <LiquidButton variant="outline" type="button" onClick={() => { step.value = 1 }}>
+                {t('common.back')}
+              </LiquidButton>
+              <LiquidButton type="submit" form="totp-verify" disabled={verifying.value || code.value.join('').length !== 6}>
+                {t(verifying.value ? 'common.verifying' : 'profile.totp.verify')}
+              </LiquidButton>
+            </>
+          ) : (
+            <>
+              <LiquidButton variant="outline" type="button" onClick={() => emit('close')}>{t('common.cancel')}</LiquidButton>
+              {step.value === 0 ? (
+                <LiquidButton type="button" disabled={methodLoading.value || !canProceedFromVerify.value || setupLoading.value}
+                  loading={setupLoading.value} loadingText={t('common.loading')} onClick={handleVerifyAndSetup}>
+                  {t('common.next')}
+                </LiquidButton>
+              ) : (
+                <LiquidButton type="button" disabled={!setupData.value} onClick={() => { step.value = 2 }}>
+                  {t('common.next')}
+                </LiquidButton>
+              )}
+            </>
+          )}
+        </div>
+      ) }}>
+      <div className="grid min-w-0 gap-4">
+        <p className="text-sm text-muted-foreground">{stepDescription.value}</p>
+        {step.value === 0 && (methodLoading.value ? <LoadingSpinner /> : (
+          <TotpVerificationField method={verificationMethod.value} form={verifyForm.value}
+            sending={sendingCode.value} cooldown={codeCooldown.value} onSend={handleSendCode} />
+        ))}
+        {step.value === 1 && setupData.value && (
+          <>
+            {qrCodeDataUrl.value && (
+              <img src={qrCodeDataUrl.value} alt={t('common.qrCode')} className="mx-auto w-48 max-w-full rounded-lg" />
+            )}
+            <div className="grid gap-1">
+              <p className="text-sm">{t('profile.totp.manualEntry')}</p>
+              <div className="flex min-w-0 items-center justify-between gap-2 rounded-lg bg-muted p-2">
+                <code className="min-w-0 break-all text-sm">{setupData.value.secret}</code>
+                <LiquidButton type="button" variant="outline" size="sm" onClick={copySecret}>{t('common.copy')}</LiquidButton>
+              </div>
             </div>
-        }
-      </DialogContent>
-    </Dialog>
+          </>
+        )}
+        {step.value === 2 && (
+          <form id="totp-verify" className="grid gap-2" onSubmit={event => {
+            event.preventDefault()
+            if (!verifying.value && code.value.join('').length === 6) void handleVerify()
+          }}>
+            <span className="text-center text-sm font-medium">{t('auth.totp.enterCode')}</span>
+            <TotpCodeFields disabled={verifying.value} digits={code.value} onChange={next => { code.value = next }} />
+          </form>
+        )}
+      </div>
+    </BaseDialog>
   )
 })

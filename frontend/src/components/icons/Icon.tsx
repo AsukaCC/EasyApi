@@ -1,8 +1,10 @@
+import { LOADING_DELAY_MS } from '@/composables/useLoadingFeedback'
 import type { SVGProps } from 'react'
-import './Icon.css'
+
 const icons = {
   mcp: 'M3.98 11.4L11.59 3.79C12.64 2.74 14.34 2.74 15.39 3.79C16.44 4.84 16.44 6.54 15.39 7.59L9.64 13.34M9.72 13.26L15.39 7.59C16.44 6.54 18.14 6.54 19.2 7.59L19.24 7.63C20.29 8.68 20.29 10.39 19.24 11.44L12.35 18.32C12 18.67 12 19.24 12.35 19.59L13.77 21M13.49 5.69L7.86 11.32C6.81 12.37 6.81 14.07 7.86 15.12C8.91 16.17 10.61 16.17 11.67 15.12L17.29 9.49',
   // Actions
+  columns: 'M5 3.75h14A1.75 1.75 0 0 1 20.75 5.5v13A1.75 1.75 0 0 1 19 20.25H5a1.75 1.75 0 0 1-1.75-1.75v-13A1.75 1.75 0 0 1 5 3.75ZM9 4v16m6-16v16',
   expand: 'M9 4H4v5M15 4h5v5M4 15v5h5M15 20h5v-5',
   collapse: 'M4 9h5V4M15 4v5h5M4 15h5v5M20 15h-5v5',
   play: 'M5.25 5.653c0-.856.917-1.398 1.667-.986l11.54 6.348a1.125 1.125 0 010 1.971l-11.54 6.347a1.125 1.125 0 01-1.667-.985V5.653z',
@@ -19,7 +21,7 @@ const icons = {
   paperclip:
     'M18.375 12.739l-7.693 7.693a4.5 4.5 0 01-6.364-6.364l10.94-10.94A3 3 0 1118.97 8.84l-7.693 7.693a1.5 1.5 0 01-2.121-2.121l6.61-6.609a.75.75 0 00-1.06-1.061l-6.61 6.61a3 3 0 004.243 4.242l7.693-7.693a1.5 1.5 0 00-2.121-2.121l-7.693 7.693a.75.75 0 01-1.06-1.06l7.693-7.694a3 3 0 00-4.243-4.242z',
   share:
-    'M9 8.25H7.5a2.25 2.25 0 00-2.25 2.25v9a2.25 2.25 0 002.25 2.25h9a2.25 2.25 0 002.25-2.25v-9a2.25 2.25 0 00-2.25-2.25H15m-3-3.75l3-3m0 0l3 3m-3-3V15',
+    'M9 8.25H7.5a2.25 2.25 0 00-2.25 2.25v9a2.25 2.25 0 002.25 2.25h9a2.25 2.25 0 002.25-2.25v-9a2.25 2.25 0 00-2.25-2.25H15M9 5.25 12 2.25 15 5.25M12 2.25V15',
   folder:
     'M2.25 12.75V12A2.25 2.25 0 014.5 9.75h15A2.25 2.25 0 0121.75 12v.75m-8.69-6.44l-2.12-2.12a1.5 1.5 0 00-1.061-.44H4.5A2.25 2.25 0 002.25 6v12a2.25 2.25 0 002.25 2.25h15A2.25 2.25 0 0021.75 18V9.75a2.25 2.25 0 00-2.25-2.25H12.379a1.5 1.5 0 01-1.06-.44z',
 
@@ -180,7 +182,6 @@ type Props = Omit<SVGProps<SVGSVGElement>, 'name' | 'size'> & {
 export default function Icon({ name, size = 'md', strokeWidth = 1.5, className = '', ...attrs }: Props) {
   return (
     <svg
-      data-s-bea1b60a5=""
       className={`app-icon app-icon--${size} ${className}`}
       width={iconSizes[size]}
       height={iconSizes[size]}
@@ -191,9 +192,9 @@ export default function Icon({ name, size = 'md', strokeWidth = 1.5, className =
       aria-hidden="true"
       focusable="false"
       {...attrs}
+      style={className?.includes('animate-spin') ? { animationDelay: LOADING_DELAY_MS + 'ms', ...attrs.style } : attrs.style}
     >
       <path
-        data-s-bea1b60a5=""
         strokeLinecap="round"
         strokeLinejoin="round"
         d={icons[name] || icons.questionCircle}

@@ -13,7 +13,7 @@ async function collectFiles(directory) {
   const nested = await Promise.all(entries.map(async (entry) => {
     const path = join(directory, entry.name)
     if (entry.isDirectory()) return collectFiles(path)
-    return extname(entry.name) === '.tsx' ? [path] : []
+    return ['.tsx', '.css', '.scss'].includes(extname(entry.name)) ? [path] : []
   }))
   return nested.flat()
 }
@@ -27,6 +27,11 @@ for (const name of ['spin', 'pulse', 'ping']) {
 
 for (const path of await collectFiles(sourceRoot)) {
   const content = await readFile(path, 'utf8')
+  const placeholder = /(?:<Skeleton\b|\bapp-skeleton\b|__skeleton|--skeleton|\bloading-shimmer\b|className=["'][^"']*\bskeleton\b|\.skeleton\b)/i.exec(content)
+  if (placeholder) {
+    const line = content.slice(0, placeholder.index).split(/\r?\n/).length
+    failures.push(`${relative(frontendRoot, path)}:${line} [loading-placeholder] use LoadingState or LoadingSpinner`)
+  }
   if (!content.includes(copiedSpinnerPath)) continue
   const line = content.slice(0, content.indexOf(copiedSpinnerPath)).split(/\r?\n/).length
   failures.push(`${relative(frontendRoot, path)}:${line} [copied-spinner-svg] use LoadingSpinner`)
@@ -38,4 +43,4 @@ if (failures.length > 0) {
   process.exit(1)
 }
 
-console.log('Loading audit passed: shared keyframes exist and copied spinner SVGs are absent.')
+console.log('Loading audit passed: shared animations are present, no copied spinners or legacy placeholders.')

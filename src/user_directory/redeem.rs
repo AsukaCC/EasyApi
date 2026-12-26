@@ -220,6 +220,58 @@ async fn list(
     ))
 }
 
+struct History {
+    rows: Vec<Row>,
+    page: i64,
+    size: i64,
+    total: Option<i64>,
+}
+
+async fn history_rows(
+    db: &mut SqliteConnection,
+    owner: &str,
+    pagination: Option<(i64, i64)>,
+) -> Result<History> {
+    // The original array also includes admin adjustments. For the personal table,
+    // apply its type filter before counting or slicing so pages cannot have gaps.
+    let query = |select: &'static str| {
+        let mut q = QueryBuilder::<Sqlite>::new(select);
+        q.push(" FROM redeem_codes WHERE used_by=").push_bind(owner);
+        if pagination.is_some() {
+            q.push(" AND type IN ('balance','concurrency','subscription')");
+        }
+        q
+    };
+    let (page, size, total) = if let Some((requested, size)) = pagination {
+        let total: i64 = query("SELECT count(*)")
+            .build_query_scalar()
+            .fetch_one(&mut *db)
+            .await?;
+        let last = 1 + (total - 1).max(0) / size;
+        (requested.min(last), size, Some(total))
+    } else {
+        (1, 25, None)
+    };
+    let rows = query("SELECT *")
+        .push(if pagination.is_some() {
+            " ORDER BY used_us DESC, id DESC LIMIT "
+        } else {
+            " ORDER BY used_us DESC NULLS FIRST, id DESC LIMIT "
+        })
+        .push_bind(size)
+        .push(" OFFSET ")
+        .push_bind((page - 1) * size)
+        .build_query_as::<Row>()
+        .fetch_all(&mut *db)
+        .await?;
+    Ok(History {
+        rows,
+        page,
+        size,
+        total,
+    })
+}
+
 async fn find(db: &mut SqliteConnection, id: &str) -> Result<Row> {
     sqlx::query_as("SELECT * FROM redeem_codes WHERE id=?")
         .bind(id)

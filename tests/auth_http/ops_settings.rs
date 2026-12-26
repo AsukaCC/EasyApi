@@ -98,6 +98,161 @@ async fn ops_dialog_round_trips_all_four_sections_without_a_panel_switch() {
 }
 
 #[tokio::test]
+async fn ops_uses_one_threshold_document_even_for_legacy_alert_clients() {
+    let (_dir, app, db) = fixture().await;
+    let admin = login(&app, "a").await;
+    let jwt = admin["access_token"].as_str();
+    let get = async |path: &str| api(&app, "GET", path, None, jwt).await.1["data"].clone();
+    let put = async |path: &str, data: Value| api(&app, "PUT", path, Some(data), jwt).await;
+    let mut legacy = get(ALERT).await;
+    assert_eq!(legacy["thresholds"], get(METRICS).await);
+    legacy["thresholds"] = json!({"sla_percent_min":91});
+    sqlx::query("UPDATE ops_settings SET value=? WHERE name='ops_alert_runtime_settings'")
+        .bind(legacy.to_string())
+        .execute(&db)
+        .await
+        .unwrap();
+    let (status, saved) = put(METRICS, json!({"sla_percent_min":98.5,"ttft_p99_ms_max":0})).await;
+    assert_eq!(status, 200);
+    assert_eq!(get(ALERT).await["thresholds"], saved["data"]);
+    legacy["evaluation_interval_seconds"] = json!(87);
+    let (status, updated) = put(ALERT, legacy).await;
+    assert_eq!(status, 200);
+    assert_eq!(updated["data"]["evaluation_interval_seconds"], 87);
+    assert_eq!(updated["data"]["thresholds"], saved["data"]);
+    assert_eq!(get(METRICS).await, saved["data"]);
+    let raw: String = sqlx::query_scalar(
+        "SELECT value FROM ops_settings WHERE name='ops_alert_runtime_settings'",
+    )
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert!(
+        serde_json::from_str::<Value>(&raw)
+            .unwrap()
+            .get("thresholds")
+            .is_none()
+    );
+}
+
+#[tokio::test]
+async fn ops_scoped_updates_keep_quota_and_traffic_edits_independent() {
+    let (_dir, app, _db) = fixture().await;
+    let admin = login(&app, "a").await;
+    let jwt = admin["access_token"].as_str();
+    let get = async || api(&app, "GET", ADVANCED, None, jwt).await.1["data"].clone();
+    let save = async |data: Value| api(&app, "PUT", ADVANCED, Some(data), jwt).await.0;
+    let before = get().await;
+    let quota = json!({"default_threshold_5h":0.8,"default_threshold_7d":0.75});
+    let change = json!({
+        "expected":{"openai_account_quota_auto_pause":{"default_threshold_5h":0,"default_threshold_7d":0}},
+        "changes":{"openai_account_quota_auto_pause":quota},
+    });
+    assert_eq!(save(change.clone()).await, 200);
+    let refresh = json!({
+        "expected":{"auto_refresh_enabled":before["auto_refresh_enabled"]},
+        "changes":{"auto_refresh_enabled":true},
+    });
+    assert_eq!(save(refresh.clone()).await, 200);
+    let now = get().await;
+    assert_eq!(now["auto_refresh_enabled"], true);
+    assert_eq!(now["data_retention"], before["data_retention"]);
+    assert_eq!(now["openai_account_quota_auto_pause"], quota);
+    assert_eq!(save(change).await, 409);
+    assert_eq!(save(refresh).await, 409);
+    let mut invalid_retention = now["data_retention"].clone();
+    invalid_retention["cleanup_enabled"] = json!(true);
+    invalid_retention["cleanup_schedule"] = json!("60 2 * * *");
+    for bad in [
+        json!({"expected":{"data_retention":now["data_retention"]},"changes":{"data_retention":invalid_retention}}),
+        json!({"expected":{},"changes":{}}),
+        json!({"expected":{},"changes":{"auto_refresh_enabled":false}}),
+        json!({"expected":{"auto_refresh_enabled":true},"changes":{"auto_refresh_enabled":null}}),
+        json!({"expected":{"data_retention":now["data_retention"]},"changes":{"data_retention":{}}}),
+        json!({"expected":{"auto_refresh_interval_seconds":30},"changes":{"auto_refresh_interval_seconds":5}}),
+        json!({"expected":{"openai_account_quota_auto_pause":quota},"changes":{"openai_account_quota_auto_pause":{"default_threshold_5h":2,"default_threshold_7d":0}}}),
+    ] {
+        assert_eq!(save(bad).await, 400);
+    }
+    assert_eq!(get().await, now);
+}
+
+#[tokio::test]
+async fn ops_preferences_only_write_visible_fields_and_compare_each_change() {
+    let (_dir, app, _db) = fixture().await;
+    let admin = login(&app, "a").await;
+    let jwt = admin["access_token"].as_str();
+    let get = async |path: &str| api(&app, "GET", path, None, jwt).await.1["data"].clone();
+    let save = async |path: &str, data: Value| api(&app, "PUT", path, Some(data), jwt).await.0;
+    let runtime = get(ALERT).await;
+    let interval = json!({
+        "expected":{"evaluation_interval_seconds":60},
+        "changes":{"evaluation_interval_seconds":77}
+    });
+    let (a, b) = tokio::join!(save(ALERT, interval.clone()), save(ALERT, interval));
+    assert!(matches!((a, b), (200, 409) | (409, 200)));
+    let updated = get(ALERT).await;
+    assert_eq!(runtime["distributed_lock"], updated["distributed_lock"]);
+    assert_eq!(runtime["silencing"], updated["silencing"]);
+    let mut silence = runtime["silencing"].clone();
+    silence["enabled"] = json!(true);
+    silence["global_until_rfc3339"] = json!("2030-01-01T00:00:00Z");
+    assert_eq!(
+        save(
+            ALERT,
+            json!({"expected":{"silencing":runtime["silencing"]},"changes":{"silencing":silence}})
+        )
+        .await,
+        200
+    );
+    assert_eq!(get(ALERT).await["evaluation_interval_seconds"], 77);
+    let email = json!({"alert":{"enabled":true,"batching_window_seconds":300,"include_resolved_alerts":true},"report":{"enabled":true,"error_digest_min_count":20}});
+    assert_eq!(save(EMAIL, email).await, 200);
+    let old = get(EMAIL).await;
+    let recipients =
+        json!({"expected":{"recipients":[]},"changes":{"recipients":["fixture@example.test"]}});
+    assert_eq!(save(EMAIL, recipients.clone()).await, 200);
+    assert_eq!(save(EMAIL, recipients).await, 409);
+    let mail = get(EMAIL).await;
+    assert_eq!(mail["report"], old["report"]);
+    assert_eq!(mail["alert"]["batching_window_seconds"], 300);
+    assert_eq!(mail["alert"]["include_resolved_alerts"], true);
+    assert_eq!(mail["alert"]["recipients"], json!(["fixture@example.test"]));
+    let threshold = json!({"expected":{"ttft_p99_ms_max":500},"changes":{"ttft_p99_ms_max":null}});
+    assert_eq!(save(METRICS, threshold.clone()).await, 200);
+    assert_eq!(save(METRICS, threshold).await, 409);
+    assert!(get(METRICS).await.get("ttft_p99_ms_max").is_none());
+    assert_eq!(
+        save(
+            METRICS,
+            json!({"expected":{"ttft_p99_ms_max":null},"changes":{"ttft_p99_ms_max":125}})
+        )
+        .await,
+        200
+    );
+    assert_eq!(get(ALERT).await["thresholds"]["ttft_p99_ms_max"], 125.0);
+    assert_eq!(get(METRICS).await["sla_percent_min"], 99.5);
+    for (path, key) in [
+        (ALERT, "thresholds"),
+        (ALERT, "distributed_lock"),
+        (EMAIL, "report"),
+        (EMAIL, "batching_window_seconds"),
+        (METRICS, "unknown"),
+    ] {
+        let before = get(path).await;
+        assert_eq!(
+            save(
+                path,
+                json!({"expected":{(key):null},"changes":{(key):true}})
+            )
+            .await,
+            400
+        );
+        assert_eq!(get(path).await, before);
+    }
+}
+
+#[tokio::test]
 async fn ops_settings_require_full_access_for_machine_credentials() {
     let (_dir, app, _db) = fixture().await;
     let session = login(&app, "a").await;

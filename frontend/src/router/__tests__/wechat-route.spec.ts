@@ -43,14 +43,14 @@ vi.mock('@/composables/useRoutePrefetch', () => ({
   }),
 }))
 
-describe('router WeChat OAuth route', () => {
-  it('registers the WeChat callback route as a public route', async () => {
+describe('sign-in and payment routes', () => {
+  it('retires the old sign-in callbacks and retains the shared Google callback', async () => {
     const { default: router } = await import('@/router')
-    const route = router.getRoutes().find((record) => record.name === 'WeChatOAuthCallback')
-
-    expect(route?.path).toBe('/auth/wechat/callback')
-    expect(route?.meta.requiresAuth).toBe(false)
-    expect(route?.meta.title).toBe('WeChat OAuth Callback')
+    const paths = router.getRoutes().map(route => route.path)
+    for (const path of ['/auth/wechat/callback', '/auth/dingtalk/callback', '/auth/oidc/callback']) {
+      expect(paths).not.toContain(path)
+    }
+    expect(paths).toContain('/auth/callback')
   })
 
   it('registers the WeChat payment callback route as a public route', async () => {

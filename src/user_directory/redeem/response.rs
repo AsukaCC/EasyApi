@@ -1,6 +1,6 @@
 use super::{Error, Result, Row, Store, Value, amount, json, now, success};
 use axum::{
-    extract::State,
+    extract::{RawQuery, State},
     http::{HeaderMap, header},
     response::Response,
 };
@@ -74,11 +74,22 @@ pub(super) async fn items(
         .collect()
 }
 
-pub(super) async fn history(State(store): State<Store>, headers: HeaderMap) -> Result<Response> {
+pub(super) async fn history(
+    State(store): State<Store>,
+    headers: HeaderMap,
+    RawQuery(raw): RawQuery,
+) -> Result<Response> {
     let mut tx = store.0.begin().await?;
     let owner = store.panel_owner_on(&mut tx, &headers).await?;
-    let rows: Vec<Row> = sqlx::query_as("SELECT * FROM redeem_codes WHERE used_by=? ORDER BY used_us DESC NULLS FIRST,id DESC LIMIT 25")
-        .bind(owner).fetch_all(&mut *tx).await?;
+    let params = super::ListParams::parse(raw.as_deref().unwrap_or_default());
+    let pagination = (params.get("page").is_some() || params.get("page_size").is_some())
+        .then(|| super::list_pagination(&params, 100));
+    let super::History {
+        rows,
+        page,
+        size,
+        total,
+    } = super::history_rows(&mut tx, &owner, pagination).await?;
     let ids = rows
         .iter()
         .filter_map(|r| r.group_id.as_ref())
@@ -105,5 +116,11 @@ pub(super) async fn history(State(store): State<Store>, headers: HeaderMap) -> R
         items.push(dto);
     }
     tx.commit().await?;
-    Ok(success(json!(items)))
+    Ok(success(match total {
+        Some(total) => json!({
+            "items": items, "total": total, "page": page, "page_size": size,
+            "pages": 1 + (total - 1).max(0) / size,
+        }),
+        None => json!(items),
+    }))
 }

@@ -5,7 +5,8 @@ import { adminAPI } from '@/api/admin'
 import { useAppStore } from '@/stores/app'
 import BaseDialog from '@/components/common/BaseDialog'
 import Select from '@/components/common/Select'
-import Icon from '@/components/icons/Icon'
+import UserPasswordField from './UserPasswordField'
+import { passwordIssue } from '@/utils/passwordPolicy'
 import { useStepUp, isStepUpBlocked, isStepUpCancelled, stepUpBlockReason } from '@/composables/useStepUp'
 import TotpStepUpDialog from '@/components/auth/TotpStepUpDialog'
 
@@ -33,7 +34,7 @@ export default ui.view('UserCreateModal', ['show'], ['onClose', 'onSuccess'], ['
   const stepUp = useStepUp()
   const loading = ref(false)
   const submit = async () => {
-    if (loading.value) return
+    if (loading.value || passwordIssue(form.password)) return
     loading.value = true
     try {
       const { balance: rawBalance, ...rest } = { ...form }
@@ -83,19 +84,11 @@ export default ui.view('UserCreateModal', ['show'], ['onClose', 'onSuccess'], ['
     },
   )
 
-  const generateRandomPassword = () => {
-    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789!@#$%^&*'
-    let p = ''
-    for (let i = 0; i < 16; i++) p += chars.charAt(Math.floor(Math.random() * chars.length))
-    form.password = p
-  }
-
   const $ = ui.bindings({
     t,
     loading,
     submit,
     form,
-    generateRandomPassword,
     stepUp,
   })
   return () => (
@@ -131,7 +124,7 @@ export default ui.view('UserCreateModal', ['show'], ['onClose', 'onSuccess'], ['
                       {...ui.props({
                         type: 'submit',
                         form: 'create-user-form',
-                        disabled: $.loading,
+                        disabled: $.loading || Boolean(passwordIssue($.form.password)),
                         className: '',
                       })}
                     >
@@ -178,53 +171,8 @@ export default ui.view('UserCreateModal', ['show'], ['onClose', 'onSuccess'], ['
                   }
                 </div>
               }
-              {
-                <div>
-                  {<label className="input-label">{ui.text($.t('admin.users.password'))}</label>}
-                  {
-                    <div className="components-admin-user-user-create-modal__panel">
-                      {
-                        <div className="components-admin-user-user-create-modal__panel-2">
-                          {
-                            <LiquidInput
-                              {...ui.dom(
-                                {
-                                  type: 'text',
-                                  required: true,
-                                  className: 'components-admin-user-user-create-modal__field input',
-                                  placeholder: $.t('admin.users.enterPassword'),
-                                },
-                                ui.control(
-                                  'input',
-                                  'text',
-                                  $.form.password,
-                                  ($next: any) => {
-                                    $.form.password = $next
-                                  },
-                                  [],
-                                  undefined,
-                                ),
-                              )}
-                            />
-                          }
-                        </div>
-                      }
-                      {
-                        <LiquidButton
-                          {...ui.props({
-                            variant: 'outline',
-                            type: 'button',
-                            onClick: $.generateRandomPassword,
-                            className: 'components-admin-user-user-create-modal__action',
-                          })}
-                        >
-                          {<Icon {...ui.props({ name: 'refresh', size: 'md' })} />}
-                        </LiquidButton>
-                      }
-                    </div>
-                  }
-                </div>
-              }
+              <UserPasswordField value={$.form.password} disabled={$.loading}
+                onChange={value => { $.form.password = value }} />
               {
                 <div>
                   {<label className="input-label">{ui.text($.t('admin.users.username'))}</label>}

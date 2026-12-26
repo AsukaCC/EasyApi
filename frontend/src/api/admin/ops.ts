@@ -263,20 +263,13 @@ export interface OpsSystemMetricsSnapshot {
   memory_usage_percent?: number | null
 
   db_ok?: boolean | null
-  redis_ok?: boolean | null
 
   // Config-derived limits (best-effort) for rendering "current vs max".
   db_max_open_conns?: number | null
-  redis_pool_size?: number | null
-
-  redis_conn_total?: number | null
-  redis_conn_idle?: number | null
-
   db_conn_active?: number | null
   db_conn_idle?: number | null
   db_conn_waiting?: number | null
 
-  goroutine_count?: number | null
   concurrency_queue_depth?: number | null
   account_switch_count?: number | null
 }
@@ -346,7 +339,7 @@ export interface OpsUserConcurrencyStatsResponse {
   timestamp?: string
 }
 
-export async function getConcurrencyStats(platform?: string, groupId?: string | null): Promise<OpsConcurrencyStatsResponse> {
+export async function getConcurrencyStats(platform?: string, groupId?: string | null, options: OpsRequestOptions = {}): Promise<OpsConcurrencyStatsResponse> {
   const params: Record<string, any> = {}
   if (platform) {
     params.platform = platform
@@ -355,12 +348,12 @@ export async function getConcurrencyStats(platform?: string, groupId?: string | 
     params.group_id = groupId
   }
 
-  const { data } = await apiClient.get<OpsConcurrencyStatsResponse>('/admin/ops/concurrency', { params })
+  const { data } = await apiClient.get<OpsConcurrencyStatsResponse>('/admin/ops/concurrency', { params, signal: options.signal })
   return data
 }
 
-export async function getUserConcurrencyStats(): Promise<OpsUserConcurrencyStatsResponse> {
-  const { data } = await apiClient.get<OpsUserConcurrencyStatsResponse>('/admin/ops/user-concurrency')
+export async function getUserConcurrencyStats(options: OpsRequestOptions = {}): Promise<OpsUserConcurrencyStatsResponse> {
+  const { data } = await apiClient.get<OpsUserConcurrencyStatsResponse>('/admin/ops/user-concurrency', { signal: options.signal })
   return data
 }
 
@@ -408,7 +401,7 @@ export interface OpsAccountAvailabilityStatsResponse {
   timestamp?: string
 }
 
-export async function getAccountAvailabilityStats(platform?: string, groupId?: string | null): Promise<OpsAccountAvailabilityStatsResponse> {
+export async function getAccountAvailabilityStats(platform?: string, groupId?: string | null, options: OpsRequestOptions = {}): Promise<OpsAccountAvailabilityStatsResponse> {
   const params: Record<string, any> = {}
   if (platform) {
     params.platform = platform
@@ -416,7 +409,7 @@ export async function getAccountAvailabilityStats(platform?: string, groupId?: s
   if (groupId) {
     params.group_id = groupId
   }
-  const { data } = await apiClient.get<OpsAccountAvailabilityStatsResponse>('/admin/ops/account-availability', { params })
+  const { data } = await apiClient.get<OpsAccountAvailabilityStatsResponse>('/admin/ops/account-availability', { params, signal: options.signal })
   return data
 }
 
@@ -786,7 +779,7 @@ export interface OpsAlertRuntimeSettings {
       reason: string
     }>
   }
-  thresholds: OpsMetricThresholds // 指标阈值配置
+  readonly thresholds?: OpsMetricThresholds // Older clients receive a projection of the display settings.
 }
 
 export interface OpsOpenAIAccountQuotaAutoPauseSettings {
@@ -1184,8 +1177,8 @@ export async function listRequestDetails(params: OpsRequestDetailsParams): Promi
 }
 
 // Alert rules
-export async function listAlertRules(): Promise<AlertRule[]> {
-  const { data } = await apiClient.get<AlertRule[]>('/admin/ops/alert-rules')
+export async function listAlertRules(options: OpsRequestOptions = {}): Promise<AlertRule[]> {
+  const { data } = await apiClient.get<AlertRule[]>('/admin/ops/alert-rules', { signal: options.signal })
   return data
 }
 
@@ -1243,23 +1236,23 @@ export async function createAlertSilence(payload: {
 }
 
 // Email notification config
-export async function getEmailNotificationConfig(): Promise<EmailNotificationConfig> {
-  const { data } = await apiClient.get<EmailNotificationConfig>('/admin/ops/email-notification/config')
+export async function getEmailNotificationConfig(options: OpsRequestOptions = {}): Promise<EmailNotificationConfig> {
+  const { data } = await apiClient.get<EmailNotificationConfig>('/admin/ops/email-notification/config', { signal: options.signal })
   return data
 }
 
-export async function updateEmailNotificationConfig(config: EmailNotificationConfig): Promise<EmailNotificationConfig> {
+export async function updateEmailNotificationConfig(config: OpsSettingsPatch<OpsNotificationFields>): Promise<EmailNotificationConfig> {
   const { data } = await apiClient.put<EmailNotificationConfig>('/admin/ops/email-notification/config', config)
   return data
 }
 
 // Runtime settings (DB-backed)
-export async function getAlertRuntimeSettings(): Promise<OpsAlertRuntimeSettings> {
-  const { data } = await apiClient.get<OpsAlertRuntimeSettings>('/admin/ops/runtime/alert')
+export async function getAlertRuntimeSettings(options: OpsRequestOptions = {}): Promise<OpsAlertRuntimeSettings> {
+  const { data } = await apiClient.get<OpsAlertRuntimeSettings>('/admin/ops/runtime/alert', { signal: options.signal })
   return data
 }
 
-export async function updateAlertRuntimeSettings(config: OpsAlertRuntimeSettings): Promise<OpsAlertRuntimeSettings> {
+export async function updateAlertRuntimeSettings(config: OpsSettingsPatch<OpsAlertFields>): Promise<OpsAlertRuntimeSettings> {
   const { data } = await apiClient.put<OpsAlertRuntimeSettings>('/admin/ops/runtime/alert', config)
   return data
 }
@@ -1300,19 +1293,28 @@ export async function getAdvancedSettings(options: OpsRequestOptions = {}): Prom
   return data
 }
 
-export async function updateAdvancedSettings(config: OpsAdvancedSettings): Promise<OpsAdvancedSettings> {
+export type OpsNotificationFields = Pick<EmailNotificationConfig['alert'],
+  'enabled' | 'min_severity' | 'rate_limit_per_hour' | 'recipients'>
+export type OpsAlertFields = Pick<OpsAlertRuntimeSettings, 'evaluation_interval_seconds' | 'silencing'>
+
+export interface OpsSettingsPatch<T> {
+  changes: Partial<T>
+  expected: Partial<T>
+}
+
+export async function updateAdvancedSettings(config: OpsSettingsPatch<OpsAdvancedSettings>): Promise<OpsAdvancedSettings> {
   const { data } = await apiClient.put<OpsAdvancedSettings>('/admin/ops/advanced-settings', config)
   return data
 }
 
 // ==================== Metric Thresholds ====================
 
-async function getMetricThresholds(): Promise<OpsMetricThresholds> {
-  const { data } = await apiClient.get<OpsMetricThresholds>('/admin/ops/settings/metric-thresholds')
+async function getMetricThresholds(options: OpsRequestOptions = {}): Promise<OpsMetricThresholds> {
+  const { data } = await apiClient.get<OpsMetricThresholds>('/admin/ops/settings/metric-thresholds', { signal: options.signal })
   return data
 }
 
-async function updateMetricThresholds(thresholds: OpsMetricThresholds): Promise<void> {
+async function updateMetricThresholds(thresholds: OpsSettingsPatch<OpsMetricThresholds>): Promise<void> {
   await apiClient.put('/admin/ops/settings/metric-thresholds', thresholds)
 }
 

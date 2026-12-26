@@ -144,15 +144,6 @@
     width: clamp(12rem, 58vw, 18rem);
   }
 }
-.account-tools-menu-icon[data-s-ad6b8b950] {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  width: 2rem;
-  height: 2rem;
-  border-radius: var(--radius-sm);
-}
 .account-list .account-expiry--expiring {
   color: var(--color-text-warning);
 }

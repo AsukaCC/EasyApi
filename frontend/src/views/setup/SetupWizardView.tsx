@@ -1,4 +1,6 @@
-import { LiquidButton, LiquidInput } from '@/components/liquid'
+import PasswordStrength from '@/components/auth/PasswordStrength'
+import { passwordIssue } from '@/utils/passwordPolicy'
+import { LiquidButton, LiquidInput, LiquidLabel } from '@/components/liquid'
 import LoadingButtonContent from '@/components/common/LoadingButtonContent'
 import { ref, reactive, computed } from '@/ui/state'
 import { useI18n } from '@/i18n'
@@ -31,11 +33,9 @@ export default ui.view('SetupWizardView', [], [], [], (_ctx) => {
   })
 
   const canProceed = computed(() => {
-    const bytes = new TextEncoder().encode(formData.admin.password).length
     return (
       formData.admin.email.trim() !== '' &&
-      bytes >= 8 &&
-      bytes <= 72 &&
+      !passwordIssue(formData.admin.password) &&
       formData.admin.password === confirmPassword.value
     )
   })
@@ -48,6 +48,7 @@ export default ui.view('SetupWizardView', [], [], [], (_ctx) => {
   }
 
   async function performInstall() {
+    if (!canProceed.value || installing.value) return
     installing.value = true
     errorMessage.value = ''
 
@@ -231,73 +232,23 @@ export default ui.view('SetupWizardView', [], [], [], (_ctx) => {
                       }
                     </div>
                   }
-                  {
-                    <div data-s-0d0853aac="">
-                      {
-                        <label data-s-0d0853aac="" className="input-label">
-                          {ui.text($.t('setup.admin.password'))}
-                        </label>
-                      }
-                      {
-                        <LiquidInput passwordToggle={false}
-                          {...ui.dom(
-                            {
-                              'data-s-0d0853aac': '',
-                              type: 'password',
-                              className: 'input',
-                              placeholder: $.t('setup.admin.passwordPlaceholder'),
-                            },
-                            ui.control(
-                              'input',
-                              'password',
-                              $.formData.admin.password,
-                              ($next: any) => {
-                                $.formData.admin.password = $next
-                              },
-                              [],
-                              undefined,
-                            ),
-                          )}
-                        />
-                      }
-                    </div>
-                  }
-                  {
-                    <div data-s-0d0853aac="">
-                      {
-                        <label data-s-0d0853aac="" className="input-label">
-                          {ui.text($.t('setup.admin.confirmPassword'))}
-                        </label>
-                      }
-                      {
-                        <LiquidInput passwordToggle={false}
-                          {...ui.dom(
-                            {
-                              'data-s-0d0853aac': '',
-                              type: 'password',
-                              className: 'input',
-                              placeholder: $.t('setup.admin.confirmPasswordPlaceholder'),
-                            },
-                            ui.control(
-                              'input',
-                              'password',
-                              $.confirmPassword,
-                              ($next: any) => {
-                                $.confirmPassword = $next
-                              },
-                              [],
-                              undefined,
-                            ),
-                          )}
-                        />
-                      }
-                      {$.confirmPassword && $.formData.admin.password !== $.confirmPassword ? (
-                        <p data-s-0d0853aac="" className="input-error-text">
-                          {ui.text($.t('setup.admin.passwordMismatch'))}
-                        </p>
-                      ) : null}
-                    </div>
-                  }
+                  <div className="grid gap-1.5">
+                    <LiquidLabel htmlFor="setup-password">{$.t('setup.admin.password')}</LiquidLabel>
+                    <LiquidInput id="setup-password" type="password" autoComplete="new-password" required
+                      value={$.formData.admin.password} aria-describedby="setup-password-hint"
+                      aria-invalid={Boolean($.formData.admin.password && passwordIssue($.formData.admin.password))}
+                      onChange={event => { $.formData.admin.password = event.currentTarget.value }} />
+                    <PasswordStrength id="setup-password-hint" value={$.formData.admin.password} />
+                  </div>
+                  <div className="grid gap-1.5">
+                    <LiquidLabel htmlFor="setup-confirm">{$.t('setup.admin.confirmPassword')}</LiquidLabel>
+                    <LiquidInput id="setup-confirm" type="password" autoComplete="new-password" required
+                      placeholder={$.t('setup.admin.confirmPasswordPlaceholder')} value={$.confirmPassword}
+                      onChange={event => { $.confirmPassword = event.currentTarget.value }} />
+                    {$.confirmPassword && $.formData.admin.password !== $.confirmPassword && (
+                      <p className="text-xs text-destructive" role="status">{$.t('setup.admin.passwordMismatch')}</p>
+                    )}
+                  </div>
                 </div>
               ) : null}
               {$.currentStep === 1 ? (

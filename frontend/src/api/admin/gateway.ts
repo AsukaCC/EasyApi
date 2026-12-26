@@ -57,26 +57,31 @@ export async function loadShiftTargets(signal: AbortSignal) {
   return (await apiClient.get<ShiftTargets>('/admin/gateway/targets', { signal })).data
 }
 
-export interface GatewayRules {
+// Only fields consumed by the current gateway, catalogue and traffic screens
+// belong to the editor. Older settings are still readable for import parity.
+export interface EditableGatewayRules {
   allow_user_view_error_requests: boolean
   allow_ungrouped_key_scheduling: boolean
   account_scheduling_thresholds: { openai: number }
   openai_ttft_mode: OpenAITTFTMode
   openai_fast_policy_settings: OpenAIFastPolicySettings
   openai_codex_client_version: string
-  openai_codex_client_version_synced: string
   openai_codex_version_auto_sync_enabled: boolean
-  min_codex_version: string
-  max_codex_version: string
-  codex_cli_only_blacklist: string
-  codex_cli_only_whitelist: string
-  codex_cli_only_allow_app_server_clients: boolean
-  codex_cli_only_engine_fingerprint_signals: string
+}
+
+export interface GatewayRules extends EditableGatewayRules {
+  readonly openai_codex_client_version_synced: string
+  readonly min_codex_version: string
+  readonly max_codex_version: string
+  readonly codex_cli_only_blacklist: string
+  readonly codex_cli_only_whitelist: string
+  readonly codex_cli_only_allow_app_server_clients: boolean
+  readonly codex_cli_only_engine_fingerprint_signals: string
 }
 
 export interface RulePatch {
-  changes: Partial<GatewayRules>
-  expected: Partial<GatewayRules>
+  changes: Partial<EditableGatewayRules>
+  expected: Partial<EditableGatewayRules>
 }
 
 export async function loadRules(signal: AbortSignal) {

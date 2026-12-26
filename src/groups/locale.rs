@@ -77,14 +77,3 @@ pub(super) fn canonical(tag: &str) -> String {
         .collect::<Vec<_>>()
         .join("-")
 }
-
-pub(crate) fn localized_name(
-    header: &str,
-    raw: &str,
-    fallback: String,
-) -> serde_json::Result<String> {
-    let texts = serde_json::from_str(raw)?;
-    Ok(translation(header, &texts)
-        .filter(|t| !t.name.is_empty())
-        .map_or(fallback, |t| t.name.clone()))
-}

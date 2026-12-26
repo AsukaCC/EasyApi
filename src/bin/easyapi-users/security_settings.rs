@@ -35,7 +35,7 @@ impl Stage {
         }
         let mut db = open_copy(path).await?;
         let audit = store
-        .import_security_settings(&mut db, [text(&master)?, text(&moderation)?], old)
+            .import_security_settings(&mut db, [text(&master)?, text(&moderation)?], old)
             .await?;
         anyhow::ensure!(
             !audit.pre_hash_check_enabled
@@ -53,24 +53,23 @@ impl Stage {
         let expected = (totp_source == Some("true"), step_up_source == Some("true"));
         let mut tx = db.begin().await?;
         // Only fill defaults on the unpublished candidate. Never weaken a conflicting policy.
-        let saved: Option<(bool, bool)> = sqlx::query_as(
-            "UPDATE panel_settings SET totp_enabled=?1,step_up_enabled=?2 WHERE singleton=1
-             AND totp_enabled<=?1 AND step_up_enabled<=?2 RETURNING totp_enabled,step_up_enabled",
+        let saved: Option<bool> = sqlx::query_scalar(
+            "UPDATE panel_settings SET step_up_enabled=?1 WHERE singleton=1
+             AND step_up_enabled<=?1 RETURNING step_up_enabled",
         )
-        .bind(expected.0)
         .bind(expected.1)
         .fetch_optional(&mut *tx)
         .await?;
         anyhow::ensure!(
-            saved == Some(expected),
-            "candidate two-factor policy conflicts with source"
+            saved == Some(expected.1),
+            "candidate step-up policy conflicts with source"
         );
         tx.commit().await?;
         let mut audit = serde_json::to_value(audit)?;
         let source_rows = [totp_source, step_up_source].into_iter().flatten().count();
         audit["two_factor_policy"] = serde_json::json!({
             "source_rows": source_rows,
-            "totp_enabled": expected.0,
+            "totp_enabled": true,
             "step_up_enabled": expected.1,
         });
         self.security_settings_audit = Some(audit);

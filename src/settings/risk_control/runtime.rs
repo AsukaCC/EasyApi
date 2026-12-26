@@ -84,7 +84,7 @@ impl Runtime {
         }
     }
     async fn drain(store: Store) {
-        let rt = &store.17;
+        let rt = &store.13;
         loop {
             let event = {
                 let mut q = rt.inner.lock().unwrap();
@@ -147,8 +147,8 @@ impl Runtime {
 }
 impl Store {
     pub async fn drain_moderation_events(&self) {
-        while self.17.inner.lock().unwrap().workers != 0 {
-            self.17.drained.notified().await;
+        while self.13.inner.lock().unwrap().workers != 0 {
+            self.13.drained.notified().await;
         }
     }
 }

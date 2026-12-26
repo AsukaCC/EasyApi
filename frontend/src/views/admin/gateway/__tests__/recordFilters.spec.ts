@@ -44,7 +44,7 @@ describe('gateway records navigation', () => {
 
   it.each([[true, true], [true, false], [false, false]])('keeps records without operational access (%s, %s)', (simple, enabled) => {
     const result = trafficAccess({ view: 'errors' }, 'analysis', simple, enabled)
-    expect(result.tabs).toEqual(simple ? ['overview', 'analysis', 'billing'] : ['overview', 'analysis', 'billing', 'settings'])
+    expect(result.tabs).toEqual(['overview', 'analysis', 'billing'])
     expect(result.records).toBe('records')
     expect(result.inspect).toBe(false)
     expect(trafficAccess({ view: 'ranking' }, 'billing', simple, enabled).records).toBe('ranking')

@@ -31,21 +31,15 @@ pub struct Store(
     pub(crate) crate::load::Activity,
     pub(crate) Arc<crate::settings::rate::Runtime>,
     pub(crate) Arc<crate::accounts::CatalogLoads>,
-    pub(crate) Option<Arc<crate::auth::passkeys::Deployment>>,
+    pub(crate) crate::settings::gateway_policy::Runtime,
     pub(crate) bool, // Release deployment requires an auth captcha provider.
     pub(crate) Arc<crate::accounts::ProbeFlights>,
     pub(crate) Arc<crate::gemini_config::Deployment>,
     pub(crate) Arc<crate::accounts::VertexTokenCache>,
-    pub(crate) Arc<crate::accounts::ProbeFlights>, // OpenCode subscription groups
-    pub(crate) Arc<crate::accounts::ProbeFlights>, // Ollama subscription groups
     pub(crate) Arc<crate::accounts::OpenAiSessions>,
-    pub(crate) Arc<tokio::sync::Notify>, // Channel monitor settings changed.
     pub(crate) Arc<crate::accounts::UsageProbeTimes>,
-    pub(crate) Arc<crate::accounts::grok_quota::import_probe::Queue>,
     pub(crate) Arc<crate::accounts::grok_quota::team::Limits>,
     pub(crate) Arc<crate::settings::risk_control::Runtime>,
-    pub(crate) Arc<crate::auth::dingtalk::AppTokenCache>,
-    pub(crate) crate::settings::gateway_policy::Runtime,
 );
 
 impl Store {
@@ -104,14 +98,8 @@ impl Store {
                 Default::default(),
                 Default::default(),
                 Default::default(),
-                None,
+                Default::default(),
                 crate::settings::captcha::action::required_from_env()?,
-                Default::default(),
-                Default::default(),
-                Default::default(),
-                Default::default(),
-                Default::default(),
-                Default::default(),
                 Default::default(),
                 Default::default(),
                 Default::default(),
@@ -131,7 +119,6 @@ impl Store {
     pub async fn open_with_key(file: &Path, external_key: Option<&Path>) -> anyhow::Result<Self> {
         let mut deployment = crate::gemini_config::Deployment::default();
         deployment.url_allowlist.apply_env()?;
-        let passkeys = crate::auth::passkeys::Deployment::from_env()?.map(Arc::new);
         let captcha_required = crate::settings::captcha::action::required_from_env()?;
         let default_key = file.with_added_extension("session-key");
         let options = SqliteConnectOptions::new()
@@ -185,7 +172,7 @@ impl Store {
             Default::default(),
             Default::default(),
             Default::default(),
-            passkeys,
+            policy,
             captcha_required,
             Default::default(),
             Arc::new(deployment),
@@ -194,12 +181,6 @@ impl Store {
             Default::default(),
             Default::default(),
             Default::default(),
-            Default::default(),
-            Default::default(),
-            Default::default(),
-            Default::default(),
-            Default::default(),
-            policy,
         );
         store.backfill_live_source_controllers().await?;
         Ok(store)

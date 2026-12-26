@@ -70,8 +70,6 @@ pub(super) async fn create(
 struct AdoptionDecision {
     #[serde(rename = "adopt_display_name")]
     _display_name: Option<bool>,
-    #[serde(rename = "adopt_avatar")]
-    _avatar: Option<bool>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -99,11 +97,7 @@ impl Store {
         else {
             return Ok(());
         };
-        let sql = if crate::auth::wechat_oauth::pending::token_provider(&session).is_some() {
-            "UPDATE wechat_oauth_pending SET consumed_at=unixepoch() WHERE session_digest=? AND browser_digest=? AND consumed_at IS NULL AND expires_at>unixepoch()"
-        } else {
-            "UPDATE pending_email_registrations SET consumed_at=unixepoch() WHERE session_digest=? AND browser_digest=? AND consumed_at IS NULL AND expires_at>unixepoch()"
-        };
+        let sql = "UPDATE pending_email_registrations SET consumed_at=unixepoch() WHERE session_digest=? AND browser_digest=? AND consumed_at IS NULL AND expires_at>unixepoch()";
         sqlx::query(sql)
             .bind(Sha256::digest(session.as_bytes()).to_vec())
             .bind(Sha256::digest(browser.as_bytes()).to_vec())
@@ -177,13 +171,8 @@ impl Pending {
         });
         let metadata: Value =
             serde_json::from_str(&pending.metadata).map_err(|_| auth::Error::Unavailable)?;
-        for (field, suggested) in [
-            ("display_name", "suggested_display_name"),
-            ("avatar_url", "suggested_avatar_url"),
-        ] {
-            if let Some(value) = metadata[field].as_str().filter(|s| !s.is_empty()) {
-                data[suggested] = value.into();
-            }
+        if let Some(name) = metadata["display_name"].as_str().filter(|s| !s.is_empty()) {
+            data["suggested_display_name"] = name.into();
         }
         if let Some(existing) = &self.existing_account {
             serde_json::from_str::<ExistingAccount>(existing)
@@ -194,39 +183,19 @@ impl Pending {
     }
 }
 
-pub(in crate::auth) async fn registration_status(
-    db: &mut sqlx::SqliteConnection,
-    key: &PendingKey,
-) -> Result<Value, auth::Error> {
-    let pending = Store::pending_email_by_key(db, key).await?;
-    if pending.existing_account.is_some() {
-        return Err(auth::Error::PendingInvalid);
-    }
-    let policy = crate::settings::effective_registration_policy(db).await?;
-    let mut data = pending.payload(policy.invitation_code_enabled)?;
-    data["auth_result"] = "pending_session".into();
-    data["intent"] = "login".into();
-    Ok(data)
-}
-
 pub(in crate::auth) async fn select_existing(
     db: &mut sqlx::SqliteConnection,
     h: &HeaderMap,
     token: &str,
     address: &str,
-    wechat_only: bool,
 ) -> Result<Action, auth::Error> {
     let mut p = Store::pending_registration(db, h).await?;
     if p.existing_account.is_some() {
         return Err(auth::Error::PendingInvalid);
     }
-    if wechat_only {
-        return Err(auth::Error::PendingProviderMismatch);
-    }
     let Some(existing) = ExistingAccount::find(db, address).await? else {
         return Ok(Action::Create {
             provider: p.provider,
-            member_bypass: false,
         });
     };
     p.existing_account =
@@ -263,12 +232,8 @@ pub(in crate::auth) async fn bind_signup(
 pub(in crate::auth) async fn bind_target(
     db: &mut sqlx::SqliteConnection,
     key: &PendingKey,
-    wechat_only: bool,
 ) -> Result<Option<String>, auth::Error> {
     let p = Store::pending_email_by_key(db, key).await?;
-    if wechat_only {
-        return Err(auth::Error::PendingProviderMismatch);
-    }
     p.target()
 }
 
@@ -310,19 +275,15 @@ impl Pending {
             return Err(auth::Error::Unavailable);
         }
         let mut meta = self.claims(invitation)?;
-        let (name, avatar) = decision
+        let name = decision
             .apply(
                 db,
                 id,
                 meta["suggested_display_name"].as_str().unwrap_or_default(),
-                meta["suggested_avatar_url"].as_str().unwrap_or_default(),
             )
             .await?;
         if let Some(name) = name {
             meta["display_name"] = name.into();
-        }
-        if let Some(url) = avatar {
-            meta["avatar_url"] = url.into();
         }
         let inserted=sqlx::query("INSERT INTO email_oauth_identities(identity_id,user_id,provider_type,provider_key,provider_subject,metadata) VALUES(?1,?2,?3,?3,?4,?5) ON CONFLICT(provider_type,provider_key,provider_subject) DO UPDATE SET metadata=json_patch(email_oauth_identities.metadata,excluded.metadata) WHERE email_oauth_identities.user_id=excluded.user_id")
         .bind(uuid::Uuid::now_v7().to_string()).bind(id).bind(&self.provider).bind(&self.subject).bind(meta.to_string()).execute(&mut *db).await?;

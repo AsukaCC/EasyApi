@@ -1,8 +1,7 @@
 use super::{Input, Mode, ProbeRequest, image};
-use crate::accounts::gemini_request::{self, Action};
+use crate::accounts::{dispatch::gemini::Action, gemini_request};
 use crate::{accounts::dto::PrivateFields, gemini_config::UpstreamPolicy};
 use serde_json::{Value, json};
-use tokio::sync::mpsc::Sender;
 
 pub(super) fn build(
     fields: &PrivateFields,
@@ -95,44 +94,6 @@ pub(super) async fn vertex(
         headers: wire.headers,
         payload: wire.payload,
     })
-}
-
-pub(super) async fn event(data: &Value, sender: &Sender<Value>) -> Result<bool, &'static str> {
-    let data = data
-        .get("response")
-        .filter(|v| v.is_object())
-        .unwrap_or(data);
-    let candidate = &data["candidates"][0];
-    for part in candidate["content"]["parts"]
-        .as_array()
-        .into_iter()
-        .flatten()
-    {
-        if let Some(text) = part["text"].as_str().filter(|s| !s.is_empty()) {
-            sender
-                .send(json!({"type":"content","text":text}))
-                .await
-                .map_err(|_| "Connection closed")?;
-        }
-        let inline = &part["inlineData"];
-        if let Some(mime) = inline["mimeType"]
-            .as_str()
-            .filter(|s| s.to_ascii_lowercase().starts_with("image/"))
-            && let Some(encoded) = inline["data"].as_str().filter(|s| !s.is_empty())
-        {
-            sender.send(json!({"type":"image","mime_type":mime,"image_url":format!("data:{mime};base64,{encoded}")})).await.map_err(|_|"Connection closed")?;
-        }
-    }
-    if candidate["finishReason"]
-        .as_str()
-        .is_some_and(|s| !s.is_empty())
-    {
-        return Ok(true);
-    }
-    if data["error"].is_object() {
-        return Err("Gemini API returned an error");
-    }
-    Ok(false)
 }
 
 #[cfg(test)]

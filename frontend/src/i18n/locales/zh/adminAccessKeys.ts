@@ -1,5 +1,6 @@
 export default {
   "title": "管理员访问密钥",
+  "search": "搜索名称、描述或密钥前缀",
   "authorizationHint": "按操作和资源范围授权；未勾选操作不生效。",
   "sharedAccountWarning": "共享账户操作会影响所有关联分组；全站权限不受分组限制。",
   "secretWarning": "完整密钥仅展示本次，请立即复制保存。关闭后无法再次查看。",

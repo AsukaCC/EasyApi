@@ -1054,7 +1054,7 @@ async fn admin_identity_repair_reuses_owners_and_rolls_back_on_channel_conflict(
         let request = Request::post(format!("/api/v1/{path}"))
             .header("x-api-key",key["data"]["key"].as_str().unwrap())
             .header("content-type","application/json")
-            .body(Body::from(r#"{"provider_type":"oidc","provider_key":"example.test","provider_subject":"scope-fixture"}"#))
+            .body(Body::from(r#"{"provider_type":"email","provider_key":"email","provider_subject":"scope-fixture"}"#))
             .unwrap();
         assert_eq!(
             app.clone()
@@ -1066,7 +1066,16 @@ async fn admin_identity_repair_reuses_owners_and_rolls_back_on_channel_conflict(
             expected
         );
     }
-    for provider in ["oidc", "dingtalk", "email", "wechat"] {
+    for provider in ["oidc", "dingtalk", "wechat"] {
+        let unsupported =
+            json!({"provider_type":provider,"provider_key":provider,"provider_subject":"fixture"});
+        assert_eq!(
+            api(&app, "POST", &path, Some(unsupported), jwt).await.0,
+            400
+        );
+    }
+    {
+        let provider = "email";
         let mut payload = json!({"provider_type":provider,"provider_key":provider,"provider_subject":"synthetic-subject",
             "issuer":"example.test", "metadata":{"previous":true},
             "channel":{"channel":"open","channel_app_id":"demo","channel_subject":"synthetic-channel","metadata":{"note":"retained"}}});
@@ -1086,9 +1095,6 @@ async fn admin_identity_repair_reuses_owners_and_rolls_back_on_channel_conflict(
         let (s, first) = send(&path, payload.clone(), jwt).await;
         assert_eq!(s, 200);
         payload["metadata"] = json!({});
-        if provider == "wechat" {
-            payload["provider_key"] = "wechat-main".into();
-        }
         payload["channel"]
             .as_object_mut()
             .unwrap()

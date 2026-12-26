@@ -14,7 +14,6 @@ import {
   getUpstreamBillingProbeSettings,
   probeUpstreamBilling,
   probeUpstreamBillingBatch,
-  setUpstreamBillingProbeEnabled,
   updateUpstreamBillingProbeSettings
 } from '@/api/admin/accounts'
 
@@ -37,17 +36,15 @@ describe('admin account upstream billing probe API', () => {
   })
 
   it('uses dedicated account and batch endpoints', async () => {
-    const result = { account_id: 7, snapshot: { status: 'unsupported' } }
-    put.mockResolvedValueOnce({ data: {} })
+    const result = { account_id: '7', snapshot: { status: 'unsupported' } }
     post.mockResolvedValueOnce({ data: result })
     post.mockResolvedValueOnce({ data: { results: [result] } })
 
-    await setUpstreamBillingProbeEnabled(7, true)
-    await expect(probeUpstreamBilling(7)).resolves.toEqual(result)
-    await expect(probeUpstreamBillingBatch([7])).resolves.toEqual([result])
+    await expect(probeUpstreamBilling('7')).resolves.toEqual(result)
+    await expect(probeUpstreamBillingBatch(['7'])).resolves.toEqual([result])
 
-    expect(put).toHaveBeenCalledWith('/admin/accounts/7/upstream-billing-probe', { enabled: true })
+    expect(put).not.toHaveBeenCalled()
     expect(post).toHaveBeenNthCalledWith(1, '/admin/accounts/7/upstream-billing-probe')
-    expect(post).toHaveBeenNthCalledWith(2, '/admin/accounts/upstream-billing-probe/batch', { account_ids: [7] })
+    expect(post).toHaveBeenNthCalledWith(2, '/admin/accounts/upstream-billing-probe/batch', { account_ids: ['7'] })
   })
 })

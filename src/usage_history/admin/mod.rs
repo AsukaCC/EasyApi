@@ -2,9 +2,7 @@
 mod account_history;
 mod account_usage;
 mod aggregation;
-pub(crate) use account_usage::{
-    account_window_cost, attach_grok_quota_stats, attach_window_costs, authorize_account_usage,
-};
+pub(crate) use account_usage::{attach_window_costs, authorize_account_usage};
 mod breakdown;
 mod cleanup;
 mod dashboard;

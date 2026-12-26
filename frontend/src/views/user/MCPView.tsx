@@ -154,7 +154,7 @@ export default ui.view('MCPView', [], [], [], (_ctx) => {
                         </h2>
                       }
                       {
-                        <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+                        <p className="mt-1 text-sm text-muted-foreground dark:text-gray-400">
                           {ui.text($.t('mcp.connectionDescription'))}
                         </p>
                       }
@@ -203,7 +203,7 @@ export default ui.view('MCPView', [], [], [], (_ctx) => {
                   {$.connectionError ? (
                     <div className="mt-3 flex flex-wrap items-center gap-3">
                       {
-                        <p role="alert" className="text-sm text-red-600 dark:text-red-400">
+                        <p role="alert" className="text-sm text-destructive dark:text-red-400">
                           {ui.text($.connectionError)}
                         </p>
                       }
@@ -234,7 +234,7 @@ export default ui.view('MCPView', [], [], [], (_ctx) => {
                 </div>
               }
               {
-                <p className="mt-5 border-t border-gray-100 pt-4 text-sm text-gray-500 dark:border-dark-700 dark:text-gray-400">
+                <p className="mt-5 border-t border-gray-100 pt-4 text-sm text-muted-foreground dark:border-dark-700 dark:text-gray-400">
                   {ui.text($.t('mcp.capabilities'))}
                 </p>
               }
@@ -255,7 +255,7 @@ export default ui.view('MCPView', [], [], [], (_ctx) => {
                         </h2>
                       }
                       {
-                        <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+                        <p className="mt-1 text-sm text-muted-foreground dark:text-gray-400">
                           {ui.text($.t('mcp.grantsDescription'))}
                         </p>
                       }
@@ -280,15 +280,15 @@ export default ui.view('MCPView', [], [], [], (_ctx) => {
               {
                 <div {...ui.dom({ className: 'p-5 sm:p-6', 'aria-busy': $.loading })}>
                   {$.loadError ? (
-                    <p role="alert" className="text-sm text-red-600 dark:text-red-400">
+                    <p role="alert" className="text-sm text-destructive dark:text-red-400">
                       {ui.text($.loadError)}
                     </p>
                   ) : $.loading ? (
-                    <p role="status" className="py-8 text-center text-sm text-gray-500 dark:text-gray-400">
+                    <p role="status" className="py-8 text-center text-sm text-muted-foreground dark:text-gray-400">
                       {ui.text($.t('mcp.loading'))}
                     </p>
                   ) : $.grants.length === 0 ? (
-                    <p className="rounded-xl border border-dashed border-gray-200 px-4 py-10 text-center text-sm text-gray-500 dark:border-dark-700 dark:text-gray-400">
+                    <p className="rounded-xl border border-dashed border-gray-200 px-4 py-10 text-center text-sm text-muted-foreground dark:border-dark-700 dark:text-gray-400">
                       {ui.text($.t('mcp.empty'))}
                     </p>
                   ) : (
@@ -331,7 +331,7 @@ export default ui.view('MCPView', [], [], [], (_ctx) => {
                                           'text-xs',
                                           $.isActive(grant)
                                             ? 'text-emerald-600 dark:text-emerald-400'
-                                            : 'text-gray-500 dark:text-gray-400',
+                                            : 'text-muted-foreground dark:text-gray-400',
                                         ],
                                       })}
                                     >
@@ -343,7 +343,7 @@ export default ui.view('MCPView', [], [], [], (_ctx) => {
                               {
                                 <p
                                   {...ui.dom({
-                                    className: 'truncate font-mono text-xs text-gray-500 dark:text-gray-400',
+                                    className: 'truncate font-mono text-xs text-muted-foreground dark:text-gray-400',
                                     title: grant.client_id,
                                   })}
                                 >
@@ -351,7 +351,7 @@ export default ui.view('MCPView', [], [], [], (_ctx) => {
                                 </p>
                               }
                               {
-                                <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-500 dark:text-gray-400">
+                                <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground dark:text-gray-400">
                                   {
                                     <span>
                                       {ui.text(
@@ -466,7 +466,7 @@ export default ui.view('MCPView', [], [], [], (_ctx) => {
             </p>
           }
           {$.revokeError ? (
-            <p role="alert" className="mt-3 text-sm text-red-600 dark:text-red-400">
+            <p role="alert" className="mt-3 text-sm text-destructive dark:text-red-400">
               {ui.text($.revokeError)}
             </p>
           ) : null}

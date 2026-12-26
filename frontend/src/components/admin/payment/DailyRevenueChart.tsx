@@ -1,4 +1,3 @@
-import LoadingState from '@/components/common/LoadingState'
 import { computed } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import D3LineChart from '@/components/charts/d3/D3LineChart'
@@ -6,12 +5,11 @@ import type { DailyPaymentStats } from '@/types/payment'
 
 import * as ui from '@/ui/view'
 
-export default ui.view('DailyRevenueChart', ['data', 'loading'], [], ['loading'], (ctx) => {
+export default ui.view('DailyRevenueChart', ['data'], [], [], (ctx) => {
   const { t } = useI18n()
 
   const props = ctx.inputs<{
     data: DailyPaymentStats[]
-    loading?: boolean
   }>()
 
   const colors = [
@@ -89,15 +87,7 @@ export default ui.view('DailyRevenueChart', ['data', 'loading'], [], ['loading']
       }
       {
         <div className="components-admin-payment-daily-revenue-chart__panel-2">
-          {ctx.props.loading ? (
-            <LoadingState
-              {...ui.props({
-                variant: 'section',
-                size: 'md',
-                className: 'components-admin-payment-daily-revenue-chart__panel-3',
-              })}
-            />
-          ) : $.chartData ? (
+          {$.chartData ? (
             <D3LineChart {...ui.props({ data: $.chartData, options: $.chartOptions })} />
           ) : (
             <div className="components-admin-payment-daily-revenue-chart__panel-4">

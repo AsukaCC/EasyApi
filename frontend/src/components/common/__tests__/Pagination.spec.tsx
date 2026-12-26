@@ -37,6 +37,26 @@ describe('list pagination', () => {
     expect(getByRole('combobox', { name: 'Per page' }).textContent).toContain('5 / page')
   })
 
+  it('resets only vertical scroll in its own list when the page actually changes', () => {
+    const { getByRole, container } = render(
+      <>
+        <div className="list-page"><div className="list-page__body" /></div>
+        <div className="list-page">
+          <div className="list-page__body"><div className="table-wrapper" /></div>
+          <div className="list-page__footer"><Pagination total={46} page={1} pageSize={20} /></div>
+        </div>
+      </>,
+    )
+    const [other, body] = container.querySelectorAll('.list-page__body')
+    const table = container.querySelector('.table-wrapper')!
+    other.scrollTop = body.scrollTop = table.scrollTop = 600
+    table.scrollLeft = 90
+    fireEvent.click(getByRole('button', { name: 'Go to page 1' }))
+    expect(table.scrollTop).toBe(600)
+    fireEvent.click(getByRole('button', { name: 'Next' }))
+    expect([other.scrollTop, body.scrollTop, table.scrollTop, table.scrollLeft]).toEqual([600, 0, 0, 90])
+  })
+
   it('retains optional jump controls and clamps out-of-range page numbers', () => {
     const change = vi.fn()
     const { getByRole } = render(

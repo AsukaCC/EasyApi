@@ -13,7 +13,6 @@ const FABLE: &str = "claude-fable-5-1";
 const FABLE_52: &str = "claude-fable-5-2";
 const MYTHOS_52: &str = "claude-mythos-5-2";
 
-pub(super) mod cache_ttl;
 mod models;
 pub(super) use models::{WireModel, catalog_price_id};
 
@@ -43,16 +42,6 @@ pub(super) fn bedrock_meter_name(name: &str) -> &str {
     let id = crate::accounts::model_names::bedrock_claude_id(name).unwrap_or(name);
     let native = crate::accounts::model_names::without_bedrock_revision(id);
     if priced_v1(native) { native } else { id }
-}
-
-fn route_meter_name(route: &crate::accounts::dispatch::Route) -> &str {
-    if route.is_bedrock() {
-        route
-            .profile_meter
-            .unwrap_or_else(|| bedrock_meter_name(&route.model))
-    } else {
-        meter_name(&route.model, route.is_vertex())
-    }
 }
 
 pub(super) fn meter_name(name: &str, vertex: bool) -> &str {
@@ -482,10 +471,6 @@ impl QuoteContext<'_> {
 }
 
 impl Claim {
-    pub(super) fn matches_billing(&self, group: Option<&str>, subscription: Option<&str>) -> bool {
-        self.billing_group.as_deref() == group && self.subscription_id.as_deref() == subscription
-    }
-
     pub(super) fn receipt_cost(
         &self,
         quote: &Quote,
@@ -502,17 +487,6 @@ impl Claim {
             base.text()
         };
         Ok((total, actual.text()))
-    }
-
-    fn wire_meter(&self, route: &crate::accounts::dispatch::Route) -> Result<WireMeter> {
-        Ok(WireMeter {
-            image_output: route.oauth_messages.is_some(),
-            vertex: route.is_vertex(),
-            bedrock: route.is_bedrock(),
-            model: WireModel::parse(route_meter_name(route)).ok_or_else(unsupported)?,
-            max: self.max,
-            response_pricing: self.uses_response_price(),
-        })
     }
 
     pub(super) fn uses_response_price(&self) -> bool {
@@ -754,7 +728,6 @@ pub(super) enum MeterMode<'a> {
         action: crate::accounts::dispatch::gemini::Action,
         regional_vertex: bool,
     },
-
 }
 pub(super) async fn admit_request(
     store: &crate::Store,
@@ -1089,7 +1062,6 @@ pub(super) async fn admit_request(
     let group_long_context = previous_price.map_or(group_long_context, |p| p.group_long_context);
     let platform = if antigravity_messages {
         "antigravity"
-
     } else {
         chat_platform.unwrap_or(if tariff == Tariff::Messages {
             "anthropic"
@@ -1512,8 +1484,8 @@ pub(super) async fn admit_request(
     .collect::<Result<Vec<_>>>()?
     .into_iter()
     .any(|v| v > 0);
-    let streaming = tariff == Tariff::Messages
-        && payload.get("stream").and_then(Value::as_bool) == Some(true);
+    let streaming =
+        tariff == Tariff::Messages && payload.get("stream").and_then(Value::as_bool) == Some(true);
     let (group_quote, haiku_quote, catalog_quote) = match (tariff, configured_price) {
         (Tariff::Messages, _) => (None, Some(&stored_quote), None),
         (_, true) => (Some(&stored_quote), None, None),

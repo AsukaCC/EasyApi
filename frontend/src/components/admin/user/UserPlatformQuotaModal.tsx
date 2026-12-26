@@ -1,3 +1,4 @@
+import LoadingState from '@/components/common/LoadingState'
 import { LiquidButton, LiquidInput } from '@/components/liquid'
 import { ref, reactive, watch } from '@/ui/state'
 import { useI18n } from '@/i18n'
@@ -245,9 +246,7 @@ export default ui.view(
               </p>
             }
             {$.loading ? (
-              <div className="components-admin-user-user-platform-quota-modal__panel-3">
-                {ui.text($.t('common.loading'))}
-              </div>
+              <LoadingState variant="section" />
             ) : (
               <div className="components-admin-user-user-platform-quota-modal__panel-4">
                 {

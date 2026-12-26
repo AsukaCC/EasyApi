@@ -10,7 +10,6 @@ use crate::{
     groups, image_request::video::Video, model_channels, personal_keys::crypto, wallet::Amount,
 };
 pub(in crate::personal_keys::gateway) use billing::Meter;
-pub(in crate::personal_keys::gateway) use lookup::{download, status};
 
 pub(super) fn unsupported() -> Error {
     Error::new(
@@ -186,15 +185,8 @@ async fn estimate(
     let channel = model_channels::billing_channel(&mut auth.tx, group).await?;
     let channel_rule = channel.as_ref().and_then(|c| c.price("grok", model));
     let catalog = messages::Claim::catalog(&g.store, None);
-    let base = unit_price(
-        model,
-        video.resolution,
-        &cfg,
-        None,
-        channel_rule,
-        &catalog,
-    )?
-    .total(video.seconds);
+    let base = unit_price(model, video.resolution, &cfg, None, channel_rule, &catalog)?
+        .total(video.seconds);
     let (rate, _) = groups::message_rate(
         &mut auth.tx,
         &auth.row.user_id,

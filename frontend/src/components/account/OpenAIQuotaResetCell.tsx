@@ -331,7 +331,7 @@ export default ui.view('OpenAIQuotaResetCell', ['account'], ['onAccountUpdated']
   })
   return () =>
     $.visible ? (
-      <div className="grid gap-0.5 border-y border-border py-1 text-xs">
+      <div className="grid gap-0.5 border-b border-border pb-1 text-xs last:border-0 last:pb-0">
         {ctx.slot('pre-actions', {})}
         <LiquidButton type="button" variant="ghost" className="w-full justify-start"
           disabled={$.loading || $.resetting} title={$.countButtonTitle} onClick={() => $.handleQuery()}>

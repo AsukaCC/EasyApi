@@ -1,3 +1,4 @@
+import { useInitialLoading, usePageLoading } from '@/composables/usePageLoading'
 import { LiquidButton, LiquidCard } from '@/components/liquid'
 import { computed } from '@/ui/state'
 import { useI18n } from '@/i18n'
@@ -109,9 +110,11 @@ export default ui.view(
       }
     })
 
+    const initial = useInitialLoading(() => props.loading)
+    usePageLoading(() => props.loading)
     const state = computed<ChartState>(() => {
       if (chartData.value) return 'ready'
-      if (props.loading) return 'loading'
+      if (initial.value) return 'loading'
       return 'empty'
     })
 

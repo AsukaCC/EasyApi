@@ -1,3 +1,4 @@
+import LoadingState from '@/components/common/LoadingState'
 import { LiquidButton, LiquidTextarea, LiquidInput } from '@/components/liquid'
 import { computed, onMounted, ref } from '@/ui/state'
 import { useI18n } from '@/i18n'
@@ -252,16 +253,16 @@ export default ui.view('RegistrationEmailBlacklistEditor', [], [], [], (_ctx) =>
                 </label>
               }
               {
-                <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+                <p className="mt-1 text-sm text-muted-foreground dark:text-gray-400">
                   {ui.text($.t('admin.settings.registration.emailBlacklist.hint'))}
                 </p>
               }
               {
                 <p className="mt-2 text-sm" data-testid="email-blacklist-summary">
                   {$.loading ? (
-                    <span className="text-gray-500 dark:text-gray-400">{ui.text($.t('common.loading'))}</span>
+                    <LoadingState variant="inline" />
                   ) : $.loadError ? (
-                    <span className="text-red-600 dark:text-red-400">
+                    <span className="text-destructive dark:text-red-400">
                       {ui.text($.t('admin.settings.registration.emailBlacklist.loadFailed'))}{' '}
                       {
                         <LiquidButton
@@ -530,11 +531,11 @@ export default ui.view('RegistrationEmailBlacklistEditor', [], [], [], (_ctx) =>
                   {
                     <div className="mt-2 max-h-80 overflow-y-auto rounded-lg border border-gray-200 dark:border-dark-600">
                       {$.draft.length === 0 ? (
-                        <p className="p-4 text-sm text-gray-500 dark:text-gray-400">
+                        <p className="p-4 text-sm text-muted-foreground dark:text-gray-400">
                           {ui.text($.t('admin.settings.registration.emailBlacklist.empty'))}
                         </p>
                       ) : $.filtered.length === 0 ? (
-                        <p className="p-4 text-sm text-gray-500 dark:text-gray-400">
+                        <p className="p-4 text-sm text-muted-foreground dark:text-gray-400">
                           {ui.text($.t('admin.settings.registration.emailBlacklist.noMatch'))}
                         </p>
                       ) : (
@@ -585,7 +586,7 @@ export default ui.view('RegistrationEmailBlacklistEditor', [], [], [], (_ctx) =>
                     </div>
                   }
                   {$.filtered.length > $.VISIBLE_LIMIT ? (
-                    <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
+                    <p className="mt-2 text-xs text-muted-foreground dark:text-gray-400">
                       {ui.text(
                         $.t('admin.settings.registration.emailBlacklist.truncated', {
                           limit: $.VISIBLE_LIMIT,
@@ -596,7 +597,7 @@ export default ui.view('RegistrationEmailBlacklistEditor', [], [], [], (_ctx) =>
                   ) : null}
                   {$.draft.length > $.maxEntries ? (
                     <p
-                      className="mt-2 text-sm text-red-600 dark:text-red-400"
+                      className="mt-2 text-sm text-destructive dark:text-red-400"
                       data-testid="email-blacklist-too-many"
                     >
                       {ui.text(
@@ -707,7 +708,7 @@ export default ui.view('RegistrationEmailBlacklistEditor', [], [], [], (_ctx) =>
                         </span>
                       }
                       {
-                        <span className="shrink-0 text-xs text-gray-500 dark:text-gray-400">
+                        <span className="shrink-0 text-xs text-muted-foreground dark:text-gray-400">
                           {user.username ? (
                             <>
                               {ui.text(user.username)}

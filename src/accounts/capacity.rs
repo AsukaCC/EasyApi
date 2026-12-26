@@ -56,32 +56,6 @@ pub(super) fn take_bulk(incoming: &mut Object, changes: &mut Object) {
     }
 }
 
-pub(super) fn queue_mode(
-    extra: Option<&Object>,
-) -> Option<crate::gemini_config::user_message_queue::Mode> {
-    use crate::gemini_config::user_message_queue::Mode;
-    let extra = extra?;
-    match extra.get("user_msg_queue_mode").and_then(Value::as_str) {
-        None | Some("") => (extra.get("user_msg_queue_enabled") == Some(&Value::Bool(true)))
-            .then_some(Mode::Serialize),
-        Some(value) => Mode::parse(value),
-    }
-}
-
-pub(super) fn rpm_buffer(extra: Option<&Object>, concurrency: i64, rpm: i64) -> i64 {
-    let integer = |key: &str| limit(extra.and_then(|m| m.get(key)));
-    let buffer = integer("rpm_sticky_buffer");
-    if buffer > 0 {
-        buffer
-    } else {
-        concurrency
-            .max(0)
-            .saturating_add(integer("max_sessions"))
-            .max(rpm / 5)
-            .max(1)
-    }
-}
-
 #[derive(Default, Serialize)]
 struct Capacity {
     group_id: String,

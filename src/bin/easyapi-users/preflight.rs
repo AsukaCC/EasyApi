@@ -290,7 +290,6 @@ pub async fn inspect(
         "user_allowed_groups",
         "user_attribute_definitions",
         "user_attribute_values",
-        "user_avatars",
         "announcements",
         "announcement_reads",
         "user_platform_quotas",
@@ -421,7 +420,6 @@ pub async fn inspect(
                             report.linked_rows["user_attribute_definitions"],
                             report.linked_rows["user_attribute_values"],
                             grants,
-                            report.linked_rows["user_avatars"],
                             report.linked_rows["announcements"],
                             report.linked_rows["announcement_reads"],
                         ],
@@ -582,9 +580,9 @@ pub async fn inspect(
                     stage.live_cache_audit =
                         Some(super::live_cache::audit(&mut src, cache, stage).await?);
                 }
-            stage
-                .collect_moderation_hashes(redis_snapshot.as_mut())
-                .await?;
+                stage
+                    .collect_moderation_hashes(redis_snapshot.as_mut())
+                    .await?;
                 stage.collect_monitor_config(&mut src).await?;
                 stage
                     .collect_monitor_errors(&mut src, &mut report.linked_rows)

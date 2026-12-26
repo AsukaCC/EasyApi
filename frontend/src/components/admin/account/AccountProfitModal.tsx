@@ -1,3 +1,5 @@
+import DataTable from '@/components/common/DataTable'
+import { useListColumns } from '@/composables/useListColumns'
 import { LiquidButton } from '@/components/liquid'
 import { formatDateValue } from '@/utils/datetime'
 import DateTimePicker from '@/components/common/DateTimePicker'
@@ -34,6 +36,13 @@ export default ui.view('AccountProfitModal', ['show', 'account', 'period'], ['on
   const error = ref('')
   const stats = ref<AccountProfitResponse | null>(null)
   const historyRows = ref<AccountProfitDailyRecord[]>([])
+  const display = useListColumns('account-profit-daily', () => [
+    { key: 'date', label: t('admin.accounts.profit.date'), cellClass: 'font-semibold' },
+    { key: 'revenue_points', label: t('admin.accounts.profit.revenuePoints'), formatter: (value: number) => formatPoints(value) },
+    { key: 'cost_usd', label: t('admin.accounts.profit.upstreamCost'), formatter: (value: number) => formatUSD(value) },
+    { key: 'tokens', label: t('admin.accounts.profit.tokens'), formatter: (value: number) => formatNumber(value) },
+    { key: 'requests', label: t('admin.accounts.profit.requests'), formatter: (value: number) => formatNumber(value) },
+  ])
   const historyPage = ref(1)
   const selectedRange = ref<ProfitRange>(props.period)
   const customFrom = ref('')
@@ -323,7 +332,6 @@ export default ui.view('AccountProfitModal', ['show', 'account', 'period'], ['on
     moneyChartOptions,
     usageChartData,
     usageChartOptions,
-    historyRows,
     loadMore,
   })
   return () => (
@@ -583,94 +591,21 @@ export default ui.view('AccountProfitModal', ['show', 'account', 'period'], ['on
                   }
                 </div>
               }
-              {
-                <div data-s-cfa157364="" className="account-profit-modal__history-head">
-                  {
-                    <div data-s-cfa157364="">
-                      {<h4 data-s-cfa157364="">{ui.text($.t('admin.accounts.profit.history'))}</h4>}
-                    </div>
-                  }
-                  {
-                    <span data-s-cfa157364="">
-                      {ui.text(
-                        $.t('admin.accounts.profit.days', {
-                          count: $.stats.total,
-                        }),
-                      )}
-                    </span>
-                  }
+              <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+                <h4 className="text-sm font-semibold">{t('admin.accounts.profit.history')}</h4>
+                <div className="flex items-center gap-2">
+                  <span className="text-xs tabular-nums text-muted-foreground">{t('admin.accounts.profit.days', { count: $.stats.total })}</span>
+                  {display.picker()}
                 </div>
-              }
-              {!$.historyRows.length ? (
-                <div data-s-cfa157364="" className="account-profit-modal__empty">
-                  {ui.text($.t('admin.accounts.profit.noHistory'))}
-                </div>
-              ) : (
-                <div data-s-cfa157364="" className="account-profit-modal__table-wrap">
-                  {
-                    <table data-s-cfa157364="" className="account-profit-modal__table">
-                      {
-                        <thead data-s-cfa157364="">
-                          {
-                            <tr data-s-cfa157364="">
-                              {<th data-s-cfa157364="">{ui.text($.t('admin.accounts.profit.date'))}</th>}
-                              {
-                                <th data-s-cfa157364="">
-                                  {ui.text($.t('admin.accounts.profit.revenuePoints'))}
-                                </th>
-                              }
-                              {
-                                <th data-s-cfa157364="">
-                                  {ui.text($.t('admin.accounts.profit.upstreamCost'))}
-                                </th>
-                              }
-                              {<th data-s-cfa157364="">{ui.text($.t('admin.accounts.profit.tokens'))}</th>}
-                              {<th data-s-cfa157364="">{ui.text($.t('admin.accounts.profit.requests'))}</th>}
-                            </tr>
-                          }
-                        </thead>
-                      }
-                      {
-                        <tbody data-s-cfa157364="">
-                          {ui.list($.historyRows, (row) => (
-                            <tr key={row.date} data-s-cfa157364="">
-                              {<td data-s-cfa157364="">{ui.text(row.date)}</td>}
-                              {
-                                <td data-s-cfa157364="" className="is-revenue">
-                                  {ui.text($.formatPoints(row.revenue_points))}
-                                </td>
-                              }
-                              {
-                                <td data-s-cfa157364="" className="is-cost">
-                                  {ui.text($.formatUSD(row.cost_usd))}
-                                </td>
-                              }
-                              {
-                                <td data-s-cfa157364="" className="is-tokens">
-                                  {ui.text($.formatNumber(row.tokens))}
-                                </td>
-                              }
-                              {<td data-s-cfa157364="">{ui.text($.formatNumber(row.requests))}</td>}
-                            </tr>
-                          ))}
-                        </tbody>
-                      }
-                    </table>
-                  }
-                </div>
-              )}
+              </div>
+              <div className="table-scroll-container max-h-[45dvh] min-w-0 overflow-auto tabular-nums">
+                <DataTable rowKey="date" data={historyRows.value} columns={display.columns.value}
+                  slots={{ empty: () => t('admin.accounts.profit.noHistory') }} />
+              </div>
               {$.stats.has_more ? (
-                <LiquidButton
-                  {...ui.props({
-                    'data-s-cfa157364': '',
-                    variant: 'ghost',
-                    type: 'button',
-                    className: 'account-profit-modal__load-more',
-                    disabled: $.loading,
-                    onClick: $.loadMore,
-                  })}
-                >
-                  {ui.text($.loading ? $.t('common.loading') : $.t('admin.accounts.profit.loadMore'))}
+                <LiquidButton variant="ghost" type="button" className="account-profit-modal__load-more"
+                  loading={$.loading} loadingText={$.t('common.loading')} onClick={$.loadMore}>
+                  {$.t('admin.accounts.profit.loadMore')}
                 </LiquidButton>
               ) : null}
             </>

@@ -520,6 +520,8 @@ export default {
       failedToLoadUser: '加载用户信息失败',
       userDeletedBadge: '已删除',
       tokenRanking: {
+        metric: '排行指标',
+        limit: '排行范围',
         subtitle: '按当前筛选与时间范围统计每个用户的 Token 用量',
         rowHint: '查看该用户的请求明细',
         userCount: '共 {count} 位用户',

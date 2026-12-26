@@ -65,7 +65,7 @@ export function useTraffic(tab: TrafficTab, filters: Filters, enabled: boolean, 
   const live = useSample(tab === 'overview' ? 'live' : null, revision, getRealtimeMetrics)
   const snapshot = useSample(ready && enabled && history ? JSON.stringify(params) : null,
     revision, signal => fetchSnapshot(params, signal))
-  const options = useSample(ready && enabled && tab !== 'overview' && tab !== 'settings' && tab !== 'billing' ? 'advanced' : null,
+  const options = useSample(ready && enabled && tab !== 'overview' && tab !== 'billing' ? 'advanced' : null,
     settingsRevision, signal => opsAPI.getAdvancedSettings({ signal }))
   const config = options.value
   const seconds = tab === 'overview' ? 15

@@ -1,11 +1,8 @@
+import { usePageLoading } from '@/composables/usePageLoading'
+import { readListPage } from '@/composables/usePageRequest'
+import ColumnPicker from '@/components/common/ColumnPicker'
 import { shallowRef as handleRef } from '@/ui/state'
 import { LiquidButton, LiquidCard } from '@/components/liquid'
-import {
-  DropdownMenu,
-  DropdownMenuCheckboxItem,
-  DropdownMenuContent,
-  DropdownMenuTrigger,
-} from '@asukacc/liquid-sc/dropdown-menu'
 import { ref, reactive, computed, onMounted, onUnmounted, watch } from '@/ui/state'
 import { useI18n } from '@/i18n'
 import { saveAs } from 'file-saver'
@@ -13,7 +10,7 @@ import { useRoute, useRouter } from '@/router/navigation'
 import { useAppStore } from '@/stores/app'
 import { adminAPI } from '@/api/admin'
 import { adminUsageAPI } from '@/api/admin/usage'
-import { getPersistedPageSize } from '@/composables/usePersistedPageSize'
+import { getPageSizePreferences, getPersistedPageSize } from '@/composables/usePersistedPageSize'
 import { formatReasoningEffortMapping } from '@/utils/format'
 import { getUsageServiceTierLabel } from '@/utils/usageServiceTier'
 import { resolveUsageRequestType, requestTypeToLegacyStream } from '@/utils/usageRequestType'
@@ -80,8 +77,8 @@ export default ui.view('TrafficRecords', ['section'], [], [], (ctx) => {
   const upstreamModelStats = ref<ModelStat[]>([])
   const mappingModelStats = ref<ModelStat[]>([])
   const groupStats = ref<GroupStat[]>([])
-  const chartsLoading = ref(false)
-  const modelStatsLoading = ref(false)
+  const chartsLoading = ref(section === 'summary')
+  const modelStatsLoading = ref(section === 'summary')
   const granularity = ref<'day' | 'hour'>('hour')
   const modelDistributionMetric = ref<DistributionMetric>('tokens')
   const modelDistributionSource = ref<ModelDistributionSource>('requested')
@@ -96,7 +93,8 @@ export default ui.view('TrafficRecords', ['section'], [], [], (ctx) => {
   const inboundEndpointStats = ref<EndpointStat[]>([])
   const upstreamEndpointStats = ref<EndpointStat[]>([])
   const endpointPathStats = ref<EndpointStat[]>([])
-  const endpointStatsLoading = ref(false)
+  const endpointStatsLoading = ref(section === 'summary')
+  usePageLoading(() => chartsLoading.value || modelStatsLoading.value || endpointStatsLoading.value)
   let abortController: AbortController | null = null
   let exportAbortController: AbortController | null = null
   let chartReqSeq = 0
@@ -212,11 +210,12 @@ export default ui.view('TrafficRecords', ['section'], [], [], (ctx) => {
     failure.value = ''
     loading.value = true
     try {
-      const res = await adminAPI.usage.list(
-        buildUsageListParams(pagination.page, pagination.page_size),
+      const res = await readListPage(pagination.page, next => adminAPI.usage.list(
+        buildUsageListParams(next, pagination.page_size),
         { signal: c.signal, basePath: usageApiBasePath.value },
-      )
+      ), () => !c.signal.aborted)
       if (!c.signal.aborted) {
+        pagination.page = res.page
         usageLogs.value = res.items
         pagination.total = res.total
       }
@@ -735,9 +734,10 @@ export default ui.view('TrafficRecords', ['section'], [], [], (ctx) => {
     try {
       const saved = localStorage.getItem(HIDDEN_COLUMNS_KEY)
       if (saved) {
-        ;(JSON.parse(saved) as string[]).forEach((key) => {
-          hiddenColumns.add(key)
-        })
+        const preferences: unknown = JSON.parse(saved)
+        if (Array.isArray(preferences)) {
+          for (const key of preferences) if (typeof key === 'string') hiddenColumns.add(key)
+        }
         const savedVersion = localStorage.getItem(HIDDEN_COLUMNS_VERSION_KEY)
         if (savedVersion !== HIDDEN_COLUMNS_CURRENT_VERSION) {
           if (savedVersion !== HIDDEN_COLUMNS_PREV_VERSION) {
@@ -764,7 +764,8 @@ export default ui.view('TrafficRecords', ['section'], [], [], (ctx) => {
   const errRows = ref<OpsErrorLog[]>([])
   const errLoading = ref(true)
   const errPage = ref(1)
-  const errPageSize = ref(20)
+  const errorSizes = getPageSizePreferences(500)
+  const errPageSize = ref(errorSizes.pageSize)
   const errTotal = ref(0)
   const errSortBy = ref('created_at')
   const errSortOrder = ref<'asc' | 'desc'>('desc')
@@ -781,8 +782,8 @@ export default ui.view('TrafficRecords', ['section'], [], [], (ctx) => {
     failure.value = ''
     errLoading.value = true
     try {
-      const resp = await listErrorLogs({
-        page: errPage.value,
+      const resp = await readListPage(errPage.value, next => listErrorLogs({
+        page: next,
         page_size: errPageSize.value,
         view: 'all',
         start_time: toRFC3339(filters.value.start_date),
@@ -798,8 +799,9 @@ export default ui.view('TrafficRecords', ['section'], [], [], (ctx) => {
         status_codes: filters.value.status_code != null ? String(filters.value.status_code) : undefined,
         sort_by: errSortBy.value,
         sort_order: errSortOrder.value,
-      })
+      }), () => sequence === errorSequence)
       if (sequence !== errorSequence) return
+      errPage.value = resp.page
       errRows.value = resp.items
       errTotal.value = resp.total
     } catch (error) {
@@ -873,20 +875,7 @@ export default ui.view('TrafficRecords', ['section'], [], [], (ctx) => {
   })
 
   const columnMenu = () => (
-    <DropdownMenu>
-      <DropdownMenuTrigger render={<LiquidButton type="button" variant="outline" size="icon-sm"
-        aria-label={t('admin.users.columnSettings')} title={t('admin.users.columnSettings')} />}>
-        <Icon name="grid" size="sm" />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
-        {currentToggleableColumns.value.map(col => (
-          <DropdownMenuCheckboxItem key={col.key} closeOnClick={false} checked={isCurrentColumnVisible(col.key)}
-            onCheckedChange={() => toggleCurrentColumn(col.key)}>
-            {col.label}
-          </DropdownMenuCheckboxItem>
-        ))}
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <ColumnPicker columns={currentToggleableColumns.value} isVisible={isCurrentColumnVisible} onToggle={toggleCurrentColumn} />
   )
 
   const primaryFilters = () => (
@@ -952,7 +941,7 @@ export default ui.view('TrafficRecords', ['section'], [], [], (ctx) => {
     </>
   )
 
-  const renderToolbar = () => (
+  const renderToolbar = (rankingControls?: React.ReactNode) => (
     <UsageFilters ref={ctx.attach('usageFiltersRef', usageFiltersRef)} mode={filterMode}
       startDate={startDate.value} endDate={endDate.value} exporting={exporting.value}
       expanded={advanced.value} systemOnly={adminUsageRoleScope.value === 'system'}
@@ -968,6 +957,7 @@ export default ui.view('TrafficRecords', ['section'], [], [], (ctx) => {
             <IpGeoBatchToolbar compact ips={section === 'errors' ? errRows.value.map(row => row.client_ip) : usageLogs.value.map(row => row.ip_address)}
               onFailed={handleIpGeoBatchFailed} />
           )}
+          {rankingControls}
           {(section === 'records' || section === 'errors') && columnMenu()}
           {section === 'summary' && <LiquidButton variant="outline" type="button" disabled={exporting.value}
             onClick={exportToExcel}>{t('usage.exportExcel')}</LiquidButton>}
@@ -980,6 +970,7 @@ export default ui.view('TrafficRecords', ['section'], [], [], (ctx) => {
     ? <Pagination page={pagination.page} total={pagination.total} pageSize={pagination.page_size}
         onUpdatePage={handlePageChange} onUpdatePageSize={handlePageSizeChange} />
     : <Pagination page={errPage.value} total={errTotal.value} pageSize={errPageSize.value}
+        pageSizeOptions={errorSizes.pageSizes}
         onUpdatePage={onErrPage} onUpdatePageSize={onErrPageSize} />
 
   const loadError = () => (
@@ -1009,16 +1000,16 @@ export default ui.view('TrafficRecords', ['section'], [], [], (ctx) => {
             )}
           </>}
         </ListPage>
+      ) : section === 'ranking' ? (
+        <UserTokenRanking ref={ctx.attach('rankingRef', rankingRef)} startDate={startDate.value}
+          endDate={endDate.value} filters={breakdownFilters.value} model={filters.value.model}
+          onSelectUser={handleRankingSelectUser}
+          slots={{ toolbar: ({ controls }: { controls: React.ReactNode }) => renderToolbar(controls) }} />
       ) : (
         <div className="traffic-records page-stack min-w-0">
           <LiquidCard glass={false} className="p-4">{renderToolbar()}</LiquidCard>
           {failure.value && loadError()}
-          {section === 'summary' && summary()}
-          {section === 'ranking' && <LiquidCard glass={false} className="min-w-0 p-0">
-            <UserTokenRanking ref={ctx.attach('rankingRef', rankingRef)} startDate={startDate.value}
-              endDate={endDate.value} filters={breakdownFilters.value} model={filters.value.model}
-              onSelectUser={handleRankingSelectUser} />
-          </LiquidCard>}
+          {summary()}
         </div>
       )}
       {section === 'records' && <UsageCleanupDialog show={cleanupVisible.value} filters={filters.value}

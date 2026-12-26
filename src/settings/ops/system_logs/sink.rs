@@ -175,20 +175,6 @@ impl Store {
             false,
         );
     }
-    pub(crate) fn log_responses_probe(&self, id: &str, status: u16, supported: bool) {
-        let (level, message) = if supported {
-            (Level::Info, "probe_done")
-        } else {
-            (Level::Warn, "openai_responses_probe_marked_unsupported")
-        };
-        self.2.system_logs.emit(
-            level,
-            "service.openai_probe",
-            message,
-            json!({"account_id": id, "upstream_status": status, "supported": supported}),
-            false,
-        );
-    }
     pub(crate) fn log_grok_token_rotation(&self, id: &str, refreshed: bool) {
         let (level, message) = if refreshed {
             (Level::Info, "token_refresh.account_refreshed")

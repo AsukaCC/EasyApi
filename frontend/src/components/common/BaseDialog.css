@@ -1,15 +1,13 @@
-.base-dialog__content {
-  max-height: 90dvh;
-}
-
-.base-dialog__body {
-  padding-inline: 0.125rem;
-}
-
 @layer utilities {
-  /* Liquid mounts the positioner outside the dialog. Raise it only while a dialog select is open. */
-  body:has(.base-dialog__content .app-select [aria-expanded='true'])
+  /* Liquid portals are siblings of the dialog. Keep its menus above the sticky table header. */
+  body:has(.base-dialog__content [aria-haspopup='menu'][aria-expanded='true'])
+    [data-side]:has(> [data-slot='dropdown-menu-content']),
+  body:has(.base-dialog__content :is(.app-select [aria-expanded='true'], [role='combobox'][aria-expanded='true']))
     [data-side]:has(> [data-slot='combobox-content'], > [data-slot='select-content']) {
     z-index: calc(var(--z-modal-base) + 40);
+  }
+
+  body:has(.base-dialog__content) [data-side]:has(> [data-slot='tooltip-content']) {
+    z-index: var(--z-tooltip);
   }
 }

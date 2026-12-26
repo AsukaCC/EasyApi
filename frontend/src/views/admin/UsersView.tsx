@@ -1,12 +1,9 @@
-import { Tooltip, TooltipContent, TooltipTrigger } from '@asukacc/liquid-sc/tooltip'
+import { readListPage } from '@/composables/usePageRequest'
+import ColumnPicker from '@/components/common/ColumnPicker'
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@asukacc/liquid-sc/input-group'
 import { LiquidButton, LiquidInput, LiquidBadge, LiquidSelect } from '@/components/liquid'
 import {
-  DropdownMenu,
-  DropdownMenuCheckboxItem,
-  DropdownMenuContent,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
+  DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuSeparator, DropdownMenuTrigger,
 } from '@asukacc/liquid-sc/dropdown-menu'
 import { ref, reactive, computed, onMounted, onUnmounted } from '@/ui/state'
 import { useI18n } from '@/i18n'
@@ -35,6 +32,8 @@ import UserConcurrencyCell from '@/components/user/UserConcurrencyCell'
 import PlatformUsageBreakdown from '@/components/user/PlatformUsageBreakdown'
 import PlatformCostCell from '@/components/user/PlatformCostCell'
 import UserPlatformQuotaCell from '@/components/user/UserPlatformQuotaCell'
+import UserInviterDialog from '@/components/admin/user/UserInviterDialog'
+import UserRowActions from '@/components/admin/user/UserRowActions'
 import UserCreateModal from '@/components/admin/user/UserCreateModal'
 import UserEditModal from '@/components/admin/user/UserEditModal'
 import BulkEditUserModal from '@/components/admin/user/BulkEditUserModal'
@@ -115,6 +114,7 @@ export default ui.view('UsersView', [], [], [], (ctx) => {
     { key: 'email', label: t('admin.users.columns.user'), sortable: true },
     { key: 'id', label: t('admin.users.columns.id'), sortable: true },
     { key: 'username', label: t('admin.users.columns.username'), sortable: true },
+    { key: 'inviter', label: t('admin.affiliates.records.inviter'), sortable: false },
     { key: 'notes', label: t('admin.users.columns.notes'), sortable: false },
     // Dynamic attribute columns
     ...attributeColumns.value,
@@ -382,11 +382,9 @@ export default ui.view('UsersView', [], [], [], (ctx) => {
 
   // Dropdown states
   const showFilterDropdown = ref(false)
-  const showColumnDropdown = ref(false)
 
   // Dropdown refs for click outside detection
   const filterDropdownRef = ref<HTMLElement | null>(null)
-  const columnDropdownRef = ref<HTMLElement | null>(null)
 
   // localStorage keys
   const FILTER_VALUES_KEY = 'user-filter-values'
@@ -579,6 +577,13 @@ export default ui.view('UsersView', [], [], [], (ctx) => {
   const editingUser = ref<AdminUser | null>(null)
   const deletingUser = ref<AdminUser | null>(null)
   const viewingUser = ref<AdminUser | null>(null)
+  const inviterUser = ref<AdminUser | null>(null)
+  const editInviter = (user: AdminUser) => { inviterUser.value = user }
+  const refreshInviter = () => {
+    inviterUser.value = null
+    void loadUsers()
+  }
+
   const platformQuotaUser = ref<AdminUser | null>(null)
 
   const handlePlatformQuota = (user: AdminUser) => {
@@ -673,80 +678,11 @@ export default ui.view('UsersView', [], [], [], (ctx) => {
     void loadUsersSecondaryData(userIds, undefined, seq)
   }
 
-  // Action Menu State
-  const activeMenuId = ref<string | null>(null)
-  const menuPosition = ref<{ top: number; left: number } | null>(null)
-
-  const openActionMenu = (user: AdminUser, e: React.MouseEvent<HTMLButtonElement>) => {
-    if (activeMenuId.value === user.id) {
-      closeActionMenu()
-    } else {
-      const target = e.currentTarget as HTMLElement
-      if (!target) {
-        closeActionMenu()
-        return
-      }
-
-      const rect = target.getBoundingClientRect()
-      const menuWidth = 200
-      const menuHeight = 240
-      const padding = 8
-      const viewportWidth = window.innerWidth
-      const viewportHeight = window.innerHeight
-
-      let left, top
-
-      if (viewportWidth < 768) {
-        // 居中显示,水平位置
-        left = Math.max(
-          padding,
-          Math.min(rect.left + rect.width / 2 - menuWidth / 2, viewportWidth - menuWidth - padding),
-        )
-
-        // 优先显示在按钮下方
-        top = rect.bottom + 4
-
-        // 如果下方空间不够,显示在上方
-        if (top + menuHeight > viewportHeight - padding) {
-          top = rect.top - menuHeight - 4
-          // 如果上方也不够,就贴在视口顶部
-          if (top < padding) {
-            top = padding
-          }
-        }
-      } else {
-        left = Math.max(padding, Math.min(e.clientX - menuWidth, viewportWidth - menuWidth - padding))
-        top = e.clientY
-        if (top + menuHeight > viewportHeight - padding) {
-          top = viewportHeight - menuHeight - padding
-        }
-      }
-
-      menuPosition.value = { top, left }
-      activeMenuId.value = user.id
-    }
-  }
-
-  const closeActionMenu = () => {
-    activeMenuId.value = null
-    menuPosition.value = null
-  }
-
-  // Close menu when clicking outside
   const handleClickOutside = (event: MouseEvent) => {
     const target = event.target as HTMLElement
-    if (!target.closest('.action-menu-trigger') && !target.closest('.action-menu-content')) {
-      closeActionMenu()
-    }
-    // Close filter dropdown when clicking outside
     if (filterDropdownRef.value && !filterDropdownRef.value.contains(target)) {
       showFilterDropdown.value = false
     }
-    // Close column dropdown when clicking outside
-    if (columnDropdownRef.value && !columnDropdownRef.value.contains(target)) {
-      showColumnDropdown.value = false
-    }
-    // Close usage sort dropdown when clicking outside any usage-sort-trigger
     if (openUsageSortMenu.value !== null && !target.closest('.usage-sort-trigger')) {
       openUsageSortMenu.value = null
     }
@@ -816,8 +752,8 @@ export default ui.view('UsersView', [], [], [], (ctx) => {
         }
       }
 
-      const response = await adminAPI.users.list(
-        pagination.page,
+      const response = await readListPage(pagination.page, next => adminAPI.users.list(
+        next,
         pagination.page_size,
         {
           role: filters.role as any,
@@ -830,16 +766,17 @@ export default ui.view('UsersView', [], [], [], (ctx) => {
           sort_order: sortState.sort_order,
         },
         { signal },
-      )
+      ), () => !signal.aborted)
       if (signal.aborted) {
         return
       }
+      pagination.page = response.page
       users.value = response.items
       pagination.total = response.total
       pagination.pages = response.pages
       const userIds = response.items.map((u) => u.id)
       const visibleIds = new Set(userIds)
-      function retainSortedValues<T>(values: Record<string, T>): Record<string, T> {
+      const retainSortedValues = <T,>(values: Record<string, T>): Record<string, T> => {
         if (!forSort) return {}
         return Object.fromEntries(Object.entries(values).filter(([id]) => visibleIds.has(id)))
       }
@@ -1138,11 +1075,6 @@ export default ui.view('UsersView', [], [], [], (ctx) => {
     void router.push({ path: '/admin/users/point-changes', query: { user_id: user.id } })
   }
 
-  // 滚动时关闭菜单
-  const handleScroll = () => {
-    closeActionMenu()
-  }
-
   onMounted(async () => {
     if (usageSort.value) {
       usersTableRef.value?.clearSort?.()
@@ -1158,12 +1090,10 @@ export default ui.view('UsersView', [], [], [], (ctx) => {
       loadAllGroupsForApiKeyFilter()
     }
     document.addEventListener('click', handleClickOutside)
-    window.addEventListener('scroll', handleScroll, true)
   })
 
   onUnmounted(() => {
     document.removeEventListener('click', handleClickOutside)
-    window.removeEventListener('scroll', handleScroll, true)
     clearTimeout(searchTimeout)
     abortController?.abort()
   })
@@ -1178,7 +1108,6 @@ export default ui.view('UsersView', [], [], [], (ctx) => {
     visibleFilters,
     filterableAttributes,
     toggleAttributeFilter,
-    showColumnDropdown,
     toggleableColumns,
     isForcedVisibleColumn,
     toggleColumn,
@@ -1233,14 +1162,10 @@ export default ui.view('UsersView', [], [], [], (ctx) => {
     getPlatformUsage,
     handleEdit,
     handleToggleStatus,
-    openActionMenu,
-    activeMenuId,
     pagination,
     handlePageChange,
     handlePageSizeChange,
-    menuPosition,
     handleViewApiKeys,
-    closeActionMenu,
     handleAllowedGroups,
     handleWithdraw,
     handleDelete,
@@ -1291,39 +1216,7 @@ export default ui.view('UsersView', [], [], [], (ctx) => {
                       <Icon name="refresh" size="md" className={$.loading ? 'animate-spin' : ''} />
                     </LiquidButton>
                   }
-                  <DropdownMenu>
-                    <DropdownMenuTrigger
-                      render={
-                        <LiquidButton
-                          type="button"
-                          variant="outline"
-                          aria-label={$.t('admin.users.columnSettings')}
-                          title={$.t('admin.users.columnSettings')}
-                        />
-                      }
-                    >
-                      <Icon name="grid" size="sm" />
-                      <span className="hidden sm:inline">{ui.text($.t('admin.users.columnSettings'))}</span>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end">
-                      {$.toggleableColumns.map((col) => (
-                        <DropdownMenuCheckboxItem
-                          key={col.key}
-                          closeOnClick={false}
-                          disabled={$.isForcedVisibleColumn(col.key)}
-                          checked={$.isColumnVisible(col.key)}
-                          onCheckedChange={() => $.toggleColumn(col.key)}
-                          title={
-                            $.isForcedVisibleColumn(col.key)
-                              ? $.t('admin.users.columnAlwaysVisible')
-                              : undefined
-                          }
-                        >
-                          {col.label}
-                        </DropdownMenuCheckboxItem>
-                      ))}
-                    </DropdownMenuContent>
-                  </DropdownMenu>
+                  <ColumnPicker columns={$.toggleableColumns} isVisible={$.isColumnVisible} onToggle={$.toggleColumn} isFixed={$.isForcedVisibleColumn} />
                   {
                     <LiquidButton
                       {...ui.props({
@@ -1569,7 +1462,7 @@ export default ui.view('UsersView', [], [], [], (ctx) => {
                     selectable: true,
                     selectedKeys: $.selectedIds,
                     selectionLabel: $.getUserSelectionLabel,
-                    actionsCount: 7,
+                    actionsCount: 4,
                     serverSideSort: true,
                     defaultSortKey: 'created_at',
                     defaultSortOrder: 'desc',
@@ -1591,6 +1484,19 @@ export default ui.view('UsersView', [], [], [], (ctx) => {
                       'cell-username': ({ value }: any) => (
                         <span className="block max-w-48 truncate text-muted-foreground" title={value}>{value || '-'}</span>
                       ),
+                      'cell-inviter': ({ row }: { row: AdminUser }) => {
+                        const { inviter } = row
+                        if (inviter === undefined) return '—'
+                        if (!inviter) return <span className="text-muted-foreground">{t('affiliate.binding.unbound')}</span>
+                        return (
+                          <div className="min-w-0 max-w-44" title={[inviter.email, inviter.username].filter(Boolean).join(' · ')}>
+                            <span className="block truncate font-semibold">{inviter.email}</span>
+                            <span className="block truncate text-xs text-muted-foreground">
+                              {inviter.archived ? t('admin.affiliates.inviterEditor.archived') : inviter.username}
+                            </span>
+                          </div>
+                        )
+                      },
                       'cell-notes': ({ value }: any) => (
                         <div data-s-81a0a36aa="" className="views-admin-users-view__panel-15">
                           {value ? (
@@ -1781,16 +1687,11 @@ export default ui.view('UsersView', [], [], [], (ctx) => {
                             {'-'}
                           </span>
                         ),
-                      'cell-balance': ({ row }: any) => (
-                        <div className="inline-flex items-center gap-1">
-                          <LiquidButton variant="ghost" size="sm" className="font-semibold tabular-nums"
-                            title={$.t('admin.users.balanceHistory')} onClick={() => $.handleBalanceHistory(row)}>
-                            {$.formatPoints((row.available_balance ?? 0) - (row.overdraft_amount ?? 0))}
-                          </LiquidButton>
-                          <LiquidButton variant="outline" size="xs" onClick={ui.event(['stop'], () => $.handleDeposit(row))}>
-                            {$.t('admin.users.deposit')}
-                          </LiquidButton>
-                        </div>
+                      'cell-balance': ({ row }: { row: AdminUser }) => (
+                        <LiquidButton type="button" variant="ghost" size="sm" className="px-0 font-semibold tabular-nums"
+                          title={$.t('admin.users.balanceHistory')} onClick={() => $.handleBalanceHistory(row)}>
+                          {$.formatPoints((row.available_balance ?? 0) - (row.overdraft_amount ?? 0))}
+                        </LiquidButton>
                       ),
                       'cell-balance_platform_quota': ({ row }: any) => (
                         <LiquidButton
@@ -2014,42 +1915,12 @@ export default ui.view('UsersView', [], [], [], (ctx) => {
                           {ui.text(value ? $.formatDateTime(value) : '-')}
                         </span>
                       ),
-                      'cell-actions': ({ row }: any) => (
-                        <div className="inline-flex items-center gap-1">
-                          <Tooltip>
-                            <TooltipTrigger render={
-                              <LiquidButton variant="ghost" size="icon-sm" aria-label={$.t('common.edit')}
-                                onClick={() => $.handleEdit(row)} />
-                            }>
-                              <Icon name="edit" size="sm" />
-                            </TooltipTrigger>
-                            <TooltipContent>{$.t('common.edit')}</TooltipContent>
-                          </Tooltip>
-                          {row.role !== 'admin' ? (
-                            <Tooltip>
-                              <TooltipTrigger render={
-                                <LiquidButton variant="ghost" size="icon-sm"
-                                  aria-label={row.status === 'active' ? $.t('admin.users.disable') : $.t('admin.users.enable')}
-                                  onClick={() => $.handleToggleStatus(row)} />
-                              }>
-                                <Icon name={row.status === 'active' ? 'ban' : 'checkCircle'} size="sm" />
-                              </TooltipTrigger>
-                              <TooltipContent>
-                                {row.status === 'active' ? $.t('admin.users.disable') : $.t('admin.users.enable')}
-                              </TooltipContent>
-                            </Tooltip>
-                          ) : null}
-                          <Tooltip>
-                            <TooltipTrigger render={
-                              <LiquidButton variant="ghost" size="icon-sm" className="action-menu-trigger"
-                                aria-label={$.t('common.more')} aria-expanded={$.activeMenuId === row.id}
-                                onClick={(event) => $.openActionMenu(row, event)} />
-                            }>
-                              <Icon name="more" size="sm" />
-                            </TooltipTrigger>
-                            <TooltipContent>{$.t('common.more')}</TooltipContent>
-                          </Tooltip>
-                        </div>
+                      'cell-actions': ({ row }: { row: AdminUser }) => (
+                        <UserRowActions key={row.id} user={row} onDeposit={$.handleDeposit} onEdit={$.handleEdit}
+                          onToggleStatus={$.handleToggleStatus} onViewApiKeys={$.handleViewApiKeys}
+                          onAllowedGroups={$.handleAllowedGroups} onInviter={editInviter} onWithdraw={$.handleWithdraw}
+                          onPlatformQuota={$.handlePlatformQuota} onBalanceHistory={$.handleBalanceHistory}
+                          onDelete={$.handleDelete} />
                       ),
                       empty: () => (
                         <EmptyState
@@ -2083,228 +1954,6 @@ export default ui.view('UsersView', [], [], [], (ctx) => {
             },
           })}
         />
-      }
-      {
-        <ui.Portal {...ui.props({ 'data-s-81a0a36aa': '', to: 'body' })}>
-          {$.activeMenuId !== null && $.menuPosition ? (
-            <div
-              {...ui.dom({
-                'data-s-81a0a36aa': '',
-                className: 'views-admin-users-view__panel-32 action-menu-content dropdown dropdown--portal',
-                style: {
-                  top: $.menuPosition.top + 'px',
-                  left: $.menuPosition.left + 'px',
-                },
-              })}
-            >
-              {
-                <div data-s-81a0a36aa="" className="views-admin-users-view__panel-33">
-                  {ui.list($.users, (user) => (
-                    <ui.Fragment key={user.id}>
-                      {user.id === $.activeMenuId ? (
-                        <>
-                          {
-                            <LiquidButton
-                              {...ui.props({
-                                'data-s-81a0a36aa': '',
-                                variant: 'ghost',
-                                onClick: () => {
-                                  $.handleViewApiKeys(user)
-                                  $.closeActionMenu()
-                                },
-                                className: 'views-admin-users-view__action-11',
-                              })}
-                            >
-                              {
-                                <Icon
-                                  {...ui.props({
-                                    'data-s-81a0a36aa': '',
-                                    name: 'key',
-                                    size: 'sm',
-                                    className: 'views-admin-users-view__icon-11',
-                                    strokeWidth: 2,
-                                  })}
-                                />
-                              }{' '}
-                              {ui.text($.t('admin.users.apiKeys'))}
-                            </LiquidButton>
-                          }
-                          {
-                            <LiquidButton
-                              {...ui.props({
-                                'data-s-81a0a36aa': '',
-                                variant: 'ghost',
-                                onClick: () => {
-                                  $.handleAllowedGroups(user)
-                                  $.closeActionMenu()
-                                },
-                                className: 'views-admin-users-view__action-11',
-                              })}
-                            >
-                              {
-                                <Icon
-                                  {...ui.props({
-                                    'data-s-81a0a36aa': '',
-                                    name: 'users',
-                                    size: 'sm',
-                                    className: 'views-admin-users-view__icon-11',
-                                    strokeWidth: 2,
-                                  })}
-                                />
-                              }{' '}
-                              {ui.text($.t('admin.users.groups'))}
-                            </LiquidButton>
-                          }
-                          {<div data-s-81a0a36aa="" className="views-admin-users-view__panel-11" />}
-                          {
-                            <LiquidButton
-                              {...ui.props({
-                                'data-s-81a0a36aa': '',
-                                variant: 'ghost',
-                                onClick: () => {
-                                  $.handleDeposit(user)
-                                  $.closeActionMenu()
-                                },
-                                className: 'views-admin-users-view__action-11',
-                              })}
-                            >
-                              {
-                                <Icon
-                                  {...ui.props({
-                                    'data-s-81a0a36aa': '',
-                                    name: 'plus',
-                                    size: 'sm',
-                                    className: 'views-admin-users-view__icon-12',
-                                    strokeWidth: 2,
-                                  })}
-                                />
-                              }{' '}
-                              {ui.text($.t('admin.users.deposit'))}
-                            </LiquidButton>
-                          }
-                          {
-                            <LiquidButton
-                              {...ui.props({
-                                'data-s-81a0a36aa': '',
-                                variant: 'ghost',
-                                onClick: () => {
-                                  $.handleWithdraw(user)
-                                  $.closeActionMenu()
-                                },
-                                className: 'views-admin-users-view__action-11',
-                              })}
-                            >
-                              {
-                                <svg
-                                  data-s-81a0a36aa=""
-                                  className="views-admin-users-view__icon-13"
-                                  fill="none"
-                                  viewBox="0 0 24 24"
-                                  stroke="currentColor"
-                                >
-                                  {
-                                    <path
-                                      {...ui.dom({
-                                        'data-s-81a0a36aa': '',
-                                        strokeLinecap: 'round',
-                                        strokeLinejoin: 'round',
-                                        strokeWidth: '2',
-                                        d: 'M20 12H4',
-                                      })}
-                                    />
-                                  }
-                                </svg>
-                              }{' '}
-                              {ui.text($.t('admin.users.withdraw'))}
-                            </LiquidButton>
-                          }
-                          {
-                            <LiquidButton
-                              {...ui.props({
-                                'data-s-81a0a36aa': '',
-                                variant: 'ghost',
-                                onClick: () => {
-                                  $.handlePlatformQuota(user)
-                                  $.closeActionMenu()
-                                },
-                                className: 'views-admin-users-view__action-11',
-                              })}
-                            >
-                              {
-                                <Icon
-                                  {...ui.props({
-                                    'data-s-81a0a36aa': '',
-                                    name: 'chartBar',
-                                    size: 'sm',
-                                    className: 'views-admin-users-view__icon-11',
-                                    strokeWidth: 2,
-                                  })}
-                                />
-                              }{' '}
-                              {ui.text($.t('admin.users.platformQuota.menuItem'))}
-                            </LiquidButton>
-                          }
-                          {
-                            <LiquidButton
-                              {...ui.props({
-                                'data-s-81a0a36aa': '',
-                                variant: 'ghost',
-                                onClick: () => {
-                                  $.handleBalanceHistory(user)
-                                  $.closeActionMenu()
-                                },
-                                className: 'views-admin-users-view__action-11',
-                              })}
-                            >
-                              {
-                                <Icon
-                                  {...ui.props({
-                                    'data-s-81a0a36aa': '',
-                                    name: 'sparkles',
-                                    size: 'sm',
-                                    className: 'views-admin-users-view__icon-11',
-                                    strokeWidth: 2,
-                                  })}
-                                />
-                              }{' '}
-                              {ui.text($.t('admin.users.balanceHistory'))}
-                            </LiquidButton>
-                          }
-                          {<div data-s-81a0a36aa="" className="views-admin-users-view__panel-11" />}
-                          {user.role !== 'admin' ? (
-                            <LiquidButton
-                              {...ui.props({
-                                'data-s-81a0a36aa': '',
-                                variant: 'ghost',
-                                onClick: () => {
-                                  $.handleDelete(user)
-                                  $.closeActionMenu()
-                                },
-                                className: 'views-admin-users-view__action-12',
-                              })}
-                            >
-                              {
-                                <Icon
-                                  {...ui.props({
-                                    'data-s-81a0a36aa': '',
-                                    name: 'trash',
-                                    size: 'sm',
-                                    strokeWidth: 2,
-                                  })}
-                                />
-                              }{' '}
-                              {ui.text($.t('common.delete'))}
-                            </LiquidButton>
-                          ) : null}
-                        </>
-                      ) : null}
-                    </ui.Fragment>
-                  ))}
-                </div>
-              }
-            </div>
-          ) : null}
-        </ui.Portal>
       }
       {
         <ConfirmDialog
@@ -2422,6 +2071,10 @@ export default ui.view('UsersView', [], [], [], (ctx) => {
           })}
         />
       }
+      {inviterUser.value && (
+        <UserInviterDialog key={inviterUser.value.id} user={inviterUser.value}
+          onClose={() => { inviterUser.value = null }} onRefresh={refreshInviter} />
+      )}
       {
         <UserBalanceModal
           {...ui.props({
